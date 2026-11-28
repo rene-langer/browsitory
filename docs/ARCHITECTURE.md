@@ -544,7 +544,9 @@ menu's choice runs back through the session: the pick, the parent picker or a se
     marked one outside whose unchanged file is on disk loses that file (git drops the mark of a
     file it finds, then marks it again). Deliberate difference: a marked file with local edits
     keeps its mark and its file (git would overwrite or remove it), since nothing shows the
-    edit or brings it back. A mixed reset leaves the marks of existing entries, as git's does.
+    edit or brings it back. An intent-to-add entry is judged like any other (the target's entry
+    takes its place), and a conflicted path ends unmarked, as git's abort leaves it. A mixed
+    reset leaves the marks of existing entries, as git's does.
     Stash (#1184): libgit2's `stash_save2` recorded a missing marked file as deleted
     and its reset wrote the file and dropped the mark, so with any skip-worktree entry Stash
     all takes the path-limited route. Its status passes (`Marked::as_git_sees`) drop a marked
@@ -608,8 +610,10 @@ menu's choice runs back through the session: the pick, the parent picker or a se
     `/` matches a path's last name at any depth, a path no pattern decides takes its folder's
     verdict, and one undecided up to the top is out. Globs go through `git_core::wildmatch`, a
     port of git's `wildmatch.c` (`*`, `**`, `?`, classes with ranges, `!`/`^` and `[:name:]`,
-    escapes, ASCII case folding under `core.ignorecase`). `tests/sparse_non_cone.rs` compares
-    the verdict for 46 paths and 70 patterns files with the marks `git sparse-checkout reapply`
+    escapes, ASCII case folding under `core.ignorecase`); as in git, a pattern with a `/` hands
+    it the rest from the last byte of its literal part on, so `lib**/c.rs` doesn't take its
+    `**` for the start of a folder name. `tests/sparse_non_cone.rs` compares
+    the verdict for 46 paths and 84 patterns files with the marks `git sparse-checkout reapply`
     sets.
   - **intent-to-add** (`git add -N`): an entry with the empty blob. libgit2's status reports it
     as a staged new file and `write_tree` commits the empty blob (#1164). The status lists it as
