@@ -2900,6 +2900,16 @@ work to a `HighlightTransport` (`highlightWorkerProtocol.ts`):
 - The working tree's Changes list renders only the rows in view in both layouts (#845, #1157):
   the tree layout flattens its folders and the files of expanded folders into one row list
   (`treeRows`), indented by depth, so `useVirtualRows`' one-row-height window applies to it.
+- The working tree's stacked view (#793, the `working-tree-diff-layout` preference in
+  `lib/diffLayoutPreference.ts`) renders one `UncommittedFileViewer` per listed file, in its own
+  scroller under the file list. A viewer renders its body and fetches its diff only once it is
+  within 400 px of the stack's view (`useNearView`, an `IntersectionObserver` with the stack as
+  its root: with the viewport as root the inner scroller would clip the section before the
+  margin applies). A rendered diff stays rendered; a refresh refetches only the diffs near the
+  view, and the others when they come back with a changed version or options. Sections aren't
+  windowed (each one's height is its diff's), so the stack holds `STACK_PAGE` (100) files at a
+  time, more with "Show N more" or a file picked further down the list, and each viewer is a
+  `stableMemo` so a key in the list doesn't re-render every loaded diff.
 
 ## External tools
 
@@ -3243,7 +3253,12 @@ its marketplace, the desktop app through its own updater.
   of 25 writes kept the lock past 5 s, and the waiters then wrote unlocked and undid writes.
   Getters read without the lock: the write replaces the file atomically (a
   temp file, synced, then renamed). A symlinked `config.toml` is resolved first, so the link
-  stays and the file it points to is replaced.
+  stays and the file it points to is replaced. The rename is std's `fs::rename`
+  (`replace.rs`, #1219), not `tempfile`'s `persist`: on Windows `MoveFileExW` refuses to replace
+  a file that a getter in another window has open, and std then renames with POSIX semantics
+  (`FileRenameInfoEx`), which replaces a file opened with `FILE_SHARE_DELETE`, as std opens every
+  file. A refusal that still comes (a handle without that share mode, from another program, or a
+  file system without POSIX renames) is retried for up to 2 s.
 - **What this version doesn't know stays (#1137).** `update_config` also reads the file as a
   plain TOML table, and `compat::merge` writes that table back with only the change from the
   struct as read to the struct after the setter: a key the setter dropped is removed, a changed
@@ -3350,7 +3365,8 @@ reporting on the first `list_operations`, so a session that never opens the log 
 is made (#527): the reply channels carry `Result<T, ErrorDto>`, and a handler turns a typed error
 into one with `ErrorDto::from_error`, which reads the kind from the error's type along its
 `source()` chain (`RemoteError::DirtyWorktree { .. }`, `MergeError::NotATextConflict`,
-`SearchError::InvalidQuery`, a credential store failure, an OS permission error), or builds it
+`MergeError::NotFastForward`, `SearchError::InvalidQuery`, a credential store failure, a held
+lock, an OS permission error), or builds it
 with a constructor (`ErrorDto::worker_stopped`, `ErrorDto::pull_failed`). Every `WorkerHandle`
 method goes through `WorkerHandle::request`, so a stopped worker always answers `WorkerStopped`.
 Text (`ErrorDto::from(String)`) is always `Other`: nothing reads the kind from a message.
@@ -3363,6 +3379,22 @@ typed producer, not a text check.
 kind, or a libgit2 `Os` error. libgit2 keeps no error number, so the latter is recognised by the
 system's own text for `EACCES`/`EPERM` (`ERROR_ACCESS_DENIED` on Windows) at the end of its
 message, as `io::Error` renders it.
+
+`LockHeld` (#1033) comes from `git_core::held_lock::is_lock_held`: a libgit2 error of code
+`Locked` along the chain whose lock is another Git program's lock file (`index.lock`, a ref's,
+`packed-refs.lock`, `config.lock`). libgit2 gives the same code to a file the system refused to
+remove or replace (`EACCES`, or on Windows a file another program holds open: "failed remove -
+'…' is locked") and to a worktree locked with `git worktree lock`, so only an error of class
+`Index` (the index's own message) or one naming a `.lock` file counts. A fetch's ref updates
+(`git_remote_update_tips`) answer any failure with code -1, so there a held lock is recognised by
+libgit2's lock message alone ("failed to lock file '…' for writing", class `Os`); a lock file
+libgit2 couldn't create for another reason ("failed to create locked file", no permission) is not
+held by anyone and doesn't count. The tests pin both against libgit2. It is checked after the
+typed kinds and before `PermissionDenied`. A transfer gets `TransferErrorKind::LockHeld` from the
+same function (`RemoteError::transfer_error_kind`): a fetch whose tracking ref is locked, a pull
+whose checkout can't lock the index. The frontend's next step for both says to wait for the other
+program, or to delete the leftover lock file when none runs; the message (or the operation log,
+for a transfer) names it.
 
 Errors Tauri raises before a command runs (an argument its generated wrapper can't deserialise,
 an unknown command, an ACL refusal) stay bare strings: they go through Tauri's own
