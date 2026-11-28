@@ -43,6 +43,44 @@ pub enum ExternalFilter {
     Encoding { path: String, encoding: String },
 }
 
+impl ExternalFilter {
+    /// The path refused.
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            ExternalFilter::Driver { path, .. } | ExternalFilter::Encoding { path, .. } => path,
+        }
+    }
+}
+
+/// The refusal for each unstaged change the status marks as under a driver or encoding
+/// Browsitory can't run ([`annotate`]): what Stash all and Stash and switch leave out (#1107,
+/// #1232), as the app's `isLeftOut` picks them.
+pub(crate) fn unconvertible_changes(repo: &Repository) -> Result<Vec<ExternalFilter>, git2::Error> {
+    let mut entries = match crate::status::status(repo) {
+        Ok(entries) => entries,
+        Err(crate::status::StatusError::Read(error)) => return Err(error),
+    };
+    annotate(repo, &mut entries);
+    let mut refusals: Vec<ExternalFilter> = Vec::new();
+    for entry in entries.into_iter().filter(|entry| !entry.staged) {
+        let refusal = match (entry.external_filter, entry.working_tree_encoding) {
+            (Some(driver), _) => ExternalFilter::Driver {
+                path: entry.path,
+                driver,
+            },
+            (None, Some(encoding)) => ExternalFilter::Encoding {
+                path: entry.path,
+                encoding,
+            },
+            (None, None) => continue,
+        };
+        if !refusals.iter().any(|known| known.path() == refusal.path()) {
+            refusals.push(refusal);
+        }
+    }
+    Ok(refusals)
+}
+
 /// The configured driver names, as `filter=<name>` spells them (the config subsection,
 /// case-sensitive), whether the attribute files name a `working-tree-encoding` to convert to,
 /// and a handle of the repository's own to look attributes up with: a checkout's callbacks
