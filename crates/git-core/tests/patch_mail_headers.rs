@@ -1,0 +1,220 @@
+//! #1228: Export as patch writes each mail's headers as `git format-patch` does: a non-ASCII
+//! author name or subject RFC 2047 encoded (`=?UTF-8?q?…?=`), a name with RFC 822 specials
+//! quoted, long headers folded, the MIME headers when the message isn't ASCII, numbers padded
+//! to the series' width, and the signature after a `-- ` line. Every case is compared byte for
+//! byte with `git format-patch --stdout` (given Browsitory's signature), and read back by
+//! `git am` and Apply as commits.
+mod common;
+
+use std::path::Path;
+
+use common::{commit_all, git_ok, init_repo, write_file};
+use git2::Repository;
+use git_core::patch::{apply_patch_as, commits_patch, PatchApply};
+
+/// The signature line Browsitory's mails end with.
+fn signature() -> String {
+    let (major, minor, rev) = git2::Version::get().libgit2_version();
+    format!("libgit2 {major}.{minor}.{rev}")
+}
+
+/// What `git format-patch --stdout` writes for `args`, with Browsitory's signature.
+fn format_patch(dir: &Path, args: &[&str]) -> String {
+    let signature = format!("--signature={}", signature());
+    let mut all = vec!["format-patch", "--stdout", signature.as_str()];
+    all.extend_from_slice(args);
+    let output = test_support::git(dir, &all);
+    assert!(output.status.success(), "git format-patch: {output:?}");
+    String::from_utf8(output.stdout).expect("git's patch is UTF-8")
+}
+
+/// A base commit, then `git commit` of a change as `name` with `message`; returns the change's
+/// id.
+fn commit_change_as(name: &str, message: &str) -> (tempfile::TempDir, Repository, String) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "one\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "f.txt", "two\n");
+    git_ok(dir.path(), &["add", "-A"]);
+    git_ok(
+        dir.path(),
+        &[
+            "-c",
+            &format!("user.name={name}"),
+            "commit",
+            "-q",
+            "-m",
+            message,
+        ],
+    );
+    let id = common::head_id(&repo).to_string();
+    (dir, repo, id)
+}
+
+/// Browsitory's patch of the change committed as `name` with `message`, and git's.
+fn both_patches(name: &str, message: &str) -> (String, String) {
+    let (dir, repo, id) = commit_change_as(name, message);
+    let ours = commits_patch(&repo, &[id]).unwrap();
+    let ours = String::from_utf8(ours).expect("the patch is UTF-8");
+    (ours, format_patch(dir.path(), &["-1"]))
+}
+
+fn assert_as_git_writes(name: &str, message: &str) {
+    let (ours, git) = both_patches(name, message);
+    assert_eq!(ours, git, "author {name:?}, message {message:?}");
+}
+
+#[test]
+fn a_non_ascii_author_name_is_encoded_as_git_encodes_it() {
+    let (ours, _) = both_patches("Jürgen Müller", "change");
+    assert!(
+        ours.contains("\nFrom: =?UTF-8?q?J=C3=BCrgen=20M=C3=BCller?= <test@example.com>\n"),
+        "{ours}"
+    );
+    assert_as_git_writes("Jürgen Müller", "change");
+}
+
+#[test]
+fn a_non_ascii_name_with_specials_is_encoded_as_git_encodes_it() {
+    assert_as_git_writes("Jürgen \"J\" Müller, Jr.", "change");
+}
+
+#[test]
+fn a_name_with_specials_is_quoted_as_git_quotes_it() {
+    assert_as_git_writes("Smith, John", "change");
+    assert_as_git_writes("A \"q\" B", "change");
+    assert_as_git_writes("Back\\slash", "change");
+}
+
+#[test]
+fn a_long_ascii_name_is_folded_as_git_folds_it() {
+    assert_as_git_writes(
+        "A Very Long Author Name That Is Really Quite Excessively Long For Any Header Line",
+        "change",
+    );
+}
+
+#[test]
+fn a_long_non_ascii_name_is_split_into_encoded_words_as_git_splits_it() {
+    assert_as_git_writes(
+        "Jürgen Müller-Lüdenscheidt von und zu Ober-Unter-Hinterwald-Sonnenberg",
+        "change",
+    );
+}
+
+#[test]
+fn a_non_ascii_subject_is_encoded_and_marked_as_utf8_as_git_does() {
+    let (ours, _) = both_patches("Plain Name", "Ünïcode subject\n\nbody ü");
+    assert!(
+        ours.contains("\nSubject: [PATCH] =?UTF-8?q?=C3=9Cn=C3=AFcode=20subject?=\n"),
+        "{ours}"
+    );
+    assert!(
+        ours.contains(
+            "\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\
+             Content-Transfer-Encoding: 8bit\n\n"
+        ),
+        "{ours}"
+    );
+    assert_as_git_writes("Plain Name", "Ünïcode subject\n\nbody ü");
+}
+
+#[test]
+fn a_non_ascii_body_alone_adds_the_mime_headers_as_git_does() {
+    assert_as_git_writes("Plain Name", "ascii subject\n\nbody ü");
+}
+
+#[test]
+fn a_non_ascii_name_alone_adds_no_mime_headers_as_git_does() {
+    let (ours, _) = both_patches("Jürgen Müller", "ascii subject\n\nascii body");
+    assert!(!ours.contains("MIME-Version"), "{ours}");
+    assert_as_git_writes("Jürgen Müller", "ascii subject\n\nascii body");
+}
+
+#[test]
+fn a_long_subject_is_folded_as_git_folds_it() {
+    assert_as_git_writes(
+        "Plain Name",
+        "a very long ascii subject line that goes on and on and on and on well past \
+         seventy-eight columns of text",
+    );
+    assert_as_git_writes(
+        "Plain Name",
+        "ein sehr langer Betreff mit Ümlauten, der über die Zeilenbreite hinausgeht und \
+         gefaltet wird",
+    );
+}
+
+#[test]
+fn a_subject_that_looks_encoded_is_encoded_as_git_encodes_it() {
+    assert_as_git_writes("Plain Name", "a subject with =?utf-8?q?x?= in it");
+}
+
+#[test]
+fn a_plain_commit_is_written_as_git_writes_it() {
+    assert_as_git_writes("Plain Name", "multi\nline\nsubject\n\nbody");
+    assert_as_git_writes("Plain Name", "tab\tin subject");
+}
+
+#[test]
+fn a_series_of_ten_numbers_its_mails_as_git_does() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "base\n");
+    commit_all(&repo, "base");
+    let mut ids = Vec::new();
+    for i in 0..10 {
+        write_file(dir.path(), "f.txt", &format!("{i}\n"));
+        commit_all(&repo, &format!("change {i}"));
+        ids.push(common::head_id(&repo).to_string());
+    }
+
+    let ours = String::from_utf8(commits_patch(&repo, &ids).unwrap()).unwrap();
+
+    assert!(ours.contains("\nSubject: [PATCH 01/10] change 0\n"), "{ours}");
+    assert_eq!(ours, format_patch(dir.path(), &["-10"]));
+}
+
+/// The author `git am` records for `patch` applied on the change's parent in a copy of `dir`.
+fn git_am_author(dir: &Path, patch: &str) -> String {
+    let (twin_dir, _twin) = common::twin(dir);
+    git_ok(twin_dir.path(), &["reset", "-q", "--hard", "HEAD~1"]);
+    let file = twin_dir.path().join(".git").join("change.patch");
+    std::fs::write(&file, patch).unwrap();
+    git_ok(twin_dir.path(), &["am", "-q", file.to_str().unwrap()]);
+    let output = test_support::git(twin_dir.path(), &["log", "-1", "--format=%an <%ae>|%s"]);
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn git_am_reads_the_author_and_subject_back_unchanged() {
+    for name in ["Jürgen \"J\" Müller, Jr.", "Back\\slash", "Smith, John"] {
+        let (dir, repo, id) = commit_change_as(name, "Ünïcode subject");
+        let ours = String::from_utf8(commits_patch(&repo, &[id]).unwrap()).unwrap();
+
+        assert_eq!(
+            git_am_author(dir.path(), &ours),
+            format!("{name} <test@example.com>|Ünïcode subject")
+        );
+    }
+}
+
+#[test]
+fn apply_as_commits_reads_the_author_and_subject_back_unchanged() {
+    for name in ["Jürgen \"J\" Müller, Jr.", "Back\\slash", "Smith, John"] {
+        let (_dir, repo, id) = commit_change_as(name, "Ünïcode subject\n\nbody ü");
+        let patch = commits_patch(&repo, std::slice::from_ref(&id)).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.reset(
+            head.parent(0).unwrap().as_object(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+
+        apply_patch_as(&repo, &patch, PatchApply::Commits).unwrap();
+
+        let applied = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(applied.author().name().unwrap(), name);
+        assert_eq!(applied.message().unwrap(), "Ünïcode subject\n\nbody ü\n");
+    }
+}
