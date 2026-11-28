@@ -6,6 +6,124 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-29
+
+0.19.0 adds a stacked view of every changed file's diff, commit hovers and file drops in VSCode,
+and precise next steps when another Git program holds a lock or a fast-forward merge can't go
+ahead. It fixes patch mail headers, author names in other encodings, line endings with
+`core.autocrlf`, stashes of files whose mode only the index knows, and non-cone sparse checkouts.
+Changes in behaviour to know about:
+
+- **Discard all…**, **Stash**, **Stash and switch** and the actions on several selected files no
+  longer refuse as a whole when one changed file is under a filter driver (Git LFS, git-crypt)
+  or working-tree-encoding Browsitory can't run: they leave that file out and name it.
+- In a sparse checkout set with `--no-cone`, **Reset** (hard) and **Abort** of a rebase apply the
+  sparse checkout to every file, as git does: files outside it leave the disk.
+- **Save as patch** encodes non-ASCII author names and subjects in the mail headers, as
+  `git format-patch` does, instead of writing them raw.
+
+### Working tree: all diffs at once
+
+- Added: **Stacked** next to **Flat** and **Tree** shows every listed file's diff one below the
+  other, with the file list above as an index: picking a file scrolls to its diff, **Enter**
+  moves into it, and `j`/`k` go between diffs. Every diff has hunk and line staging, each loads
+  when it scrolls near the view, and the stack adds 100 files at a time. **List** goes back to
+  one viewer; the choice is kept on this computer, also in **Preferences → Diff** (#793).
+
+### VSCode: commit hovers and file drops
+
+- Added: **Show in Browsitory** in the commit hovers of VSCode's inline blame, Timeline and Source
+  Control Graph selects the commit in Browsitory's graph. VSCode shows one extension's hover
+  links, so it is missing for repositories with a GitHub remote and for unpushed commits; the
+  `browsitory.gitHover.enabled` setting turns it off (#781).
+- Added: dropping files on the Browsitory panel in VSCode. A folder or patch file dragged from
+  VSCode's Explorer with Shift held opens as a tab or is applied; a `.patch`, `.diff` or `.mbox`
+  file from the file manager is applied. A folder from the file manager can't be opened, since
+  VSCode doesn't pass its location, and Browsitory says so (#818).
+
+### Precise next steps for a held lock and a diverged merge
+
+- Changed: when another Git program holds a lock file (`index.lock`, a branch's or the config's),
+  the error now says so and what to do: wait for it to finish, or delete the leftover lock file
+  if none is running. This also applies to a fetch, pull or push stopped by a lock, and to the
+  operation log (#1033).
+- Changed: a **Fast-forward only** merge of a branch that has diverged now suggests merging
+  without it or rebasing first; other failures of such a merge get the usual next step (#1033).
+
+### Filter drivers, line endings and stashes
+
+- Changed: **Discard all…**, **Stash** and the actions on several selected files no longer fail as a
+  whole when one changed file is under a filter driver (Git LFS, git-crypt) or working-tree-encoding
+  Browsitory can't run. They leave such files out, act on the others and name the files left out in
+  the confirmation, the stash dialog or the message after stashing, as **Stage all** already left
+  them out (#1107).
+- Changed: Stash and switch no longer refuses as a whole for such a file either. It leaves the
+  file out of the stash and takes it along to the other branch, as `git switch` does; the dialog
+  names it. When the other branch has another version of that file, Stash and switch is off and
+  says why, before anything is stashed (#1232).
+- Fixed: a stash took along the other side of a staged rename without checking it for a filter
+  driver, so it could store that file unfiltered (#1107).
+- Fixed: with `core.symlinks` off, a link kept as a file holding its target went through Git's clean
+  filters (`core.autocrlf`, `text`, `eol`) in some places and not in others. Stage, Mark resolved,
+  Stash file… and Stash all now store it as Git does (Stash all also kept it as a regular file),
+  and a hard reset or a rebase no longer takes such a file with only CRLF line endings for an edit
+  (#802).
+- Fixed: with `core.autocrlf` on, staging, marking resolved or stashing a file whose stored
+  version holds a lone CR (or is binary to git, or was a link) kept the file's CRLFs where git
+  stores LFs, and during a merge the check looked at the base instead of your side (#1229).
+- Fixed: Stash file… and the other path-limited stashes recorded a file's mode from the last
+  commit where git takes the staged one, so with `core.filemode` or `core.symlinks` off a staged
+  `chmod +x` or link was lost from the stash (#1230).
+
+### Patches and author names
+
+- Fixed: Save as patch wrote an author name or subject with characters outside ASCII raw in the
+  mail's headers; they are now encoded as `git format-patch` encodes them (`=?UTF-8?q?…?=`), with
+  its quoting, folding, MIME headers and `[PATCH 01/10]` numbering, so mail tools and `git am`
+  read them as git's own patches (#1228).
+- Fixed: author and committer names stored in another encoding (`i18n.commitEncoding`, a
+  repository converted from SVN or CVS) showed empty in the graph, blame and the rebase planner
+  and garbled in the commit details and a squash merge's message; they are read as `git log`
+  reads them, a search by author finds them, and a rebase, cherry-pick, fold or amend writes
+  them in UTF-8 as git does (#1214).
+
+### Settings, sparse checkouts and remotes
+
+- Fixed: `core.autocrlf`, `core.eol`, `core.safecrlf` and the other core settings changed with
+  `git config` in a terminal while the repository was open didn't count until it was opened
+  again; they now count from the next action (#904).
+- Fixed: in a sparse checkout with patterns set by `git sparse-checkout set --no-cone`, the
+  patterns are matched as git matches them, so Reset, Abort and Undo write and mark the files
+  they bring in as git does. **Reset** (hard) and **Abort** of a rebase also apply the sparse
+  checkout to every other file, as git does: an unmarked file outside it is marked and taken
+  off the disk, a marked file inside it is written (#1187).
+- Fixed: on Windows, saving a setting could fail with "Access is denied" while another window
+  (a VS Code window, or the desktop app) was reading the settings file at that moment (#1219).
+- Fixed: a GitHub or Bitbucket remote whose https URL holds a user name (Bitbucket's copy URL)
+  got no pull request card; it gets one now, and the user name is neither shown nor sent. A URL
+  with a password, or a GitHub token in place of the user name, still gets none (#1101).
+- Fixed: a remote's folder in the Branches section that was left open showed "Loading…" after a
+  restart, or after the tab reopened, until a fetch or another ref change; a remote added or
+  renamed to a name whose folder was left open did the same. It now lists its branches right
+  away (#1226).
+- Fixed: a failed update check or download (desktop app) now writes its reason to
+  `browsitory.log`; the automatic checks still show nothing (#1084).
+
+### Internal
+
+- Internal: the watcher tests that check a change is *not* reported follow what the watcher
+  makes of each event and check that each report had a reason, instead of expecting no report
+  at all for a while: on macOS, the kernel dropping events under load rightly makes the watcher
+  report a change (#1233).
+- Internal: the commit details test with 3,000 tags counts the walk's steps against its budget
+  instead of timing it, which a busy Windows runner exceeded (#1234).
+- Internal: the Tauri E2E "Push to…" flow waits for the app to report the push before it opens
+  the remote's folder, checks that the folder opened, and records the folder's state if its
+  branch row doesn't show (#1188).
+- Internal: Renovate proposes patch and minor updates of the crate tools the workflows pin
+  (cargo-audit, cargo-deny, cargo-about, cargo-mutants, tauri-driver); it used to propose only
+  updates outside the pin's Cargo range (#1097).
+
 ## [0.18.0] - 2026-11-28
 
 0.18.0 fixes the remaining findings of the app audit: staging and file names with pattern
