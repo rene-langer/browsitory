@@ -790,17 +790,16 @@ const S_IFREG: u32 = 0o100000;
 fn binary_for_crlf(content: &[u8]) -> bool {
     let mut printable = 0usize;
     let mut nonprintable = 0usize;
-    let mut at = 0;
-    while at < content.len() {
-        match content[at] {
-            b'\r' if content.get(at + 1) == Some(&b'\n') => at += 1,
+    for (at, &byte) in content.iter().enumerate() {
+        match byte {
+            // A CRLF's CR, and any LF, count neither way.
+            b'\r' if content.get(at + 1) == Some(&b'\n') => {}
             b'\r' | 0 => return true,
             b'\n' => {}
             0x08 | b'\t' | 0x1b | 0x0c => printable += 1,
             byte if byte < 0x20 || byte == 0x7f => nonprintable += 1,
             _ => printable += 1,
         }
-        at += 1;
     }
     if content.last() == Some(&0x1a) {
         nonprintable -= 1;
