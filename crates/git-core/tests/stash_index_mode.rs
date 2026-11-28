@@ -106,11 +106,7 @@ fn link_staged_over_a_file() -> (tempfile::TempDir, git2::Repository) {
     let target = repo.blob(b"t").unwrap().to_string();
     git_ok(
         d,
-        &[
-            "update-index",
-            "--cacheinfo",
-            &format!("120000,{target},f"),
-        ],
+        &["update-index", "--cacheinfo", &format!("120000,{target},f")],
     );
     write_file(d, "f", "u");
     drop(repo);

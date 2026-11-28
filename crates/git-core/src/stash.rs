@@ -859,7 +859,8 @@ fn build_untracked_commit<'r>(
 
 /// The worktree commit's tree: HEAD's tree with the tracked paths' worktree contents (a path
 /// whose file is gone removed). A skip-worktree path takes its index entry, as git's stash does
-/// (`update-index --ignore-skip-worktree-entries`, #1184).
+/// (`update-index --ignore-skip-worktree-entries`, #1184). A file's mode, where the file system
+/// can't show it, is its index entry's (else HEAD's), as git keeps it (#1230).
 fn build_worktree_tree<'r>(
     repo: &'r Repository,
     workdir: &std::path::Path,
@@ -878,8 +879,11 @@ fn build_worktree_tree<'r>(
             overlay.add(&entry)?;
             continue;
         }
-        let previous_mode = overlay
+        // git builds this tree in an index read from the index's tree, so the index entry's
+        // mode is the one kept when `core.filemode`/`core.symlinks` is off (#1230).
+        let previous_mode = index
             .get_path(std::path::Path::new(path), 0)
+            .or_else(|| overlay.get_path(std::path::Path::new(path), 0))
             .map(|entry| entry.mode);
         match worktree_blob::<StashError>(repo, workdir, path, config, previous_mode)? {
             Some((id, mode)) => overlay.add(&crate::undo::index_entry(path, id, mode))?,
