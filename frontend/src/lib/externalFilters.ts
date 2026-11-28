@@ -76,22 +76,31 @@ export function leftOut(entries: readonly StatusEntry[]): StatusEntry[] {
   return entries.filter(isLeftOut);
 }
 
-/** The notice naming the files a bulk action leaves out (`leftOut`, at least one, #1107). */
-export function leftOutNotice(entries: readonly StatusEntry[]): string {
-  if (entries.length === 1) {
-    const [entry] = entries;
-    const what =
-      entry.externalFilter !== undefined
-        ? `run its ${quoted(entry.externalFilter)} filter`
-        : `convert its ${quoted(entry.workingTreeEncoding ?? "")} encoding`;
-    return `${entry.path} is left out: Browsitory can't ${what}. Use git on the command line for it.`;
-  }
+/** What Browsitory can't do with `entry`'s file: "run its 'crypt' filter", "convert its … encoding". */
+function cantDoWithOne(entry: StatusEntry): string {
+  return entry.externalFilter !== undefined
+    ? `run its ${quoted(entry.externalFilter)} filter`
+    : `convert its ${quoted(entry.workingTreeEncoding ?? "")} encoding`;
+}
+
+/** What Browsitory can't do with several files, and the files with their filter or encoding. */
+function cantDoWithSeveral(entries: readonly StatusEntry[]): { what: string; files: string } {
   const filters = entries.some((entry) => entry.externalFilter !== undefined);
   const encodings = entries.some((entry) => entry.externalFilter === undefined);
   const what = [filters ? "run their filters" : null, encodings ? "convert their encodings" : null]
     .filter((part) => part !== null)
     .join(" or ");
   const files = entries.map((entry) => `${entry.path} (${unconvertible(entry)?.note ?? ""})`).join(", ");
+  return { what, files };
+}
+
+/** The notice naming the files a bulk action leaves out (`leftOut`, at least one, #1107). */
+export function leftOutNotice(entries: readonly StatusEntry[]): string {
+  if (entries.length === 1) {
+    const [entry] = entries;
+    return `${entry.path} is left out: Browsitory can't ${cantDoWithOne(entry)}. Use git on the command line for it.`;
+  }
+  const { what, files } = cantDoWithSeveral(entries);
   return (
     `${entries.length} files are left out because Browsitory can't ${what}: ${files}. ` +
     "Use git on the command line for them."
@@ -108,14 +117,29 @@ export function stashedMessage(status: readonly StatusEntry[]): string {
  * The Stash and switch dialog's note on the files it leaves out (`leftOut`, at least one, #1232):
  * the switch carries them over as they are.
  */
-export function switchLeftOutNotice(_branchName: string, _entries: readonly StatusEntry[]): string {
-  return "";
+export function switchLeftOutNotice(branchName: string, entries: readonly StatusEntry[]): string {
+  const along =
+    entries.length === 1
+      ? `It stays as it is and comes along to ${branchName}.`
+      : `They stay as they are and come along to ${branchName}.`;
+  return `${leftOutNotice(entries)} ${along}`;
 }
 
 /**
  * Why Stash and switch can't run when switching to `branchName` would overwrite files it leaves
  * out (`leftOut`, at least one, #1232).
  */
-export function switchOverwritesLeftOut(_branchName: string, _entries: readonly StatusEntry[]): string {
-  return "";
+export function switchOverwritesLeftOut(branchName: string, entries: readonly StatusEntry[]): string {
+  if (entries.length === 1) {
+    const [entry] = entries;
+    return (
+      `Switching to ${branchName} would overwrite ${entry.path}, which Browsitory can't stash: it can't ` +
+      `${cantDoWithOne(entry)}. Use git on the command line for it.`
+    );
+  }
+  const { what, files } = cantDoWithSeveral(entries);
+  return (
+    `Switching to ${branchName} would overwrite ${entries.length} files Browsitory can't stash because it ` +
+    `can't ${what}: ${files}. Use git on the command line for them.`
+  );
 }
