@@ -122,6 +122,14 @@ fn a_file_whose_stored_blob_has_printable_controls_or_a_final_eof_keeps_its_crs(
     assert_eq!(app, git);
 }
 
+/// Spaces and `~` are printable.
+#[test]
+fn a_file_whose_stored_blob_has_spaces_keeps_its_crs() {
+    let (app, git) = stage_crlf_over(b"a b ~\r\n");
+    assert_eq!(git, format!("100644 {RAW} 0\tf"));
+    assert_eq!(app, git);
+}
+
 /// A regular file where the index has a link (`core.symlinks` on): git reads the link's target
 /// for the CRLF check, libgit2 skips the conversion for an entry that isn't a regular file.
 #[cfg(unix)]

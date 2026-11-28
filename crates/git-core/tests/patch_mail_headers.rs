@@ -177,6 +177,69 @@ fn a_series_of_ten_numbers_its_mails_as_git_does() {
     assert_eq!(ours, format_patch(dir.path(), &["-10"]));
 }
 
+/// `text` repeated and cut to `len` characters, without trailing blanks.
+fn cut(text: &str, len: usize) -> String {
+    let repeated: String = text.chars().cycle().take(len).collect();
+    repeated.trim_end().to_string()
+}
+
+/// Names and subjects around every length where git folds or splits a header, with words,
+/// specials, tabs and characters outside ASCII, compared with git in one series.
+#[test]
+fn headers_of_every_length_are_written_as_git_writes_them() {
+    let mut people = Vec::new();
+    for len in 40..=82 {
+        people.push((cut("Abcdefg ", len), format!("e{len}@example.com")));
+        people.push((cut("Jürgen Ö ", len), "j@example.com".to_string()));
+        people.push((cut("Smith, J. (Jr) ", len), "s@example.com".to_string()));
+        people.push((
+            cut("Ann-Marie! *+/ x_y=z? ", len),
+            "a@example.com".to_string(),
+        ));
+        people.push((
+            cut("Abcdefghijklmnopqrstuvwxyz", len),
+            "w@example.com".to_string(),
+        ));
+    }
+    let mut subjects = Vec::new();
+    for len in 50..=100 {
+        subjects.push(cut("a subject line ", len));
+        subjects.push(cut("ein Betreff über Ärger ", len));
+        subjects.push(cut("tabs\tand words ", len));
+        subjects.push(cut("x_y=z? (a) [b] <c> ", len));
+        subjects.push(cut("abcdefghijklmnopqrstuvwxyz", len));
+    }
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "base\n");
+    commit_all(&repo, "base");
+    let count = people.len().max(subjects.len());
+    let mut ids = Vec::new();
+    for i in 0..count {
+        let (name, email) = &people[i % people.len()];
+        let subject = &subjects[i % subjects.len()];
+        write_file(dir.path(), "f.txt", &format!("{i}\n"));
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("f.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let author = git2::Signature::new(name, email, &git2::Time::new(1_000_000, 60)).unwrap();
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        let id = repo
+            .commit(Some("HEAD"), &author, &author, subject, &tree, &[&parent])
+            .unwrap();
+        ids.push(id.to_string());
+    }
+
+    let ours = String::from_utf8(commits_patch(&repo, &ids).unwrap()).unwrap();
+
+    let git = format_patch(dir.path(), &[&format!("-{count}")]);
+    let (ours_lines, git_lines): (Vec<_>, Vec<_>) = (ours.lines().collect(), git.lines().collect());
+    for (n, (a, b)) in ours_lines.iter().zip(&git_lines).enumerate() {
+        assert_eq!(a, b, "line {n}");
+    }
+    assert_eq!(ours, git);
+}
+
 /// The author `git am` records for `patch` applied on the change's parent in a copy of `dir`.
 fn git_am_author(dir: &Path, patch: &str) -> String {
     let (twin_dir, _twin) = common::twin(dir);
