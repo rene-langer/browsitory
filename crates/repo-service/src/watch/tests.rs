@@ -437,6 +437,7 @@ fn state_fed_by_the_test(path: &Path) -> super::State {
         work_folders: 0,
         max_folders: MAX_FOLDERS,
         walks: 0,
+        seen: None,
     };
     assert!(state.watch_initial().is_ok());
     state
