@@ -4,11 +4,13 @@
 //! does (`Log`): it makes that change, waits until the watcher has handled it, makes a change
 //! that is reported, and checks what the watcher made of each path and that it reported nothing
 //! without a reason (`every_report_has_a_reason`). Events from before the test's changes (macOS
-//! may deliver the setup's late) and lost events don't count against it (#1233).
+//! may deliver the setup's late) and lost events don't count against it (#1233). Lost events
+//! may include the very ones the test waits for: such a run shows nothing, and the test runs
+//! again with a fresh repository (`without_lost_events`).
 
 use std::path::Path;
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use git2::Repository;
@@ -20,6 +22,8 @@ use super::{
 
 /// Far longer than an event ever takes, so a busy runner doesn't fail the test.
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// How many runs of a test may lose events before it fails.
+const ATTEMPTS: usize = 10;
 
 fn repo_with_commit() -> (TempDir, Repository) {
     let dir = TempDir::new().unwrap();
@@ -70,19 +74,41 @@ struct Log(Arc<(Mutex<Vec<Seen>>, Condvar)>);
 impl Log {
     fn push(&self, seen: Seen) {
         let (log, changed) = &*self.0;
-        log.lock().unwrap().push(seen);
+        log.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(seen);
         changed.notify_all();
     }
 
-    /// Waits until `done` holds for the log, and returns it.
-    fn wait_until(&self, done: impl Fn(&[Seen]) -> bool) -> Vec<Seen> {
+    /// Waits until `done` holds for the log and returns it, or `None` once events were lost
+    /// first: what `done` waits for may then never come.
+    fn wait_until(&self, done: impl Fn(&[Seen]) -> bool) -> Option<Vec<Seen>> {
         let (log, changed) = &*self.0;
-        let (log, waited) = changed
-            .wait_timeout_while(log.lock().unwrap(), TIMEOUT, |log| !done(log))
-            .unwrap();
-        assert!(!waited.timed_out(), "the watcher never got there: {log:?}");
-        log.clone()
+        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let (log, _) = changed
+            .wait_timeout_while(log, TIMEOUT, |log| !done(log) && !log.contains(&Seen::Lost))
+            .unwrap_or_else(PoisonError::into_inner);
+        let log = log.clone();
+        if done(&log) {
+            Some(log)
+        } else if log.contains(&Seen::Lost) {
+            None
+        } else {
+            panic!("the watcher never got there: {log:?}")
+        }
     }
+}
+
+/// Runs `attempt`, each time with its own repository and watcher, until one isn't cut short by
+/// lost events (`None`). FSEvents drops events when the system writes many files at once, as
+/// the workspace's tests do (#1233).
+fn without_lost_events(attempt: impl Fn() -> Option<()>) {
+    for _ in 0..ATTEMPTS {
+        if attempt().is_some() {
+            return;
+        }
+    }
+    panic!("events were lost in each of {ATTEMPTS} runs");
 }
 
 /// Starts a watcher whose thread writes to a `Log`. The paths in it are canonical, as the
@@ -158,39 +184,42 @@ fn a_folder_created_after_the_start_is_watched_too() {
 
 #[test]
 fn changes_git_ignores_are_not_reported() {
-    let (dir, _repo) = repo_with_commit();
-    let root = dir.path().canonicalize().unwrap();
-    let (_watcher, log) = start_logged(dir.path());
-    let (build, debug_log, a_txt) = (
-        root.join("build"),
-        root.join("debug.log"),
-        root.join("a.txt"),
-    );
+    without_lost_events(|| {
+        let (dir, _repo) = repo_with_commit();
+        let root = dir.path().canonicalize().unwrap();
+        let (_watcher, log) = start_logged(dir.path());
+        let (build, debug_log, a_txt) = (
+            root.join("build"),
+            root.join("debug.log"),
+            root.join("a.txt"),
+        );
 
-    std::fs::create_dir(&build).unwrap();
-    std::fs::write(build.join("out.o"), "o").unwrap();
-    std::fs::write(&debug_log, "log").unwrap();
-    // The last of them: the watcher has handled all of them once it has handled this one.
-    let from = log.wait_until(|log| handled(log, &debug_log)).len();
-    std::fs::write(&a_txt, "changed\n").unwrap();
+        std::fs::create_dir(&build).unwrap();
+        std::fs::write(build.join("out.o"), "o").unwrap();
+        std::fs::write(&debug_log, "log").unwrap();
+        // The last of them: the watcher has handled all of them once it has handled this one.
+        let from = log.wait_until(|log| handled(log, &debug_log))?.len();
+        std::fs::write(&a_txt, "changed\n").unwrap();
 
-    let log = log.wait_until(|log| reported_with(&log[from..], &a_txt));
-    assert!(
-        every_report_has_a_reason(&log),
-        "an ignored change was reported: {log:?}"
-    );
-    assert!(log.contains(&Seen::Path(build.clone(), false)), "{log:?}");
-    assert!(
-        log.contains(&Seen::Path(debug_log.clone(), false)),
-        "{log:?}"
-    );
-    assert!(
-        !log.iter().any(|seen| matches!(
-            seen,
-            Seen::Path(path, true) if path.starts_with(&build) || *path == debug_log
-        )),
-        "an ignored change may change the stamp: {log:?}"
-    );
+        let log = log.wait_until(|log| reported_with(&log[from..], &a_txt))?;
+        assert!(
+            every_report_has_a_reason(&log),
+            "an ignored change was reported: {log:?}"
+        );
+        assert!(log.contains(&Seen::Path(build.clone(), false)), "{log:?}");
+        assert!(
+            log.contains(&Seen::Path(debug_log.clone(), false)),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter().any(|seen| matches!(
+                seen,
+                Seen::Path(path, true) if path.starts_with(&build) || *path == debug_log
+            )),
+            "an ignored change may change the stamp: {log:?}"
+        );
+        Some(())
+    });
 }
 
 /// The work tree's root folder changing (its permissions here) changes no file the stamp reads.
@@ -200,21 +229,24 @@ fn changes_git_ignores_are_not_reported() {
 fn a_change_to_the_root_folder_itself_is_not_reported() {
     use std::os::unix::fs::PermissionsExt;
 
-    let (dir, _repo) = repo_with_commit();
-    let root = dir.path().canonicalize().unwrap();
-    let (_watcher, log) = start_logged(dir.path());
-    let a_txt = root.join("a.txt");
+    without_lost_events(|| {
+        let (dir, _repo) = repo_with_commit();
+        let root = dir.path().canonicalize().unwrap();
+        let (_watcher, log) = start_logged(dir.path());
+        let a_txt = root.join("a.txt");
 
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let from = log.wait_until(|log| handled(log, &root)).len();
-    std::fs::write(&a_txt, "changed\n").unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let from = log.wait_until(|log| handled(log, &root))?.len();
+        std::fs::write(&a_txt, "changed\n").unwrap();
 
-    let log = log.wait_until(|log| reported_with(&log[from..], &a_txt));
-    assert!(
-        every_report_has_a_reason(&log),
-        "the root folder's change was reported: {log:?}"
-    );
-    assert!(!log.contains(&Seen::Path(root.clone(), true)), "{log:?}");
+        let log = log.wait_until(|log| reported_with(&log[from..], &a_txt))?;
+        assert!(
+            every_report_has_a_reason(&log),
+            "the root folder's change was reported: {log:?}"
+        );
+        assert!(!log.contains(&Seen::Path(root.clone(), true)), "{log:?}");
+        Some(())
+    });
 }
 
 #[test]
@@ -240,41 +272,44 @@ fn a_new_commit_is_reported() {
 
 #[test]
 fn new_objects_alone_are_not_reported() {
-    let (dir, repo) = repo_with_commit();
-    let root = dir.path().canonicalize().unwrap();
-    let (_watcher, log) = start_logged(dir.path());
-    let git = root.join(".git");
-    let (objects, fetch_head) = (git.join("objects"), git.join("FETCH_HEAD"));
-    let other = git.join("refs").join("heads").join("other");
+    without_lost_events(|| {
+        let (dir, repo) = repo_with_commit();
+        let root = dir.path().canonicalize().unwrap();
+        let (_watcher, log) = start_logged(dir.path());
+        let git = root.join(".git");
+        let (objects, fetch_head) = (git.join("objects"), git.join("FETCH_HEAD"));
+        let other = git.join("refs").join("heads").join("other");
 
-    repo.blob(b"only an object").unwrap();
-    std::fs::write(&fetch_head, "x\n").unwrap();
-    // The last of them: the watcher has handled all of them once it has handled this one.
-    let from = log.wait_until(|log| handled(log, &fetch_head)).len();
-    repo.reference(
-        "refs/heads/other",
-        repo.head().unwrap().target().unwrap(),
-        false,
-        "test",
-    )
-    .unwrap();
+        repo.blob(b"only an object").unwrap();
+        std::fs::write(&fetch_head, "x\n").unwrap();
+        // The last of them: the watcher has handled all of them once it has handled this one.
+        let from = log.wait_until(|log| handled(log, &fetch_head))?.len();
+        repo.reference(
+            "refs/heads/other",
+            repo.head().unwrap().target().unwrap(),
+            false,
+            "test",
+        )
+        .unwrap();
 
-    let log = log.wait_until(|log| reported_with(&log[from..], &other));
-    assert!(
-        every_report_has_a_reason(&log),
-        "a new object was reported: {log:?}"
-    );
-    assert!(
-        log.contains(&Seen::Path(fetch_head.clone(), false)),
-        "{log:?}"
-    );
-    assert!(
-        !log.iter().any(|seen| matches!(
-            seen,
-            Seen::Path(path, true) if path.starts_with(&objects) || *path == fetch_head
-        )),
-        "a new object may change the stamp: {log:?}"
-    );
+        let log = log.wait_until(|log| reported_with(&log[from..], &other))?;
+        assert!(
+            every_report_has_a_reason(&log),
+            "a new object was reported: {log:?}"
+        );
+        assert!(
+            log.contains(&Seen::Path(fetch_head.clone(), false)),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter().any(|seen| matches!(
+                seen,
+                Seen::Path(path, true) if path.starts_with(&objects) || *path == fetch_head
+            )),
+            "a new object may change the stamp: {log:?}"
+        );
+        Some(())
+    });
 }
 
 #[test]
