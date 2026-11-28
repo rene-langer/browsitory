@@ -165,7 +165,8 @@ pub(crate) fn from_header(name: &str, email: &str) -> String {
 }
 
 /// The `Subject:` header line (with its newline) of mail `number` of `count`, then the MIME
-/// headers when the commit's `message` isn't ASCII, as `git format-patch` writes them.
+/// headers when the commit's `message` isn't ASCII (see [`non_ascii`]), as `git format-patch`
+/// writes them.
 pub(crate) fn subject_headers(title: &str, number: usize, count: usize, message: &str) -> String {
     let mut out = if count > 1 {
         let width = count.to_string().len();
@@ -179,7 +180,7 @@ pub(crate) fn subject_headers(title: &str, number: usize, count: usize, message:
         add_wrapped(&mut out, title);
     }
     out.push('\n');
-    if !message.is_ascii() {
+    if message.bytes().any(non_ascii) {
         out.push_str(
             "MIME-Version: 1.0\n\
              Content-Type: text/plain; charset=UTF-8\n\
@@ -191,7 +192,13 @@ pub(crate) fn subject_headers(title: &str, number: usize, count: usize, message:
 
 /// Whether git encodes `text` in a header (`needs_rfc2047_encoding`).
 fn needs_encoding(text: &str) -> bool {
-    !text.is_ascii() || text.contains('\n') || text.contains("=?")
+    text.bytes().any(non_ascii) || text.contains('\n') || text.contains("=?")
+}
+
+/// What git's `pretty.c` counts as not ASCII (`non_ascii`): the high bit set, or ESC (the
+/// escape sequences of ISO-2022 encodings).
+fn non_ascii(byte: u8) -> bool {
+    !byte.is_ascii() || byte == 0x1b
 }
 
 /// `is_rfc822_special` in git's `pretty.c`.
@@ -225,7 +232,8 @@ fn add_encoded(out: &mut String, text: &str, address: bool) {
     for c in text.chars() {
         let mut buffer = [0; 4];
         let bytes = c.encode_utf8(&mut buffer).as_bytes();
-        let special = bytes.len() > 1 || is_encoded_special(bytes[0], address);
+        // A character of several bytes starts with one outside printable ASCII.
+        let special = is_encoded_special(bytes[0], address);
         let encoded_len = if special { 3 * bytes.len() } else { 1 };
         if line_len + encoded_len + "?=".len() > MAX_ENCODED_LINE {
             out.push_str("?=\n ");
@@ -246,7 +254,8 @@ fn add_encoded(out: &mut String, text: &str, address: bool) {
 
 /// Appends the ASCII `text`, breaking lines at whitespace to keep them within 78 columns and
 /// indenting each new line by one space (git's `strbuf_add_wrapped_text` with the columns
-/// `out`'s last line already takes, indent 1, width 78).
+/// `out`'s last line already takes, indent 1, width 78). `text` holds no ESC (that takes the
+/// encoded route), so git's skipping of colour escapes never applies.
 fn add_wrapped(out: &mut String, text: &str) {
     let bytes = text.as_bytes();
     let is_space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
@@ -256,10 +265,6 @@ fn add_wrapped(out: &mut String, text: &str) {
     let mut space = Some(0);
     let mut indent = 0;
     loop {
-        // Colour escapes (`ESC [ digits/; m`) take no columns.
-        while let Some(len) = escape_len(&bytes[pos..]) {
-            pos += len;
-        }
         let at_end = pos == bytes.len();
         if at_end || is_space(bytes[pos]) {
             if width <= MAX_LINE as i64 || space.is_none() {
@@ -301,16 +306,6 @@ fn add_wrapped(out: &mut String, text: &str) {
         };
         pos += 1;
     }
-}
-
-/// The length of the colour escape (`ESC [ digits/; m`) at the start of `bytes`.
-fn escape_len(bytes: &[u8]) -> Option<usize> {
-    let rest = bytes.strip_prefix(b"\x1b[")?;
-    let digits = rest
-        .iter()
-        .take_while(|b| b.is_ascii_digit() || **b == b';')
-        .count();
-    (rest.get(digits) == Some(&b'm')).then_some(2 + digits + 1)
 }
 
 /// The subject without the leading `[PATCH …]` groups `git format-patch` adds.

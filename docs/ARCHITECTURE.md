@@ -1830,10 +1830,11 @@ certificate.
 - **Export as patch's mail headers** (#1228). libgit2's `git_email` writes the author's name
   and the subject raw. `patch::commits_patch` replaces its `From:` and `Subject:` lines with
   what git's `pretty.c` writes (`patch_mail::from_header`, `subject_headers`): a non-ASCII name
-  or subject, or one holding `=?`, as `=?UTF-8?q?…?=` encoded words split before 76 columns
-  (`add_rfc2047`; a name keeps only RFC 2047's `phrase` characters unencoded), a name with an
-  RFC 822 special quoted, other long lines folded at 78 columns (`strbuf_add_wrapped_text`),
-  the MIME headers when the message isn't ASCII, `[PATCH 01/10]` numbers padded to the
+  or subject, or one holding `=?` or an ESC (git's `non_ascii` counts ESC), as
+  `=?UTF-8?q?…?=` encoded words split before 76 columns (`add_rfc2047`; a name keeps only
+  RFC 2047's `phrase` characters unencoded), a name with an RFC 822 special quoted, other long
+  lines folded at 78 columns (`strbuf_add_wrapped_text`), the MIME headers when the message
+  isn't ASCII (ESC included), `[PATCH 01/10]` numbers padded to the
   series' width, a blank line between two mails (`--stdout`) and the signature after `-- `
   (libgit2 writes `--`). The output is always UTF-8 (git would use `i18n.logOutputEncoding`).
   Apply as commits reads all of it back (`patch_mail::parse`, quoted names unescaped).
