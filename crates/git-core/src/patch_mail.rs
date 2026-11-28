@@ -299,11 +299,8 @@ fn add_wrapped(out: &mut String, text: &str) {
             }
             continue;
         }
-        width += if bytes[pos] < b' ' || bytes[pos] == 0x7f {
-            -1
-        } else {
-            1
-        };
+        // git's `utf8_width` gives a control character -1 columns.
+        width += if bytes[pos].is_ascii_control() { -1 } else { 1 };
         pos += 1;
     }
 }
