@@ -1979,7 +1979,10 @@ fn outside_cone(
     let mut repo_index = repo.index()?;
     repo_index.read(false)?;
     let marked = crate::index_marks::skip_worktree_paths(&repo_index);
-    if marked.is_empty() || repo.workdir().is_none() {
+    if marked.is_empty() {
+        return Ok(None);
+    }
+    if repo.workdir().is_none() {
         return Ok(None);
     }
     // No such stash: the apply reports it.

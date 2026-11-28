@@ -112,7 +112,10 @@ impl OutsideCone {
     /// checkout, or when the operation changes no marked path and adds none outside.
     fn plan(repo: &Repository, outcome: &Outcome<'_, '_>) -> Result<Option<Self>, git2::Error> {
         let sparse = crate::sparse::Sparse::read(repo)?;
-        if sparse == crate::sparse::Sparse::Off || repo.workdir().is_none() {
+        if sparse == crate::sparse::Sparse::Off {
+            return Ok(None);
+        }
+        if repo.workdir().is_none() {
             return Ok(None);
         }
         let mut index = repo.index()?;
