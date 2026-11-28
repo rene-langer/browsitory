@@ -209,7 +209,7 @@ fn stage_into(
             drivers.refuse(repo, [rel])?;
             let crlf_filters = crate::undo::git_crlf_filters(repo, index, path)?;
             index.add_path(Path::new(path))?;
-            clean_as_git(repo, workdir, index, path, crlf_filters)?;
+            clean_as_git(workdir, index, path, crlf_filters)?;
         }
     } else {
         index.remove_path(Path::new(path))?;
@@ -217,21 +217,19 @@ fn stage_into(
     Ok(true)
 }
 
-/// After `add_path` staged the regular file `path`: its blob as git stores it, when libgit2's
-/// differs. That is for a link kept as a file (`core.symlinks` off, libgit2 kept the link mode
-/// and stored the file raw, #802), and for a file libgit2's CRLF filter cleaned otherwise than
-/// git (#1229): `crlf_filters` is [`crate::undo::git_crlf_filters`] before staging.
+/// After `add_path` staged the regular file `path` (a link kept as a file too, #802): its blob
+/// as git stores it, when libgit2's CRLF filter cleaned it otherwise than git (#1229):
+/// `crlf_filters` is [`crate::undo::git_crlf_filters`] before staging.
 fn clean_as_git(
-    repo: &git2::Repository,
     workdir: &Path,
     index: &mut git2::Index,
     path: &str,
     crlf_filters: Option<git2::Repository>,
 ) -> Result<(), StageError> {
-    let Some(mut entry) = index
-        .get_path(Path::new(path), 0)
-        .filter(|entry| entry.mode == crate::undo::MODE_LINK || crlf_filters.is_some())
-    else {
+    let Some(crlf_filters) = crlf_filters else {
+        return Ok(());
+    };
+    let Some(mut entry) = index.get_path(Path::new(path), 0) else {
         return Ok(());
     };
     let Some(crate::worktree_guard::Leaf::File { bytes, .. }) =
@@ -239,11 +237,7 @@ fn clean_as_git(
     else {
         return Ok(());
     };
-    entry.id = crate::undo::filtered_blob::<StageError>(
-        crlf_filters.as_ref().unwrap_or(repo),
-        path,
-        &bytes,
-    )?;
+    entry.id = crate::undo::filtered_blob::<StageError>(&crlf_filters, path, &bytes)?;
     index.add(&entry)?;
     Ok(())
 }
