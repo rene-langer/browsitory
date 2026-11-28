@@ -66,6 +66,9 @@ fn assert_as_git_writes(name: &str, message: &str) {
 
 #[test]
 fn a_non_ascii_author_name_is_encoded_as_git_encodes_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (ours, _) = both_patches("Jürgen Müller", "change");
     assert!(
         ours.contains("\nFrom: =?UTF-8?q?J=C3=BCrgen=20M=C3=BCller?= <test@example.com>\n"),
@@ -76,11 +79,17 @@ fn a_non_ascii_author_name_is_encoded_as_git_encodes_it() {
 
 #[test]
 fn a_non_ascii_name_with_specials_is_encoded_as_git_encodes_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes("Jürgen \"J\" Müller, Jr.", "change");
 }
 
 #[test]
 fn a_name_with_specials_is_quoted_as_git_quotes_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes("Smith, John", "change");
     assert_as_git_writes("A \"q\" B", "change");
     assert_as_git_writes("Back\\slash", "change");
@@ -88,6 +97,9 @@ fn a_name_with_specials_is_quoted_as_git_quotes_it() {
 
 #[test]
 fn a_long_ascii_name_is_folded_as_git_folds_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes(
         "A Very Long Author Name That Is Really Quite Excessively Long For Any Header Line",
         "change",
@@ -96,6 +108,9 @@ fn a_long_ascii_name_is_folded_as_git_folds_it() {
 
 #[test]
 fn a_long_non_ascii_name_is_split_into_encoded_words_as_git_splits_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes(
         "Jürgen Müller-Lüdenscheidt von und zu Ober-Unter-Hinterwald-Sonnenberg",
         "change",
@@ -104,6 +119,9 @@ fn a_long_non_ascii_name_is_split_into_encoded_words_as_git_splits_it() {
 
 #[test]
 fn a_non_ascii_subject_is_encoded_and_marked_as_utf8_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (ours, _) = both_patches("Plain Name", "Ünïcode subject\n\nbody ü");
     assert!(
         ours.contains("\nSubject: [PATCH] =?UTF-8?q?=C3=9Cn=C3=AFcode=20subject?=\n"),
@@ -121,11 +139,17 @@ fn a_non_ascii_subject_is_encoded_and_marked_as_utf8_as_git_does() {
 
 #[test]
 fn a_non_ascii_body_alone_adds_the_mime_headers_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes("Plain Name", "ascii subject\n\nbody ü");
 }
 
 #[test]
 fn a_non_ascii_name_alone_adds_no_mime_headers_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (ours, _) = both_patches("Jürgen Müller", "ascii subject\n\nascii body");
     assert!(!ours.contains("MIME-Version"), "{ours}");
     assert_as_git_writes("Jürgen Müller", "ascii subject\n\nascii body");
@@ -133,6 +157,9 @@ fn a_non_ascii_name_alone_adds_no_mime_headers_as_git_does() {
 
 #[test]
 fn a_long_subject_is_folded_as_git_folds_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes(
         "Plain Name",
         "a very long ascii subject line that goes on and on and on and on well past \
@@ -147,17 +174,26 @@ fn a_long_subject_is_folded_as_git_folds_it() {
 
 #[test]
 fn a_subject_that_looks_encoded_is_encoded_as_git_encodes_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes("Plain Name", "a subject with =?utf-8?q?x?= in it");
 }
 
 #[test]
 fn a_plain_commit_is_written_as_git_writes_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_as_git_writes("Plain Name", "multi\nline\nsubject\n\nbody");
     assert_as_git_writes("Plain Name", "tab\tin subject");
 }
 
 #[test]
 fn a_series_of_ten_numbers_its_mails_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, repo) = init_repo();
     write_file(dir.path(), "f.txt", "base\n");
     commit_all(&repo, "base");
@@ -187,6 +223,9 @@ fn cut(text: &str, len: usize) -> String {
 /// specials, tabs and characters outside ASCII, compared with git in one series.
 #[test]
 fn headers_of_every_length_are_written_as_git_writes_them() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let mut people = Vec::new();
     for len in 40..=82 {
         people.push((cut("Abcdefg ", len), format!("e{len}@example.com")));
@@ -253,6 +292,9 @@ fn git_am_author(dir: &Path, patch: &str) -> String {
 
 #[test]
 fn git_am_reads_the_author_and_subject_back_unchanged() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     for name in ["Jürgen Müller", "Back\\slash", "Smith, John"] {
         let (dir, repo, id) = commit_change_as(name, "Ünïcode subject");
         let ours = String::from_utf8(commits_patch(&repo, &[id]).unwrap()).unwrap();
@@ -268,6 +310,9 @@ fn git_am_reads_the_author_and_subject_back_unchanged() {
 
 #[test]
 fn git_am_reads_an_encoded_name_with_quotes_as_from_gits_own_patch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let name = "Jürgen \"J\" Müller, Jr.";
     let (dir, repo, id) = commit_change_as(name, "Ünïcode subject");
     let ours = String::from_utf8(commits_patch(&repo, &[id]).unwrap()).unwrap();
@@ -281,6 +326,9 @@ fn git_am_reads_an_encoded_name_with_quotes_as_from_gits_own_patch() {
 
 #[test]
 fn apply_as_commits_reads_the_author_and_subject_back_unchanged() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     for name in ["Jürgen \"J\" Müller, Jr.", "Back\\slash", "Smith, John"] {
         let (_dir, repo, id) = commit_change_as(name, "Ünïcode subject\n\nbody ü");
         let patch = commits_patch(&repo, std::slice::from_ref(&id)).unwrap();

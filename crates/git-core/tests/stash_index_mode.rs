@@ -57,6 +57,9 @@ fn exec_bit_staged() -> (tempfile::TempDir, git2::Repository) {
 
 #[test]
 fn stash_file_records_the_staged_exec_bit_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = exec_bit_staged();
     let d = dir.path();
     let (twin_dir, _twin) = twin(d);
@@ -72,6 +75,9 @@ fn stash_file_records_the_staged_exec_bit_as_git_does() {
 /// `git stash pop --index` does.
 #[test]
 fn popping_that_stash_with_the_index_restores_the_exec_bit_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = exec_bit_staged();
     let d = dir.path();
     let (twin_dir, _twin) = twin(d);
@@ -116,6 +122,9 @@ fn link_staged_over_a_file() -> (tempfile::TempDir, git2::Repository) {
 
 #[test]
 fn stash_file_records_a_staged_link_kept_as_a_file_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = link_staged_over_a_file();
     let d = dir.path();
     let (twin_dir, _twin) = twin(d);
@@ -131,6 +140,9 @@ fn stash_file_records_a_staged_link_kept_as_a_file_as_git_does() {
 /// same way.
 #[test]
 fn stash_all_records_a_staged_link_kept_as_a_file_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = link_staged_over_a_file();
     let d = dir.path();
     let (twin_dir, _twin) = twin(d);

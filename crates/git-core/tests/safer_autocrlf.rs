@@ -66,6 +66,9 @@ fn stage_crlf_over(stored: &[u8]) -> (String, String) {
 
 #[test]
 fn a_file_whose_stored_blob_has_a_crlf_keeps_its_crs_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"t\r\n");
     assert_eq!(git, format!("100644 {RAW} 0\tf"));
     assert_eq!(app, git);
@@ -73,6 +76,9 @@ fn a_file_whose_stored_blob_has_a_crlf_keeps_its_crs_as_git_does() {
 
 #[test]
 fn a_file_whose_stored_blob_has_a_lone_cr_is_cleaned_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"a\r");
     assert_eq!(git, format!("100644 {CLEANED} 0\tf"));
     assert_eq!(app, git);
@@ -80,6 +86,9 @@ fn a_file_whose_stored_blob_has_a_lone_cr_is_cleaned_as_git_does() {
 
 #[test]
 fn a_file_whose_stored_blob_has_a_nul_is_cleaned_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"t\r\n\0");
     assert_eq!(git, format!("100644 {CLEANED} 0\tf"));
     assert_eq!(app, git);
@@ -87,6 +96,9 @@ fn a_file_whose_stored_blob_has_a_nul_is_cleaned_as_git_does() {
 
 #[test]
 fn a_file_whose_stored_blob_has_a_control_character_is_cleaned_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"t\r\n\x01");
     assert_eq!(git, format!("100644 {CLEANED} 0\tf"));
     assert_eq!(app, git);
@@ -98,6 +110,9 @@ fn a_file_whose_stored_blob_has_a_control_character_is_cleaned_as_git_does() {
 /// One control character per 128 printable ones is still text to git, one per 127 isn't.
 #[test]
 fn a_file_whose_stored_blob_has_one_control_character_per_128_printable_keeps_its_crs() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let mut text = vec![b'p'; 127];
     text.extend_from_slice(b"\r\n\x01");
     let (app, git) = stage_crlf_over(&text);
@@ -114,6 +129,9 @@ fn a_file_whose_stored_blob_has_one_control_character_per_128_printable_keeps_it
 /// (`^Z`) not at all.
 #[test]
 fn a_file_whose_stored_blob_has_printable_controls_or_a_final_eof_keeps_its_crs() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"t\r\n\x08\t\x1b\x0c");
     assert_eq!(git, format!("100644 {RAW} 0\tf"));
     assert_eq!(app, git);
@@ -125,6 +143,9 @@ fn a_file_whose_stored_blob_has_printable_controls_or_a_final_eof_keeps_its_crs(
 /// A lone CR or a NUL makes a blob binary however much text it holds.
 #[test]
 fn a_lone_cr_or_a_nul_in_a_long_stored_text_cleans_the_file_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     for odd in [&b"\r"[..], b"\0"] {
         let mut stored = vec![b'p'; 300];
         stored.extend_from_slice(b"\r\n");
@@ -139,6 +160,9 @@ fn a_lone_cr_or_a_nul_in_a_long_stored_text_cleans_the_file_as_git_does() {
 /// Line feeds count neither way.
 #[test]
 fn a_file_whose_stored_blob_is_mostly_line_feeds_keeps_its_crs() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"t\r\n\n\n\n");
     assert_eq!(git, format!("100644 {RAW} 0\tf"));
     assert_eq!(app, git);
@@ -147,6 +171,9 @@ fn a_file_whose_stored_blob_is_mostly_line_feeds_keeps_its_crs() {
 /// A tab counts as printable toward the 128.
 #[test]
 fn a_tab_counts_toward_the_128_printable_characters() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let mut stored = vec![b'p'; 127];
     stored.extend_from_slice(b"\t\r\n\x01");
     let (app, git) = stage_crlf_over(&stored);
@@ -157,6 +184,9 @@ fn a_tab_counts_toward_the_128_printable_characters() {
 /// Spaces and `~` are printable.
 #[test]
 fn a_file_whose_stored_blob_has_spaces_keeps_its_crs() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = stage_crlf_over(b"a b ~\r\n");
     assert_eq!(git, format!("100644 {RAW} 0\tf"));
     assert_eq!(app, git);
@@ -167,6 +197,9 @@ fn a_file_whose_stored_blob_has_spaces_keeps_its_crs() {
 #[cfg(unix)]
 #[test]
 fn a_file_that_replaced_a_link_is_cleaned_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, repo) = init_repo();
     let d = dir.path();
     write_file(d, "a.txt", "a\n");
@@ -197,6 +230,9 @@ fn stashed(dir: &Path, path: &str) -> String {
 
 #[test]
 fn stash_file_of_a_file_whose_stored_blob_has_a_lone_cr_cleans_it_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = stored_as(b"a\r");
     let d = dir.path();
     std::fs::write(d.join("f"), "x\r\n").unwrap();
@@ -215,6 +251,9 @@ fn stash_file_of_a_file_whose_stored_blob_has_a_lone_cr_cleans_it_as_git_does() 
 
 #[test]
 fn stash_all_of_a_file_whose_stored_blob_has_a_lone_cr_cleans_it_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = stored_as(b"a\r");
     let d = dir.path();
     std::fs::write(d.join("f"), "x\r\n").unwrap();
@@ -283,6 +322,9 @@ fn resolve_with_crlf(base: &[u8], ours: &[u8], theirs: &[u8]) -> (String, String
 /// git looks at "ours" (stage 2) during a merge, libgit2 at the base (stage 1).
 #[test]
 fn mark_resolved_keeps_the_crs_when_ours_has_a_crlf_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = resolve_with_crlf(b"b\n", b"o\r\n", b"t\n");
     assert_eq!(git, format!("100644 {RAW} 0\tf"));
     assert_eq!(app, git);
@@ -290,6 +332,9 @@ fn mark_resolved_keeps_the_crs_when_ours_has_a_crlf_as_git_does() {
 
 #[test]
 fn mark_resolved_cleans_the_file_when_ours_is_binary_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (app, git) = resolve_with_crlf(b"b\r\n", b"o\r", b"t\n");
     assert_eq!(git, format!("100644 {CLEANED} 0\tf"));
     assert_eq!(app, git);

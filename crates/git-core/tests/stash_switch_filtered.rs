@@ -122,6 +122,9 @@ fn outcome(dir: &Path) -> Outcome {
 
 #[test]
 fn a_filtered_change_the_switch_leaves_alone_is_carried_over_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = fixture(&[(PLAIN, "p2\n")]);
     let d = dir.path();
     write_file(d, SECRET, "plaintext\n");
@@ -147,6 +150,9 @@ fn a_filtered_change_the_switch_leaves_alone_is_carried_over_as_git_does() {
 
 #[test]
 fn a_filtered_change_is_carried_over_and_the_rest_reapplied_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = fixture(&[("o.txt", "o\n")]);
     let d = dir.path();
     write_file(d, SECRET, "plaintext\n");
@@ -195,16 +201,25 @@ fn assert_refused_before_stashing(changes: &[(&str, &str)], path: &str) {
 
 #[test]
 fn a_filtered_change_the_switch_would_overwrite_refuses_before_stashing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_refused_before_stashing(&[(SECRET, "v2\n"), (PLAIN, "p2\n")], SECRET);
 }
 
 #[test]
 fn an_untracked_filtered_file_the_switch_would_overwrite_refuses_before_stashing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     assert_refused_before_stashing(&[(UNTRACKED, "theirs\n"), (PLAIN, "p2\n")], UNTRACKED);
 }
 
 #[test]
 fn an_encoded_change_the_switch_leaves_alone_is_carried_over_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = fixture(&[(PLAIN, "p2\n")]);
     let d = dir.path();
     std::fs::write(d.join(SCRIPT), utf16("one\ntwo\n")).unwrap();
@@ -225,6 +240,9 @@ fn an_encoded_change_the_switch_leaves_alone_is_carried_over_as_git_does() {
 
 #[test]
 fn an_encoded_change_the_switch_would_overwrite_refuses_before_stashing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = fixture(&[(SCRIPT, "theirs\n"), (PLAIN, "p2\n")]);
     let d = dir.path();
     std::fs::write(d.join(SCRIPT), utf16("one\ntwo\n")).unwrap();
