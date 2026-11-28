@@ -187,7 +187,7 @@ fn git_am_author(dir: &Path, patch: &str) -> String {
 
 #[test]
 fn git_am_reads_the_author_and_subject_back_unchanged() {
-    for name in ["Jürgen \"J\" Müller, Jr.", "Back\\slash", "Smith, John"] {
+    for name in ["Jürgen Müller", "Back\\slash", "Smith, John"] {
         let (dir, repo, id) = commit_change_as(name, "Ünïcode subject");
         let ours = String::from_utf8(commits_patch(&repo, &[id]).unwrap()).unwrap();
 
@@ -196,6 +196,21 @@ fn git_am_reads_the_author_and_subject_back_unchanged() {
             format!("{name} <test@example.com>|Ünïcode subject")
         );
     }
+}
+
+// `git mailinfo` drops the double quotes of an encoded name, from git's own patch too.
+
+#[test]
+fn git_am_reads_an_encoded_name_with_quotes_as_from_gits_own_patch() {
+    let name = "Jürgen \"J\" Müller, Jr.";
+    let (dir, repo, id) = commit_change_as(name, "Ünïcode subject");
+    let ours = String::from_utf8(commits_patch(&repo, &[id]).unwrap()).unwrap();
+    let gits = format_patch(dir.path(), &["-1"]);
+
+    assert_eq!(
+        git_am_author(dir.path(), &ours),
+        git_am_author(dir.path(), &gits)
+    );
 }
 
 #[test]
