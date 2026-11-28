@@ -193,6 +193,30 @@ fn changes_git_ignores_are_not_reported() {
     );
 }
 
+/// The work tree's root folder changing (its permissions here) changes no file the stamp reads.
+/// Windows reports nothing for the watched folder itself.
+#[cfg(unix)]
+#[test]
+fn a_change_to_the_root_folder_itself_is_not_reported() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, _repo) = repo_with_commit();
+    let root = dir.path().canonicalize().unwrap();
+    let (_watcher, log) = start_logged(dir.path());
+    let a_txt = root.join("a.txt");
+
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let from = log.wait_until(|log| handled(log, &root)).len();
+    std::fs::write(&a_txt, "changed\n").unwrap();
+
+    let log = log.wait_until(|log| reported_with(&log[from..], &a_txt));
+    assert!(
+        every_report_has_a_reason(&log),
+        "the root folder's change was reported: {log:?}"
+    );
+    assert!(!log.contains(&Seen::Path(root.clone(), true)), "{log:?}");
+}
+
 #[test]
 fn a_new_commit_is_reported() {
     let (dir, repo) = repo_with_commit();
