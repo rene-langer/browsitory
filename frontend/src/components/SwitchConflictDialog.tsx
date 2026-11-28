@@ -3,6 +3,7 @@ import { DialogActions } from "./primitives/DialogActions";
 import { FormDialog } from "./primitives/FormDialog";
 import styles from "./SwitchConflictDialog.module.css";
 import { describedBy } from "../lib/ariaDescribedBy";
+import type { StatusEntry } from "../ipc/RepoClient";
 
 /** How many of the files in the way the dialog lists before "and N more". */
 const SHOWN_FILES = 8;
@@ -17,6 +18,7 @@ export function SwitchConflictDialog({
   branchName,
   currentBranch,
   files,
+  status: _status = [],
   operationDisabled,
   operationDisabledReason,
   onStashAndSwitch,
@@ -25,6 +27,8 @@ export function SwitchConflictDialog({
   branchName: string;
   currentBranch: string | null;
   files: string[];
+  /** The repository's changes, to name the files Stash and switch leaves out (#1232). */
+  status?: readonly StatusEntry[];
   operationDisabled: boolean;
   operationDisabledReason: string | null;
   onStashAndSwitch: (reapply: boolean) => void;

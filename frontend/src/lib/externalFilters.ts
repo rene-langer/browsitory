@@ -103,3 +103,19 @@ export function stashedMessage(status: readonly StatusEntry[]): string {
   const left = leftOut(status);
   return left.length === 0 ? "Changes stashed" : `Changes stashed. ${leftOutNotice(left)}`;
 }
+
+/**
+ * The Stash and switch dialog's note on the files it leaves out (`leftOut`, at least one, #1232):
+ * the switch carries them over as they are.
+ */
+export function switchLeftOutNotice(_branchName: string, _entries: readonly StatusEntry[]): string {
+  return "";
+}
+
+/**
+ * Why Stash and switch can't run when switching to `branchName` would overwrite files it leaves
+ * out (`leftOut`, at least one, #1232).
+ */
+export function switchOverwritesLeftOut(_branchName: string, _entries: readonly StatusEntry[]): string {
+  return "";
+}

@@ -349,6 +349,7 @@ export function WorkspaceDialogs({
           branchName={appState.state.switchConflict.branchName}
           currentBranch={currentLocalBranch}
           files={appState.state.switchConflict.files}
+          status={appState.state.status}
           operationDisabled={repositoryOperationDisabled}
           operationDisabledReason={operationDisabledReason}
           onStashAndSwitch={(reapply) => {
