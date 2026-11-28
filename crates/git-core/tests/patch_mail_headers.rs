@@ -219,35 +219,9 @@ fn cut(text: &str, len: usize) -> String {
     repeated.trim_end().to_string()
 }
 
-/// Names and subjects around every length where git folds or splits a header, with words,
-/// specials, tabs and characters outside ASCII, compared with git in one series.
-#[test]
-fn headers_of_every_length_are_written_as_git_writes_them() {
-    if !test_support::require_tool("git") {
-        return;
-    }
-    let mut people = Vec::new();
-    for len in 40..=82 {
-        people.push((cut("Abcdefg ", len), format!("e{len}@example.com")));
-        people.push((cut("Jürgen Ö ", len), "j@example.com".to_string()));
-        people.push((cut("Smith, J. (Jr) ", len), "s@example.com".to_string()));
-        people.push((
-            cut("Ann-Marie! *+/ x_y=z? ", len),
-            "a@example.com".to_string(),
-        ));
-        people.push((
-            cut("Abcdefghijklmnopqrstuvwxyz", len),
-            "w@example.com".to_string(),
-        ));
-    }
-    let mut subjects = Vec::new();
-    for len in 50..=100 {
-        subjects.push(cut("a subject line ", len));
-        subjects.push(cut("ein Betreff über Ärger ", len));
-        subjects.push(cut("tabs\tand words ", len));
-        subjects.push(cut("x_y=z? (a) [b] <c> ", len));
-        subjects.push(cut("abcdefghijklmnopqrstuvwxyz", len));
-    }
+/// One series with a commit per name (and email) and per subject, the shorter list repeated,
+/// exported by Browsitory and by `git format-patch`; the two must be byte for byte the same.
+fn assert_series_as_git_writes(people: &[(String, String)], subjects: &[String]) {
     let (dir, repo) = init_repo();
     write_file(dir.path(), "f.txt", "base\n");
     commit_all(&repo, "base");
@@ -277,6 +251,68 @@ fn headers_of_every_length_are_written_as_git_writes_them() {
         assert_eq!(a, b, "line {n}");
     }
     assert_eq!(ours, git);
+}
+
+/// Names and subjects around every length where git folds or splits a header, with words,
+/// specials, tabs and characters outside ASCII, compared with git in one series.
+#[test]
+fn headers_of_every_length_are_written_as_git_writes_them() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut people = Vec::new();
+    for len in 40..=82 {
+        people.push((cut("Abcdefg ", len), format!("e{len}@example.com")));
+        people.push((cut("Jürgen Ö ", len), "j@example.com".to_string()));
+        people.push((cut("Smith, J. (Jr) ", len), "s@example.com".to_string()));
+        people.push((
+            cut("Ann-Marie! *+/ x_y=z? ", len),
+            "a@example.com".to_string(),
+        ));
+        people.push((
+            cut("Abcdefghijklmnopqrstuvwxyz", len),
+            "w@example.com".to_string(),
+        ));
+    }
+    let mut subjects = Vec::new();
+    for len in 50..=100 {
+        subjects.push(cut("a subject line ", len));
+        subjects.push(cut("ein Betreff über Ärger ", len));
+        subjects.push(cut("tabs\tand words ", len));
+        subjects.push(cut("x_y=z? (a) [b] <c> ", len));
+        subjects.push(cut("abcdefghijklmnopqrstuvwxyz", len));
+    }
+    assert_series_as_git_writes(&people, &subjects);
+}
+
+/// Folded names meeting their address at every length, subjects folded or split over several
+/// lines, and subjects with colour escapes (no columns) and control characters (minus one
+/// column each, to git), compared with git in one series.
+#[test]
+fn folded_lines_escapes_and_controls_are_written_as_git_writes_them() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut people = Vec::new();
+    for len in 8..=48 {
+        let email = format!("{}@example.com", cut("e", len));
+        people.push((cut("Abcdefg hijk ", 120), email.clone()));
+        people.push((cut("Jürgen Ö Müller ", 90), email.clone()));
+        people.push((cut("Smith, J. (Jr) ", 110), email));
+    }
+    let mut subjects = Vec::new();
+    for len in 100..=230 {
+        subjects.push(cut("ü Ärger Öl ", len));
+        subjects.push(cut("word words ", len + 60));
+    }
+    for len in 50..=110 {
+        subjects.push(cut(
+            "\x1b[31mred\x1b[0m and \x1b[1;32mgreen\x1b[m text ",
+            len,
+        ));
+        subjects.push(cut("a\x01b\x7fc and \x02 words ", len));
+    }
+    assert_series_as_git_writes(&people, &subjects);
 }
 
 /// The author `git am` records for `patch` applied on the change's parent in a copy of `dir`.
