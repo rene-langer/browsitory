@@ -51,6 +51,12 @@ for example).
 Browsitory asks where to save the file and suggests a name (`0001-<subject>.patch` for one
 commit). Binary files are included.
 
+??? note "Details"
+    The mails' headers are written as `git format-patch` writes them: a name or subject with
+    characters outside ASCII is encoded for mail (`=?UTF-8?q?…?=`), long header lines are folded,
+    and a message outside ASCII is marked as UTF-8. The file ends each mail with Browsitory's
+    signature (the libgit2 version) where `git format-patch` puts its own version.
+
 ## Apply a patch file
 
 **Apply patch…** in the menu of the toolbar's **Stash** button (the arrow next to it), or in the
