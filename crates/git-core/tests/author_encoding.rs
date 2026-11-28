@@ -290,9 +290,12 @@ fn a_patch_of_a_latin1_authored_commit_names_the_author_in_utf8() {
 
     let patch = git_core::patch::commits_patch(&repo, &[id_of(&repo, "topic")]).unwrap();
 
+    // RFC 2047 encoded, as `git format-patch` writes a non-ASCII name (#1228).
     let text = String::from_utf8(patch).expect("the patch is UTF-8");
     assert!(
-        text.contains(&format!("\nFrom: {NAME} <{EMAIL}>\n")),
+        text.contains(&format!(
+            "\nFrom: =?UTF-8?q?J=C3=BCrgen=20M=C3=BCller?= <{EMAIL}>\n"
+        )),
         "{text}"
     );
 }

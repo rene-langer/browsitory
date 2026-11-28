@@ -4,6 +4,10 @@
 //! Only what `git format-patch` and libgit2 write is understood: `From:`, `Date:` and `Subject:`
 //! headers (folded lines joined, RFC 2047 encoded words decoded), the `[PATCH …]` prefix
 //! dropped from the subject, and the message body up to the `---` line before the diff.
+//!
+//! It also writes those headers as `git format-patch` does (`pp_user_info`, `pp_email_subject`
+//! and `add_rfc2047` in git's `pretty.c`), for Export as patch (#1228): libgit2's mails carry
+//! the author's name and the subject raw.
 
 /// What a mail says about its commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,17 +106,203 @@ fn parse_address(value: &str) -> Option<(String, String)> {
     if email.is_empty() {
         return None;
     }
-    let name = name
-        .strip_prefix('"')
-        .and_then(|n| n.strip_suffix('"'))
-        .unwrap_or(name)
-        .replace("\\\"", "\"");
+    let name = match name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) {
+        Some(quoted) => unquote(quoted),
+        None => name.to_string(),
+    };
     let name = if name.trim().is_empty() {
         email.to_string()
     } else {
         name.trim().to_string()
     };
     Some((name, email.to_string()))
+}
+
+/// The text of an RFC 822 quoted string (without its quotes): each `\x` stands for `x`.
+fn unquote(quoted: &str) -> String {
+    let mut out = String::with_capacity(quoted.len());
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.extend(chars.next()),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// RFC 2822 limits a header line to 78 columns, RFC 2047 one holding encoded words to 76.
+const MAX_LINE: usize = 78;
+const MAX_ENCODED_LINE: usize = 76;
+
+/// The `From:` header line (with its newline) for the author `name` <`email`>, as `git
+/// format-patch` writes it: the name encoded when it isn't ASCII, quoted when it holds an
+/// RFC 822 special, folded when the line gets too long.
+pub(crate) fn from_header(name: &str, email: &str) -> String {
+    let mut out = String::from("From: ");
+    let mut max = MAX_LINE;
+    if needs_encoding(name) {
+        add_encoded(&mut out, name, true);
+        max = MAX_ENCODED_LINE;
+    } else if name.bytes().any(is_rfc822_special) {
+        let mut quoted = String::from("\"");
+        for c in name.chars() {
+            if c == '"' || c == '\\' {
+                quoted.push('\\');
+            }
+            quoted.push(c);
+        }
+        quoted.push('"');
+        add_wrapped(&mut out, &quoted);
+    } else {
+        add_wrapped(&mut out, name);
+    }
+    if max < last_line_len(&out) + " <".len() + email.len() + ">".len() {
+        out.push('\n');
+    }
+    out.push_str(&format!(" <{email}>\n"));
+    out
+}
+
+/// The `Subject:` header line (with its newline) of mail `number` of `count`, then the MIME
+/// headers when the commit's `message` isn't ASCII (see [`non_ascii`]), as `git format-patch`
+/// writes them.
+pub(crate) fn subject_headers(title: &str, number: usize, count: usize, message: &str) -> String {
+    let mut out = if count > 1 {
+        let width = count.to_string().len();
+        format!("Subject: [PATCH {number:0width$}/{count}] ")
+    } else {
+        String::from("Subject: [PATCH] ")
+    };
+    if needs_encoding(title) {
+        add_encoded(&mut out, title, false);
+    } else {
+        add_wrapped(&mut out, title);
+    }
+    out.push('\n');
+    if message.bytes().any(non_ascii) {
+        out.push_str(
+            "MIME-Version: 1.0\n\
+             Content-Type: text/plain; charset=UTF-8\n\
+             Content-Transfer-Encoding: 8bit\n",
+        );
+    }
+    out
+}
+
+/// Whether git encodes `text` in a header (`needs_rfc2047_encoding`).
+fn needs_encoding(text: &str) -> bool {
+    text.bytes().any(non_ascii) || text.contains('\n') || text.contains("=?")
+}
+
+/// What git's `pretty.c` counts as not ASCII (`non_ascii`): the high bit set, or ESC (the
+/// escape sequences of ISO-2022 encodings).
+fn non_ascii(byte: u8) -> bool {
+    !byte.is_ascii() || byte == 0x1b
+}
+
+/// `is_rfc822_special` in git's `pretty.c`.
+fn is_rfc822_special(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b':' | b';' | b'@' | b',' | b'.' | b'"' | b'\\'
+    )
+}
+
+/// Whether git writes the ASCII `byte` as `=XX` in an encoded word (`is_rfc2047_special`); an
+/// address's name keeps only RFC 2047's `phrase` characters.
+fn is_encoded_special(byte: u8, address: bool) -> bool {
+    if !(b' '..=b'~').contains(&byte) || matches!(byte, b' ' | b'=' | b'?' | b'_') {
+        return true;
+    }
+    address && !(byte.is_ascii_alphanumeric() || matches!(byte, b'!' | b'*' | b'+' | b'-' | b'/'))
+}
+
+/// How many bytes of `out`'s last line are taken.
+fn last_line_len(out: &str) -> usize {
+    out.len() - out.rfind('\n').map_or(0, |at| at + 1)
+}
+
+/// Appends `text` as `=?UTF-8?q?…?=` encoded words, a new folded line starting before one would
+/// pass 76 columns, never splitting a character (`add_rfc2047`).
+fn add_encoded(out: &mut String, text: &str, address: bool) {
+    const START: &str = "=?UTF-8?q?";
+    let mut line_len = last_line_len(out) + START.len();
+    out.push_str(START);
+    for c in text.chars() {
+        let mut buffer = [0; 4];
+        let bytes = c.encode_utf8(&mut buffer).as_bytes();
+        // A character of several bytes starts with one outside printable ASCII.
+        let special = is_encoded_special(bytes[0], address);
+        let encoded_len = if special { 3 * bytes.len() } else { 1 };
+        if line_len + encoded_len + "?=".len() > MAX_ENCODED_LINE {
+            out.push_str("?=\n ");
+            out.push_str(START);
+            line_len = 1 + START.len();
+        }
+        if special {
+            for byte in bytes {
+                out.push_str(&format!("={byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+        line_len += encoded_len;
+    }
+    out.push_str("?=");
+}
+
+/// Appends the ASCII `text`, breaking lines at whitespace to keep them within 78 columns and
+/// indenting each new line by one space (git's `strbuf_add_wrapped_text` with the columns
+/// `out`'s last line already takes, indent 1, width 78). `text` holds no ESC (that takes the
+/// encoded route), so git's skipping of colour escapes never applies.
+fn add_wrapped(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let is_space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
+    let mut bol = 0;
+    let mut pos = 0;
+    let mut width = last_line_len(out) as i64;
+    let mut space = Some(0);
+    let mut indent = 0;
+    loop {
+        let at_end = pos == bytes.len();
+        if at_end || is_space(bytes[pos]) {
+            if width <= MAX_LINE as i64 || space.is_none() {
+                if at_end && pos == bol {
+                    return;
+                }
+                let start = match space {
+                    Some(at) => at,
+                    None => {
+                        out.push_str(&" ".repeat(indent));
+                        bol
+                    }
+                };
+                out.push_str(&text[start..pos]);
+                if at_end {
+                    return;
+                }
+                space = Some(pos);
+                if bytes[pos] == b'\t' {
+                    width |= 0x07;
+                }
+                width += 1;
+                pos += 1;
+            } else {
+                out.push('\n');
+                let at = space.unwrap_or(bol);
+                bol = at + usize::from(is_space(bytes[at]));
+                pos = bol;
+                space = None;
+                indent = 1;
+                width = 1;
+            }
+            continue;
+        }
+        // git's `utf8_width` gives a control character -1 columns.
+        width += if bytes[pos].is_ascii_control() { -1 } else { 1 };
+        pos += 1;
+    }
 }
 
 /// The subject without the leading `[PATCH …]` groups `git format-patch` adds.

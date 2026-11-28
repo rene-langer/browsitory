@@ -312,14 +312,57 @@ pub fn commits_patch(
             index + 1,
             count,
             &commit.id(),
-            summary,
-            body,
+            &summary,
+            &body,
             &author,
             &mut email_opts,
         )?;
-        out.extend_from_slice(email.as_slice());
+        let from = crate::patch_mail::from_header(
+            &String::from_utf8_lossy(author.name_bytes()),
+            &String::from_utf8_lossy(author.email_bytes()),
+        );
+        let subject = crate::patch_mail::subject_headers(&summary, index + 1, count, &message);
+        // `git format-patch --stdout` puts a blank line between two mails.
+        if index > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(&with_git_headers(email.as_slice(), &from, &subject));
     }
     Ok(out)
+}
+
+/// libgit2's `email` with its `From:` and `Subject:` header lines replaced by `from` and
+/// `subject`, and its signature after a `-- ` line, as `git format-patch` writes them (#1228).
+fn with_git_headers(email: &[u8], from: &str, subject: &str) -> Vec<u8> {
+    let header_end = email
+        .windows(2)
+        .position(|pair| pair == b"\n\n")
+        .map_or(email.len(), |at| at + 1);
+    let (header, rest) = email.split_at(header_end);
+    let mut out = Vec::with_capacity(email.len() + from.len() + subject.len());
+    for line in header.split_inclusive(|&b| b == b'\n') {
+        if line.starts_with(b"From: ") {
+            out.extend_from_slice(from.as_bytes());
+        } else if line.starts_with(b"Subject: ") {
+            out.extend_from_slice(subject.as_bytes());
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    // libgit2 writes its signature after "--"; git (and RFC 3676) after "-- ".
+    const LIBGIT2_SIGNATURE: &[u8] = b"\n--\nlibgit2 ";
+    match rest
+        .windows(LIBGIT2_SIGNATURE.len())
+        .rposition(|window| window == LIBGIT2_SIGNATURE)
+    {
+        Some(at) => {
+            out.extend_from_slice(&rest[..at]);
+            out.extend_from_slice(b"\n-- \nlibgit2 ");
+            out.extend_from_slice(&rest[at + LIBGIT2_SIGNATURE.len()..]);
+        }
+        None => out.extend_from_slice(rest),
+    }
+    out
 }
 
 /// The staged changes (HEAD → index) as patch text, renames detected and binary content

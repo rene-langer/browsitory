@@ -279,7 +279,10 @@ pub enum StashSwitchOutcome {
 /// "Stash and switch" (#653): stashes every local change (untracked files too), switches to
 /// `name`, then, with `reapply`, pops the stash onto the new branch. A switch that is refused
 /// after the stash was saved puts the changes back before returning its error, so a failure
-/// leaves the repository as it was.
+/// leaves the repository as it was. An unstaged change Browsitory can't filter or convert (the
+/// status marks it, see `external_filter::annotate`) stays out of the stash and comes along
+/// when the target has HEAD's version of the file; when the switch would overwrite it, the
+/// `ExternalFilter` refusal naming it comes before anything is stashed (#1232).
 pub fn stash_and_switch(
     repo: &mut Repository,
     name: &str,
@@ -302,7 +305,21 @@ pub fn stash_and_switch(
     )? {
         return Err(held.into());
     }
-    repo.find_reference(&format!("refs/heads/{name}"))?;
+    let target = repo.find_reference(&format!("refs/heads/{name}"))?;
+    // The changes under a filter driver or working-tree-encoding Browsitory can't run stay out
+    // of the stash, as Stash all leaves them out (#1107); the switch carries them over as
+    // `git switch` carries an unstashed change, so one it would overwrite refuses now (#1232).
+    let left_out = crate::external_filter::unconvertible_changes(repo)?;
+    if !left_out.is_empty() {
+        let in_the_way = changes_in_the_way(repo, &target.peel_to_tree()?)?;
+        if let Some(refusal) = left_out
+            .iter()
+            .find(|refusal| in_the_way.iter().any(|path| path == refusal.path()))
+        {
+            return Err(refusal.clone().into());
+        }
+    }
+    drop(target);
     let from = repo
         .head()
         .ok()
@@ -313,7 +330,10 @@ pub fn stash_and_switch(
         keep_index: false,
         include_untracked: true,
         paths: Vec::new(),
-        leave_out: Vec::new(),
+        leave_out: left_out
+            .iter()
+            .map(|refusal| refusal.path().to_string())
+            .collect(),
     };
     crate::stash::save_stash(repo, &options)?;
     let stash_id = crate::stash::list_stashes(repo)?

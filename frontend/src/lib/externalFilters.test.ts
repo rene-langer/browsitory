@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { StatusEntry } from "../ipc/RepoClient";
-import { leftOut, leftOutNotice, stashedMessage } from "./externalFilters";
+import {
+  leftOut,
+  leftOutNotice,
+  stashedMessage,
+  switchLeftOutNotice,
+  switchOverwritesLeftOut,
+} from "./externalFilters";
 
 const entry = (path: string, staged = false, extra: Partial<StatusEntry> = {}): StatusEntry => ({
   path,
@@ -49,5 +55,36 @@ describe("files left out of bulk actions (#1107)", () => {
         "Use git on the command line for it.",
     );
     expect(stashedMessage([entry("a.txt")])).toBe("Changes stashed");
+  });
+});
+
+// #1232: Stash and switch leaves them out too; the switch carries them over, or can't run.
+describe("files Stash and switch leaves out (#1232)", () => {
+  it("says the files left out come along", () => {
+    expect(switchLeftOutNotice("feature", [secret])).toBe(
+      "secret.env is left out: Browsitory can't run its 'crypt' filter. Use git on the command line for it. " +
+        "It stays as it is and comes along to feature.",
+    );
+    expect(switchLeftOutNotice("feature", [secret, notes])).toBe(
+      "2 files are left out because Browsitory can't run their filters or convert their encodings: " +
+        "secret.env ('crypt' filter), notes.txt (UTF-16 encoding). Use git on the command line for them. " +
+        "They stay as they are and come along to feature.",
+    );
+  });
+
+  it("says why the switch can't run when it would overwrite them", () => {
+    expect(switchOverwritesLeftOut("feature", [secret])).toBe(
+      "Switching to feature would overwrite secret.env, which Browsitory can't stash: it can't run its " +
+        "'crypt' filter. Use git on the command line for it.",
+    );
+    expect(switchOverwritesLeftOut("feature", [notes])).toBe(
+      "Switching to feature would overwrite notes.txt, which Browsitory can't stash: it can't convert its " +
+        "'UTF-16' encoding. Use git on the command line for it.",
+    );
+    expect(switchOverwritesLeftOut("feature", [secret, notes])).toBe(
+      "Switching to feature would overwrite 2 files Browsitory can't stash because it can't run their " +
+        "filters or convert their encodings: secret.env ('crypt' filter), notes.txt (UTF-16 encoding). " +
+        "Use git on the command line for them.",
+    );
   });
 });

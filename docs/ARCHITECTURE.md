@@ -633,7 +633,8 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   before reverting only the stashed paths; stashing everything still uses `stash_save2`,
   except where a route check in `save_stash` sends it through the path-limited stash (a hazard,
   a kept entry in an untracked folder, an edit removed from the index, a skip-worktree entry, a
-  changed link kept as a file (#802, see below), files left out with `StashOptions.leave_out`
+  changed link kept as a file (#802, see below), a changed file libgit2's CRLF filter cleans
+  otherwise than git (#1229, see below), files left out with `StashOptions.leave_out`
   (#1107)). On that route Stash all with untracked files writes the untracked commit also when
   it is empty, as `stash_save2` and `git stash -u` do (#1184).
 - **A link kept as a file** (`core.symlinks` off: a tracked link checked out as a file holding
@@ -643,18 +644,29 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   whether it read a real link, hashed raw) and `index_marks::edited_skip_worktree` (so a hard
   reset or rebase doesn't take a file that differs only before the filters for an edit). libgit2's
   `stash_save2` records it raw and as a regular file, so Stash all with such a change takes the
-  path-limited route (`changes_link_kept_as_file`). libgit2's CRLF filter (`core.autocrlf`,
-  `text=auto`) also passes a file through unchanged when the index entry at its path (stage 0,
-  else 1) isn't a regular file or its blob holds any CR (`has_cr_in_index`), where git keeps the
-  CRs only when that entry's blob (stage 0, else "ours") holds a CRLF and isn't binary (no lone
-  CR, no NUL; `has_crlf_in_index`). So these paths filter it through `undo::link_file_filters`:
-  a second handle on the repository whose in-memory index (never written) has that blob there
-  as a regular file when git reads it as text, else nothing.
+  path-limited route (`changes_link_kept_as_file`).
+- **The safer-autocrlf check** (#802, #1229). libgit2's CRLF filter (`core.autocrlf`,
+  `text=auto`) passes a file through unchanged when the index entry at its path (stage 0, else
+  the base's, stage 1) isn't a regular file or its blob holds any CR (`has_cr_in_index`), where
+  git keeps the CRs only when that entry's blob (stage 0, else "ours", stage 2) holds a CRLF and
+  isn't binary (`has_crlf_in_index`; binary is a lone CR, a NUL, or more than one control
+  character per 128 printable ones, `convert_is_binary`). So a file whose stored blob has a lone
+  CR, a file that replaced a link, a link kept as a file and a conflict whose base and "ours"
+  differ there would keep CRs git drops, or the other way round. `undo::crlf_check_differs`
+  tells when the two checks disagree; then Stage, Mark resolved, the stash's `worktree_blob` and
+  `index_marks::edited_skip_worktree` filter the file through `undo::git_crlf_filters`: a second
+  handle on the repository whose in-memory index (never written) has git's blob there as a
+  regular file when git reads it as text, else nothing. A repository is opened only for such a
+  file. Stash all with such a change takes the path-limited route (`cleans_a_file_otherwise`):
+  `stash_save2` would record it as libgit2 cleans it.
 - **Path-limited stash shape (deliberate, differs from git).** The worktree commit is HEAD's tree
   plus the selected files' worktree contents, the index commit is HEAD's tree plus the selected
   files' index entries, and the untracked commit holds only the selected untracked files. git
   stores the whole index in the index commit; then "Restore staged changes" (and `git stash
-  apply --index`) would re-stage, or refuse over, files the stash never took.
+  apply --index`) would re-stage, or refuse over, files the stash never took. A file's mode in
+  the worktree commit, where `core.filemode` or `core.symlinks` is off, is its index entry's
+  (else HEAD's), as git's stash keeps it: a staged `update-index --chmod=+x` or a link staged
+  over a file stays (#1230).
 - **Symlink write-through.** A forced checkout of a path that is now a symlink (a tracked file
   replaced by a link, a typechange) writes the blob *through* the link, overwriting its target,
   which may be another file with unsaved edits or a file outside the repository. Likewise any
@@ -1815,6 +1827,18 @@ certificate.
   already in UTF-8 is copied unchanged. Recognising a step committed outside the app compares
   the authors so decoded. A reflog entry's committer is read with the Latin-1 fallback, like its
   message. Twinned with git in `tests/author_encoding.rs`.
+- **Export as patch's mail headers** (#1228). libgit2's `git_email` writes the author's name
+  and the subject raw. `patch::commits_patch` replaces its `From:` and `Subject:` lines with
+  what git's `pretty.c` writes (`patch_mail::from_header`, `subject_headers`): a non-ASCII name
+  or subject, or one holding `=?` or an ESC (git's `non_ascii` counts ESC), as
+  `=?UTF-8?q?…?=` encoded words split before 76 columns (`add_rfc2047`; a name keeps only
+  RFC 2047's `phrase` characters unencoded), a name with an RFC 822 special quoted, other long
+  lines folded at 78 columns (`strbuf_add_wrapped_text`), the MIME headers when the message
+  isn't ASCII (ESC included), `[PATCH 01/10]` numbers padded to the
+  series' width, a blank line between two mails (`--stdout`) and the signature after `-- `
+  (libgit2 writes `--`). The output is always UTF-8 (git would use `i18n.logOutputEncoding`).
+  Apply as commits reads all of it back (`patch_mail::parse`, quoted names unescaped).
+  Compared byte for byte with `git format-patch --stdout` in `tests/patch_mail_headers.rs`.
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
@@ -2734,6 +2758,13 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   and `save_stash` stashes everything (or the chosen paths) but those, through the path-limited
   stash. Only the paths named are left out: another changed file under a driver (a staged-only
   change, a file in an untracked folder listed as one entry) still refuses the stash.
+  Stash and switch (#1232) picks the same files itself (`external_filter::unconvertible_changes`:
+  the unstaged entries `annotate` marks) and leaves them out of its stash; the switch then
+  carries them over as `git switch` carries an unstashed change. When the switch would
+  overwrite one (`branch::changes_in_the_way`: HEAD's tree and the target's differ there), it
+  refuses with that file's `ExternalFilter` error before anything is stashed (git would refuse
+  the switch after the stash). The switch-conflict dialog (given the status) names the files
+  left out, or disables Stash and switch with the same reason.
 
   `working-tree-encoding` (#1156) has the same effect and the same treatment: git keeps such a
   file as UTF-8 in the repository and converts it to the named encoding in the work tree, and
