@@ -1,8 +1,9 @@
 # Branches and remotes
 
 **Branches** is a single tree: a **Local** folder holding your local branches, and one folder
-per remote holding that remote's branches (fetched lazily the first time you expand it). The
-branch you are on reads in bold, with "(current)" after its name.
+per remote holding that remote's branches (fetched lazily the first time you expand it, or when
+the repository opens if you left the folder expanded). The branch you are on reads in bold, with
+"(current)" after its name.
 
 - **Switch to a branch:** double-click a local branch, or choose **Switch to** from its context
   menu.

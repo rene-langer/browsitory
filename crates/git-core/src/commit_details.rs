@@ -47,12 +47,23 @@ pub fn commit_details(
     commit_id: &str,
     budget: Duration,
 ) -> Result<CommitDetails, CommitDetailsError> {
-    let commit = repo.find_commit(Oid::from_str(commit_id)?)?;
     let deadline = Instant::now() + budget;
+    commit_details_until(repo, commit_id, || Instant::now() >= deadline)
+}
+
+/// [`commit_details`] with the budget as a check: `spent` is asked once before the walk and
+/// once before each commit it hands on, and the walk stops at the first `true`. A test counts
+/// the walk's steps with it instead of timing them (#1234).
+pub fn commit_details_until(
+    repo: &Repository,
+    commit_id: &str,
+    mut spent: impl FnMut() -> bool,
+) -> Result<CommitDetails, CommitDetailsError> {
+    let commit = repo.find_commit(Oid::from_str(commit_id)?)?;
     let refs = containment_refs(repo)?;
     let tips: Vec<Oid> = refs.iter().map(|named| named.tip).collect();
     let (branches, remote_branches, tags, complete) =
-        match containing_tips(repo, &commit, &tips, deadline)? {
+        match containing_tips(repo, &commit, &tips, &mut spent)? {
             Some(contains) => {
                 let mut lists = (Vec::new(), Vec::new(), Vec::new());
                 for (named, _) in refs.into_iter().zip(contains).filter(|(_, hit)| *hit) {
@@ -157,8 +168,8 @@ fn containment_refs(repo: &Repository) -> Result<Vec<NamedTip>, git2::Error> {
 /// target and a descendant could make a ref that contains the target look like it doesn't.
 const CLOCK_SKEW_SLOP: i64 = 24 * 60 * 60;
 
-/// For each of `tips`, whether it is `target` or descends from it; `None` when `deadline`
-/// passed first.
+/// For each of `tips`, whether it is `target` or descends from it; `None` when `spent` said
+/// so first.
 ///
 /// One walk for all tips (#842) instead of one reachability walk per tip. Every commit carries
 /// the set of tips it is reached from (a bitset, one bit per distinct tip) and hands it on to
@@ -171,12 +182,12 @@ pub(crate) fn containing_tips(
     repo: &Repository,
     target: &git2::Commit<'_>,
     tips: &[Oid],
-    deadline: Instant,
+    spent: &mut dyn FnMut() -> bool,
 ) -> Result<Option<Vec<bool>>, git2::Error> {
     if tips.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    if Instant::now() >= deadline {
+    if spent() {
         return Ok(None);
     }
     let target_id = target.id();
@@ -210,7 +221,7 @@ pub(crate) fn containing_tips(
         bits[bit / 64] |= 1 << (bit % 64);
     }
     while let Some((_, oid)) = queue.pop() {
-        if Instant::now() >= deadline {
+        if spent() {
             return Ok(None);
         }
         let Some(bits) = pending.remove(&oid) else {

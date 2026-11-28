@@ -107,24 +107,29 @@ impl RepoWatcher {
         max_folders: usize,
         on_event: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, WatchError> {
-        let repo =
-            git_core::repo::open(path).map_err(|e| WatchError::NotARepository(e.to_string()))?;
-        let layout = Layout::of(&repo);
-        let (events_tx, events_rx) = mpsc::channel();
-        let watcher = notify::recommended_watcher(events_tx)
-            .map_err(|e| WatchError::Watcher(e.to_string()))?;
-        let watcher: Shared = Arc::new(Mutex::new(Some(watcher)));
-        let mut state = State {
-            repo,
-            layout,
-            watcher: Arc::clone(&watcher),
-            folders: HashSet::new(),
-            work_folders: 0,
-            max_folders,
-            #[cfg(test)]
-            walks: 0,
-        };
-        state.watch_initial()?;
+        let (state, events) = State::open(path, max_folders)?;
+        Self::spawn(state, events, on_event)
+    }
+
+    /// Like `start`, and tells `seen` what the watcher's thread makes of each event it handles,
+    /// in order.
+    #[cfg(test)]
+    fn start_seen(
+        path: &Path,
+        seen: impl Fn(Seen) + Send + 'static,
+        on_event: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Self, WatchError> {
+        let (mut state, events) = State::open(path, MAX_FOLDERS)?;
+        state.seen = Some(Box::new(seen));
+        Self::spawn(state, events, on_event)
+    }
+
+    fn spawn(
+        mut state: State,
+        events_rx: mpsc::Receiver<notify::Result<notify::Event>>,
+        on_event: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Self, WatchError> {
+        let watcher = Arc::clone(&state.watcher);
         let alive = Arc::new(AtomicBool::new(true));
         let thread_alive = Arc::clone(&alive);
         thread::Builder::new()
@@ -181,12 +186,56 @@ struct State {
     /// How many times `sync` walked the whole tree.
     #[cfg(test)]
     walks: usize,
+    /// Told what `handle` makes of each event (`RepoWatcher::start_seen`).
+    #[cfg(test)]
+    seen: Option<Box<dyn Fn(Seen) + Send>>,
+}
+
+/// What a watcher's thread made of an event, or did (`RepoWatcher::start_seen`).
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Seen {
+    /// An event for this path, which may change the stamp (`true`) or not.
+    Path(PathBuf, bool),
+    /// Events may have been lost (FSEvents and inotify say so when their queue overflowed), or
+    /// the operating system reported an error: the batch is reported, to be safe.
+    Lost,
+    /// Told the sink (the test's `on_event` adds these).
+    Reported(WatchEvent),
 }
 
 /// Whether watches cover only the folder itself, not its subfolders (inotify).
 const PER_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
 
 impl State {
+    /// The state of a watcher of the repository at (or above) `path`, its watches added, and the
+    /// events of its notify watcher.
+    fn open(
+        path: &Path,
+        max_folders: usize,
+    ) -> Result<(Self, mpsc::Receiver<notify::Result<notify::Event>>), WatchError> {
+        let repo =
+            git_core::repo::open(path).map_err(|e| WatchError::NotARepository(e.to_string()))?;
+        let layout = Layout::of(&repo);
+        let (events_tx, events_rx) = mpsc::channel();
+        let watcher = notify::recommended_watcher(events_tx)
+            .map_err(|e| WatchError::Watcher(e.to_string()))?;
+        let mut state = State {
+            repo,
+            layout,
+            watcher: Arc::new(Mutex::new(Some(watcher))),
+            folders: HashSet::new(),
+            work_folders: 0,
+            max_folders,
+            #[cfg(test)]
+            walks: 0,
+            #[cfg(test)]
+            seen: None,
+        };
+        state.watch_initial()?;
+        Ok((state, events_rx))
+    }
+
     fn watch_initial(&mut self) -> Result<(), WatchError> {
         if PER_FOLDER {
             return self.sync().map_err(|error| match error {
@@ -379,14 +428,18 @@ impl State {
             }
             // Something went wrong on the operating system's side: check, to be safe.
             Err(_) => {
+                #[cfg(test)]
+                self.saw(Seen::Lost);
                 return Ok(Handled {
                     relevant: true,
                     resync: false,
-                })
+                });
             }
         };
         if event.need_rescan() {
             // Events were lost (the queue overflowed): new folders may lack their watches.
+            #[cfg(test)]
+            self.saw(Seen::Lost);
             return Ok(Handled {
                 relevant: true,
                 resync: true,
@@ -404,25 +457,33 @@ impl State {
             if PER_FOLDER {
                 self.follow_folders(&event.kind, path)?;
             }
-            match self.layout.place(path) {
+            let path_relevant = match self.layout.place(path) {
                 Place::Git(relative) => {
-                    relevant |= paths::is_relevant_git_path(relative);
                     rules_changed |= relative == Path::new("info/exclude");
+                    paths::is_relevant_git_path(relative)
                 }
+                Place::Work(relative) if relative.as_os_str().is_empty() => false,
                 Place::Work(relative) => {
-                    if relative.as_os_str().is_empty() {
-                        continue;
-                    }
                     rules_changed |= paths::changes_ignore_rules(relative);
-                    relevant |= !self.is_ignored(relative);
+                    !self.is_ignored(relative)
                 }
-                Place::Outside => {}
-            }
+                Place::Outside => false,
+            };
+            #[cfg(test)]
+            self.saw(Seen::Path(path.clone(), path_relevant));
+            relevant |= path_relevant;
         }
         Ok(Handled {
             relevant,
             resync: rules_changed,
         })
+    }
+
+    #[cfg(test)]
+    fn saw(&self, seen: Seen) {
+        if let Some(tell) = &self.seen {
+            tell(seen);
+        }
     }
 
     fn resync(&mut self) -> Result<(), Stop> {

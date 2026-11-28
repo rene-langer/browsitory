@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderTree } from "../test/branchTreeProps";
+import { renderTree, treeProps } from "../test/branchTreeProps";
 import { BranchTreeWithDialogs } from "../test/BranchTreeWithDialogs";
 
 const oneRemote = [{ name: "origin", fetchUrl: "git@github.com:user/repo.git", pushUrl: null, authMode: null, authUsername: null }];
@@ -92,6 +93,44 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Show origin/topic in graph" })).toBeNull());
     expect(screen.getByRole("button", { name: "Show origin/main in graph" })).toBeInTheDocument();
     expect(onListRemoteBranches).toHaveBeenCalledTimes(2);
+  });
+
+  // #1226: a folder left open in an earlier session showed "Loading…" until the refs changed.
+  it("a remote folder persisted open loads its list on mount", async () => {
+    localStorage.setItem("branchtree.remote.origin", "open");
+    const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
+    renderTree({ remotes: remote, onListRemoteBranches });
+
+    expect(screen.getByRole("button", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("button", { name: "Show origin/main in graph" })).toBeInTheDocument();
+    expect(onListRemoteBranches).toHaveBeenCalledOnce();
+  });
+
+  // StrictMode (main.tsx) runs a mount effect twice in development.
+  it("a remote folder persisted open loads its list once under StrictMode", async () => {
+    localStorage.setItem("branchtree.remote.origin", "open");
+    const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
+    render(
+      <StrictMode>
+        <BranchTreeWithDialogs {...treeProps({ remotes: remote, onListRemoteBranches })} />
+      </StrictMode>,
+    );
+
+    expect(await screen.findByRole("button", { name: "Show origin/main in graph" })).toBeInTheDocument();
+    expect(onListRemoteBranches).toHaveBeenCalledOnce();
+  });
+
+  // The same for a remote that appears later (added, or renamed) under a name left open.
+  it("a remote added under a name persisted open loads its list", async () => {
+    localStorage.setItem("branchtree.remote.origin", "open");
+    const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
+    const { props, rerender } = renderTree({ remotes: [], onListRemoteBranches });
+    expect(onListRemoteBranches).not.toHaveBeenCalled();
+
+    rerender(<BranchTreeWithDialogs {...props} remotes={remote} />);
+
+    expect(await screen.findByRole("button", { name: "Show origin/main in graph" })).toBeInTheDocument();
+    expect(onListRemoteBranches).toHaveBeenCalledOnce();
   });
 
   it("forgets a closed folder's list on refresh so the next expand reloads it", async () => {

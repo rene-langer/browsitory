@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{commit_tree, init_repo};
-use git_core::commit_details::{commit_details, CommitDetailsError};
+use git_core::commit_details::{commit_details, commit_details_until, CommitDetailsError};
 
 const FILE: u32 = 0o100644;
 const BUDGET: Duration = Duration::from_secs(10);
@@ -322,8 +322,9 @@ fn a_tag_on_a_tag_counts_by_the_commit_it_finally_names() {
 }
 
 /// #842: 3,000 tags on a 3,000-commit line, the commit asked about at its root. Checked one
-/// ref at a time this walks about 4.5 million commits and runs far past a second; one walk for
-/// all refs covers the 3,000 commits once.
+/// ref at a time this walks about 4.5 million commits; one walk for all refs covers the 3,000
+/// commits once. The budget counts the walk's checks, one before it and one per commit, not
+/// the time it takes: a busy runner took more than a second (#1234).
 #[test]
 fn many_tags_above_an_old_commit_are_all_checked_within_the_budget() {
     let (_dir, repo) = init_repo();
@@ -343,7 +344,12 @@ fn many_tags_above_an_old_commit_are_all_checked_within_the_budget() {
     repo.reference("refs/heads/main", tip, true, "test")
         .unwrap();
 
-    let details = commit_details(&repo, &root.to_string(), Duration::from_secs(1)).unwrap();
+    let mut checks = 0;
+    let details = commit_details_until(&repo, &root.to_string(), || {
+        checks += 1;
+        checks > 3_001
+    })
+    .unwrap();
     assert!(details.complete, "the scan ran out of its budget");
     assert_eq!(details.tags.len(), 3_000);
     assert_eq!(details.branches, vec!["main"]);

@@ -34,10 +34,10 @@ export type RemoteBranchCache = {
 
 /**
  * The remote folders of the Branches section and the lazy branch list of each, a cache of
- * `listRemoteBranches` that a folder fills on its first expand. A change of `refreshGeneration`
- * (`AppState.historyGeneration`, #1118: a fetch from anywhere, a push that published a branch, a
- * remote branch delete) means the lists may have changed: open folders reload in place and closed ones
- * forget theirs, so their next expand reloads.
+ * `listRemoteBranches` that a folder fills on its first expand, or on mount when it was left open
+ * (#1226). A change of `refreshGeneration` (`AppState.historyGeneration`, #1118: a fetch from
+ * anywhere, a push that published a branch, a remote branch delete) means the lists may have
+ * changed: open folders reload in place and closed ones forget theirs, so their next expand reloads.
  */
 export function useRemoteBranchCache({
   remotes,
@@ -59,13 +59,21 @@ export function useRemoteBranchCache({
   // Shared by the initial lazy-expand fetch, the refresh reload and `reload`, so all get the same
   // error handling — matching the Set-upstream dialog's `listRemoteBranches(...).catch(...)`
   // pattern instead of leaving this call's promise unhandled.
+  const loading = useRef(new Set<string>());
   const fetchRemoteBranchList = (remoteName: string) => {
+    loading.current.add(remoteName);
     void listRemoteBranches(remoteName)
       .then((names) => {
         setRemoteBranches((prev) => ({ ...prev, [remoteName]: names }));
         setError(null);
       })
-      .catch(() => setError(`Could not list branches for ${remoteName}.`));
+      .catch(() => setError(`Could not list branches for ${remoteName}.`))
+      .finally(() => loading.current.delete(remoteName));
+  };
+  const loadIfMissing = (remoteName: string) => {
+    if (remoteBranches[remoteName] === undefined && !loading.current.has(remoteName)) {
+      fetchRemoteBranchList(remoteName);
+    }
   };
 
   // Detected during render (like `TagPanel`'s `previousTags`) so no state is set synchronously
@@ -87,13 +95,21 @@ export function useRemoteBranchCache({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshGeneration]);
 
+  // A folder open from the start (left open in an earlier session, #1226) or a remote that
+  // appears under a name left open has no list yet, and no user action loads it.
+  const remoteNames = remotes.map((remote) => remote.name).join("\n");
+  useEffect(() => {
+    for (const remote of remotes) {
+      if (isOpen(remote.name)) loadIfMissing(remote.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteNames]);
+
   const toggle = (remoteName: string) => {
     const willOpen = !isOpen(remoteName);
     setOpenRemotes((prev) => ({ ...prev, [remoteName]: willOpen }));
     persistOpen(remoteFolderKey(remoteName), willOpen);
-    if (willOpen && remoteBranches[remoteName] === undefined) {
-      fetchRemoteBranchList(remoteName);
-    }
+    if (willOpen) loadIfMissing(remoteName);
   };
 
   const reload = (remoteName: string) => {
@@ -109,13 +125,13 @@ export function useRemoteBranchCache({
 
   const persistOpenAndLoad = (remoteName: string) => {
     persistOpen(remoteFolderKey(remoteName), true);
-    if (remoteBranches[remoteName] === undefined) fetchRemoteBranchList(remoteName);
+    loadIfMissing(remoteName);
   };
 
   const openForDrag = (remoteName: string) => {
     if (isOpen(remoteName)) return;
     setOpenRemotes((prev) => ({ ...prev, [remoteName]: true }));
-    if (remoteBranches[remoteName] === undefined) fetchRemoteBranchList(remoteName);
+    loadIfMissing(remoteName);
   };
 
   return {
