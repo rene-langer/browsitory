@@ -122,6 +122,38 @@ fn a_file_whose_stored_blob_has_printable_controls_or_a_final_eof_keeps_its_crs(
     assert_eq!(app, git);
 }
 
+/// A lone CR or a NUL makes a blob binary however much text it holds.
+#[test]
+fn a_lone_cr_or_a_nul_in_a_long_stored_text_cleans_the_file_as_git_does() {
+    for odd in [&b"\r"[..], b"\0"] {
+        let mut stored = vec![b'p'; 300];
+        stored.extend_from_slice(b"\r\n");
+        stored.extend_from_slice(odd);
+        stored.extend_from_slice(b"q");
+        let (app, git) = stage_crlf_over(&stored);
+        assert_eq!(git, format!("100644 {CLEANED} 0\tf"));
+        assert_eq!(app, git);
+    }
+}
+
+/// Line feeds count neither way.
+#[test]
+fn a_file_whose_stored_blob_is_mostly_line_feeds_keeps_its_crs() {
+    let (app, git) = stage_crlf_over(b"t\r\n\n\n\n");
+    assert_eq!(git, format!("100644 {RAW} 0\tf"));
+    assert_eq!(app, git);
+}
+
+/// A tab counts as printable toward the 128.
+#[test]
+fn a_tab_counts_toward_the_128_printable_characters() {
+    let mut stored = vec![b'p'; 127];
+    stored.extend_from_slice(b"\t\r\n\x01");
+    let (app, git) = stage_crlf_over(&stored);
+    assert_eq!(git, format!("100644 {RAW} 0\tf"));
+    assert_eq!(app, git);
+}
+
 /// Spaces and `~` are printable.
 #[test]
 fn a_file_whose_stored_blob_has_spaces_keeps_its_crs() {
