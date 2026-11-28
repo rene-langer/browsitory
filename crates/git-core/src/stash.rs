@@ -338,7 +338,8 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
     // `edit_removed_from_index`).
     // And a skip-worktree entry (every file outside a sparse checkout, #1184): libgit2's stash
     // records its missing file as deleted, and its reset writes the file and drops the mark.
-    // And a link kept as a file (`changes_link_kept_as_file`, #802).
+    // And a link kept as a file (`changes_link_kept_as_file`, #802), or a file libgit2's CRLF
+    // filter cleans otherwise than git (`cleans_a_file_otherwise`, #1229).
     if leaves_out
         || crate::worktree_guard::has_hazard(repo)?
         || index
@@ -347,6 +348,7 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
         || (opts.include_untracked && kept_entry_in_untracked_folder(repo, &scan, &head_files)?)
         || edit_removed_from_index(repo)?
         || changes_link_kept_as_file(repo, &index, &scan)?
+        || cleans_a_file_otherwise(repo, &index, &scan)
     {
         if kept.is_empty() {
             return Err(StashError::NothingToStash);
@@ -1477,6 +1479,19 @@ fn changes_link_kept_as_file(
     }))
 }
 
+/// True when libgit2's CRLF filter would clean a changed file otherwise than git (#1229, see
+/// [`crate::undo::crlf_check_differs`]): libgit2's stash would record it so, where the
+/// path-limited stash cleans it as git does.
+fn cleans_a_file_otherwise(repo: &Repository, index: &git2::Index, scan: &WorktreeScan) -> bool {
+    let Some(workdir) = repo.workdir() else {
+        return false;
+    };
+    scan.changed_paths(false).iter().any(|path| {
+        std::fs::symlink_metadata(workdir.join(path)).is_ok_and(|meta| meta.is_file())
+            && crate::undo::crlf_check_differs(repo, index, path)
+    })
+}
+
 /// True when a file the index no longer has is still in the worktree and not ignored (`git rm
 /// --cached`, often followed by an edit; status `INDEX_DELETED | WT_NEW`). libgit2 1.9.6's whole
 /// stash mishandles it (#247):
@@ -1800,11 +1815,8 @@ where
     };
     let id = if file.link {
         repo.blob(&file.bytes)?
-    } else if file.mode == crate::undo::MODE_LINK {
-        let index_blob = crate::undo::blob_git_compares(&repo.index()?, path);
-        crate::undo::filtered_link_file_blob::<E>(repo, path, &file.bytes, index_blob)?
     } else {
-        crate::undo::filtered_blob::<E>(repo, path, &file.bytes)?
+        crate::undo::git_filtered_blob::<E>(repo, &repo.index()?, path, &file.bytes)?
     };
     Ok(Some((id, file.mode)))
 }

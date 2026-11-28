@@ -706,57 +706,106 @@ where
     Ok(writer.commit()?)
 }
 
-/// [`filtered_blob`] for a link kept as a file (`core.symlinks` off) at `path`, cleaned as git
-/// cleans it (#802); `index_blob` as [`link_file_filters`] takes it.
-pub(crate) fn filtered_link_file_blob<E>(
+/// [`filtered_blob`] for the regular work-tree file `path` (a link kept as a file too), cleaned
+/// as git cleans it against `index`, the index it is staged into (before staging): through
+/// [`git_crlf_filters`]' handle when libgit2's CRLF check would decide otherwise (#802, #1229).
+pub(crate) fn git_filtered_blob<E>(
     repo: &Repository,
+    index: &Index,
     path: &str,
     bytes: &[u8],
-    index_blob: Option<Oid>,
 ) -> Result<Oid, E>
 where
     E: From<git2::Error> + From<io::Error>,
 {
-    filtered_blob(&link_file_filters(repo, path, index_blob)?, path, bytes)
+    let handle = git_crlf_filters(repo, index, path)?;
+    filtered_blob(handle.as_ref().unwrap_or(repo), path, bytes)
 }
 
-/// A handle on `repo` to send a link kept as a file at `path` through the clean filters with,
-/// as git does (#802). libgit2's CRLF filter (`core.autocrlf`, `text=auto`) leaves a file as it
-/// is when the index entry at its path isn't a regular file, or its blob holds a CR; git keeps
-/// the CRs only when that entry's blob holds a CRLF and isn't binary (`has_crlf_in_index`). The
-/// handle's index, read from disk and never written, has `index_blob` (see
-/// [`blob_git_compares`]) there as a regular file when git would read it as text, else nothing.
-pub(crate) fn link_file_filters(
+/// A handle on `repo` to send the work-tree file `path` through the clean filters with, so that
+/// the CRLF filter (`core.autocrlf`, `text=auto`) keeps or drops its CRs as git does; `None`
+/// when libgit2's own check against `index` already agrees with git's (see
+/// [`crlf_check_differs`]). The handle's index, read from disk and never written, has `path`'s
+/// blob (see [`blob_git_compares`]) there as a regular file when git would read it as text,
+/// else nothing.
+pub(crate) fn git_crlf_filters(
     repo: &Repository,
+    index: &Index,
     path: &str,
-    index_blob: Option<Oid>,
-) -> Result<Repository, git2::Error> {
+) -> Result<Option<Repository>, git2::Error> {
+    if !crlf_check_differs(repo, index, path) {
+        return Ok(None);
+    }
+    let index_blob = blob_git_compares(index, path);
     // The git folder when the work tree has no `.git` of its own (`core.worktree`).
     let handle = match repo.workdir() {
         Some(workdir) => Repository::open(workdir).or_else(|_| Repository::open(repo.path()))?,
         None => Repository::open(repo.path())?,
     };
-    let mut index = handle.index()?;
-    index.remove_path(Path::new(path))?;
+    let mut handle_index = handle.index()?;
+    handle_index.remove_path(Path::new(path))?;
     let text = index_blob.filter(|id| {
         repo.find_blob(*id)
             .is_ok_and(|blob| !binary_for_crlf(blob.content()))
     });
     if let Some(id) = text {
-        index.add(&index_entry(path, id, MODE_FILE))?;
+        handle_index.add(&index_entry(path, id, MODE_FILE))?;
     }
-    Ok(handle)
+    Ok(Some(handle))
 }
 
-/// Whether git takes `content` for binary in its safer-autocrlf check (`convert_is_binary`): it
-/// holds a lone CR or a NUL. Its third rule, more than one control character per 128 printable
-/// ones, is left out: a link's target doesn't reach it.
+/// Whether libgit2's CRLF filter, cleaning the work-tree file `path` against `index`, would keep
+/// its CRs where git drops them or the other way round. libgit2 keeps them when the entry at
+/// `path` (stage 0, else the base's) isn't a regular file or its blob holds any CR; git only
+/// when the entry's blob (stage 0, else "ours"', see [`blob_git_compares`]) holds a CRLF and
+/// isn't binary (`has_crlf_in_index`).
+pub(crate) fn crlf_check_differs(repo: &Repository, index: &Index, path: &str) -> bool {
+    let rel = Path::new(path);
+    let index_blob = blob_git_compares(index, path);
+    let git_blob = index_blob.and_then(|id| repo.find_blob(id).ok());
+    let has_cr = |content: &[u8]| content.contains(&b'\r');
+    let git_keeps = git_blob
+        .as_ref()
+        .is_some_and(|blob| has_cr(blob.content()) && !binary_for_crlf(blob.content()));
+    let libgit2_keeps = match index.get_path(rel, 0).or_else(|| index.get_path(rel, 1)) {
+        None => false,
+        Some(entry) if entry.mode & S_IFMT != S_IFREG => true,
+        Some(entry) if Some(entry.id) == index_blob => {
+            git_blob.as_ref().is_some_and(|blob| has_cr(blob.content()))
+        }
+        Some(entry) => repo
+            .find_blob(entry.id)
+            .is_ok_and(|blob| has_cr(blob.content())),
+    };
+    libgit2_keeps != git_keeps
+}
+
+const S_IFMT: u32 = 0o170000;
+const S_IFREG: u32 = 0o100000;
+
+/// Whether git takes `content` for binary in its safer-autocrlf check (`gather_stats` and
+/// `convert_is_binary` in git's `convert.c`): it holds a lone CR or a NUL, or more than one
+/// control character per 128 printable ones (backspace, tab, escape and form feed count as
+/// printable, a final end-of-file character `^Z` not at all).
 fn binary_for_crlf(content: &[u8]) -> bool {
-    let lone_cr = content
-        .iter()
-        .enumerate()
-        .any(|(at, &byte)| byte == b'\r' && content.get(at + 1) != Some(&b'\n'));
-    lone_cr || content.contains(&0)
+    let mut printable = 0usize;
+    let mut nonprintable = 0usize;
+    let mut at = 0;
+    while at < content.len() {
+        match content[at] {
+            b'\r' if content.get(at + 1) == Some(&b'\n') => at += 1,
+            b'\r' | 0 => return true,
+            b'\n' => {}
+            0x08 | b'\t' | 0x1b | 0x0c => printable += 1,
+            byte if byte < 0x20 || byte == 0x7f => nonprintable += 1,
+            _ => printable += 1,
+        }
+        at += 1;
+    }
+    if content.last() == Some(&0x1a) {
+        nonprintable -= 1;
+    }
+    (printable >> 7) < nonprintable
 }
 
 /// The blob of `path`'s entry in `index` that git's CRLF filter looks for a CR in: stage 0,

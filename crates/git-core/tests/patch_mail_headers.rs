@@ -170,7 +170,10 @@ fn a_series_of_ten_numbers_its_mails_as_git_does() {
 
     let ours = String::from_utf8(commits_patch(&repo, &ids).unwrap()).unwrap();
 
-    assert!(ours.contains("\nSubject: [PATCH 01/10] change 0\n"), "{ours}");
+    assert!(
+        ours.contains("\nSubject: [PATCH 01/10] change 0\n"),
+        "{ours}"
+    );
     assert_eq!(ours, format_patch(dir.path(), &["-10"]));
 }
 

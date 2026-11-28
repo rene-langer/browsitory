@@ -207,9 +207,9 @@ fn stage_into(
         } else {
             // git doesn't filter a link; a file goes through the clean filters (#1063).
             drivers.refuse(repo, [rel])?;
-            let index_blob = crate::undo::blob_git_compares(index, path);
+            let crlf_filters = crate::undo::git_crlf_filters(repo, index, path)?;
             index.add_path(Path::new(path))?;
-            clean_link_kept_as_file(repo, workdir, index, path, index_blob)?;
+            clean_as_git(repo, workdir, index, path, crlf_filters)?;
         }
     } else {
         index.remove_path(Path::new(path))?;
@@ -217,19 +217,20 @@ fn stage_into(
     Ok(true)
 }
 
-/// After `add_path` staged the regular file `path`: when it is a link kept as a file
-/// (`core.symlinks` off, libgit2 kept the link mode), its blob as git stores it, cleaned as git
-/// cleans it (#802). `index_blob` is [`crate::undo::blob_git_compares`] before staging.
-fn clean_link_kept_as_file(
+/// After `add_path` staged the regular file `path`: its blob as git stores it, when libgit2's
+/// differs. That is for a link kept as a file (`core.symlinks` off, libgit2 kept the link mode
+/// and stored the file raw, #802), and for a file libgit2's CRLF filter cleaned otherwise than
+/// git (#1229): `crlf_filters` is [`crate::undo::git_crlf_filters`] before staging.
+fn clean_as_git(
     repo: &git2::Repository,
     workdir: &Path,
     index: &mut git2::Index,
     path: &str,
-    index_blob: Option<git2::Oid>,
+    crlf_filters: Option<git2::Repository>,
 ) -> Result<(), StageError> {
     let Some(mut entry) = index
         .get_path(Path::new(path), 0)
-        .filter(|entry| entry.mode == crate::undo::MODE_LINK)
+        .filter(|entry| entry.mode == crate::undo::MODE_LINK || crlf_filters.is_some())
     else {
         return Ok(());
     };
@@ -238,7 +239,11 @@ fn clean_link_kept_as_file(
     else {
         return Ok(());
     };
-    entry.id = crate::undo::filtered_link_file_blob::<StageError>(repo, path, &bytes, index_blob)?;
+    entry.id = crate::undo::filtered_blob::<StageError>(
+        crlf_filters.as_ref().unwrap_or(repo),
+        path,
+        &bytes,
+    )?;
     index.add(&entry)?;
     Ok(())
 }
