@@ -94,6 +94,12 @@ all your local changes, untracked files included, switches, and with **Re-apply 
     (the undo history doesn't cover stashes), and a re-apply with conflicts isn't on the undo
     history.
 
+    A changed file under a filter or working-tree-encoding Browsitory can't run (see
+    [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)) stays out
+    of the stash and comes along to the new branch as it is, as `git switch` carries a change
+    over; the dialog names it. When the new branch has another version of that file, Stash and
+    switch is off, and the dialog says why: switch with git on the command line instead.
+
 ## Merging
 
 **Merge into current branch…** opens a dialog naming both branches. Under **How to merge**,

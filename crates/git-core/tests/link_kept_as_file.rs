@@ -313,3 +313,21 @@ fn a_link_kept_as_file_whose_stored_target_has_a_nul_is_cleaned_as_git_does() {
     assert_eq!(git, format!("120000 {CLEANED} 0\tl"));
     assert_eq!(app, git);
 }
+
+/// With the `text` attribute git converts the line endings whatever the stored target holds:
+/// both CRLF checks agree here, and the file still goes through the filters (#1229).
+#[test]
+fn a_link_kept_as_file_marked_text_is_cleaned_as_git_does() {
+    let (dir, repo) = link_kept_as_file(b"t\r\n");
+    let d = dir.path();
+    write_file(d, ".gitattributes", "l text\n");
+    std::fs::write(d.join("l"), "x\r\n").unwrap();
+    let (twin_dir, _twin) = twin(d);
+    git_ok(twin_dir.path(), &["add", "l"]);
+
+    git_core::stage::stage_file(&repo, "l").unwrap();
+
+    let expected = format!("120000 {CLEANED} 0\tl");
+    assert_eq!(git_out(twin_dir.path(), &["ls-files", "-s", "l"]), expected);
+    assert_eq!(git_out(d, &["ls-files", "-s", "l"]), expected);
+}

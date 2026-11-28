@@ -380,18 +380,12 @@ where
                         false
                     } else if file.link {
                         true
-                    } else if file.mode == crate::undo::MODE_LINK {
-                        // A link kept as a file: git's status cleans it too.
-                        crate::undo::filtered_link_file_blob::<E>(
-                            repo,
-                            &path,
-                            &file.bytes,
-                            Some(entry.id),
-                        )? != entry.id
                     } else {
-                        // Apply git's filters as status would (`core.autocrlf`, attributes); this
-                        // writes a loose object, only when the raw bytes differ.
-                        crate::undo::filtered_blob::<E>(repo, &path, &file.bytes)? != entry.id
+                        // Apply git's filters as status would (`core.autocrlf`, attributes), also
+                        // to a link kept as a file; this writes a loose object, only when the raw
+                        // bytes differ.
+                        crate::undo::git_filtered_blob::<E>(repo, &index, &path, &file.bytes)?
+                            != entry.id
                     }
                 }
                 Err(_) => true,

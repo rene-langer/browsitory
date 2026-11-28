@@ -47,6 +47,38 @@ describe("SwitchConflictDialog (#653)", () => {
     expect(list).toHaveTextContent("and 3 more");
   });
 
+  // #1232: a changed file Browsitory can't filter or convert stays out of the stash.
+  const secret = { path: "secret.env", oldPath: null, staged: false, kind: "Modified" as const, externalFilter: "crypt" };
+  const plain = { path: "a.txt", oldPath: null, staged: false, kind: "Modified" as const };
+
+  it("names a filtered file it leaves out, which comes along", () => {
+    const { dialog, onStashAndSwitch } = renderDialog({ files: ["a.txt"], status: [plain, secret] });
+    expect(dialog).toHaveTextContent(
+      "secret.env is left out: Browsitory can't run its 'crypt' filter. Use git on the command line for it. " +
+        "It stays as it is and comes along to feature.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stash and switch" }));
+    expect(onStashAndSwitch).toHaveBeenCalledWith(true);
+  });
+
+  it("can't run when the switch would overwrite a filtered file, saying why", () => {
+    const { dialog, onStashAndSwitch } = renderDialog({ files: ["a.txt", "secret.env"], status: [plain, secret] });
+    const button = within(dialog).getByRole("button", { name: "Stash and switch" });
+    expect(button).toBeDisabled();
+    expect(describedByText(button)).toBe(
+      "Switching to feature would overwrite secret.env, which Browsitory can't stash: it can't run its " +
+        "'crypt' filter. Use git on the command line for it.",
+    );
+    fireEvent.click(button);
+    expect(onStashAndSwitch).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of files left out when there are none", () => {
+    const { dialog } = renderDialog({ status: [plain] });
+    expect(dialog).not.toHaveTextContent("left out");
+    expect(within(dialog).getByRole("button", { name: "Stash and switch" })).toBeEnabled();
+  });
+
   it("disables Stash and switch while the repository is busy, and Cancel closes", () => {
     const { dialog, onCancel } = renderDialog({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
     expect(within(dialog).getByRole("button", { name: "Stash and switch" })).toBeDisabled();
