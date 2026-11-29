@@ -340,3 +340,25 @@ fn the_default_rename_limit_is_gits() {
     assert!(listed.renames_skipped);
     assert_eq!(listed.files.len(), 2002);
 }
+
+/// `diff.renameLimit = 0` means no limit in git (it then uses 32767).
+#[test]
+fn a_rename_limit_of_zero_is_no_limit() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    repo.config()
+        .unwrap()
+        .set_i32("diff.renameLimit", 0)
+        .unwrap();
+    let (_base, next) = three_edited_moves_and_one_exact(&repo);
+
+    let listed = files_of(&repo, next);
+    let stats = stats_of(&repo, next);
+
+    assert_eq!(listed.files.len(), 4);
+    assert!(listed.files.iter().all(|file| file.old_path.is_some()));
+    assert!(!listed.renames_skipped);
+    assert_eq!(numstat(&stats), git_numstat(dir.path(), next).0);
+}
