@@ -77,7 +77,8 @@ async function goToWithPicker(command: string, query: string, firstMatch: string
   await waitUntilGoneInPage("dialog input[role='combobox']");
 }
 
-const TAG_ROW = `//ul[@aria-label='Tags']/li[.//button[@aria-label='Actions for ${TAG}']]`;
+// The tag row's own button, its Tab stop: the `<li>` holds it beside the checkbox and "…" (#355).
+const TAG_ROW = `//ul[@aria-label='Tags']/li[.//button[@aria-label='Actions for ${TAG}']]/*[@role='button']`;
 
 describe("Browsitory go to commit, branch or tag", () => {
   let taggedId = "";
