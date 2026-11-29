@@ -256,3 +256,189 @@ describe("CommitTreeBrowser", () => {
     expect(await screen.findByRole("treeitem", { name: /README\.txt/ })).toBeInTheDocument();
   });
 });
+
+// #1240: the Files tab is a WAI-ARIA tree like the Branches section (#143): one Tab stop, arrow
+// keys between the rows, Left/Right to close and open folders, typeahead, and its rows' own
+// buttons out of the Tab order, with a menu equivalent.
+describe("CommitTreeBrowser as an ARIA tree (#1240)", () => {
+  /** Fires `key` on the focused element, as a key press does. */
+  function press(key: string, init: Partial<KeyboardEventInit> = {}) {
+    const target = document.activeElement;
+    if (target === null) throw new Error("nothing focused");
+    fireEvent.keyDown(target, { key, ...init });
+  }
+
+  const row = (name: string | RegExp) => screen.getByRole("treeitem", { name });
+  const focusRow = (name: string | RegExp) => act(() => row(name).focus());
+  const tabStops = () =>
+    within(screen.getByRole("tree"))
+      .getAllByRole("treeitem")
+      .filter((element) => element.getAttribute("tabindex") === "0");
+
+  const README = /^README\.txt/;
+  const LOGO = /^logo\.png/;
+  const DATA = /^data\.bin/;
+  const MAIN = /^main\.txt/;
+
+  async function renderLoaded(props: Partial<Parameters<typeof CommitTreeBrowser>[0]> = {}) {
+    const rendered = renderBrowser(props);
+    await screen.findByRole("treeitem", { name: README });
+    return rendered;
+  }
+
+  it("is one Tab stop: a single treeitem is tabbable, the rows' buttons are not", async () => {
+    await renderLoaded({ onOpenFolderHistory: vi.fn() });
+    expect(tabStops()).toEqual([row("src")]);
+    const buttons = within(screen.getByRole("tree")).getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("moves the focus and the Tab stop with ArrowDown, ArrowUp, Home and End", async () => {
+    await renderLoaded();
+    focusRow("src");
+    press("ArrowDown");
+    expect(row(README)).toHaveFocus();
+    expect(tabStops()).toEqual([row(README)]);
+    press("ArrowDown");
+    expect(row(LOGO)).toHaveFocus();
+    press("ArrowDown");
+    expect(row(DATA)).toHaveFocus();
+    press("ArrowDown");
+    expect(row(DATA)).toHaveFocus();
+    press("ArrowUp");
+    expect(row(LOGO)).toHaveFocus();
+    press("Home");
+    expect(row("src")).toHaveFocus();
+    press("End");
+    expect(row(DATA)).toHaveFocus();
+    expect(tabStops()).toEqual([row(DATA)]);
+  });
+
+  it("opens and closes a folder with ArrowRight and ArrowLeft, and moves between it and its rows", async () => {
+    const { client } = await renderLoaded();
+    focusRow("src");
+    press("ArrowRight");
+    expect(row("src")).toHaveAttribute("aria-expanded", "true");
+    expect(row("src")).toHaveFocus();
+    expect(client.getCommitTree).toHaveBeenCalledWith("/repo", COMMIT, "src", null);
+    const main = await screen.findByRole("treeitem", { name: MAIN });
+    expect(main).toHaveAttribute("aria-level", "2");
+
+    press("ArrowRight");
+    expect(main).toHaveFocus();
+    press("ArrowRight");
+    expect(main).toHaveFocus();
+    press("ArrowDown");
+    expect(row(README)).toHaveFocus();
+    press("ArrowUp");
+    expect(main).toHaveFocus();
+    press("ArrowLeft");
+    expect(row("src")).toHaveFocus();
+    press("ArrowLeft");
+    expect(row("src")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("treeitem", { name: MAIN })).toBeNull();
+    expect(row("src")).toHaveFocus();
+    press("ArrowLeft");
+    expect(row("src")).toHaveFocus();
+  });
+
+  it("opens a file with Enter or Space and marks it selected, and toggles a folder", async () => {
+    await renderLoaded();
+    focusRow(README);
+    press("Enter");
+    expect(await screen.findByRole("region", { name: "Content of README.txt" })).toBeInTheDocument();
+    expect(row(README)).toHaveAttribute("aria-selected", "true");
+    expect(row(README)).toHaveFocus();
+
+    focusRow(LOGO);
+    press(" ");
+    expect(await screen.findByRole("img", { name: "logo.png at 0123456" })).toBeInTheDocument();
+    expect(row(LOGO)).toHaveAttribute("aria-selected", "true");
+    expect(row(README)).toHaveAttribute("aria-selected", "false");
+
+    focusRow("src");
+    press("Enter");
+    expect(row("src")).toHaveAttribute("aria-expanded", "true");
+    press(" ");
+    expect(row("src")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("jumps to the next row starting with a typed letter", async () => {
+    await renderLoaded();
+    focusRow("src");
+    press("l");
+    expect(row(LOGO)).toHaveFocus();
+    press("d");
+    expect(row(DATA)).toHaveFocus();
+    press("S");
+    expect(row("src")).toHaveFocus();
+    press("r");
+    expect(row(README)).toHaveFocus();
+  });
+
+  it("opens a folder's menu with Shift+F10, the Menu key or a right-click; it holds the folder history", async () => {
+    const onOpenFolderHistory = vi.fn();
+    await renderLoaded({ onOpenFolderHistory });
+    focusRow("src");
+    press("F10", { shiftKey: true });
+    expect(screen.getByRole("menuitem", { name: "History of folder src" })).toBeInTheDocument();
+    press("Escape");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(row("src")).toHaveFocus();
+
+    press("ContextMenu");
+    fireEvent.click(screen.getByRole("menuitem", { name: "History of folder src" }));
+    expect(onOpenFolderHistory).toHaveBeenCalledWith("src");
+    expect(screen.queryByRole("menu")).toBeNull();
+    // The menu item doesn't open the folder either.
+    expect(row("src")).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.contextMenu(row("src"));
+    expect(screen.getByRole("menuitem", { name: "History of folder src" })).toBeInTheDocument();
+  });
+
+  it("opens no menu on a file, nor on a folder without a folder history", async () => {
+    await renderLoaded();
+    focusRow("src");
+    press("F10", { shiftKey: true });
+    expect(screen.queryByRole("menu")).toBeNull();
+    focusRow(README);
+    press("ContextMenu");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens a file inside a folder with a click without closing the folder", async () => {
+    await renderLoaded();
+    fireEvent.click(row("src"));
+    fireEvent.click(await screen.findByRole("treeitem", { name: MAIN }));
+    expect(await screen.findByText("main")).toBeInTheDocument();
+    expect(row("src")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("makes a row the Tab stop when it gets the focus, and keeps one when that row goes", async () => {
+    await renderLoaded();
+    fireEvent.click(row("src"));
+    await screen.findByRole("treeitem", { name: MAIN });
+    focusRow(MAIN);
+    expect(tabStops()).toEqual([row(MAIN)]);
+    fireEvent.click(row("src"));
+    expect(screen.queryByRole("treeitem", { name: MAIN })).toBeNull();
+    expect(tabStops()).toEqual([row("src")]);
+  });
+
+  it("moves through the filter's matches as rows of one level", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await renderLoaded();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter files" }), { target: { value: "ma" } });
+    await act(async () => {
+      vi.advanceTimersByTime(FILTER_DEBOUNCE_MS);
+    });
+    const match = await screen.findByRole("treeitem", { name: /^src\/main\.txt/ });
+    expect(match).toHaveAttribute("aria-level", "1");
+    expect(tabStops()).toEqual([match]);
+    focusRow(/^src\/main\.txt/);
+    press("Enter");
+    expect(await screen.findByRole("region", { name: "Content of src/main.txt" })).toBeInTheDocument();
+  });
+});
