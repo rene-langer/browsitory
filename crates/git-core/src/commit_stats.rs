@@ -17,6 +17,7 @@ use crate::diff::{commit_and_parent_trees, DiffError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStats {
     pub path: String,
+    pub old_path: Option<String>,
     pub insertions: usize,
     pub deletions: usize,
     /// No line counts: libgit2 found binary content on either side.
@@ -104,6 +105,7 @@ pub fn commit_stats(
                 .unwrap_or_default();
             stats.files.push(FileStats {
                 path,
+                old_path: None,
                 insertions,
                 deletions,
                 binary: delta.flags().is_binary(),

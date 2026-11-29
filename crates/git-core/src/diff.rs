@@ -339,6 +339,27 @@ pub fn commit_files(repo: &Repository, commit_id: &str) -> Result<Vec<String>, D
     Ok(paths)
 }
 
+/// A commit's changed files for its file list (#709).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitFiles {
+    pub files: Vec<ChangedFile>,
+    pub renames_skipped: bool,
+}
+
+pub fn commit_changed_files(repo: &Repository, commit_id: &str) -> Result<CommitFiles, DiffError> {
+    let files = commit_files(repo, commit_id)?
+        .into_iter()
+        .map(|path| ChangedFile {
+            path,
+            old_path: None,
+        })
+        .collect();
+    Ok(CommitFiles {
+        files,
+        renames_skipped: false,
+    })
+}
+
 /// Paths that differ between the trees of `from_id` and `to_id` (`git diff from to`), with
 /// renames detected. The commits need not be related.
 pub fn range_diff_files(

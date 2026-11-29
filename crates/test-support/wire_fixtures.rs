@@ -727,12 +727,14 @@ pub fn commit_stats_entries() -> Cases<git_core::commit_stats::CommitStatsEntry>
                     files: vec![
                         FileStats {
                             path: "src/main.rs".to_string(),
+                            old_path: None,
                             insertions: 12,
                             deletions: 3,
                             binary: false,
                         },
                         FileStats {
                             path: "logo.png".to_string(),
+                            old_path: None,
                             insertions: 0,
                             deletions: 0,
                             binary: true,
