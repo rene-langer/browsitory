@@ -1316,8 +1316,7 @@ impl PreparedMergeTool {
         status: std::io::Result<std::process::ExitStatus>,
     ) -> Result<MergeToolOutcome, ToolError> {
         let result = status.map_err(ToolError::from).and_then(|status| {
-            let code = status.code().unwrap_or(-1);
-            if code == 126 || code == 127 {
+            if let Some(code @ (126 | 127)) = status.code() {
                 return Err(ToolError::ToolFailed {
                     tool: "merge tool",
                     code,

@@ -616,7 +616,7 @@ fn add_without_checkout(
             &mut options,
             libgit2_sys::GIT_WORKTREE_ADD_OPTIONS_VERSION,
         );
-        if code < 0 {
+        if code != 0 {
             return Err(git2::Error::last_error(code));
         }
         options.reference = reference.raw();
