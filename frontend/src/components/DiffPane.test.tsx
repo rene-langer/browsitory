@@ -1607,8 +1607,8 @@ describe("DiffPane", () => {
             insertions: 5,
             deletions: 2,
             files: [
-              { path: "src/main.rs", insertions: 5, deletions: 2, binary: false },
-              { path: "logo.png", insertions: 0, deletions: 0, binary: true },
+              { path: "src/main.rs", oldPath: null, insertions: 5, deletions: 2, binary: false },
+              { path: "logo.png", oldPath: null, insertions: 0, deletions: 0, binary: true },
             ],
           },
         },
