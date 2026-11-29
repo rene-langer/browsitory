@@ -955,7 +955,7 @@ describe("CommitBox message aids", () => {
       );
       fireEvent.focus(screen.getByLabelText("Commit message"));
       fireEvent.click(screen.getByRole("button", { name: "Recent messages" }));
-      expect(screen.getByRole("menuitem", { name: "No earlier messages" })).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "No earlier messages" })).toHaveAttribute("aria-disabled", "true");
     });
 
     it("undoes the replacement with Ctrl/Cmd+Z or Restore message, until the field is edited", async () => {
@@ -1119,7 +1119,7 @@ describe("CommitBox target and Commit and push (#651)", () => {
     type("feat: x");
     fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
     const item = screen.getByRole("menuitem", { name: "Commit and push" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 

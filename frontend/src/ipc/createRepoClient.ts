@@ -342,6 +342,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<void>("save_https_credential", { repoPath, remoteName, username, token }),
     forgetHttpsCredential: (repoPath: string, remoteName: string) =>
       call<void>("forget_https_credential", { repoPath, remoteName }),
+    hasHttpsCredential: (repoPath: string, remoteName: string) =>
+      call<boolean | null>("has_https_credential", { repoPath, remoteName }),
     setRemoteAuthMode: (repoPath: string, remoteName: string, mode: RemoteAuthMode, username: string | null) =>
       call<void>("set_remote_auth_mode", { repoPath, remoteName, mode, username }),
     setCurrentUpstream: (repoPath: string, remoteName: string, remoteBranch: string) =>

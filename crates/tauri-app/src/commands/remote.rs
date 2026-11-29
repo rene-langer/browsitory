@@ -136,6 +136,19 @@ pub async fn forget_https_credential(
         .await
 }
 
+/// Whether the credential "Forget HTTPS credential" would delete is saved (#1031): `null` when
+/// that can't be told without the OS store possibly asking to unlock it. Never the token.
+#[tauri::command]
+pub async fn has_https_credential(
+    repo_path: String,
+    remote_name: String,
+    state: State<'_, AppState>,
+) -> Result<Option<bool>, ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.has_https_credential(remote_name))
+        .await
+}
+
 #[tauri::command]
 pub async fn set_remote_auth_mode(
     repo_path: String,

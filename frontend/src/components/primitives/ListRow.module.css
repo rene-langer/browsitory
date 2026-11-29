@@ -22,6 +22,32 @@
   outline-offset: -2px;
 }
 
+/* A standalone row with controls of its own (#355): its content is a button beside them, which
+   takes the row's remaining width and its focus ring is drawn around the whole row. */
+.rowButton {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+@supports selector(:has(*)) {
+  .rowButton:focus-visible {
+    outline: none;
+  }
+
+  .split:has(> .rowButton:focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
 /* Declared after `.interactive:hover` (same specificity) so the selected tint wins on hover. */
 .row[aria-selected="true"] {
   background: var(--color-selected-bg);

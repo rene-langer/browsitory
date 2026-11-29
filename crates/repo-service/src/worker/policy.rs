@@ -275,6 +275,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // `MarkResolved`, and listing pull requests is an HTTP request on the worker, which would
         // hold up the transfer's polling.
         Command::PrepareMergeTool { .. } | Command::ListPullRequests { .. } => P::free(),
+        // A read on the main lane: the credential store is the worker loop's, not the read lane's.
+        Command::HasHttpsCredential { .. } => P::free(),
 
         // Changes the undo stack doesn't cover: worktrees and submodules, remotes and their
         // settings, credentials, stashes other than save/apply/pop, conflict resolution (the
@@ -655,6 +657,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetRemoteAuthMode,
         SaveHttpsCredential,
         ForgetHttpsCredential,
+        HasHttpsCredential,
         SetRemoteAuthMode,
         AddRemote,
         RenameRemote,

@@ -97,10 +97,10 @@ async function clickRemoteContextItem(remoteName: string, itemLabel: string) {
 }
 
 // "Set upstream…" is a context-menu item on the *current* local branch's row (its text carries
-// the " (current)" suffix, and the row itself is the interactive element — a `role="button"`
-// `<li>`, not a nested `<button>` — see `ListRow.tsx`).
+// the " (current)" suffix, and the row itself is the interactive element — a `role="treeitem"`
+// `<li>` of the branch tree, see `BranchTreeView.tsx`).
 async function openSetUpstreamDialog() {
-  const currentBranchButton = await $('//li[@role="button" and contains(., \' (current)\')]');
+  const currentBranchButton = await $('//li[@role="treeitem" and contains(@aria-label, \' (current)\')]');
   await currentBranchButton.waitForExist();
   await browser.execute((el) => {
     el.dispatchEvent(

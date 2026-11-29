@@ -341,13 +341,13 @@ describe("PullRequestPanel", () => {
 
     await waitFor(() => expect(onListPullRequests).toHaveBeenCalledTimes(1));
     openSectionMenu();
-    expect(screen.getByRole("menuitem", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Refresh" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Disconnect" }), { key: "Escape" });
 
     resolveList();
     await waitFor(() => {
       openSectionMenu();
-      expect(screen.getByRole("menuitem", { name: "Refresh" })).toBeEnabled();
+      expect(screen.getByRole("menuitem", { name: "Refresh" })).not.toHaveAttribute("aria-disabled");
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "Refresh" }));
     expect(onListPullRequests).toHaveBeenCalledTimes(2);
@@ -456,7 +456,7 @@ describe("PullRequestPanel", () => {
 
     openSectionMenu();
     const disconnect = screen.getByRole("menuitem", { name: "Disconnect" });
-    expect(disconnect).toBeDisabled();
+    expect(disconnect).toHaveAttribute("aria-disabled", "true");
     expect(disconnect).toHaveAttribute("title", reason);
     fireEvent.keyDown(disconnect, { key: "Escape" });
 

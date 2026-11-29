@@ -162,6 +162,15 @@ pub(super) fn forget_https_credential(
     Ok(Value::Null)
 }
 
+pub(super) fn has_https_credential(
+    params: RemoteNameParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let saved =
+        worker_handle(repos, &params.repo_path)?.has_https_credential(params.remote_name)?;
+    serde_json::to_value(saved).map_err(ErrorDto::from_error)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct SetRemoteAuthModeParams {

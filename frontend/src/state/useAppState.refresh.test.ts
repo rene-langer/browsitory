@@ -167,6 +167,21 @@ describe("useAppState", () => {
     expect(JSON.stringify(result.current.state)).not.toContain("token-123");
   });
 
+  // #1031: whether a credential is saved, for the Credentials dialog; a failure is "unknown".
+  it("asks the client whether an HTTPS credential is saved, and answers null when that fails", async () => {
+    const hasHttpsCredential = vi.fn(async (_repoPath: string, remoteName: string) => remoteName === "origin");
+    const client = transferClient({ hasHttpsCredential });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await expect(result.current.hasHttpsCredential("origin")).resolves.toBe(true);
+    await expect(result.current.hasHttpsCredential("other")).resolves.toBe(false);
+    expect(hasHttpsCredential).toHaveBeenCalledWith(TEST_REPO_PATH, "origin");
+
+    hasHttpsCredential.mockRejectedValueOnce(new RepoError("Other", "could not find remote"));
+    await expect(result.current.hasHttpsCredential("origin")).resolves.toBeNull();
+    expect(result.current.state.error).toBeNull();
+  });
+
   it("refreshes tags after creating and deleting a tag", async () => {
     const release: TagInfo = {
       name: "v1.0.0",

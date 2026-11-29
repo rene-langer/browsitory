@@ -499,6 +499,10 @@ pub(crate) enum Command {
         remote_name: String,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    HasHttpsCredential {
+        remote_name: String,
+        reply: Sender<Result<Option<bool>, ErrorDto>>,
+    },
     SetRemoteAuthMode {
         remote_name: String,
         mode: git_core::remote::RemoteAuthMode,

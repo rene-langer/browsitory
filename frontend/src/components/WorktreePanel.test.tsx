@@ -88,10 +88,10 @@ describe("WorktreePanel", () => {
     expect(screen.getByText("/repos/project")).toBeInTheDocument();
     expect(screen.getByText("/repos/project-feature")).toBeInTheDocument();
     openRowMenu("/repos/project");
-    expect(screen.getByRole("menuitem", { name: "Open in new tab" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Open in new tab" })).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByRole("menuitem", { name: "Remove…" })).toBeNull();
     openRowMenu("/repos/project-feature");
-    expect(screen.getByRole("menuitem", { name: "Remove…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Remove…" })).not.toHaveAttribute("aria-disabled");
   });
 
   // Disabled buttons went inert with no explanation — issue #31/UX-003.
@@ -100,7 +100,7 @@ describe("WorktreePanel", () => {
 
     openRowMenu("/repos/project");
     const open = screen.getByRole("menuitem", { name: "Open in new tab" });
-    expect(open).toBeDisabled();
+    expect(open).toHaveAttribute("aria-disabled", "true");
     expect(open).toHaveAttribute("title", "A merge is in progress.");
     fireEvent.keyDown(open, { key: "Escape" });
     // #748: the reason is the button's description, not only its title.
