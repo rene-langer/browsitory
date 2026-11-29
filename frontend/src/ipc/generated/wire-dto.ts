@@ -43,6 +43,12 @@ stage: boolean, };
 
 export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, };
 
+export type CommitFiles = { files: Array<ChangedFile>, 
+/**
+ * Too many removed and added files for `diff.renameLimit`: only unchanged moves paired.
+ */
+renamesSkipped: boolean, };
+
 export type CommitHunk = { oldStart: number, newStart: number, contextLines: number, algorithm: DiffAlgorithm, };
 
 export type CommitLocation = { commitId: string, position: number | null, branches: Array<string>, remoteBranches: Array<string>, 
@@ -128,7 +134,11 @@ export type FileSide = { "kind": "Missing" } | { "kind": "TooLarge", size: numbe
 
 export type FileSides = { old: FileSide, new: FileSide, };
 
-export type FileStats = { path: string, insertions: number, deletions: number, binary: boolean, };
+export type FileStats = { path: string, 
+/**
+ * The path before a rename (#709); `null` otherwise.
+ */
+oldPath: string | null, insertions: number, deletions: number, binary: boolean, };
 
 export type FontFamily = { name: string, monospace: boolean, };
 
@@ -397,6 +407,8 @@ export type Rerun = { "kind": "Fetch", remoteName: string, prune: boolean | null
 export type ResetMode = "soft" | "mixed" | "hard";
 
 export type RowBadges = { id: string, branchRefs: Array<string>, remoteBranchRefs: Array<string>, tags: Array<string>, };
+
+export type SearchCount = { matches: number, nextCursor: string | null, scanned: number, };
 
 export type SearchPage = { commits: Array<GraphCommit>, nextCursor: string | null, scanned: number, };
 

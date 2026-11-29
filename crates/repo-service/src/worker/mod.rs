@@ -161,7 +161,7 @@ pub(crate) enum Command {
     },
     GetCommitFiles {
         commit_id: String,
-        reply: Sender<Result<Vec<String>, ErrorDto>>,
+        reply: Sender<Result<git_core::diff::CommitFiles, ErrorDto>>,
     },
     GetCommitStats {
         commit_ids: Vec<String>,
@@ -211,6 +211,15 @@ pub(crate) enum Command {
         cursor: Option<String>,
         generation: u64,
         reply: Sender<Result<git_core::search::SearchPage, ErrorDto>>,
+    },
+    /// One chunk of a search's match count (#776), under a search generation like
+    /// `SearchCommits`: a newer search page, count or `cancel_search` stops it.
+    CountSearchMatches {
+        query: String,
+        selection: GraphSelection,
+        cursor: Option<String>,
+        generation: u64,
+        reply: Sender<Result<git_core::search::SearchCount, ErrorDto>>,
     },
     GetCommitRenameDiff {
         commit_id: String,

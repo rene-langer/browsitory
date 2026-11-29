@@ -1,4 +1,4 @@
-import type { GraphCommit, GraphPage, RepoClient } from "../ipc/RepoClient";
+import type { CommitFiles, GraphCommit, GraphPage, RepoClient } from "../ipc/RepoClient";
 
 /**
  * What a fake answers for a method the test didn't override:
@@ -9,6 +9,11 @@ import type { GraphCommit, GraphPage, RepoClient } from "../ipc/RepoClient";
  *   `RepoClient` method needs no edit here until a test wants an empty answer for it.
  */
 export type FakeFallback = "throw" | "empty";
+
+/** A `getCommitFiles` answer listing `paths`, none of them a rename (#709). */
+export function commitFiles(...paths: string[]): CommitFiles {
+  return { files: paths.map((path) => ({ path, oldPath: null })), renamesSkipped: false };
+}
 
 /** Throws the error an unused method of a fake throws; for overrides that must fail. */
 export function unused(method = "this method"): never {

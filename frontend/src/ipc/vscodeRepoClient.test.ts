@@ -501,8 +501,9 @@ describe("vscodeRepoClient", () => {
       method: "get_commit_files",
       params: { repoPath: "/repo", commitId: "abc123" },
     });
-    respond(1, ["a.txt"]);
-    await expect(promise).resolves.toEqual(["a.txt"]);
+    const answer = { files: [{ path: "a.txt", oldPath: null }], renamesSkipped: false };
+    respond(1, answer);
+    await expect(promise).resolves.toEqual(answer);
   });
 
   it("wires getCommitStats (#620)", async () => {

@@ -112,8 +112,9 @@ pub enum Lane {
 pub struct Route {
     /// The repository's registry key (one per repository, whatever its spelling) and the lane.
     pub lane: Option<(String, Lane)>,
-    /// `search_commits`: the generation claimed when the request arrived, on the worker it was
-    /// claimed on, so a cancel or a newer search also stops it while it waits in the lane.
+    /// `search_commits` and `count_search_matches` (#776): the generation claimed when the
+    /// request arrived, on the worker it was claimed on, so a cancel or a newer search also stops
+    /// it while it waits in the lane.
     claimed_search: Option<(repo_service::worker::WorkerHandle, u64)>,
 }
 
@@ -137,7 +138,7 @@ pub fn route(method: &str, params: &Value, repos: &Repos) -> Route {
     else {
         return Route::default();
     };
-    let claimed_search = (method == "search_commits").then(|| {
+    let claimed_search = matches!(method, "search_commits" | "count_search_matches").then(|| {
         let generation = handle.claim_search_generation();
         (handle, generation)
     });
@@ -239,6 +240,7 @@ methods!(|params, repos, stdout, route| {
     "get_file_history" => read get_file_history(GetFileHistoryParams, repos),
     "get_line_history" => read get_line_history(GetLineHistoryParams, repos),
     "search_commits" => read search_commits(SearchCommitsParams, repos, route),
+    "count_search_matches" => read count_search_matches(SearchCommitsParams, repos, route),
     "cancel_search" => free cancel_search(RepoPathParams, repos),
     "get_commit_rename_diff" => read get_commit_rename_diff(GetCommitRenameDiffParams, repos),
     "get_range_files" => read get_range_files(GetRangeFilesParams, repos),

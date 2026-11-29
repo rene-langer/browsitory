@@ -6,7 +6,7 @@ use git_core::search::SearchPage;
 use tauri::State;
 
 use super::{repo_worker, AppState};
-use repo_service::wire::{GraphSelectionDto, SearchPageDto};
+use repo_service::wire::{GraphSelectionDto, SearchCountDto, SearchPageDto};
 
 #[tauri::command]
 pub async fn search_commits(
@@ -39,6 +39,25 @@ pub(crate) fn queue_search(
     let worker = repo_worker(state, repo_path)?;
     let generation = worker.signal().claim_search_generation();
     Ok(worker.read(move |w| w.search_commits_claimed(generation, query, selection, cursor)))
+}
+
+/// One chunk of a search's match count (#776). Like `search_commits`, it claims the search
+/// generation before it waits for the repository's gate.
+#[tauri::command]
+pub async fn count_search_matches(
+    repo_path: String,
+    query: String,
+    selection: GraphSelectionDto,
+    cursor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<SearchCountDto, ErrorDto> {
+    let worker = repo_worker(&state, &repo_path)?;
+    let generation = worker.signal().claim_search_generation();
+    let selection = GraphSelection::from(selection);
+    Ok(worker
+        .read(move |w| w.count_search_matches_claimed(generation, query, selection, cursor))
+        .await?
+        .into())
 }
 
 /// Stops the repo's in-flight search, if any. Never queued behind it — see

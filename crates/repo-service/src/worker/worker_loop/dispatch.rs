@@ -51,6 +51,7 @@ where
             | Command::GetFileHistory { .. }
             | Command::GetLineHistory { .. }
             | Command::SearchCommits { .. }
+            | Command::CountSearchMatches { .. }
             | Command::GetCommitRenameDiff { .. }
             | Command::GetRangeFiles { .. }
             | Command::GetRangeDiff { .. }

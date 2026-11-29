@@ -50,9 +50,20 @@ without them; a very large commit that would take too long to count gets none. T
 commit's details show the totals ("4 files changed, +120 −37") under **Size**, and each file's
 header its own `+/−` (or **Binary**: a binary file counts as a changed file, with no lines).
 A commit is counted against its first parent (a merge too, like its file list; the first commit
-against nothing), and a renamed file counts as removed and added, as the file list shows it.
+against nothing). A file the commit renamed is one file, listed once under its new name with
+"Renamed from …", and only its edits count: a file moved unchanged adds `+0 −0`, as in
+`git show --stat`. Copies aren't detected.
 **Show lines changed** in the **View** menu of the search bar above the graph hides the row
 numbers or shows them again; the choice applies to every tab and is kept after a restart.
+
+??? note "Details"
+    Renames are found as `git show -M` finds them: a removed and an added file at least 50%
+    alike. A commit that removes and adds many files may skip that: once the files moved
+    unchanged are paired, if the removed files times the added ones left are more than
+    `diff.renameLimit` squared (1000 unless your git config sets it; 0 means no limit), only
+    those unchanged moves are paired, as in git. Past 5000 removed and 5000 added files not even
+    those are. The commit's details then say "Renames weren't detected", and a moved file shows
+    as removed and added.
 
 The bar above the graph has **Fetch**, **Pull** and **Push** buttons for the
 current branch's upstream, with ahead/behind counts (for example `↑2 ↓1`)

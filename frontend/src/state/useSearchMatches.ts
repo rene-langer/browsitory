@@ -10,7 +10,7 @@ export interface SearchMatches {
   ids: ReadonlySet<string> | null;
   /** The selected commit's index among the matches, -1 when it is none of them. */
   current: number;
-  /** "3 of 42", "42 matches", "3 of 100+" while more pages exist, "Searching…". */
+  /** "3 of 42", "42 matches", "3 of 100+" while more pages exist and the count runs, "Searching…". */
   text: string;
   canGoPrevious: boolean;
   canGoNext: boolean;
@@ -18,10 +18,10 @@ export interface SearchMatches {
   step(direction: -1 | 1): Promise<void>;
 }
 
-/** What the search bar's match count says (#687). */
+/** What the search bar's match count says (#687); the counted total once known (#776). */
 export function matchCountText(results: CommitSearchResultsState, current: number): string {
-  const total = results.commits.length;
-  const more = results.nextCursor !== null ? "+" : "";
+  const total = results.total ?? results.commits.length;
+  const more = results.nextCursor !== null && results.total === null ? "+" : "";
   if (results.queryError !== null) return "";
   if (total === 0) return results.loading ? "Searching…" : "No matches";
   if (current >= 0) return `${count(current + 1)} of ${count(total)}${more}`;

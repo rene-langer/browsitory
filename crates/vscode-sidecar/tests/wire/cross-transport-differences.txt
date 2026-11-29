@@ -12,6 +12,8 @@ ChangedFile/plain key-order
 ChangedFile/renamed key-order
 CommitDetails/incomplete key-order
 CommitDetails/on-refs key-order
+CommitFiles/paired key-order
+CommitFiles/renamesSkipped key-order
 CommitLocation/hidden key-order
 CommitLocation/in-graph key-order
 CommitLocation/in-merge key-order

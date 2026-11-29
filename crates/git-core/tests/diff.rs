@@ -822,7 +822,7 @@ fn commit_stats_of_a_root_commit_count_every_line_as_added() {
     assert_eq!(totals(&stats_of(&repo, root)), (2, 3, 0));
 }
 
-/// Like the commit's file list (`commit_files`), a rename is a removed and an added file.
+/// Like the commit's file list (`commit_changed_files`), a rename is one file (#709).
 #[test]
 fn commit_stats_count_a_rename_like_the_file_list() {
     let (_dir, repo) = init_repo();
@@ -832,12 +832,18 @@ fn commit_stats_count_a_rename_like_the_file_list() {
 
     let stats = stats_of(&repo, moved);
 
-    assert_eq!(totals(&stats), (2, 5, 5));
-    assert_eq!(file_counts(&stats), ["new +5 -0", "old +0 -5"]);
+    assert_eq!(totals(&stats), (1, 0, 0));
+    assert_eq!(file_counts(&stats), ["new +0 -0"]);
+    assert_eq!(stats.files[0].old_path.as_deref(), Some("old"));
     let id = moved.to_string();
-    let mut listed = git_core::diff::commit_files(&repo, &id).unwrap();
-    listed.sort();
-    assert_eq!(listed, ["new", "old"]);
+    let listed = git_core::diff::commit_changed_files(&repo, &id).unwrap();
+    assert_eq!(
+        listed.files,
+        [git_core::diff::ChangedFile {
+            path: "new".into(),
+            old_path: Some("old".into())
+        }]
+    );
 }
 
 #[test]

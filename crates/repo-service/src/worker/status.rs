@@ -119,10 +119,10 @@ pub(super) fn get_commit_diff(
 pub(super) fn get_commit_files(
     repo: &git2::Repository,
     commit_id: String,
-    reply: Sender<Result<Vec<String>, ErrorDto>>,
+    reply: Sender<Result<git_core::diff::CommitFiles, ErrorDto>>,
 ) {
-    let _ =
-        reply.send(git_core::diff::commit_files(repo, &commit_id).map_err(ErrorDto::from_error));
+    let _ = reply
+        .send(git_core::diff::commit_changed_files(repo, &commit_id).map_err(ErrorDto::from_error));
 }
 
 /// The line counts of `commit_ids` (#620), within the default budget so a batch can't hold the
@@ -790,7 +790,11 @@ impl ReadHandle {
         })
     }
 
-    pub fn get_commit_files(&self, commit_id: String) -> Result<Vec<String>, ErrorDto> {
+    /// The files `commit_id` changed, renames paired (#709).
+    pub fn get_commit_files(
+        &self,
+        commit_id: String,
+    ) -> Result<git_core::diff::CommitFiles, ErrorDto> {
         self.read(|tx| Command::GetCommitFiles {
             commit_id,
             reply: tx,

@@ -230,6 +230,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
         | Command::SearchCommits { .. }
+        | Command::CountSearchMatches { .. }
         | Command::GetCommitRenameDiff { .. }
         | Command::GetRangeFiles { .. }
         | Command::GetRangeDiff { .. }
@@ -604,6 +605,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetFileHistory,
         GetLineHistory,
         SearchCommits,
+        CountSearchMatches,
         GetCommitRenameDiff,
         GetRangeFiles,
         GetRangeDiff,

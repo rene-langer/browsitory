@@ -635,6 +635,105 @@ pub fn search_commits_cached(
     limits: PageLimits,
     cancel: &dyn Fn() -> bool,
 ) -> Result<SearchPage, SearchError> {
+    let Some(walk) = prepare_walk(repo, cache, query, selection, cursor, cancel)? else {
+        return Ok(SearchPage {
+            commits: vec![],
+            next_cursor: None,
+            scanned: 0,
+        });
+    };
+    let decorations = cache.decorations(repo)?;
+    let mut commits = Vec::new();
+    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |commit| {
+        commits.push(decorations.graph_commit(commit));
+    })?;
+    Ok(SearchPage {
+        commits,
+        next_cursor,
+        scanned,
+    })
+}
+
+/// One chunk of a match count (#776): how many commits a stretch of the search's walk matched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchCount {
+    pub matches: usize,
+    /// Resumes the count right after the last scanned commit; `None` once the walk is done.
+    pub next_cursor: Option<String>,
+    /// Commits scanned from the start of the walk, as [`SearchPage::scanned`].
+    pub scanned: usize,
+}
+
+/// Counts the commits `query` matches, as [`search_commits`] would list them, without building
+/// them: one chunk, ending as a page does (`limits`), its cursor as a page's. The total is the
+/// sum of the chunks' `matches` once `next_cursor` is `None`. `cancel` as for
+/// [`search_commits`].
+pub fn count_search_matches(
+    repo: &Repository,
+    query: &SearchQuery,
+    selection: &GraphSelection,
+    cursor: Option<&str>,
+    limits: PageLimits,
+    cancel: &dyn Fn() -> bool,
+) -> Result<SearchCount, SearchError> {
+    count_search_matches_cached(
+        repo,
+        &mut WalkCache::default(),
+        query,
+        selection,
+        cursor,
+        limits,
+        cancel,
+    )
+}
+
+/// [`count_search_matches`] with the walk order kept in `cache`, as
+/// [`search_commits_cached`].
+pub fn count_search_matches_cached(
+    repo: &Repository,
+    cache: &mut WalkCache,
+    query: &SearchQuery,
+    selection: &GraphSelection,
+    cursor: Option<&str>,
+    limits: PageLimits,
+    cancel: &dyn Fn() -> bool,
+) -> Result<SearchCount, SearchError> {
+    let Some(walk) = prepare_walk(repo, cache, query, selection, cursor, cancel)? else {
+        return Ok(SearchCount {
+            matches: 0,
+            next_cursor: None,
+            scanned: 0,
+        });
+    };
+    let mut matches = 0;
+    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |_| matches += 1)?;
+    Ok(SearchCount {
+        matches,
+        next_cursor,
+        scanned,
+    })
+}
+
+/// A search's walk standing at its cursor, ready to test commits.
+struct PreparedWalk<'q> {
+    node: Node,
+    /// `contents:` looks only at the files of the `path:` terms ANDed at the top level.
+    paths: Vec<&'q str>,
+    order: std::sync::Arc<[Oid]>,
+    offset: usize,
+    fingerprint: String,
+}
+
+/// Checks the cursor, then prepares the query and sorts the walk; `None` when the selection
+/// starts nowhere.
+fn prepare_walk<'q>(
+    repo: &Repository,
+    cache: &mut WalkCache,
+    query: &'q SearchQuery,
+    selection: &GraphSelection,
+    cursor: Option<&str>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Option<PreparedWalk<'q>>, SearchError> {
     let starts = start_points(repo, query, selection)?;
     let first_parent = query.branch().is_none() && selection.isolates_one_branch();
     let fingerprint = walk_fingerprint(&starts, first_parent)?;
@@ -654,15 +753,10 @@ pub fn search_commits_cached(
         return Err(SearchError::Cancelled);
     }
     if starts.is_empty() {
-        return Ok(SearchPage {
-            commits: vec![],
-            next_cursor: None,
-            scanned: 0,
-        });
+        return Ok(None);
     }
 
     let node = prepare(repo, query, &starts, cancel)?;
-    // `contents:` looks only at the files of the `path:` terms ANDed at the top level.
     let paths: Vec<&str> = query
         .top_level()
         .iter()
@@ -675,39 +769,54 @@ pub fn search_commits_cached(
     let Some(order) = cache.order(repo, &starts, first_parent, cancel)? else {
         return Err(SearchError::Cancelled);
     };
-    let decorations = cache.decorations(repo)?;
+    Ok(Some(PreparedWalk {
+        node,
+        paths,
+        order,
+        offset,
+        fingerprint,
+    }))
+}
 
-    // The time budget starts here, once the walk stands at the cursor (#834): sorting the
-    // history (or finding it in `cache`) grows with the history and is not charged to it.
-    let started = Instant::now();
-    let mut trees = TreeCache::default();
-    let mut position = offset;
-    let mut scanned_here = 0;
-    let mut commits = Vec::new();
-    while commits.len() < limits.matches
-        && scanned_here < limits.scan
-        && (scanned_here == 0 || started.elapsed() < limits.time)
-    {
-        if cancel() {
-            return Err(SearchError::Cancelled);
+impl PreparedWalk<'_> {
+    /// Scans from the cursor until `limits` end the stretch, handing each match to `on_match`;
+    /// returns the position reached (`scanned`) and the cursor that resumes there.
+    fn scan(
+        &self,
+        repo: &Repository,
+        limits: PageLimits,
+        cancel: &dyn Fn() -> bool,
+        on_match: &mut dyn FnMut(&git2::Commit),
+    ) -> Result<(usize, Option<String>), SearchError> {
+        // The time budget starts here, once the walk stands at the cursor (#834): sorting the
+        // history (or finding it in `cache`) grows with the history and is not charged to it.
+        let started = Instant::now();
+        let mut trees = TreeCache::default();
+        let mut position = self.offset;
+        let mut scanned_here = 0;
+        let mut found = 0;
+        while found < limits.matches
+            && scanned_here < limits.scan
+            && (scanned_here == 0 || started.elapsed() < limits.time)
+        {
+            if cancel() {
+                return Err(SearchError::Cancelled);
+            }
+            let Some(&oid) = self.order.get(position) else {
+                break;
+            };
+            let commit = repo.find_commit(oid)?;
+            position += 1;
+            scanned_here += 1;
+            if Subject::new(repo, &commit, &self.paths, &mut trees).eval(&self.node)? {
+                found += 1;
+                on_match(&commit);
+            }
         }
-        let Some(&oid) = order.get(position) else {
-            break;
-        };
-        let commit = repo.find_commit(oid)?;
-        position += 1;
-        scanned_here += 1;
-        if Subject::new(repo, &commit, &paths, &mut trees).eval(&node)? {
-            commits.push(decorations.graph_commit(&commit));
-        }
+        let next_cursor =
+            (position < self.order.len()).then(|| format!("{position}:{}", self.fingerprint));
+        Ok((position, next_cursor))
     }
-
-    let next_cursor = (position < order.len()).then(|| format!("{position}:{fingerprint}"));
-    Ok(SearchPage {
-        commits,
-        next_cursor,
-        scanned: position,
-    })
 }
 
 fn start_points(

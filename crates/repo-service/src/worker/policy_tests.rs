@@ -175,6 +175,15 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "read",
         ),
         (
+            cmd!(CountSearchMatches {
+                query: s("fix"),
+                selection: graph(),
+                cursor: None,
+                generation: 1
+            }),
+            "read",
+        ),
+        (
             cmd!(GetCommitRenameDiff {
                 commit_id: s(ONTO),
                 old_path: s("a.txt"),

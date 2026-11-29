@@ -75,7 +75,7 @@ pub use rebase::{
 };
 pub use reflog::{get_reflog, list_reflog_refs, restore_reflog_entry};
 pub use remote::*;
-pub use search::{cancel_search, search_commits};
+pub use search::{cancel_search, count_search_matches, search_commits};
 pub use stash::{apply_stash, drop_stash, get_stash_files, list_stashes, pop_stash, save_stash};
 pub use status::{
     clear_graph_branch_selection, clear_graph_remote_branch_selection, commit,

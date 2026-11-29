@@ -339,6 +339,107 @@ pub fn commit_files(repo: &Repository, commit_id: &str) -> Result<Vec<String>, D
     Ok(paths)
 }
 
+/// A commit's changed files against its first parent, renames paired (#709).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitFiles {
+    pub files: Vec<ChangedFile>,
+    /// The commit removes and adds too many files for `diff.renameLimit`: only files moved
+    /// unchanged are paired, as in git.
+    pub renames_skipped: bool,
+}
+
+/// git's `diff.renameLimit` when the repository sets none (`git diff`, `git show`).
+pub const DEFAULT_RENAME_LIMIT: u64 = 1000;
+
+/// What git uses as `diff.renameLimit`: the configured value, 32767 for 0 or less.
+fn rename_limit(repo: &Repository) -> u64 {
+    match repo
+        .config()
+        .and_then(|config| config.get_i64("diff.renameLimit"))
+    {
+        Ok(limit) if limit > 0 => limit.unsigned_abs(),
+        Ok(_) => 32767,
+        Err(_) => DEFAULT_RENAME_LIMIT,
+    }
+}
+
+/// The most removed × added file pairs libgit2 compares to find files moved unchanged: it
+/// compares the ids of every pair (git hashes them instead).
+const EXACT_RENAME_PAIRS: u64 = 5000 * 5000;
+
+/// The commit's removed and added files not paired yet, multiplied.
+fn unpaired_product(diff: &git2::Diff) -> u64 {
+    let (mut added, mut deleted) = (0u64, 0u64);
+    for delta in diff.deltas() {
+        match delta.status() {
+            git2::Delta::Added => added += 1,
+            git2::Delta::Deleted => deleted += 1,
+            _ => {}
+        }
+    }
+    added * deleted
+}
+
+/// Pairs a commit's removed and added files into renames as `git diff -M` does (50% similarity,
+/// no copies): files moved unchanged first, then, unless more removed × added files are left
+/// than `diff.renameLimit` squared (git's rule), the similar ones. The similarity pass grows
+/// with that product, so a commit over the limit gets only the first, and one with more than
+/// `EXACT_RENAME_PAIRS` pairs neither; `true` then. The limits bound the work, so libgit2's own
+/// per-file cap (`rename_limit`) is lifted.
+pub(crate) fn detect_commit_renames(
+    repo: &Repository,
+    diff: &mut git2::Diff,
+) -> Result<bool, DiffError> {
+    let pairs = unpaired_product(diff);
+    if pairs == 0 {
+        return Ok(false);
+    }
+    if pairs > EXACT_RENAME_PAIRS {
+        return Ok(true);
+    }
+    let mut exact = git2::DiffFindOptions::new();
+    exact
+        .renames(true)
+        .exact_match_only(true)
+        .rename_limit(usize::MAX);
+    diff.find_similar(Some(&mut exact))?;
+    let pairs = unpaired_product(diff);
+    if pairs == 0 {
+        return Ok(false);
+    }
+    let limit = rename_limit(repo);
+    if pairs > limit.saturating_mul(limit) {
+        return Ok(true);
+    }
+    let mut find = git2::DiffFindOptions::new();
+    find.renames(true).rename_limit(usize::MAX);
+    diff.find_similar(Some(&mut find))?;
+    Ok(false)
+}
+
+/// `commit_id`'s diff against its first parent (or the empty tree), renames detected by
+/// `detect_commit_renames`: the commit's file list and line counts both read it.
+pub(crate) fn commit_diff_with_renames<'repo>(
+    repo: &'repo Repository,
+    commit_id: &str,
+    git_opts: Option<&mut git2::DiffOptions>,
+) -> Result<(git2::Diff<'repo>, bool), DiffError> {
+    let (old_tree, new_tree) = commit_and_parent_trees(repo, commit_id)?;
+    let mut diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), git_opts)?;
+    let renames_skipped = detect_commit_renames(repo, &mut diff)?;
+    Ok((diff, renames_skipped))
+}
+
+/// The files `commit_id` changed (vs. its first parent, as `commit_diff`), a renamed file once
+/// with its old path, as `git show -M` lists them.
+pub fn commit_changed_files(repo: &Repository, commit_id: &str) -> Result<CommitFiles, DiffError> {
+    let (diff, renames_skipped) = commit_diff_with_renames(repo, commit_id, None)?;
+    Ok(CommitFiles {
+        files: changed_files(&diff),
+        renames_skipped,
+    })
+}
+
 /// Paths that differ between the trees of `from_id` and `to_id` (`git diff from to`), with
 /// renames detected. The commits need not be related.
 pub fn range_diff_files(
@@ -382,21 +483,114 @@ fn include_untracked_content(git_opts: &mut git2::DiffOptions) {
         .show_untracked_content(true);
 }
 
+/// Like `detect_renames`, also pairing an untracked file with a deleted one: a file moved
+/// without `git add` (#118).
+fn detect_working_tree_renames(diff: &mut git2::Diff) -> Result<(), DiffError> {
+    let mut find = git2::DiffFindOptions::new();
+    find.renames(true).for_untracked(true);
+    diff.find_similar(Some(&mut find))?;
+    Ok(())
+}
+
+/// Options for a diff limited to the literal `paths` (none: every path), with untracked files
+/// and the display options.
+fn working_tree_compare_options(paths: &[Vec<u8>], opts: &DiffOptions) -> git2::DiffOptions {
+    let mut git_opts = git2::DiffOptions::new();
+    for path in paths {
+        git_opts.pathspec(path.clone());
+    }
+    git_opts.disable_pathspec_match(true);
+    include_untracked_content(&mut git_opts);
+    apply_display_options(&mut git_opts, opts);
+    git_opts
+}
+
+/// The diff from `tree` to the working tree as it stands, whatever the index holds (#118): what
+/// `git diff --cached <commit>` says against a copy of the index with every working tree change
+/// added (`git add -A`). An untracked file is added; an ignored file counts only while the index
+/// tracks it. `paths` (literal) limits it; empty means every path.
+///
+/// libgit2's tree → index → working tree composition is fast (the index's stat data spares
+/// hashing unchanged files), but it also reports a path whose index entry differs from both
+/// sides, such as a staged edit undone on disk or a `git rm --cached` file still there. A tree →
+/// working tree diff gets those right but hashes every file it compares and goes by the ignore
+/// rules alone. So the composition picks the paths that may have changed, the direct diff
+/// compares just those, and the composition answers for an ignored path that only one of the
+/// tree and the index has.
+fn tree_to_working_tree<'repo>(
+    repo: &'repo Repository,
+    tree: &git2::Tree<'repo>,
+    paths: &[&str],
+    opts: &DiffOptions,
+) -> Result<git2::Diff<'repo>, DiffError> {
+    let wanted: Vec<Vec<u8>> = paths.iter().map(|p| p.as_bytes().to_vec()).collect();
+    let mut probe_opts = working_tree_compare_options(&wanted, &DiffOptions::default());
+    let probe = repo.diff_tree_to_workdir_with_index(Some(tree), Some(&mut probe_opts))?;
+    let mut candidates: Vec<Vec<u8>> = Vec::new();
+    for delta in probe.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            candidates.extend(file.path_bytes().map(<[u8]>::to_vec));
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    let Some(workdir) = repo.workdir().filter(|_| !candidates.is_empty()) else {
+        return Ok(probe);
+    };
+
+    let index = repo.index()?;
+    let mut tracked_by_one = Vec::new();
+    let mut rest = Vec::new();
+    for path in candidates {
+        let rel = crate::worktree_guard::path_from_bytes(&path);
+        let in_tree = tree.get_path(&rel).is_ok();
+        let in_index = (0..=3).any(|stage| index.get_path(&rel, stage).is_some());
+        if in_tree != in_index
+            && workdir.join(&rel).symlink_metadata().is_ok()
+            && repo.is_path_ignored(&rel)?
+        {
+            tracked_by_one.push(path);
+        } else {
+            rest.push(path);
+        }
+    }
+
+    let direct = if rest.is_empty() {
+        None
+    } else {
+        let mut git_opts = working_tree_compare_options(&rest, opts);
+        Some(repo.diff_tree_to_workdir(Some(tree), Some(&mut git_opts))?)
+    };
+    if tracked_by_one.is_empty() {
+        return Ok(direct.expect("every candidate is in `rest`"));
+    }
+    let mut git_opts = working_tree_compare_options(&tracked_by_one, opts);
+    let composed = repo.diff_tree_to_workdir_with_index(Some(tree), Some(&mut git_opts))?;
+    match direct {
+        Some(mut diff) => {
+            diff.merge(&composed)?;
+            Ok(diff)
+        }
+        None => Ok(composed),
+    }
+}
+
 /// Paths that differ between `commit_id` and the working tree (`git diff <commit>` plus
-/// untracked files), with renames detected among tracked files.
+/// untracked files, whatever the index holds; see `tree_to_working_tree`), with renames
+/// detected, a file moved without `git add` among them.
 pub fn compare_working_tree_files(
     repo: &Repository,
     commit_id: &str,
 ) -> Result<Vec<ChangedFile>, DiffError> {
     let tree = commit_tree(repo, commit_id)?;
-    let mut git_opts = git2::DiffOptions::new();
-    include_untracked_content(&mut git_opts);
-    let mut diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut git_opts))?;
-    detect_renames(&mut diff)?;
+    let mut diff = tree_to_working_tree(repo, &tree, &[], &DiffOptions::default())?;
+    detect_working_tree_renames(&mut diff)?;
     Ok(changed_files(&diff))
 }
 
-/// One file's diff from `commit_id` to the working tree; `old_path` as in `range_diff`.
+/// One file's diff from `commit_id` to the working tree; `old_path` as in `range_diff`. A
+/// conflicted file compares with the file on disk, as `git diff <commit> -- path` does (#117);
+/// a symlink is diffed as a link, never followed.
 pub fn compare_working_tree(
     repo: &Repository,
     commit_id: &str,
@@ -405,23 +599,10 @@ pub fn compare_working_tree(
     opts: &DiffOptions,
 ) -> Result<Vec<DiffHunk>, DiffError> {
     let tree = commit_tree(repo, commit_id)?;
-    let mut git_opts = literal_path_options(path, old_path, opts);
-    include_untracked_content(&mut git_opts);
-    let mut diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut git_opts))?;
     let wanted: Vec<&str> = std::iter::once(path).chain(old_path).collect();
-    let conflicted = diff
-        .deltas()
-        .any(|delta| delta.status() == git2::Delta::Conflicted && delta_is_one_of(&delta, &wanted));
-    if conflicted {
-        // The index holds conflict stages, so libgit2 reports the path without a patch (#117).
-        // Compare the commit with the working tree file itself, as `git diff <commit> -- path`
-        // does (filters still apply; a symlink is diffed as a link, never followed).
-        let mut git_opts = literal_path_options(path, old_path, opts);
-        include_untracked_content(&mut git_opts);
-        diff = repo.diff_tree_to_workdir(Some(&tree), Some(&mut git_opts))?;
-    }
+    let mut diff = tree_to_working_tree(repo, &tree, &wanted, opts)?;
     if old_path.is_some() {
-        detect_renames(&mut diff)?;
+        detect_working_tree_renames(&mut diff)?;
     }
     hunks_from_diff(&diff, &wanted, opts.max_file_bytes)
 }

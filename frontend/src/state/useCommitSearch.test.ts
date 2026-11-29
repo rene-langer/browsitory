@@ -258,6 +258,125 @@ describe("useCommitSearch", () => {
   });
 });
 
+// #776: the total number of matches, from a count-only walk once a round leaves pages unread.
+describe("useCommitSearch match count", () => {
+  const full = Array.from({ length: SEARCH_ROUND_SIZE }, (_, i) => `c${i}`);
+  const selection = { local: ["main"], remote: [] };
+
+  function setupCount(searchCommits: RepoClient["searchCommits"], countSearchMatches: RepoClient["countSearchMatches"]) {
+    const cancelSearch = vi.fn(async () => {});
+    const client = fakeRepoClient({ searchCommits, cancelSearch, countSearchMatches });
+    const hook = renderHook(() =>
+      useCommitSearch(client, "/repo", 0, { local: ["main"], remote: null }, "uncommitted", vi.fn(), { debounceMs: 0 }),
+    );
+    return { ...hook, cancelSearch };
+  }
+
+  it("counts in chunks once the first round leaves pages unread, and keeps the total", async () => {
+    const searchCommits = vi.fn(async () => page(full, "100:fp", 500));
+    const firstChunk = deferred<{ matches: number; nextCursor: string | null; scanned: number }>();
+    const countSearchMatches = vi.fn()
+      .mockReturnValueOnce(firstChunk.promise)
+      .mockResolvedValueOnce({ matches: 22, nextCursor: null, scanned: 12_000 });
+    const { result } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
+    expect(result.current.results?.total).toBeNull();
+    await act(async () => firstChunk.resolve({ matches: 120, nextCursor: "9000:fp", scanned: 9000 }));
+
+    await waitFor(() => expect(result.current.results?.total).toBe(142));
+    expect(countSearchMatches).toHaveBeenCalledTimes(2);
+    expect(countSearchMatches).toHaveBeenNthCalledWith(1, "/repo", "x", selection, null);
+    expect(countSearchMatches).toHaveBeenNthCalledWith(2, "/repo", "x", selection, "9000:fp");
+    expect(searchCommits).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't count when the first round read every page", async () => {
+    const searchCommits = vi.fn(async () => page(["c1", "c2"], null, 500));
+    const countSearchMatches = vi.fn();
+    const { result } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(result.current.results?.loading).toBe(false));
+
+    expect(countSearchMatches).not.toHaveBeenCalled();
+    expect(result.current.results?.total).toBeNull();
+  });
+
+  it("waits for a round that reads more pages and counts the chunk again if that round cancelled it", async () => {
+    const chunk = deferred<{ matches: number; nextCursor: string | null; scanned: number }>();
+    const more = deferred<SearchPage>();
+    const searchCommits = vi.fn()
+      .mockResolvedValueOnce(page(full, "100:fp", 500))
+      .mockReturnValueOnce(more.promise);
+    const countSearchMatches = vi.fn()
+      .mockReturnValueOnce(chunk.promise)
+      .mockResolvedValueOnce({ matches: 150, nextCursor: null, scanned: 900 });
+    const { result } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
+    act(() => {
+      void result.current.loadMore();
+    });
+    await waitFor(() => expect(searchCommits).toHaveBeenCalledTimes(2));
+    // The round's page claimed the search generation, so the backend cancels the count's chunk.
+    await act(async () => chunk.reject(new RepoError("Other", "Search cancelled.")));
+    expect(countSearchMatches).toHaveBeenCalledTimes(1);
+
+    await act(async () => more.resolve(page(["c100"], "200:fp", 600)));
+    await waitFor(() => expect(result.current.results?.total).toBe(150));
+    expect(countSearchMatches).toHaveBeenNthCalledWith(2, "/repo", "x", selection, null);
+  });
+
+  it("gives up on a count cancelled by something else, without an error", async () => {
+    const searchCommits = vi.fn(async () => page(full, "100:fp", 500));
+    const countSearchMatches = vi.fn(async () => {
+      throw new RepoError("Other", "Search cancelled.");
+    });
+    const { result } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+
+    expect(countSearchMatches).toHaveBeenCalledTimes(1);
+    expect(result.current.results).toMatchObject({ total: null, error: null });
+  });
+
+  it("drops the count of a query that changed, and counts the new one", async () => {
+    const old = deferred<{ matches: number; nextCursor: string | null; scanned: number }>();
+    const searchCommits = vi.fn(async () => page(full, "100:fp", 500));
+    const countSearchMatches = vi.fn()
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ matches: 300, nextCursor: null, scanned: 900 });
+    const { result } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
+    act(() => result.current.setQuery("y"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(2));
+    expect(countSearchMatches).toHaveBeenLastCalledWith("/repo", "y", selection, null);
+    await waitFor(() => expect(result.current.results?.total).toBe(300));
+
+    await act(async () => old.resolve({ matches: 7, nextCursor: null, scanned: 900 }));
+    expect(result.current.results).toMatchObject({ query: "y", total: 300 });
+  });
+
+  it("close cancels a count in flight", async () => {
+    const searchCommits = vi.fn(async () => page(full, "100:fp", 500));
+    const countSearchMatches = vi.fn(() => new Promise<never>(() => {}));
+    const { result, cancelSearch } = setupCount(searchCommits, countSearchMatches);
+
+    act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
+    act(() => result.current.close());
+
+    expect(cancelSearch).toHaveBeenCalledWith("/repo");
+  });
+});
+
 describe("useCommitSearch recent searches (#540)", () => {
   beforeEach(() => localStorage.clear());
 

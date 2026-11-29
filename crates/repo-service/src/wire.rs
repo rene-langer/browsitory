@@ -872,6 +872,28 @@ pub struct SearchPageDto {
     pub scanned: usize,
 }
 
+/// One chunk of a search's match count (#776): see `git_core::search::SearchCount`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "SearchCount"))]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCountDto {
+    pub matches: usize,
+    // Serialized as `null` (not omitted) once the walk is done.
+    pub next_cursor: Option<String>,
+    pub scanned: usize,
+}
+
+impl From<git_core::search::SearchCount> for SearchCountDto {
+    fn from(c: git_core::search::SearchCount) -> Self {
+        SearchCountDto {
+            matches: c.matches,
+            next_cursor: c.next_cursor,
+            scanned: c.scanned,
+        }
+    }
+}
+
 impl From<git_core::search::SearchPage> for SearchPageDto {
     fn from(p: git_core::search::SearchPage) -> Self {
         SearchPageDto {
@@ -897,6 +919,26 @@ impl From<git_core::diff::ChangedFile> for ChangedFileDto {
         ChangedFileDto {
             path: f.path,
             old_path: f.old_path,
+        }
+    }
+}
+
+/// A commit's changed files (#709): see `git_core::diff::CommitFiles`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "CommitFiles"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitFilesDto {
+    pub files: Vec<ChangedFileDto>,
+    /// Too many removed and added files for `diff.renameLimit`: only unchanged moves paired.
+    pub renames_skipped: bool,
+}
+
+impl From<git_core::diff::CommitFiles> for CommitFilesDto {
+    fn from(f: git_core::diff::CommitFiles) -> Self {
+        CommitFilesDto {
+            files: f.files.into_iter().map(ChangedFileDto::from).collect(),
+            renames_skipped: f.renames_skipped,
         }
     }
 }
@@ -1002,6 +1044,8 @@ impl From<git_core::locate::CollapsedMerge> for CollapsedMergeDto {
 #[serde(rename_all = "camelCase")]
 pub struct FileStatsDto {
     pub path: String,
+    /// The path before a rename (#709); `null` otherwise.
+    pub old_path: Option<String>,
     pub insertions: usize,
     pub deletions: usize,
     pub binary: bool,
@@ -1011,6 +1055,7 @@ impl From<git_core::commit_stats::FileStats> for FileStatsDto {
     fn from(f: git_core::commit_stats::FileStats) -> Self {
         FileStatsDto {
             path: f.path,
+            old_path: f.old_path,
             insertions: f.insertions,
             deletions: f.deletions,
             binary: f.binary,
@@ -4125,11 +4170,13 @@ mod ts_bindings {
             LineHistoryEntryDto,
             LineHistoryDto,
             SearchPageDto,
+            SearchCountDto,
             GraphPageDto,
             GraphRefreshDto,
             GraphSegmentDto,
             RowBadgesDto,
             ChangedFileDto,
+            CommitFilesDto,
             CompareRangeDto,
             CommitLocationDto,
             CollapsedMergeDto,

@@ -594,6 +594,28 @@ pub fn search_pages() -> Cases<git_core::search::SearchPage> {
     ]
 }
 
+/// `countSearchMatches` chunks (#776): more to count, and the last one.
+pub fn search_counts() -> Cases<git_core::search::SearchCount> {
+    vec![
+        case(
+            "more",
+            git_core::search::SearchCount {
+                matches: 42,
+                next_cursor: some("20000:fingerprint"),
+                scanned: 20000,
+            },
+        ),
+        case(
+            "done",
+            git_core::search::SearchCount {
+                matches: 3,
+                next_cursor: None,
+                scanned: 20500,
+            },
+        ),
+    ]
+}
+
 pub fn graph_pages() -> Cases<git_core::graph::GraphPage> {
     vec![
         case(
@@ -657,6 +679,30 @@ pub fn changed_files() -> Cases<git_core::diff::ChangedFile> {
             git_core::diff::ChangedFile {
                 path: "b.txt".to_string(),
                 old_path: some("a.txt"),
+            },
+        ),
+    ]
+}
+
+/// `getCommitFiles` answers (#709): renames paired, and skipped over the rename limit.
+pub fn commit_files() -> Cases<git_core::diff::CommitFiles> {
+    let file = |path: &str, old_path: Option<&str>| git_core::diff::ChangedFile {
+        path: path.to_string(),
+        old_path: old_path.map(str::to_string),
+    };
+    vec![
+        case(
+            "paired",
+            git_core::diff::CommitFiles {
+                files: vec![file("b.txt", Some("a.txt")), file("c.txt", None)],
+                renames_skipped: false,
+            },
+        ),
+        case(
+            "renamesSkipped",
+            git_core::diff::CommitFiles {
+                files: vec![file("a.txt", None), file("b.txt", None)],
+                renames_skipped: true,
             },
         ),
     ]
@@ -727,12 +773,14 @@ pub fn commit_stats_entries() -> Cases<git_core::commit_stats::CommitStatsEntry>
                     files: vec![
                         FileStats {
                             path: "src/main.rs".to_string(),
+                            old_path: some("src/app.rs"),
                             insertions: 12,
                             deletions: 3,
                             binary: false,
                         },
                         FileStats {
                             path: "logo.png".to_string(),
+                            old_path: None,
                             insertions: 0,
                             deletions: 0,
                             binary: true,

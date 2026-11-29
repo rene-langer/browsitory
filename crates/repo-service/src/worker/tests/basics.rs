@@ -466,8 +466,11 @@ fn the_read_handle_answers_with_a_commits_files_and_message() {
     let reads = worker.handle().reads();
 
     assert_eq!(
-        reads.get_commit_files(head.clone()).unwrap(),
-        vec!["a.txt".to_string(), "b.txt".to_string()]
+        reads.get_commit_files(head.clone()).unwrap().files,
+        ["a.txt", "b.txt"].map(|path| git_core::diff::ChangedFile {
+            path: path.to_string(),
+            old_path: None
+        })
     );
     assert_eq!(
         reads.get_commit_message(head).unwrap(),

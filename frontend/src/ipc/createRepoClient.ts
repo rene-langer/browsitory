@@ -47,11 +47,13 @@ import type {
   FileHistoryPage,
   LineHistory,
   ChangedFile,
+  CommitFiles,
   CommitLocation,
   CommitStatsEntry,
   CommitDetails,
   GraphSelection,
   CompareRange,
+  SearchCount,
   SearchPage,
   ForgeProvider,
   ForgeRepository,
@@ -192,6 +194,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<LineHistory>("get_line_history", { repoPath, revision, path, startLine, endLine, limit }),
     searchCommits: (repoPath: string, query: string, selection: GraphSelection, cursor: string | null) =>
       call<SearchPage>("search_commits", { repoPath, query, selection, cursor }),
+    countSearchMatches: (repoPath: string, query: string, selection: GraphSelection, cursor: string | null) =>
+      call<SearchCount>("count_search_matches", { repoPath, query, selection, cursor }),
     cancelSearch: (repoPath: string) => call<void>("cancel_search", { repoPath }),
     getCommitRenameDiff: (repoPath: string, commitId: string, oldPath: string, newPath: string, opts: DiffOptions) =>
       call<DiffHunk[]>("get_commit_rename_diff", { repoPath, commitId, oldPath, newPath, opts }),
@@ -230,7 +234,7 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     clearGraphRemoteBranchSelection: (repoPath: string) =>
       call<void>("clear_graph_remote_branch_selection", { repoPath }),
     getCommitFiles: (repoPath: string, commitId: string) =>
-      call<string[]>("get_commit_files", { repoPath, commitId }),
+      call<CommitFiles>("get_commit_files", { repoPath, commitId }),
     getCommitDetails: (repoPath: string, commitId: string) =>
       call<CommitDetails>("get_commit_details", { repoPath, commitId }),
     getCommitStats: (repoPath: string, commitIds: string[], withFiles: boolean) =>

@@ -4,7 +4,9 @@ The search field sits above the commit graph. Click it, press **Ctrl+F** (**⌘F
 while the commit list has focus, or run **Search commits** from the command palette. Once you
 stop typing, the matches stand out in the graph: the other commits are dimmed, the matches keep
 their place among them, and the first match is selected. The bar under the field counts them
-("3 of 42", or "3 of 100+" while more are still to be read). Press **Enter** or **F3** (in the
+("3 of 42"). With more than the first 100 to read it shows "3 of 100+" while Browsitory counts
+the rest in the background, then the total ("3 of 1,234"); the count waits whenever more
+matches are being read, and stops when you change or close the search. Press **Enter** or **F3** (in the
 field, or in the commit list) for the next match and **Shift+Enter** or **Shift+F3** for the
 previous one, or use the arrows in that bar; from a commit that isn't a match they go to the
 nearest match below or above it. A match further down loads the history up to it; one inside a

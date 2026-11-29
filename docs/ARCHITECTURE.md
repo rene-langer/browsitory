@@ -1063,6 +1063,28 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   value. The tests (`tests/valueless_config.rs`, `tests/config_sections.rs`) run each crashing
   command in a child process, so a crash fails the test instead of the test binary, and compare
   the branch and remote commands with the git CLI on a copy of the repository.
+- **Commit against the working tree** (`diff::compare_working_tree*`, #118): libgit2's
+  `diff_tree_to_workdir_with_index` composes tree → index and index → working tree, so it lists
+  a path whose index entry differs from both sides (a staged edit undone on disk, a
+  `git rm --cached` file still there, shown deleted without its untracked copy), and its rename
+  detection pairs untracked files only with `for_untracked`. `diff_tree_to_workdir` ignores the
+  index but hashes every file it compares (25 to 50 times slower here, 1,600 files) and goes
+  by the ignore rules alone. `tree_to_working_tree` uses the composition only to find the
+  paths that may differ, compares just those directly, and keeps the composition's answer for
+  an ignored path that only one of the tree and the index has. The result is what
+  `git add -A` on a copy of the index followed by `git diff --cached -M <commit>` says, which
+  `tests/compare_working_tree.rs` checks with the git CLI.
+- **Renames in a commit's files and line counts** (`diff::detect_commit_renames`, #709): the
+  commit's file list (`commit_changed_files`) and `commit_stats` read one diff, so a rename is
+  one entry in both, counted as `git diff --numstat -M` counts it. libgit2's `find_similar`
+  compares every removed file with every added one, its `rename_limit` is only a per-file cap,
+  and it doesn't read `diff.renameLimit` the way git does. So: an exact-only pass first (ids
+  compared, skipped above `EXACT_RENAME_PAIRS` = 5000 × 5000 pairs, where git would still hash
+  them), then git's rule on what is left (removed × added over `diff.renameLimit` squared,
+  default 1000, 0 meaning 32767: skip the similarity pass), with libgit2's own cap lifted since
+  these limits bound the work. Skipping sets `renames_skipped`, which the details show. No copy
+  detection (git's default `diff.renames=true` has none). `commit_stats` checks its file cap on
+  the diff before pairing. `tests/commit_renames.rs` compares both with the git CLI.
 
 ## Threading model
 
@@ -1213,8 +1235,9 @@ its time running the command outside the worker, as on the desktop. Each method'
 declared in its `methods!` arm, so a new method can't be added without one. A busy repository
 holds at most two threads however many requests queue behind it, another repository's
 requests aren't affected, and a repository's changes reach its worker in the order the
-extension sent them. A search claims its generation when it is routed, as `queue_search` does
-on the desktop, so a cancel sent after it stops it while it waits in the lane. When stdin ends,
+extension sent them. A search, and a match count chunk (#776), claims its generation when it is
+routed, as `queue_search` does on the desktop, so a cancel sent after it stops it while it waits
+in the lane. When stdin ends,
 the lanes' threads count among the running requests the exit waits for (#1129).
 
 **One worker per repository, whatever the spelling (#223).** Commands name a repository by the
@@ -1557,6 +1580,16 @@ certificate.
   to the cursor, paid again on every page, don't use it up, #834) — so a commit/stage queued on the single in-order repo worker never waits behind
   thousands of `path:`/`contents:` tree diffs; a time-boxed page just returns `next_cursor`
   and the frontend's paging round continues.
+- The total match count (#776): `count_search_matches` walks like a page (same cursor,
+  `PreparedWalk::scan` shared with `search_commits`) but only counts, building no
+  `GraphCommit`. The worker's `CountSearchMatches` runs one chunk under the page's time and scan
+  limits (no match limit) and claims the search generation like a page, so a newer page, count
+  or `cancel_search` cancels it and it cancels a page in flight. `useCommitSearch` starts the
+  count after a search's first round leaves pages unread (a round that read every page knows
+  the total already), asks for the next chunk only while no round is paging, asks for a chunk
+  again when one of its rounds cancelled it, and gives up quietly otherwise; a new query, a
+  re-run or close drops it (close also cancels it). `useSearchMatches` then shows the total
+  instead of "100+".
 - The graph and a search without a `branch:` term walk the same start points,
   `graph::GraphSelection::start_oids`: the selected local branches (`local: None`, nothing
   saved, is every local branch; `Some([])` none) plus the selected remote branches (`remote`,

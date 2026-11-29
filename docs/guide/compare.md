@@ -17,13 +17,19 @@ row (a commit, a stash, a search result), including the one already selected.
   badge in the graph, or its row in the Tags section). An annotated tag compares the commit it
   points at.
 - **A commit against the working tree:** right-click a commit and choose **Diff against working
-  tree**. Staged, unstaged and untracked changes are all included, and the view follows edits on
-  disk.
+  tree**. It compares the commit with your files as they are on disk, whether a change is staged
+  or not, and untracked files count as added: what the commit would differ by if you staged
+  everything. The view follows edits on disk.
 
 A file git detects as renamed is listed once with "Renamed from …", and its diff shows only
-the edits. In a working-tree compare that holds for renames git already tracks (`git mv`, or a
-move you staged); a file moved on disk but not yet added shows as a deletion plus a new
-untracked file. Each
-file has **Blame** (at the newer side, or at HEAD for the working tree) and **History**. With
-more than 50 files, every file starts collapsed; use **Expand all**. The list shows its first 200
-files; **Show 200 more** and **Show all** under it show the rest.
+the edits. In a working-tree compare that includes a file you moved on disk but haven't added
+yet. Each file has **Blame** (at the newer side, or at HEAD for the working tree) and
+**History**. With more than 50 files, every file starts collapsed; use **Expand all**. The list
+shows its first 200 files; **Show 200 more** and **Show all** under it show the rest.
+
+??? note "Details"
+    The working-tree compare reads the working tree the way `git add -A` followed by
+    `git diff --cached <commit>` would, without touching your index. So a file you removed from
+    the index with `git rm --cached` but kept on disk is unchanged if git doesn't ignore it, and
+    a staged edit you undid on disk shows nothing. An ignored file counts only while git tracks it:
+    one you stopped tracking shows as deleted, one added with `git add -f` as added.

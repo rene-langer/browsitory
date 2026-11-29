@@ -1,5 +1,6 @@
 use repo_service::wire::ChangeStampDto;
 use repo_service::wire::CommitDetailsDto;
+use repo_service::wire::CommitFilesDto;
 use repo_service::wire::CommitStatsEntryDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StatusWithStampDto;
@@ -286,7 +287,7 @@ pub(super) fn get_commit_files(
     repos: &Repos,
 ) -> Result<Value, ErrorDto> {
     let files = worker_handle(repos, &params.repo_path)?.get_commit_files(params.commit_id)?;
-    serde_json::to_value(files).map_err(ErrorDto::from_error)
+    serde_json::to_value(CommitFilesDto::from(files)).map_err(ErrorDto::from_error)
 }
 
 #[derive(Deserialize)]

@@ -853,6 +853,16 @@ export interface ChangedFile {
   oldPath: string | null;
 }
 
+/** A commit's changed files against its first parent, a renamed file once with its old path (#709). */
+export interface CommitFiles {
+  files: ChangedFile[];
+  /**
+   * The commit removes and adds too many files for `diff.renameLimit` (git's rule; 1000 unless set)
+   * or for the backend's own cap: only files moved unchanged were paired, as git does.
+   */
+  renamesSkipped: boolean;
+}
+
 /**
  * The branches the commit graph walks, passed as one `selection` to `getCommitGraph`,
  * `locateCommit` and `searchCommits` (#498). `local`: `null` = every local branch, `[]` = none.
@@ -896,6 +906,8 @@ export interface CommitLocation {
 /** One file's line counts in a commit (#620). */
 export interface FileStats {
   path: string;
+  /** The path before a rename (#709). */
+  oldPath: string | null;
   insertions: number;
   deletions: number;
   /** Binary content: counted as a changed file, with no lines. */
@@ -903,9 +915,9 @@ export interface FileStats {
 }
 
 /**
- * A commit's line counts against its first parent (a root commit against the empty tree), with
- * the diff the commit's file list uses: no rename detection, so a rename is a removed and an
- * added file (#620).
+ * A commit's line counts against its first parent (a root commit against the empty tree) (#620),
+ * with the diff the commit's file list uses: a renamed file is one file with only its edits
+ * counted (#709).
  */
 export interface CommitStats {
   filesChanged: number;
@@ -1001,6 +1013,16 @@ export interface SearchPage {
   /** Resume point for the next page, or `null` once every commit has been scanned. */
   nextCursor: string | null;
   /** Commits scanned so far across all pages of this search (cumulative). */
+  scanned: number;
+}
+
+/** One chunk of a search's match count (#776). */
+export interface SearchCount {
+  /** Matches in this chunk; the total is the sum over the chunks. */
+  matches: number;
+  /** Resumes the count, or `null` once every commit has been scanned. */
+  nextCursor: string | null;
+  /** Commits scanned so far across all chunks of this count (cumulative). */
   scanned: number;
 }
 
@@ -1583,10 +1605,17 @@ export interface RepoClient {
     selection: GraphSelection,
     cursor: string | null,
   ): Promise<SearchPage>;
+  /**
+   * One chunk of how many commits `query` matches (#776), without listing them: time-boxed like a
+   * page, resumed through `nextCursor`. It shares the search generation, so a newer
+   * `searchCommits` page, count or `cancelSearch` cancels it (`Search cancelled.`), and it
+   * cancels a page in flight.
+   */
+  countSearchMatches(repoPath: string, query: string, selection: GraphSelection, cursor: string | null): Promise<SearchCount>;
   /** Stops the repo's in-flight search, if any. */
   cancelSearch(repoPath: string): Promise<void>;
   getCommitRenameDiff(repoPath: string, commitId: string, oldPath: string, newPath: string, opts: DiffOptions): Promise<DiffHunk[]>;
-  getCommitFiles(repoPath: string, commitId: string): Promise<string[]>;
+  getCommitFiles(repoPath: string, commitId: string): Promise<CommitFiles>;
   /** Author, committer and the branches and tags that contain `commitId` (#641). */
   getCommitDetails(repoPath: string, commitId: string): Promise<CommitDetails>;
   /**
