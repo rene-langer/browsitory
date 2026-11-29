@@ -176,8 +176,7 @@ fn a_staged_edit_undone_on_disk_is_unchanged() {
     write_file(dir.path(), "a.txt", &lines(1, 5));
 
     assert_eq!(files_like_git(dir.path(), &repo, &base), vec![]);
-    let hunks =
-        compare_working_tree(&repo, &base, "a.txt", None, &DiffOptions::default()).unwrap();
+    let hunks = compare_working_tree(&repo, &base, "a.txt", None, &DiffOptions::default()).unwrap();
     assert_eq!(edits(&hunks), vec![]);
 }
 
@@ -198,8 +197,7 @@ fn a_file_staged_and_edited_again_shows_the_working_tree_content() {
         files_like_git(dir.path(), &repo, &base),
         vec![changed("a.txt")]
     );
-    let hunks =
-        compare_working_tree(&repo, &base, "a.txt", None, &DiffOptions::default()).unwrap();
+    let hunks = compare_working_tree(&repo, &base, "a.txt", None, &DiffOptions::default()).unwrap();
     assert_eq!(
         edits(&hunks),
         vec![

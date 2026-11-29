@@ -1038,6 +1038,17 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   value. The tests (`tests/valueless_config.rs`, `tests/config_sections.rs`) run each crashing
   command in a child process, so a crash fails the test instead of the test binary, and compare
   the branch and remote commands with the git CLI on a copy of the repository.
+- **Commit against the working tree** (`diff::compare_working_tree*`, #118): libgit2's
+  `diff_tree_to_workdir_with_index` composes tree → index and index → working tree, so it lists
+  a path whose index entry differs from both sides (a staged edit undone on disk, a
+  `git rm --cached` file still there, shown deleted without its untracked copy), and its rename
+  detection pairs untracked files only with `for_untracked`. `diff_tree_to_workdir` ignores the
+  index but hashes every file it compares (25 to 50 times slower here, 1,600 files) and goes
+  by the ignore rules alone. `tree_to_working_tree` uses the composition only to find the
+  paths that may differ, compares just those directly, and keeps the composition's answer for
+  an ignored path that only one of the tree and the index has. The result is what
+  `git add -A` on a copy of the index followed by `git diff --cached -M <commit>` says, which
+  `tests/compare_working_tree.rs` checks with the git CLI.
 
 ## Threading model
 
