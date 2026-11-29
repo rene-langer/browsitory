@@ -219,6 +219,97 @@ describe("useMutationRunner's optimistic variants", () => {
   });
 });
 
+// #411: overlapping mutations (Stage all, then Commit while it runs) each keep `pending` set
+// until the last of them has finished, whichever variant runs them and however they end.
+describe("useMutationRunner with overlapping mutations", () => {
+  type Run = (runner: ReturnType<typeof setupRunner>["result"]["current"], mutate: () => Promise<void>) => Promise<unknown>;
+  const variants: [string, Run][] = [
+    ["runMutation", (r, m) => r.runMutation(m)],
+    ["runMutationWithOutcome", (r, m) => r.runMutationWithOutcome(m)],
+    ["runMutationWithMessage", (r, m) => r.runMutationWithMessage(m)],
+    ["runOptimisticMutation", (r, m) => r.runOptimisticMutation((prev) => prev, m)],
+    ["runOptimisticMutationWithMessage", (r, m) => r.runOptimisticMutationWithMessage((prev) => prev, m)],
+    ["runOptimisticMutationWithOutcome", (r, m) => r.runOptimisticMutationWithOutcome((prev) => prev, m)],
+  ];
+
+  function held() {
+    let resolve: () => void = () => {};
+    let reject: (err: Error) => void = () => {};
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it.each(variants)("%s keeps pending while a later mutation still runs", async (_name, run) => {
+    const { result } = setupRunner();
+    const first = held();
+    const second = held();
+    let firstDone!: Promise<unknown>;
+    let secondDone!: Promise<unknown>;
+    act(() => {
+      firstDone = run(result.current, () => first.promise);
+    });
+    act(() => {
+      secondDone = result.current.runMutation(() => second.promise);
+    });
+
+    await act(async () => {
+      first.resolve();
+      await firstDone;
+    });
+    expect(result.current.state.pending).toBe(true);
+
+    await act(async () => {
+      second.resolve();
+      await secondDone;
+    });
+    expect(result.current.state.pending).toBe(false);
+  });
+
+  it.each(variants)("%s keeps pending when it fails while an earlier mutation still runs", async (_name, run) => {
+    const { result } = setupRunner();
+    const first = held();
+    const second = held();
+    let firstDone!: Promise<unknown>;
+    let secondDone!: Promise<unknown>;
+    act(() => {
+      firstDone = result.current.runMutation(() => first.promise);
+    });
+    act(() => {
+      secondDone = run(result.current, () => second.promise);
+    });
+
+    await act(async () => {
+      second.reject(new Error("boom"));
+      await secondDone;
+    });
+    expect(result.current.state.error).toBe("boom");
+    expect(result.current.state.pending).toBe(true);
+
+    await act(async () => {
+      first.resolve();
+      await firstDone;
+    });
+    expect(result.current.state.pending).toBe(false);
+  });
+
+  it.each(variants)("%s leaves pending set for a transfer still running when it ends", async (_name, run) => {
+    const fetching: AppState = {
+      ...BASE_STATE,
+      pending: true,
+      transfer: { operationId: "fetch-1", operation: "FetchAll", phase: "Receiving", errorKind: null, current: 1, total: 2, receivedBytes: 0, message: null, hookOutput: null },
+      transferSubject: { kind: "fetchAll", remoteCount: 1 },
+    };
+    const { result } = setupRunner(fetching);
+
+    await act(() => run(result.current, async () => {}));
+
+    expect(result.current.state.pending).toBe(true);
+  });
+});
+
 // #1115: a failed optimistic action restores only what its own update changed. Whatever else
 // changed while the request was out (a transfer that finished, a row the user selected, a
 // refresh) stays as it is now.

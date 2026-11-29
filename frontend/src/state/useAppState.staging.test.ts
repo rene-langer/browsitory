@@ -221,4 +221,42 @@ describe("useAppState", () => {
 
     expect(discardHunkArgs).toEqual(["a.txt", 3, 4]);
   });
+  // #411: Commit clicked while Stage all still runs (the optimistic stage enables it at once).
+  it("keeps pending until both Stage all and a Commit started meanwhile have finished", async () => {
+    const entryA: StatusEntry = { path: "a.txt", oldPath: null, staged: false, kind: "Modified" };
+    let resolveStage: () => void = () => {};
+    let resolveCommit: () => void = () => {};
+    const client = transferClient({
+      getStatus: async () => [entryA],
+      stagePaths: () => new Promise<void>((resolve) => {
+        resolveStage = resolve;
+      }),
+      commit: () => new Promise((resolve) => {
+        resolveCommit = () => resolve({ kind: "Committed", commitId: "c0ffee" });
+      }),
+    });
+
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+    let staging!: Promise<void>;
+    let committing!: Promise<boolean>;
+    act(() => {
+      staging = result.current.stageAllFiles(["a.txt"]);
+    });
+    act(() => {
+      committing = result.current.commit("message", false);
+    });
+
+    await act(async () => {
+      resolveStage();
+      await staging;
+    });
+    expect(result.current.state.pending).toBe(true);
+
+    await act(async () => {
+      resolveCommit();
+      await committing;
+    });
+    expect(result.current.state.pending).toBe(false);
+  });
 });
