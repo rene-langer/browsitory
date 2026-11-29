@@ -153,6 +153,8 @@ In lists and diffs (Ctrl means ⌘ on macOS):
 | Shift+[ | Choose one of a merge commit's parents (in the commit list) |
 | → / ← | Expand or collapse a merge with **Collapse merges** on (in the commit list) |
 | ← / →, Home / End | Move between tabs, with a tab focused; Enter or Space switches |
+| ↑ / ↓, Home / End, ← / → | Move through the Branches tree; ← / → close and open a folder (with a row of it focused) |
+| Enter or Space | Open or close a Branches folder, or switch to the focused branch |
 | Delete | Close the focused tab |
 | F2 | Rename the focused tab |
 | Menu key or Shift+F10 | Open the focused item's menu |
@@ -169,8 +171,9 @@ In the merge editor of the conflict pane (see [Conflicts](conflicts.md)):
 
 **Context menus from the keyboard.** The Menu key or Shift+F10 (Fn+Shift+F10 on most Mac
 keyboards) opens the menu of the focused branch, remote, changed file, commit or tab. In a menu,
-↑/↓, Home/End or a letter move between items, Enter or Space runs one, Esc closes the menu, and
-Tab closes it and moves on.
+↑/↓, Home/End or a letter move between items, also to an item that can't run (its reason is
+read out, and Enter does nothing there), Enter or Space runs one, Esc closes the menu, and Tab
+closes it and moves on.
 
 **Resizing.** With a divider between the columns focused, ← / → resize the columns.
 Double-click a divider to collapse or expand the sidebar.

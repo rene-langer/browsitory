@@ -45,7 +45,8 @@ until the repository has been read.
 **When a button can't run.** A toolbar, sidebar panel or status strip button that can't run
 now, such as **Push** while a merge is in progress, is dimmed; point at it or move the keyboard
 focus to it and a note under it says why. A menu item that can't run shows the reason under its
-label, and a dialog or form shows it above its buttons.
+label; the arrow keys stop on it too, so a screen reader reads the reason, but choosing it does
+nothing. A dialog or form shows the reason above its buttons.
 
 **Errors.** When something fails, a red banner appears between the toolbar and the columns,
 pushing them down rather than covering them. It says what failed and, where there is one, what

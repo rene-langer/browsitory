@@ -52,10 +52,19 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     branch…** and **Add remote…** still open their forms, whose **Create** and **Add remote**
     buttons wait.
 
-    **From the keyboard.** Tab to a branch, a remote branch or a remote folder and press the
-    Menu key or Shift+F10 (Fn+Shift+F10 on most Mac keyboards), or use its **…** button, to open
-    the same menu. In any menu, ↑/↓, Home/End or a letter move between items, Enter or Space
-    runs one, Esc closes the menu and returns to the row, and Tab closes it and moves on. The
+    **From the keyboard.** The tree is one Tab stop: Tab moves into it, on the row you were on
+    last (else **Local**), and Tab again moves on past it. ↑/↓ move between the rows shown,
+    Home/End to the first and last, → opens a folder (a remote then lists its branches) or goes to
+    its first row, ← closes a folder or goes to the folder around a row, and a letter goes to the
+    next row starting with it. Enter or Space opens or closes a folder, and switches to a branch
+    like a double-click. The Menu key or Shift+F10 (Fn+Shift+F10 on most Mac keyboards) opens the
+    menu of the branch, remote branch or remote you are on; the **…** button opens it with the
+    pointer. A branch's dot is for the pointer too: its menu has **Show in graph**, checked while
+    the graph shows the branch, which does the same. Screen readers announce the tree, each row's
+    level, whether a folder is open, and a branch's ahead/behind counts. In any menu, ↑/↓,
+    Home/End or a letter move between items (also to one that can't run, which says why), Enter
+    or Space runs one, Esc closes the menu and returns to the row, and Tab closes it and moves on.
+    The
     command palette also has **Edit remote ⟨name⟩…**, **Manage credentials for ⟨name⟩…** and
     **Remove remote ⟨name⟩…** for each remote; they open the same dialogs (Remove still asks
     first), even while the Branches section is collapsed.

@@ -474,6 +474,31 @@ data is lost, not for every confirmation. A confirmation's message says what hap
 log, the shortcut sheet, the rebase planner) use `Panel` with a `footer` instead, so their
 buttons stay in view while the list scrolls.
 
+### Rows, trees and menus from the keyboard
+
+No control sits inside an element whose children are presentational (`role="button"`,
+`role="option"` is the documented exception in `ListRow.tsx`): a screen reader would neither
+announce it nor keep its label out of the row's name (#355). A standalone `ListRow` with
+controls of its own (the Tags rows' checkbox, a "…") passes them as `leading`/`actions`: the
+`<li>` keeps the pointer behaviour and the row's content is a `role="button"` element beside
+them, its Tab stop.
+
+The Branches section is a WAI-ARIA tree (#143, the APG tree view pattern, `BranchTreeView.tsx`):
+every row a `treeitem` `<li>` (folders hold their rows in a `group`), one Tab stop by roving
+`tabIndex` (the row focused last while it is shown, else Local), and the keys handled once on the
+`tree`: ↑/↓, Home/End, ←/→ to close, open, or move between a folder and its rows, Enter/Space,
+typeahead, and the Menu key or Shift+F10 for a row's menu. The view builds the rows shown as one
+list per render, which both the keys and the rendering read, so they can't disagree. A row's
+swatch and "…" stay as pointer affordances with `tabIndex={-1}`; their actions are in the row's
+menu ("Show in graph" is the swatch's). The Files tab of a commit (`CommitTreeBrowser`) has the
+tree roles but not yet the keys (#1240).
+
+A `ContextMenu` item that can't run is `aria-disabled`, not `disabled` (#355): the arrow keys,
+Home/End and typeahead stop on it, so its visible reason (its `aria-describedby`) is read, and
+choosing it does nothing. The menu opens on its first enabled item. Tests check menu items with
+`toHaveAttribute("aria-disabled", "true")`: jest-dom's `toBeDisabled`/`toBeEnabled` only read
+`disabled`.
+
 ### Drag and drop inside the app
 
 Dragging inside the page (#744) uses pointer events through one hook,
