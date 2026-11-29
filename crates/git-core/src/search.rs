@@ -710,6 +710,28 @@ pub fn search_commits_cached(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchCount {
+    pub matches: usize,
+    pub next_cursor: Option<String>,
+    pub scanned: usize,
+}
+
+pub fn count_search_matches(
+    _repo: &Repository,
+    _query: &SearchQuery,
+    _selection: &GraphSelection,
+    _cursor: Option<&str>,
+    _limits: PageLimits,
+    _cancel: &dyn Fn() -> bool,
+) -> Result<SearchCount, SearchError> {
+    Ok(SearchCount {
+        matches: 0,
+        next_cursor: None,
+        scanned: 0,
+    })
+}
+
 fn start_points(
     repo: &Repository,
     query: &SearchQuery,

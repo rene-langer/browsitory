@@ -26,6 +26,7 @@ function results(ids: string[], extra: Partial<CommitSearchResultsState> = {}): 
     loading: false,
     error: null,
     queryError: null,
+    total: null,
     ...extra,
   };
 }
@@ -54,6 +55,13 @@ describe("useSearchMatches", () => {
     expect(matchCountText(results([], { loading: true }), -1)).toBe("Searching…");
     expect(matchCountText(results([]), -1)).toBe("No matches");
     expect(matchCountText(results([], { queryError: "bad" }), -1)).toBe("");
+  });
+
+  it("says the total once the count is in, while pages are still unread (#776)", () => {
+    const counted = results(["b", "d"], { nextCursor: "c", total: 1234 });
+    expect(matchCountText(counted, 0)).toBe("1 of 1,234");
+    expect(matchCountText(counted, -1)).toBe("1,234 matches");
+    expect(matchCountText(results(["b"], { nextCursor: "c", total: 1 }), -1)).toBe("1 match");
   });
 
   it("dims nothing and offers nothing without a search", () => {

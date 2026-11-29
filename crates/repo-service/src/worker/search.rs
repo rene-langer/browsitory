@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
 use git_core::graph::{GraphSelection, WalkCache};
-use git_core::search::{PageLimits, SearchPage};
+use git_core::search::{PageLimits, SearchCount, SearchPage};
 
 use super::{Command, ReadHandle, SearchGeneration, WorkerHandle};
 
@@ -64,9 +64,36 @@ impl WorkerHandle {
     pub fn cancel_search(&self) {
         self.search_generation.fetch_add(1, Ordering::SeqCst);
     }
+
+    pub fn count_search_matches(
+        &self,
+        _query: String,
+        _selection: GraphSelection,
+        _cursor: Option<String>,
+    ) -> Result<SearchCount, ErrorDto> {
+        Ok(SearchCount {
+            matches: 0,
+            next_cursor: None,
+            scanned: 0,
+        })
+    }
 }
 
 impl ReadHandle {
+    pub fn count_search_matches_claimed(
+        &self,
+        _generation: u64,
+        _query: String,
+        _selection: GraphSelection,
+        _cursor: Option<String>,
+    ) -> Result<SearchCount, ErrorDto> {
+        Ok(SearchCount {
+            matches: 0,
+            next_cursor: None,
+            scanned: 0,
+        })
+    }
+
     /// Runs one page of a commit search under a generation from `claim_search_generation`. A
     /// generation superseded since the claim replies `Search cancelled.`.
     pub fn search_commits_claimed(

@@ -76,3 +76,71 @@ fn a_search_superseded_before_it_runs_replies_cancelled() {
     // A fresh search after the cancel runs normally.
     assert_eq!(search_all_pages(&handle, "alpha").0, ["alpha commit"]);
 }
+
+/// Every chunk of a match count (#776), following `next_cursor` as the frontend does; the
+/// total and the last chunk's `scanned`.
+fn count_all_chunks(handle: &super::super::WorkerHandle, query: &str) -> (usize, usize) {
+    let mut total = 0;
+    let mut cursor = None;
+    loop {
+        let chunk = handle
+            .count_search_matches(query.into(), GraphSelection::default(), cursor.take())
+            .unwrap();
+        total += chunk.matches;
+        match chunk.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return (total, chunk.scanned),
+        }
+    }
+}
+
+#[test]
+fn a_match_count_round_trips_through_the_worker() {
+    let (dir, _repo) = two_commit_repo();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+
+    assert_eq!(count_all_chunks(&worker.handle(), "commit"), (2, 2));
+    assert_eq!(count_all_chunks(&worker.handle(), "beta"), (1, 2));
+}
+
+#[test]
+fn an_invalid_query_count_replies_its_message() {
+    let (dir, _repo) = two_commit_repo();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+
+    assert_eq!(
+        worker
+            .handle()
+            .count_search_matches("author:".into(), GraphSelection::default(), None)
+            .unwrap_err(),
+        crate::wire::ErrorDto::new(
+            crate::wire::ErrorKind::InvalidSearchQuery,
+            "Invalid search: author: needs a value."
+        )
+    );
+}
+
+/// A count shares the search generation: a newer search page, or a cancel, stops it.
+#[test]
+fn a_count_superseded_by_a_search_replies_cancelled() {
+    let (dir, _repo) = two_commit_repo();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let stale = handle.claim_search_generation();
+    assert_eq!(search_all_pages(&handle, "alpha").0, ["alpha commit"]);
+
+    assert_eq!(
+        handle
+            .count_search_matches_claimed(stale, "commit".into(), GraphSelection::default(), None)
+            .unwrap_err(),
+        crate::wire::ErrorDto::from("Search cancelled.")
+    );
+    let stale = handle.claim_search_generation();
+    handle.cancel_search();
+    assert_eq!(
+        handle
+            .count_search_matches_claimed(stale, "commit".into(), GraphSelection::default(), None)
+            .unwrap_err(),
+        crate::wire::ErrorDto::from("Search cancelled.")
+    );
+}
