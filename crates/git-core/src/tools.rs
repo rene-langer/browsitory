@@ -1198,16 +1198,20 @@ pub fn prepare_merge_tool_with(
 // Launch and wait
 // ---------------------------------------------------------------------------------------------
 
-fn spawn_tool(invocation: &ToolInvocation) -> Result<std::process::Child, ToolError> {
-    Ok(spawn(&SpawnSpec {
+fn tool_spec(invocation: &ToolInvocation, capture_stderr: bool) -> SpawnSpec {
+    SpawnSpec {
         program: invocation.program.clone(),
         args: invocation.args.clone(),
         cwd: invocation.cwd.clone(),
         env: invocation.env.clone(),
         new_console: false,
         no_window: invocation.no_window,
-        capture_stderr: true,
-    })?)
+        capture_stderr,
+    }
+}
+
+fn spawn_tool(invocation: &ToolInvocation) -> Result<std::process::Child, ToolError> {
+    Ok(spawn(&tool_spec(invocation, true))?)
 }
 
 /// Starts the diff tool. Fails when it exits non-zero within `grace` (typically "command not
@@ -1273,39 +1277,101 @@ pub enum MergeToolOutcome {
     Unresolved,
 }
 
-/// Runs the merge tool and blocks until it exits: never call it on the repo worker thread.
-/// With `trust_exit_code` the exit code decides; otherwise any change to `MERGED` counts as
-/// resolved. Exit 126/127 (the shell couldn't run the command) is an error, not an outcome.
-pub fn run_merge_tool(prepared: PreparedMergeTool) -> Result<MergeToolOutcome, ToolError> {
-    let result = (|| {
-        let mut child = spawn_tool(&prepared.invocation)?;
-        record_owner(&prepared.temp_dir, child.id());
-        let stderr = child.stderr.take().expect("stderr is piped");
-        let (tail, reader) = drain_tail(stderr, STDERR_TAIL_BYTES);
-        let status = child.wait()?;
-        let _ = reader.join();
-        let code = status.code().unwrap_or(-1);
-        if code == 126 || code == 127 {
-            let output = tail_text(tail.lock().unwrap_or_else(|e| e.into_inner()).tail_bytes());
-            return Err(ToolError::ToolFailed {
-                tool: "merge tool",
-                code,
-                output,
-            });
+/// The file in a merge tool's directory its stderr goes to, read once it exits (#224).
+const STDERR_FILE: &str = ".browsitory-tool.stderr";
+
+impl PreparedMergeTool {
+    /// The command that starts the tool, its stderr going to a file in its directory rather than
+    /// a pipe: nothing has to read while it runs, so waiting for it takes no thread (#224).
+    pub fn command(&self) -> Result<std::process::Command, ToolError> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
-        let resolved = if prepared.trust_exit_code {
-            status.success()
-        } else {
-            std::fs::read(&prepared.merged).unwrap_or_default() != prepared.merged_before
+        let stderr = options.open(self.temp_dir.join(STDERR_FILE))?;
+        let mut command = process::command(&tool_spec(&self.invocation, false));
+        command.stderr(stderr);
+        Ok(command)
+    }
+
+    /// Notes that the tool runs as `pid`, so a sweep keeps its directory while it does (#129).
+    pub fn started(&self, pid: u32) {
+        record_owner(&self.temp_dir, pid);
+    }
+
+    /// The error for a tool `command` couldn't start; removes its directory.
+    pub fn not_started(self, error: std::io::Error) -> ToolError {
+        let _ = std::fs::remove_dir_all(&self.temp_dir);
+        ToolError::Launch(process::launch_error(&self.invocation.program, error))
+    }
+
+    /// The outcome of the tool once it exited with `status`; removes its directory. With
+    /// `trust_exit_code` the exit code decides; otherwise any change to `MERGED` counts as
+    /// resolved. Exit 126/127 (the shell couldn't run the command) is an error, not an outcome.
+    pub fn finish(
+        self,
+        status: std::io::Result<std::process::ExitStatus>,
+    ) -> Result<MergeToolOutcome, ToolError> {
+        let result = status.map_err(ToolError::from).and_then(|status| {
+            let code = status.code().unwrap_or(-1);
+            if code == 126 || code == 127 {
+                return Err(ToolError::ToolFailed {
+                    tool: "merge tool",
+                    code,
+                    output: tail_text(&self.stderr_tail()),
+                });
+            }
+            let resolved = if self.trust_exit_code {
+                status.success()
+            } else {
+                std::fs::read(&self.merged).unwrap_or_default() != self.merged_before
+            };
+            Ok(if resolved {
+                MergeToolOutcome::Resolved
+            } else {
+                MergeToolOutcome::Unresolved
+            })
+        });
+        let _ = std::fs::remove_dir_all(&self.temp_dir);
+        result
+    }
+
+    /// The last `STDERR_TAIL_BYTES` the tool wrote to stderr.
+    fn stderr_tail(&self) -> Vec<u8> {
+        use std::io::{Read, Seek, SeekFrom};
+        let Ok(mut file) = std::fs::File::open(self.temp_dir.join(STDERR_FILE)) else {
+            return Vec::new();
         };
-        Ok(if resolved {
-            MergeToolOutcome::Resolved
-        } else {
-            MergeToolOutcome::Unresolved
-        })
-    })();
-    let _ = std::fs::remove_dir_all(&prepared.temp_dir);
-    result
+        let len = file.metadata().map_or(0, |meta| meta.len());
+        let start = len.saturating_sub(STDERR_TAIL_BYTES as u64);
+        let mut tail = Vec::new();
+        if file.seek(SeekFrom::Start(start)).is_ok() {
+            let _ = file.read_to_end(&mut tail);
+        }
+        tail
+    }
+}
+
+/// Runs the merge tool and blocks until it exits: never call it on the repo worker thread, and
+/// on an async runtime start [`PreparedMergeTool::command`] there and wait for it instead.
+pub fn run_merge_tool(prepared: PreparedMergeTool) -> Result<MergeToolOutcome, ToolError> {
+    let mut command = match prepared.command() {
+        Ok(command) => command,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&prepared.temp_dir);
+            return Err(error);
+        }
+    };
+    let mut child = match process::spawn_retrying(&mut command) {
+        Ok(child) => child,
+        Err(error) => return Err(prepared.not_started(error)),
+    };
+    prepared.started(child.id());
+    let status = child.wait();
+    prepared.finish(status)
 }
 
 #[cfg(test)]

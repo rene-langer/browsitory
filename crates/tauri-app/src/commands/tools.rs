@@ -140,13 +140,29 @@ pub async fn open_merge_tool(
     Ok(outcome.into())
 }
 
-/// Runs the merge tool and waits until it exits, on a blocking thread.
+/// Runs the merge tool and waits until it exits on the async runtime itself (#224): no thread of
+/// Tokio's blocking pool, which every repository's calls share, is held while its window stays
+/// open, however many are open. Its stderr goes to a file (`PreparedMergeTool::command`), so
+/// nothing reads meanwhile either.
 pub(crate) async fn run_merge_tool(
     prepared: git_core::tools::PreparedMergeTool,
 ) -> Result<git_core::tools::MergeToolOutcome, git_core::tools::ToolError> {
-    tokio::task::spawn_blocking(move || git_core::tools::run_merge_tool(prepared))
-        .await
-        .expect("the merge tool's wait never panics")
+    let command = match prepared.command() {
+        Ok(command) => command,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&prepared.temp_dir);
+            return Err(error);
+        }
+    };
+    let mut child = match tokio::process::Command::from(command).spawn() {
+        Ok(child) => child,
+        Err(error) => return Err(prepared.not_started(error)),
+    };
+    if let Some(pid) = child.id() {
+        prepared.started(pid);
+    }
+    let status = child.wait().await;
+    prepared.finish(status)
 }
 
 #[tauri::command]
