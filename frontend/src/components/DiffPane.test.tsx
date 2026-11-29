@@ -1636,7 +1636,7 @@ describe("DiffPane", () => {
       expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
 
       fireEvent.click(screen.getByRole("button", { name: "All files" }));
-      expect(await screen.findByRole("button", { name: /README\.md/ })).toBeInTheDocument();
+      expect(await screen.findByRole("treeitem", { name: /README\.md/ })).toBeInTheDocument();
       expect(getCommitTree).toHaveBeenCalledWith(TEST_REPO_PATH, "abc123", "", null);
       expect(screen.queryByText(/fn main/)).toBeNull();
 
