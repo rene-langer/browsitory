@@ -54,7 +54,7 @@ describe("Browsitory keyboard context menus", () => {
 
   it("opens a branch menu with Shift+F10 and returns focus to the row on Escape", async () => {
     await expandSidebarSection("Branches");
-    const row = await $('//li[@role="button" and contains(., " (current)")]');
+    const row = await $('//li[@role="treeitem" and contains(@aria-label, " (current)")]');
     await row.waitForExist();
     await browser.execute((el) => (el as HTMLElement).focus(), row);
 
@@ -75,6 +75,33 @@ describe("Browsitory keyboard context menus", () => {
     await browser.keys(["Escape"]);
     await waitUntilGoneInPage("[role='menu']");
     expect(await browser.execute((el) => document.activeElement === (el as Element), row)).toBe(true);
+  });
+
+  it("moves through the branch tree with the arrow keys, the tree being one Tab stop (#143)", async () => {
+    await expandSidebarSection("Branches");
+    const row = await $('//li[@role="treeitem" and contains(@aria-label, " (current)")]');
+    await row.waitForExist();
+    await browser.execute((el) => (el as HTMLElement).focus(), row);
+    const focused = () =>
+      browser.execute(() => ({
+        role: document.activeElement?.getAttribute("role") ?? null,
+        label: document.activeElement?.getAttribute("aria-label") ?? null,
+        tabStops: document.querySelectorAll(
+          "[data-active-repo='true'] [role='tree'] [role='treeitem'][tabindex='0']",
+        ).length,
+      }));
+
+    await browser.keys(["Home"]);
+    expect(await focused()).toEqual({ role: "treeitem", label: "Local", tabStops: 1 });
+    await browser.keys(["ArrowDown"]);
+    const below = await focused();
+    expect(below.role).toBe("treeitem");
+    expect(below.label).not.toBe("Local");
+    expect(below.tabStops).toBe(1);
+    await browser.keys(["ArrowUp"]);
+    expect(await focused()).toEqual({ role: "treeitem", label: "Local", tabStops: 1 });
+    await browser.keys(["End"]);
+    expect(await focused()).toMatchObject({ role: "treeitem", tabStops: 1 });
   });
 
   it("opens a remote folder's menu from the keyboard", async () => {

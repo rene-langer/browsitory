@@ -404,7 +404,7 @@ describe("App", () => {
     });
     fireEvent.click(await screen.findByRole("option", { name: "Browse branches on origin" }));
     expect(within(sidebar).getByRole("button", { name: "Branches" })).toHaveAttribute("aria-expanded", "true");
-    expect(within(sidebar).getByRole("button", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(sidebar).getByRole("treeitem", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
     expect(await within(sidebar).findByText("develop")).toBeInTheDocument();
     expect(listRemoteBranches).toHaveBeenCalledWith("/repos/a", "origin");
   });
@@ -1883,7 +1883,7 @@ describe("App", () => {
     });
     render(<App client={client} />);
 
-    await screen.findByRole("button", { name: "origin" });
+    await screen.findByRole("treeitem", { name: "origin" });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Add remote…" }));
     const form = await screen.findByRole("form", { name: "Add remote" });
@@ -1892,7 +1892,7 @@ describe("App", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Add remote" }));
 
     expect(await within(form).findByText('A remote named "origin" already exists.')).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "origin" })).toHaveLength(1);
+    expect(screen.getAllByRole("treeitem", { name: "origin" })).toHaveLength(1);
     expect(addRemote).not.toHaveBeenCalled();
     // The typed values stay for the user to correct.
     expect(within(form).getByLabelText("Remote name")).toHaveValue("origin");
@@ -1915,7 +1915,7 @@ describe("App", () => {
     });
     render(<App client={client} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "origin" }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: "origin" }));
     fireEvent.click(await screen.findByRole("button", { name: "Actions for origin/topic" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete origin/topic…" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete remote branch" });
@@ -1994,7 +1994,7 @@ describe("App", () => {
     }
 
     async function mergeFromMenu() {
-      fireEvent.contextMenu(await screen.findByRole("button", { name: "feature" }));
+      fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "feature" }));
       fireEvent.click(screen.getByRole("menuitem", { name: "Merge into current branch…" }));
       const dialog = await screen.findByRole("dialog", { name: "Merge feature into main" });
       expect(within(dialog).getByRole("heading")).toHaveTextContent("Merge feature into main");
@@ -4032,7 +4032,7 @@ describe("App external tools", () => {
       );
       await screen.findByRole("tab", { name: "a" });
       await waitFor(() => expect(container.querySelector('[data-active-repo="true"]')).not.toBeNull());
-      expect(screen.queryByRole("button", { name: "origin" })).toBeNull();
+      expect(screen.queryByRole("treeitem", { name: "origin" })).toBeNull();
       fireEvent.keyDown(window, { key: "k", ctrlKey: true });
       const input = await screen.findByRole("combobox", { name: "Command palette" });
       fireEvent.change(input, { target: { value: "Edit remote origin" } });

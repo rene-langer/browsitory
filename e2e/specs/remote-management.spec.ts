@@ -50,9 +50,9 @@ describe("Browsitory remote management", () => {
     await remoteFolderHeader.waitForExist();
 
     // Setting upstream is a context-menu action on the *current* local branch (its row carries
-    // the " (current)" suffix, and the row itself is the interactive element — a `role="button"`
-    // `<li>`, not a nested `<button>` — see `ListRow.tsx`).
-    const currentBranchButton = await $('//li[@role="button" and contains(., \' (current)\')]');
+    // the " (current)" suffix, and the row itself is the interactive element — a `role="treeitem"`
+    // `<li>` of the branch tree, see `BranchTreeView.tsx`).
+    const currentBranchButton = await $('//li[@role="treeitem" and contains(@aria-label, \' (current)\')]');
     await currentBranchButton.waitForExist();
     await browser.execute((el) => {
       el.dispatchEvent(
@@ -79,7 +79,7 @@ describe("Browsitory remote management", () => {
     const currentBranchTitle = () =>
       browser.execute(() => {
         const names = document.querySelectorAll<HTMLElement>(
-          "[data-active-repo='true'] li[role='button'] span[title]",
+          "[data-active-repo='true'] li[role='treeitem'] span[title]",
         );
         return Array.from(names).find((name) => name.textContent?.endsWith(" (current)") === true)?.title ?? "";
       });

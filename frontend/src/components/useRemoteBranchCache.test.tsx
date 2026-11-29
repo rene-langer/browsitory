@@ -17,8 +17,8 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
     const onListRemoteBranches = vi.fn().mockResolvedValue(["main", "feat/foo"]);
     renderTree({ remotes: oneRemote, onListRemoteBranches });
     expect(onListRemoteBranches).not.toHaveBeenCalled();
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(onListRemoteBranches).toHaveBeenCalledWith("origin");
     // Scoped to the remote's own <li>, not `screen`: `baseBranches` (the default local branches)
     // already has a "feat/foo" branch, so an unscoped query would ambiguously match either row.
@@ -28,10 +28,10 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
   it("does not re-fetch remote branches on a second expand", async () => {
     const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
     renderTree({ remotes: oneRemote, onListRemoteBranches });
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // expand
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // expand
     await screen.findByText("main");
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // collapse
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // expand again
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // collapse
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // expand again
     expect(onListRemoteBranches).toHaveBeenCalledOnce();
   });
 
@@ -47,12 +47,12 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
     const onFetchRemote = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onListRemoteBranches, onFetchRemote });
 
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // expand, first fetch
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // expand, first fetch
     await within(remoteFolder).findByText("main");
     expect(onListRemoteBranches).toHaveBeenCalledTimes(1);
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Fetch" }));
     expect(onFetchRemote).toHaveBeenCalledWith("origin");
 
@@ -63,27 +63,27 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
   it("shows an inline error, without an unhandled rejection, when the lazy remote-branch fetch fails", async () => {
     const onListRemoteBranches = vi.fn().mockRejectedValue(new Error("network unreachable"));
     renderTree({ remotes: oneRemote, onListRemoteBranches });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not list branches for origin.");
   });
 
   it("shows a non-interactive Loading row while a remote's branches load", async () => {
     renderTree({ remotes: remote, onListRemoteBranches: vi.fn().mockReturnValue(new Promise(() => {})) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const row = await screen.findByText("Loading…");
     expect(row.closest("[role=button]")).toBeNull();
   });
 
   it("shows 'No branches' for an empty remote", async () => {
     renderTree({ remotes: remote, onListRemoteBranches: vi.fn().mockResolvedValue([]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(await screen.findByText("No branches")).toBeInTheDocument();
   });
 
   it("reloads open remote folders when refreshGeneration changes", async () => {
     const onListRemoteBranches = vi.fn().mockResolvedValueOnce(["main", "topic"]).mockResolvedValueOnce(["main"]);
     const { props, rerender } = renderTree({ remotes: originOnly, onListRemoteBranches });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(await screen.findByRole("button", { name: "Show origin/topic in graph" })).toBeInTheDocument();
 
     rerender(<BranchTreeWithDialogs {...props} refreshGeneration={1} />);
@@ -101,7 +101,7 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
     const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
     renderTree({ remotes: remote, onListRemoteBranches });
 
-    expect(screen.getByRole("button", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("treeitem", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByRole("button", { name: "Show origin/main in graph" })).toBeInTheDocument();
     expect(onListRemoteBranches).toHaveBeenCalledOnce();
   });
@@ -136,13 +136,13 @@ describe("useRemoteBranchCache (in BranchTree)", () => {
   it("forgets a closed folder's list on refresh so the next expand reloads it", async () => {
     const onListRemoteBranches = vi.fn().mockResolvedValue(["main"]);
     const { props, rerender } = renderTree({ remotes: originOnly, onListRemoteBranches });
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // expand
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // expand
     await screen.findByRole("button", { name: "Show origin/main in graph" });
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // collapse
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // collapse
 
     rerender(<BranchTreeWithDialogs {...props} refreshGeneration={1} />);
     expect(onListRemoteBranches).toHaveBeenCalledOnce(); // closed folders are not reloaded eagerly
-    fireEvent.click(screen.getByRole("button", { name: "origin" })); // expand again
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" })); // expand again
 
     await waitFor(() => expect(onListRemoteBranches).toHaveBeenCalledTimes(2));
   });

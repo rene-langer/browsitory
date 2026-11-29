@@ -90,8 +90,8 @@ describe("Browsitory merge with conflict resolution", () => {
 
     // BranchTree's mutating actions live on each row's right-click context menu (see
     // rebase.spec.ts's comment on why a synthetic `contextmenu` DOM event is used instead of
-    // WebdriverIO's `.click({ button: "right" })`). The row itself (a `role="button"` `<li>`, not
-    // a nested `<button>` — see `ListRow.tsx`) owns the handler, so dispatch on it directly.
+    // WebdriverIO's `.click({ button: "right" })`). The row itself (a `role="treeitem"` `<li>`,
+    // see `BranchTreeView.tsx`) owns the handler, so dispatch on it directly.
     const branchRow = await $(sidebarBranchRow("e2e-merge-feature"));
     await branchRow.waitForExist();
     await browser.execute((el) => {
