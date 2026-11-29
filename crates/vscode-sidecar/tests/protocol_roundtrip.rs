@@ -1318,7 +1318,13 @@ fn commit_stats_round_trip_through_the_sidecar() {
                 "filesChanged": 1,
                 "insertions": 2,
                 "deletions": 0,
-                "files": [{"path": "file.txt", "insertions": 2, "deletions": 0, "binary": false}],
+                "files": [{
+                    "path": "file.txt",
+                    "oldPath": null,
+                    "insertions": 2,
+                    "deletions": 0,
+                    "binary": false
+                }],
             },
         }]),
         "{stats}"
@@ -1395,7 +1401,13 @@ fn stage_commit_and_get_commit_files_round_trip_through_the_sidecar() {
         "get_commit_files",
         serde_json::json!({"repoPath": repo_path, "commitId": commit_id}),
     );
-    assert_eq!(files["result"], serde_json::json!(["new.txt"]));
+    assert_eq!(
+        files["result"],
+        serde_json::json!({
+            "files": [{"path": "new.txt", "oldPath": null}],
+            "renamesSkipped": false
+        })
+    );
 
     let message = sidecar.call(
         6,
