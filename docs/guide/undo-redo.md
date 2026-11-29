@@ -83,7 +83,8 @@ Redo then say "'f.txt' is open in another program. Close it, then try again."
 
 With the desktop app and the VSCode extension open on the same repository, they share one undo
 history. If the other window keeps it busy for more than about 10 seconds (a pull, a commit
-hook, a signing prompt), Undo, Redo, discards, restoring a file and **Reset hard** say "Another Browsitory window
+hook, a signing prompt, a stash of many files; adding a worktree writes the new worktree's files
+only after it lets go of the history), Undo, Redo, discards, restoring a file and **Reset hard** say "Another Browsitory window
 is changing this repository's undo history. Try again in a moment…" and change nothing; other
 operations still run, but can't be undone. After that, while the other window stays busy, each
 action waits about a second for it instead of 10; a quick run of actions waits only once.
