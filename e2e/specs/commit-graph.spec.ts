@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
-import { chooseViewOption, clickInPage, setValueInPage, waitUntilInPage } from "../support/dom";
-import { withFailureDiagnostics } from "../support/diagnostics";
+import { COMMIT_MESSAGE, commitFromBox } from "../support/commitBox";
+import { chooseViewOption, waitUntilInPage } from "../support/dom";
 import { git } from "../support/git";
 
 const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
@@ -13,20 +13,6 @@ const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
 const PRIME_FILE = "graph-prime.txt";
 const DETACHED_FILE = "graph-detached.txt";
 const CONTINUED_FILE = "graph-continued.txt";
-const COMMIT_MESSAGE = "textarea[placeholder='Commit message']";
-
-/**
- * Types `message` and presses Commit. The field is looked up again inside the page, not taken
- * from an earlier handle: a handle can point at a field React has since replaced, and the
- * message then never reaches the Commit button (#556, as #810 in `blame-viewer.spec.ts`). On
- * failure, the commit box's state and a screenshot say which side it was.
- */
-async function commitFromBox(name: string, message: string): Promise<void> {
-  await withFailureDiagnostics(name, async () => {
-    await setValueInPage(COMMIT_MESSAGE, message);
-    await clickInPage('button[data-action="commit"]');
-  });
-}
 
 describe("Browsitory commit graph", () => {
   before(() => {

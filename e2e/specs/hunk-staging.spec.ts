@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { commitFromBox } from "../support/commitBox";
 import { git } from "../support/git";
 
 const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
@@ -45,10 +46,7 @@ describe("Browsitory hunk staging", () => {
       { timeoutMsg: "expected only one unstaged hunk to remain after staging the other" },
     );
 
-    const commitMessageBox = await $("textarea");
-    await commitMessageBox.setValue("stage one hunk");
-    const commitButton = await $('button[data-action="commit"]');
-    await browser.execute((el) => (el as HTMLElement).click(), commitButton);
+    await commitFromBox("hunk-staging-commit", "stage one hunk");
 
     // Wait for the commit itself. The working file has "line 14 changed" before and after the
     // commit, so it says nothing about whether the commit landed: reading HEAD right after it
