@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { errorKind } from "../ipc/RepoClient";
 import { credentialRemediation, describeError } from "../lib/errorMessages";
 import { FailureWithNextStep, type FailedOperation } from "../lib/operationErrors";
@@ -140,43 +140,97 @@ function applyOptimistic(
   return { next, rollback };
 }
 
+/** The mutations started and not yet ended (#411). */
+export class InFlightCount {
+  private count = 0;
+
+  begin(): void {
+    this.count += 1;
+  }
+
+  end(): void {
+    this.count -= 1;
+  }
+
+  active(): boolean {
+    return this.count > 0;
+  }
+}
+
+/** What one mutation run came to: success, or the error its mutation or refresh threw. */
+type RunResult = { ok: true } | { ok: false; error: unknown };
+
 // Builds the `runMutation*` variants that every domain action hook composed inside
 // `useAppState` uses to wrap its mutations. All share the same pending/refresh/error bookkeeping
 // against the top-level `AppState`; they differ only in what they resolve to (see each type
 // above). Every variant clears `error` when it *starts* (#177): an error stays on screen until it
 // is dismissed or the next change starts, and the trailing `refresh()` no longer clears it.
+//
+// `pending` stays set until the last mutation in flight has ended, and while a transfer runs
+// (#411): `inFlight` counts the mutations started and not yet ended. `useAppState` passes the
+// count it also reads, so a transfer that ends first leaves `pending` set too.
 export function useMutationRunner(
   refresh: () => Promise<void>,
   setState: (updater: (prev: AppState) => AppState) => void,
+  inFlight?: InFlightCount,
 ): MutationRunner {
-  const runMutation = useCallback<RunMutation>(
-    async (mutate, operation) => {
+  const [ownCount] = useState(() => new InFlightCount());
+  const count = inFlight ?? ownCount;
+
+  // Applies `start` (and `pending`), runs `mutate` and the refresh, and leaves this run's count.
+  const run = useCallback(
+    async (start: (prev: AppState) => AppState, mutate: () => Promise<void>): Promise<RunResult> => {
+      count.begin();
+      let result: RunResult;
       try {
-        setState((prev) => ({ ...prev, pending: true, error: null }));
+        setState((prev) => ({ ...start(prev), pending: true, error: null }));
         await mutate();
         await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-      } catch (err) {
-        setState((prev) => ({ ...prev, ...failureError(err, operation), pending: false }));
+        result = { ok: true };
+      } catch (error) {
+        result = { ok: false, error };
       }
+      count.end();
+      return result;
     },
-    [refresh, setState],
+    [count, refresh, setState],
+  );
+
+  // `pending` once a run has ended: still set for another mutation or a transfer in flight.
+  const stillPending = useCallback(
+    (prev: AppState) => count.active() || prev.transferSubject !== null,
+    [count],
+  );
+
+  // Runs `mutate` with the plain bookkeeping and returns the failure it showed, or `null`.
+  const runPlain = useCallback(
+    async (
+      mutate: () => Promise<void>,
+      operation: FailedOperation | undefined,
+      options?: WithMessageOptions,
+    ): Promise<string | null> => {
+      const result = await run((prev) => prev, mutate);
+      if (result.ok) {
+        setState((prev) => ({ ...prev, pending: stillPending(prev) }));
+        return null;
+      }
+      const failure = failureError(result.error, operation);
+      setState((prev) => ({ ...prev, ...failure, ...inDialogSource(failure.error, options), pending: stillPending(prev) }));
+      return failure.error;
+    },
+    [run, setState, stillPending],
+  );
+
+  const runMutation = useCallback<RunMutation>(
+    async (mutate, operation) => {
+      await runPlain(mutate, operation);
+    },
+    [runPlain],
   );
 
   const runMutationWithOutcome = useCallback<RunMutationWithOutcome>(
-    async (mutate, operation) => {
-      try {
-        setState((prev) => ({ ...prev, pending: true, error: null }));
-        await mutate();
-        await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-        return true;
-      } catch (err) {
-        setState((prev) => ({ ...prev, ...failureError(err, operation), pending: false }));
-        return false;
-      }
-    },
-    [refresh, setState],
+    async (mutate, operation) => (await runPlain(mutate, operation)) === null,
+    [runPlain],
   );
 
   // Same pending/refresh/`state.error` behaviour as `runMutation`, but resolves to the failure
@@ -185,20 +239,8 @@ export function useMutationRunner(
   // `UseAppStateResult` for why: a create-form has one obvious trigger point to show its own
   // failure next to, per issue #30/UX-002).
   const runMutationWithMessage = useCallback<RunMutationWithMessage>(
-    async (mutate, operation, options) => {
-      try {
-        setState((prev) => ({ ...prev, pending: true, error: null }));
-        await mutate();
-        await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-        return null;
-      } catch (err) {
-        const failure = failureError(err, operation);
-        setState((prev) => ({ ...prev, ...failure, ...inDialogSource(failure.error, options), pending: false }));
-        return failure.error;
-      }
-    },
-    [refresh, setState],
+    (mutate, operation, options) => runPlain(mutate, operation, options),
+    [runPlain],
   );
 
   // Optimistic counterparts of the three variants above: apply `optimisticUpdate` to `AppState`
@@ -207,66 +249,50 @@ export function useMutationRunner(
   // from before the call (#1115): `pending` locks neither transfers nor the selection, so
   // whatever else changed while the request was out (a fetch that finished, a selected row, a
   // refresh) stays as it is now.
-  const runOptimisticMutation = useCallback<RunOptimisticMutation>(
-    async (optimisticUpdate, mutate, operation) => {
+  const runOptimistic = useCallback(
+    async (
+      optimisticUpdate: OptimisticUpdate,
+      mutate: () => Promise<void>,
+      operation: FailedOperation | undefined,
+      options?: WithMessageOptions,
+    ): Promise<string | null> => {
       let rollback = (current: AppState) => current;
-      setState((prev) => {
+      const result = await run((prev) => {
         const applied = applyOptimistic(prev, optimisticUpdate);
         rollback = applied.rollback;
-        return { ...applied.next, pending: true, error: null };
-      });
-      try {
-        await mutate();
-        await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-      } catch (err) {
-        setState((current) => ({ ...rollback(current), ...failureError(err, operation), pending: false }));
+        return applied.next;
+      }, mutate);
+      if (result.ok) {
+        setState((prev) => ({ ...prev, pending: stillPending(prev) }));
+        return null;
       }
+      const failure = failureError(result.error, operation);
+      setState((current) => ({
+        ...rollback(current),
+        ...failure,
+        ...inDialogSource(failure.error, options),
+        pending: stillPending(current),
+      }));
+      return failure.error;
     },
-    [refresh, setState],
+    [run, setState, stillPending],
+  );
+
+  const runOptimisticMutation = useCallback<RunOptimisticMutation>(
+    async (optimisticUpdate, mutate, operation) => {
+      await runOptimistic(optimisticUpdate, mutate, operation);
+    },
+    [runOptimistic],
   );
 
   const runOptimisticMutationWithMessage = useCallback<RunOptimisticMutationWithMessage>(
-    async (optimisticUpdate, mutate, operation, options) => {
-      let rollback = (current: AppState) => current;
-      setState((prev) => {
-        const applied = applyOptimistic(prev, optimisticUpdate);
-        rollback = applied.rollback;
-        return { ...applied.next, pending: true, error: null };
-      });
-      try {
-        await mutate();
-        await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-        return null;
-      } catch (err) {
-        const failure = failureError(err, operation);
-        setState((current) => ({ ...rollback(current), ...failure, ...inDialogSource(failure.error, options), pending: false }));
-        return failure.error;
-      }
-    },
-    [refresh, setState],
+    (optimisticUpdate, mutate, operation, options) => runOptimistic(optimisticUpdate, mutate, operation, options),
+    [runOptimistic],
   );
 
   const runOptimisticMutationWithOutcome = useCallback<RunOptimisticMutationWithOutcome>(
-    async (optimisticUpdate, mutate, operation) => {
-      let rollback = (current: AppState) => current;
-      setState((prev) => {
-        const applied = applyOptimistic(prev, optimisticUpdate);
-        rollback = applied.rollback;
-        return { ...applied.next, pending: true, error: null };
-      });
-      try {
-        await mutate();
-        await refresh();
-        setState((prev) => ({ ...prev, pending: false }));
-        return true;
-      } catch (err) {
-        setState((current) => ({ ...rollback(current), ...failureError(err, operation), pending: false }));
-        return false;
-      }
-    },
-    [refresh, setState],
+    async (optimisticUpdate, mutate, operation) => (await runOptimistic(optimisticUpdate, mutate, operation)) === null,
+    [runOptimistic],
   );
 
   return {
