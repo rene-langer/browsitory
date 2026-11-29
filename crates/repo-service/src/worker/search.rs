@@ -67,7 +67,7 @@ pub(super) fn count_search_matches(
 }
 
 /// A count chunk ends as a search page does, except that matches don't end it.
-const COUNT_LIMITS: PageLimits = PageLimits {
+pub(super) const COUNT_LIMITS: PageLimits = PageLimits {
     matches: usize::MAX,
     ..PageLimits::DEFAULT
 };

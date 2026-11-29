@@ -120,6 +120,18 @@ fn an_invalid_query_count_replies_its_message() {
     );
 }
 
+/// A count chunk is time- and scan-boxed like a page, but its matches don't end it: a chunk that
+/// stopped at 100 matches would need more round trips for the same total.
+#[test]
+fn a_count_chunk_has_the_page_limits_without_a_match_limit() {
+    use git_core::search::PageLimits;
+    let limits = super::super::search::COUNT_LIMITS;
+
+    assert_eq!(limits.matches, usize::MAX);
+    assert_eq!(limits.scan, PageLimits::DEFAULT.scan);
+    assert_eq!(limits.time, PageLimits::DEFAULT.time);
+}
+
 /// A count shares the search generation: a newer search page, or a cancel, stops it.
 #[test]
 fn a_count_superseded_by_a_search_replies_cancelled() {
