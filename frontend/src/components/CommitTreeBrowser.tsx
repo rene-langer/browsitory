@@ -1,14 +1,16 @@
 import { ChevronDown, ChevronRight, File, FileCode, Folder, FolderOpen, History, Link, Package } from "lucide-react";
-import { startTransition, useEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { FileContent, RepoClient, TreeEntry, TreeListing } from "../ipc/RepoClient";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { HIGHLIGHT_LINE_LIMIT, highlightLines, logHighlightError, type Token } from "../lib/highlight";
 import { isAbortError } from "../lib/highlightWorkerProtocol";
 import { formatBytes } from "../lib/fileSize";
 import { languageForPath } from "../lib/languageForPath";
+import { menuAnchor } from "../lib/menuKeys";
 import type { SelectedRow } from "../state/useAppState";
 import type { ExternalToolsApi } from "../state/useExternalTools";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
+import { ownTreeEvent, treeRowLine, useTreeKeyboard, type TreeKeyNode } from "../state/useTreeKeyboard";
 import styles from "./CommitTreeBrowser.module.css";
 import diffPaneStyles from "./DiffPane.module.css";
 import { FolderHistoryButton } from "./FolderHistoryButton";
@@ -17,6 +19,7 @@ import { ReadOnlyFileSection } from "./ReadOnlyFileSection";
 import { DiffOptionsToolbar } from "./DiffOptionsToolbar";
 import { ReasonButton } from "./primitives/ReasonButton";
 import { ConfirmDialog } from "./primitives/ConfirmDialog";
+import { ContextMenu } from "./primitives/ContextMenu";
 import { InlineError } from "./primitives/InlineError";
 
 /** How long the filter waits after the last keystroke before it searches the tree. */
@@ -28,6 +31,25 @@ const short = (id: string) => id.slice(0, 7);
 
 type Folder = { listing: TreeListing } | { error: DescribedError };
 type Matches = { query: string; result: Folder };
+/** A row of the tree as `useTreeKeyboard` sees it, plus how it is drawn. */
+interface EntryNode extends TreeKeyNode<EntryNode> {
+  render: (children: ReactNode) => ReactNode;
+}
+/** A folder's rows, or the message shown instead (loading, an error, empty). */
+type FolderContent = { nodes: EntryNode[] } | { message: ReactNode };
+type RowMenu = { folder: string; x: number; y: number; returnFocusTo?: HTMLElement };
+const MENU_KEYS = "Shift+F10 ContextMenu";
+
+/**
+ * Whether a pointer event is on this row's own line: not on a row of its group or the message
+ * shown there instead, nor on its history button.
+ */
+function onOwnLine(event: MouseEvent<HTMLElement>): boolean {
+  if (!ownTreeEvent(event)) return false;
+  const target = event.target as Element;
+  const group = target.closest('[role="group"]');
+  return target.closest("button") === null && (group === null || !event.currentTarget.contains(group));
+}
 
 export interface CommitTreeBrowserProps {
   repoPath: string;
@@ -49,7 +71,9 @@ export interface CommitTreeBrowserProps {
 /**
  * A commit's whole file tree (#446): folders load when first opened, and the filter box searches
  * every path in the tree. Selecting a file shows its content at that commit, read-only, with its
- * actions (`CommitFileView`).
+ * actions (`CommitFileView`). The tree is a WAI-ARIA tree with the Branches section's keys
+ * (`useTreeKeyboard`, #1240); a folder's history button stays for the pointer, out of the Tab
+ * order, and its row's menu (the Menu key, Shift+F10, a right-click) has the same action.
  */
 export function CommitTreeBrowser({
   repoPath,
@@ -74,6 +98,7 @@ export function CommitTreeBrowser({
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Matches | null>(null);
+  const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
 
   useEffect(() => {
     const pending = [...requested].filter((dir) => !folders.has(dir));
@@ -136,57 +161,111 @@ export function CommitTreeBrowser({
     setRetryToken((n) => n + 1);
   };
 
-  const entryRow = (entry: TreeEntry, level: number, showPath: boolean): ReactNode => {
+  const entryNode = (entry: TreeEntry, level: number, showPath: boolean, parent: string | null): EntryNode => {
+    const key = entry.path;
+    const label = showPath ? entry.path : entry.name;
+    const indent = `calc(${level - 1} * var(--space-3) + var(--space-1))`;
     if (entry.kind === "Folder") {
       const open = expanded.has(entry.path);
-      return (
-        <li key={entry.path} role="treeitem" aria-expanded={open} aria-level={level} aria-selected={false}>
-          <button
-            type="button"
-            className={styles.row}
-            style={{ paddingInlineStart: `calc(${level - 1} * var(--space-3) + var(--space-1))` }}
-            onClick={() => toggleFolder(entry.path)}
+      const content = open ? folderContent(entry.path, level + 1, key) : null;
+      const toggle = () => toggleFolder(entry.path);
+      const openMenu =
+        onOpenFolderHistory === undefined
+          ? undefined
+          : (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) =>
+              setRowMenu({ folder: entry.path, ...anchor, returnFocusTo });
+      return {
+        key,
+        label,
+        parent,
+        expanded: open,
+        toggle,
+        openMenu,
+        children: content !== null && "nodes" in content ? content.nodes : [],
+        render: (rows) => (
+          <li
+            key={key}
+            role="treeitem"
+            aria-expanded={open}
+            aria-level={level}
+            aria-label={label}
+            aria-selected={false}
+            aria-keyshortcuts={openMenu === undefined ? undefined : MENU_KEYS}
+            tabIndex={tabIndex(key)}
+            data-tree-key={key}
+            onClick={(event) => {
+              if (onOwnLine(event)) toggle();
+            }}
+            onContextMenu={(event) => {
+              if (openMenu !== undefined) openFromPointer(event, openMenu);
+            }}
           >
-            {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-            {open ? <FolderOpen size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
-            <span className={styles.name}>{entry.name}</span>
-          </button>
-          {onOpenFolderHistory !== undefined && (
-            <button
-              type="button"
-              className={styles.folderHistory}
-              aria-label={`History of folder ${entry.path}`}
-              title={`Folder history: commits that changed anything in ${entry.path}/`}
-              onClick={() => onOpenFolderHistory(entry.path)}
-            >
-              <History size={14} aria-hidden="true" />
-            </button>
-          )}
-          {open && folderBody(entry.path, level + 1)}
-        </li>
-      );
+            <div data-tree-line className={styles.row} style={{ paddingInlineStart: indent }}>
+              {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              {open ? <FolderOpen size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
+              <span className={styles.name}>{label}</span>
+            </div>
+            {onOpenFolderHistory !== undefined && (
+              <button
+                type="button"
+                tabIndex={-1}
+                className={styles.folderHistory}
+                aria-label={`History of folder ${entry.path}`}
+                title={`Folder history: commits that changed anything in ${entry.path}/`}
+                onClick={() => onOpenFolderHistory(entry.path)}
+              >
+                <History size={14} aria-hidden="true" />
+              </button>
+            )}
+            {content !== null && (
+              <ul role="group">{"nodes" in content ? rows : <li role="none">{content.message}</li>}</ul>
+            )}
+          </li>
+        ),
+      };
     }
     const isSelected = selected?.path === entry.path;
     const Icon = entry.kind === "Symlink" ? Link : entry.kind === "Submodule" ? Package : entry.kind === "Executable" ? FileCode : File;
-    return (
-      <li key={entry.path} role="treeitem" aria-level={level} aria-selected={isSelected}>
-        <button
-          type="button"
-          className={styles.row}
-          aria-current={isSelected ? "true" : undefined}
-          style={{ paddingInlineStart: `calc(${level - 1} * var(--space-3) + var(--space-1) + 14px)` }}
-          onClick={() => setSelected(entry)}
+    const activate = () => setSelected(entry);
+    return {
+      key,
+      label,
+      parent,
+      activate,
+      children: [],
+      render: () => (
+        <li
+          key={key}
+          role="treeitem"
+          aria-level={level}
+          aria-selected={isSelected}
+          tabIndex={tabIndex(key)}
+          data-tree-key={key}
+          onClick={(event) => {
+            if (onOwnLine(event)) activate();
+          }}
         >
-          <Icon size={14} aria-hidden="true" />
-          <span className={styles.name}>{showPath ? entry.path : entry.name}</span>
-          {entry.size !== null && <span className={styles.size}>{formatBytes(entry.size)}</span>}
-        </button>
-      </li>
-    );
+          <div data-tree-line className={styles.row} style={{ paddingInlineStart: `calc(${indent} + 14px)` }}>
+            <Icon size={14} aria-hidden="true" />
+            <span className={styles.name}>{label}</span>
+            {entry.size !== null && <span className={styles.size}>{formatBytes(entry.size)}</span>}
+          </div>
+        </li>
+      ),
+    };
   };
 
-  /** A folder's rows, or the message shown instead (loading, an error, empty). */
-  const folderContent = (dir: string, level: number): { rows: ReactNode[] } | { message: ReactNode } => {
+  /** A right-click on a folder's row: its menu at the pointer, focus back to the row when it closes. */
+  const openFromPointer = (
+    event: MouseEvent<HTMLElement>,
+    openMenu: (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) => void,
+  ) => {
+    if (!onOwnLine(event)) return;
+    event.preventDefault();
+    openMenu(menuAnchor(event, treeRowLine(event.currentTarget)), event.currentTarget);
+  };
+
+  const folderContent = (dir: string, level: number, parent: string | null): FolderContent => {
     const folder = folders.get(dir);
     if (folder === undefined) {
       return {
@@ -212,24 +291,15 @@ export function CommitTreeBrowser({
     if (folder.listing.entries.length === 0) {
       return { message: <p className={styles.note}>Empty folder</p> };
     }
-    return { rows: folder.listing.entries.map((entry) => entryRow(entry, level, false)) };
-  };
-
-  const folderBody = (dir: string, level: number): ReactNode => {
-    const content = folderContent(dir, level);
-    return (
-      <ul role="group">
-        {"rows" in content ? content.rows : <li role="none">{content.message}</li>}
-      </ul>
-    );
+    return { nodes: folder.listing.entries.map((entry) => entryNode(entry, level, false, parent)) };
   };
 
   const searching = query !== "";
   const shownMatches = matches !== null && matches.query === query ? matches.result : undefined;
 
-  let treeContent: { rows: ReactNode[] } | { message: ReactNode };
+  let treeContent: FolderContent;
   if (!searching) {
-    treeContent = folderContent("", 1);
+    treeContent = folderContent("", 1, null);
   } else if (shownMatches === undefined) {
     treeContent = {
       message: (
@@ -258,8 +328,10 @@ export function CommitTreeBrowser({
       ),
     };
   } else {
-    treeContent = { rows: shownMatches.listing.entries.map((entry) => entryRow(entry, 1, true)) };
+    treeContent = { nodes: shownMatches.listing.entries.map((entry) => entryNode(entry, 1, true, null)) };
   }
+  const { tabIndex, treeProps } = useTreeKeyboard("nodes" in treeContent ? treeContent.nodes : []);
+  const renderNodes = (nodes: EntryNode[]): ReactNode => nodes.map((node) => node.render(renderNodes(node.children)));
 
   return (
     <div className={styles.browser}>
@@ -277,14 +349,23 @@ export function CommitTreeBrowser({
         </p>
       )}
       <div className={styles.tree}>
-        {"rows" in treeContent ? (
-          <ul role="tree" aria-label={`Files at ${short(commitId)}`}>
-            {treeContent.rows}
+        {"nodes" in treeContent ? (
+          <ul role="tree" aria-label={`Files at ${short(commitId)}`} {...treeProps}>
+            {renderNodes(treeContent.nodes)}
           </ul>
         ) : (
           treeContent.message
         )}
       </div>
+      {rowMenu !== null && onOpenFolderHistory !== undefined && (
+        <ContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          returnFocusTo={rowMenu.returnFocusTo}
+          items={[{ label: `History of folder ${rowMenu.folder}`, onSelect: () => onOpenFolderHistory(rowMenu.folder) }]}
+          onClose={() => setRowMenu(null)}
+        />
+      )}
       {selected === null ? (
         <p className={styles.note}>Select a file to see it as it is in this commit.</p>
       ) : (

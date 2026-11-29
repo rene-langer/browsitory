@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
-import { clickInPage, waitUntilInPage } from "../support/dom";
+import { COMMIT_MESSAGE, commitFromBox } from "../support/commitBox";
+import { waitUntilInPage } from "../support/dom";
 
 // Deviation from the task brief: the brief sketched the fixture-repo setup as a `before` hook
 // in this spec file. That doesn't work here — the app auto-opens its fixture repo path (baked
@@ -25,8 +26,7 @@ describe("Browsitory first flow", () => {
   });
 
   it("opens a repo, stages a file, commits, and sees it in history", async () => {
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await commitMessageInput.waitForExist();
+    await waitUntilInPage(COMMIT_MESSAGE);
 
     // Stage the uncommitted file this spec's own `before` hook created. The per-row stage
     // control is icon-only now (no "Stage" text) and is identified by its aria-label — which
@@ -43,8 +43,7 @@ describe("Browsitory first flow", () => {
     await browser.execute((el) => (el as HTMLElement).click(), stageButton);
     // Wait for the row to move under Staged before committing (#697).
     await waitUntilInPage('button[aria-label="Unstage first-flow-fixture.txt"]');
-    await browser.execute((el) => { const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set; setter?.call(el, "e2e: first commit"); el.dispatchEvent(new Event("input", { bubbles: true })); }, commitMessageInput);
-    await clickInPage('button[data-action="commit"]');
+    await commitFromBox("first-flow-commit", "e2e: first commit");
 
     // The new commit should now appear in the history list.
     const historyEntry = await $("li*=e2e: first commit");

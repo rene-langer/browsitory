@@ -174,10 +174,7 @@ fn repo_with_waiting_pre_commit() -> (tempfile::TempDir, git2::Repository, PathB
     let hook = hooks.join("pre-commit");
     std::fs::write(
         &hook,
-        format!(
-            "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n",
-            release.display()
-        ),
+        format!("#!/bin/sh\n{}\n", test_support::wait_for_release(&release)),
     )
     .unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();

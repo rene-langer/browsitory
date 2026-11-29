@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { commitPrefilledFromBox } from "../support/commitBox";
 import { waitUntilGoneInPage, waitUntilInPage } from "../support/dom";
 import { git, waitForMergeCommit } from "../support/git";
 import { dragInPage } from "../support/drag";
@@ -146,13 +147,11 @@ describe("Browsitory merge with conflict resolution", () => {
       },
     );
 
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await commitMessageInput.waitForExist();
-    await expect(commitMessageInput).toHaveValue(expect.stringContaining("e2e-merge-feature"));
-
-    const commitButton = await $('button[data-action="commit"]');
-    await commitButton.waitForEnabled();
-    await browser.execute((el) => (el as HTMLElement).click(), commitButton);
+    await commitPrefilledFromBox(
+      "merge-commit",
+      (message) => message.includes("e2e-merge-feature"),
+      "a merge message naming e2e-merge-feature",
+    );
 
     // Not a `li*=<branch>` row: the sidebar's branch row matches before the commit lands (#182).
     await waitForMergeCommit(E2E_REPO_PATH);

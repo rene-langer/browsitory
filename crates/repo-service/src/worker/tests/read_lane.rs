@@ -238,9 +238,9 @@ fn waiting_hook(repo: &Repository, name: &str) -> (std::path::PathBuf, std::path
         repo,
         name,
         &format!(
-            "touch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.05; done",
+            "touch '{}'\n{}",
             started.display(),
-            release.display()
+            test_support::wait_for_release(&release)
         ),
     );
     (started, release)

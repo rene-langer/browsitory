@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { waitUntilGoneInPage } from "../support/dom";
+import { COMMIT_MESSAGE, commitFromBox, commitMessageInPage, waitForCommitMessage } from "../support/commitBox";
+import { waitUntilGoneInPage, waitUntilInPage } from "../support/dom";
 import { expandSidebarSection, sidebarBranchRow } from "../support/sidebar";
 import { gitIn } from "../support/git";
 import { SLOW_UI_TIMEOUT } from "../support/timeouts";
@@ -41,8 +42,7 @@ describe("Browsitory git hooks", () => {
   });
 
   it("shows a failing pre-commit's output and commits without hooks", async () => {
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await commitMessageInput.waitForExist();
+    await waitUntilInPage(COMMIT_MESSAGE);
     const stageButton = await $(`button[aria-label="Stage ${FILE}"]`);
     await stageButton.waitForExist();
     // Clicked inside the page, as in first-flow.spec.ts (see its note).
@@ -50,20 +50,7 @@ describe("Browsitory git hooks", () => {
     await browser.execute((el) => (el as HTMLElement).click(), stageButton);
     // The installed hook makes the "Skip hooks" checkbox appear.
     await (await $("label*=Skip hooks")).waitForExist();
-    await browser.execute(
-      (el, value) => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-        setter?.call(el, value);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      },
-      commitMessageInput,
-      SUMMARY,
-    );
-    const commitButton = await $('button[data-action="commit"]');
-    await browser.waitUntil(async () => commitButton.isEnabled(), {
-      timeoutMsg: "Commit did not enable after staging",
-    });
-    await browser.execute((el) => (el as HTMLElement).click(), commitButton);
+    await commitFromBox("git-hooks-commit", SUMMARY);
 
     const dialog = await $(`dialog[aria-label="pre-commit hook failed"]`);
     await dialog.waitForExist();
@@ -73,7 +60,7 @@ describe("Browsitory git hooks", () => {
     });
     if (git("log", "-1", "--format=%s") === SUMMARY) throw new Error("commit landed despite the failing hook");
     // Issue #109: a failed commit keeps the typed message.
-    if ((await commitMessageInput.getValue()) !== SUMMARY) throw new Error("commit message was lost");
+    if ((await commitMessageInPage()) !== SUMMARY) throw new Error("commit message was lost");
 
     await browser.execute((el) => (el as HTMLElement).click(), await $("button=Commit without hooks"));
 
@@ -81,9 +68,7 @@ describe("Browsitory git hooks", () => {
       timeoutMsg: "commit without hooks did not land",
     });
     await waitUntilGoneInPage(`dialog[aria-label="pre-commit hook failed"]`);
-    await browser.waitUntil(async () => (await commitMessageInput.getValue()) === "", {
-      timeoutMsg: "commit message was not cleared after the retried commit",
-    });
+    await waitForCommitMessage((message) => message === "", "empty after the retried commit");
   });
 });
 
