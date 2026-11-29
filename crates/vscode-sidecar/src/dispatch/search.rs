@@ -1,5 +1,5 @@
 use repo_service::wire::ErrorDto;
-use repo_service::wire::{GraphSelectionDto, SearchPageDto};
+use repo_service::wire::{GraphSelectionDto, SearchCountDto, SearchPageDto};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -24,6 +24,20 @@ pub(super) fn search_commits(
         params.cursor,
     )?;
     serde_json::to_value(SearchPageDto::from(page)).map_err(ErrorDto::from_error)
+}
+
+/// One chunk of a search's match count (#776), under a search generation of its own like
+/// `search_commits`.
+pub(super) fn count_search_matches(
+    params: SearchCommitsParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let count = worker_handle(repos, &params.repo_path)?.count_search_matches(
+        params.query,
+        params.selection.into(),
+        params.cursor,
+    )?;
+    serde_json::to_value(SearchCountDto::from(count)).map_err(ErrorDto::from_error)
 }
 
 /// Stops the repo's in-flight search, if any. Every request runs on its own thread (see

@@ -872,6 +872,28 @@ pub struct SearchPageDto {
     pub scanned: usize,
 }
 
+/// One chunk of a search's match count (#776): see `git_core::search::SearchCount`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "SearchCount"))]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCountDto {
+    pub matches: usize,
+    // Serialized as `null` (not omitted) once the walk is done.
+    pub next_cursor: Option<String>,
+    pub scanned: usize,
+}
+
+impl From<git_core::search::SearchCount> for SearchCountDto {
+    fn from(c: git_core::search::SearchCount) -> Self {
+        SearchCountDto {
+            matches: c.matches,
+            next_cursor: c.next_cursor,
+            scanned: c.scanned,
+        }
+    }
+}
+
 impl From<git_core::search::SearchPage> for SearchPageDto {
     fn from(p: git_core::search::SearchPage) -> Self {
         SearchPageDto {
@@ -4148,6 +4170,7 @@ mod ts_bindings {
             LineHistoryEntryDto,
             LineHistoryDto,
             SearchPageDto,
+            SearchCountDto,
             GraphPageDto,
             GraphRefreshDto,
             GraphSegmentDto,

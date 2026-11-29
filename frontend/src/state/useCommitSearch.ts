@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorKind, type GraphCommit, type RepoClient } from "../ipc/RepoClient";
+import { errorKind, type GraphCommit, type RepoClient, type SearchCount } from "../ipc/RepoClient";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { readRecentSearches, withRecentSearch, writeRecentSearches } from "../lib/recentSearches";
 import { type SavedGraphSelection, toGraphSelection } from "./graphSelection";
@@ -21,6 +21,11 @@ export interface CommitSearchResultsState {
   error: DescribedError | null;
   /** The backend's message when the query itself is invalid (#450); the search field shows it. */
   queryError: string | null;
+  /**
+   * Every match, counted by a count-only walk once the first round left pages unread (#776);
+   * `null` until that count is done, and when the rounds read every page themselves.
+   */
+  total: number | null;
 }
 
 export interface UseCommitSearchResult {
@@ -66,6 +71,14 @@ export function useCommitSearch(
   // True while a round is waiting on the backend, so close/unmount know to cancel it.
   const inFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // #776: rounds started so far, and the running round's end. A count chunk claims the search
+  // generation like a page, so the count never asks while a round pages; a chunk a round cancelled
+  // is asked for again after it.
+  const rounds = useRef(0);
+  const roundDone = useRef<Promise<void>>(Promise.resolve());
+  // Bumped by every new search, re-run and close; an older count stops.
+  const countGeneration = useRef(0);
+  const countInFlight = useRef(false);
   // The open search's matches as the rounds add them, ahead of `results` (#687).
   const matches = useRef<GraphCommit[]>([]);
   const previousRow = useRef<SelectedRow | null>(null);
@@ -119,9 +132,47 @@ export function useCommitSearch(
     }
   };
 
+  /** Counts every match of `q` in chunks and stores the total (#776). */
+  const runCount = useCallback(
+    async (countId: number, q: string) => {
+      let cursor: string | null = null;
+      let total = 0;
+      for (;;) {
+        await roundDone.current;
+        if (countId !== countGeneration.current) return;
+        const roundsBefore = rounds.current;
+        let chunk: SearchCount;
+        countInFlight.current = true;
+        try {
+          chunk = await client.countSearchMatches(repoPath, q, toGraphSelection(selectionRef.current), cursor);
+        } catch {
+          if (countId !== countGeneration.current) return;
+          countInFlight.current = false;
+          // A round of this search took the generation: count this chunk again after it. Anything
+          // else (a cancel from elsewhere, a failure) leaves the bar without a total.
+          if (rounds.current !== roundsBefore) continue;
+          return;
+        }
+        if (countId !== countGeneration.current) return;
+        countInFlight.current = false;
+        total += chunk.matches;
+        cursor = chunk.nextCursor;
+        if (cursor === null) {
+          const counted = total;
+          setResults((prev) => prev && { ...prev, total: counted });
+          return;
+        }
+      }
+    },
+    [client, repoPath],
+  );
+
   const runRound = useCallback(
     async (gen: number, q: string, from: string | null, selectFirst: boolean, replace = false) => {
       inFlight.current = true;
+      rounds.current++;
+      let endRound = () => {};
+      roundDone.current = new Promise<void>((resolve) => (endRound = resolve));
       let cursor = from;
       let found = 0;
       // `replace` (a re-run, #1118): the matches shown stay until this round's are all in.
@@ -160,10 +211,12 @@ export function useCommitSearch(
           }
         } while (found < SEARCH_ROUND_SIZE && cursor !== null);
         inFlight.current = false;
+        // A search's first round that left pages unread: count every match (#776).
+        if (from === null && cursor !== null) void runCount(++countGeneration.current, q);
         if (replace) {
           matches.current = round;
           const nextCursor = cursor;
-          setResults((prev) => prev && { ...prev, commits: round, nextCursor, loading: false });
+          setResults((prev) => prev && { ...prev, commits: round, nextCursor, loading: false, total: null });
           return;
         }
         setResults((prev) => prev && { ...prev, loading: false });
@@ -176,9 +229,11 @@ export function useCommitSearch(
         } else {
           setResults((prev) => prev && { ...prev, loading: false, error: describeError(err) });
         }
+      } finally {
+        endRound();
       }
     },
-    [client, repoPath, selectRow, recordSearch],
+    [client, repoPath, selectRow, recordSearch, runCount],
   );
 
   const start = useCallback(
@@ -186,8 +241,18 @@ export function useCommitSearch(
       if (activeQuery.current === null) previousRow.current = selectedRowRef.current;
       activeQuery.current = q;
       const gen = ++generation.current;
+      countGeneration.current++;
       matches.current = [];
-      setResults({ query: q, commits: [], nextCursor: null, scanned: 0, loading: true, error: null, queryError: null });
+      setResults({
+        query: q,
+        commits: [],
+        nextCursor: null,
+        scanned: 0,
+        loading: true,
+        error: null,
+        queryError: null,
+        total: null,
+      });
       void runRound(gen, q, null, selectFirst);
     },
     [runRound],
@@ -196,9 +261,11 @@ export function useCommitSearch(
   /** Back to the graph: drops the results, cancels a running search, restores the selection. */
   const closeResults = useCallback(() => {
     generation.current++;
+    countGeneration.current++;
     clearTimer();
-    if (inFlight.current) {
+    if (inFlight.current || countInFlight.current) {
       inFlight.current = false;
+      countInFlight.current = false;
       void client.cancelSearch(repoPath).catch(() => {});
     }
     activeQuery.current = null;
@@ -249,6 +316,7 @@ export function useCommitSearch(
   const rerun = useCallback(
     (q: string) => {
       const gen = ++generation.current;
+      countGeneration.current++;
       setResults((prev) => prev && { ...prev, loading: true, error: null, queryError: null });
       void runRound(gen, q, null, false, true);
     },
@@ -272,8 +340,10 @@ export function useCommitSearch(
     () => () => {
       clearTimer();
       generation.current++;
-      if (inFlight.current) {
+      countGeneration.current++;
+      if (inFlight.current || countInFlight.current) {
         inFlight.current = false;
+        countInFlight.current = false;
         void client.cancelSearch(repoPath).catch(() => {});
       }
     },

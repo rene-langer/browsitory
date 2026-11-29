@@ -1511,6 +1511,16 @@ certificate.
   to the cursor, paid again on every page, don't use it up, #834) — so a commit/stage queued on the single in-order repo worker never waits behind
   thousands of `path:`/`contents:` tree diffs; a time-boxed page just returns `next_cursor`
   and the frontend's paging round continues.
+- The total match count (#776): `count_search_matches` walks like a page (same cursor,
+  `PreparedWalk::scan` shared with `search_commits`) but only counts, building no
+  `GraphCommit`. The worker's `CountSearchMatches` runs one chunk under the page's time and scan
+  limits (no match limit) and claims the search generation like a page, so a newer page, count
+  or `cancel_search` cancels it and it cancels a page in flight. `useCommitSearch` starts the
+  count after a search's first round leaves pages unread (a round that read every page knows
+  the total already), asks for the next chunk only while no round is paging, asks for a chunk
+  again when one of its rounds cancelled it, and gives up quietly otherwise; a new query, a
+  re-run or close drops it (close also cancels it). `useSearchMatches` then shows the total
+  instead of "100+".
 - The graph and a search without a `branch:` term walk the same start points,
   `graph::GraphSelection::start_oids`: the selected local branches (`local: None`, nothing
   saved, is every local branch; `Some([])` none) plus the selected remote branches (`remote`,

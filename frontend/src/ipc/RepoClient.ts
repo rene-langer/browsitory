@@ -1016,6 +1016,16 @@ export interface SearchPage {
   scanned: number;
 }
 
+/** One chunk of a search's match count (#776). */
+export interface SearchCount {
+  /** Matches in this chunk; the total is the sum over the chunks. */
+  matches: number;
+  /** Resumes the count, or `null` once every commit has been scanned. */
+  nextCursor: string | null;
+  /** Commits scanned so far across all chunks of this count (cumulative). */
+  scanned: number;
+}
+
 /**
  * A file's blame (#839, #1158): each commit once, in `commits`, and each line's text with its
  * commit's index there. `lines[i]` is the file's line `i + 1`.
@@ -1595,6 +1605,13 @@ export interface RepoClient {
     selection: GraphSelection,
     cursor: string | null,
   ): Promise<SearchPage>;
+  /**
+   * One chunk of how many commits `query` matches (#776), without listing them: time-boxed like a
+   * page, resumed through `nextCursor`. It shares the search generation, so a newer
+   * `searchCommits` page, count or `cancelSearch` cancels it (`Search cancelled.`), and it
+   * cancels a page in flight.
+   */
+  countSearchMatches(repoPath: string, query: string, selection: GraphSelection, cursor: string | null): Promise<SearchCount>;
   /** Stops the repo's in-flight search, if any. */
   cancelSearch(repoPath: string): Promise<void>;
   getCommitRenameDiff(repoPath: string, commitId: string, oldPath: string, newPath: string, opts: DiffOptions): Promise<DiffHunk[]>;

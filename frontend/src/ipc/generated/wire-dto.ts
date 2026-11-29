@@ -408,6 +408,8 @@ export type ResetMode = "soft" | "mixed" | "hard";
 
 export type RowBadges = { id: string, branchRefs: Array<string>, remoteBranchRefs: Array<string>, tags: Array<string>, };
 
+export type SearchCount = { matches: number, nextCursor: string | null, scanned: number, };
+
 export type SearchPage = { commits: Array<GraphCommit>, nextCursor: string | null, scanned: number, };
 
 export type SequenceAbort = { rewound: boolean, };

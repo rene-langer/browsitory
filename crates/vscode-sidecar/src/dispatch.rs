@@ -160,6 +160,7 @@ methods!(|params, repos, stdout| {
     "get_file_history" => get_file_history(GetFileHistoryParams, repos),
     "get_line_history" => get_line_history(GetLineHistoryParams, repos),
     "search_commits" => search_commits(SearchCommitsParams, repos),
+    "count_search_matches" => count_search_matches(SearchCommitsParams, repos),
     "cancel_search" => cancel_search(RepoPathParams, repos),
     "get_commit_rename_diff" => get_commit_rename_diff(GetCommitRenameDiffParams, repos),
     "get_range_files" => get_range_files(GetRangeFilesParams, repos),

@@ -192,6 +192,22 @@ pub(super) fn dispatch(
             cursor,
             reply,
         ),
+        Command::CountSearchMatches {
+            query,
+            selection,
+            cursor,
+            generation,
+            reply,
+        } => search::count_search_matches(
+            repo,
+            state.walk_cache,
+            state.search_generation,
+            generation,
+            query,
+            selection,
+            cursor,
+            reply,
+        ),
         Command::GetCommitRenameDiff {
             commit_id,
             old_path,

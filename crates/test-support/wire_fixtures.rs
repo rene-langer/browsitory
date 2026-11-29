@@ -594,6 +594,28 @@ pub fn search_pages() -> Cases<git_core::search::SearchPage> {
     ]
 }
 
+/// `countSearchMatches` chunks (#776): more to count, and the last one.
+pub fn search_counts() -> Cases<git_core::search::SearchCount> {
+    vec![
+        case(
+            "more",
+            git_core::search::SearchCount {
+                matches: 42,
+                next_cursor: some("20000:fingerprint"),
+                scanned: 20000,
+            },
+        ),
+        case(
+            "done",
+            git_core::search::SearchCount {
+                matches: 3,
+                next_cursor: None,
+                scanned: 20500,
+            },
+        ),
+    ]
+}
+
 pub fn graph_pages() -> Cases<git_core::graph::GraphPage> {
     vec![
         case(

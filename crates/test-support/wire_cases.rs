@@ -58,6 +58,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         LineHistoryDto::from,
     );
     s.add("SearchPage", fixtures::search_pages(), SearchPageDto::from);
+    s.add(
+        "SearchCount",
+        fixtures::search_counts(),
+        SearchCountDto::from,
+    );
     s.add("GraphPage", fixtures::graph_pages(), GraphPageDto::from);
     s.add(
         "ChangedFile",
