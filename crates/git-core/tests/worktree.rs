@@ -437,6 +437,24 @@ fn a_failed_add_keeps_a_worktree_entry_it_did_not_create() {
     assert!(!dir.path().join("a").exists());
 }
 
+/// #198: an add libgit2 refuses fails as it begins, under the worker's lock, not later in the
+/// checkout.
+#[test]
+fn an_add_libgit2_refuses_fails_as_it_begins() {
+    let (dir, repo, _) = committed_repo();
+    stale_worktree_entry(&repo);
+    let linked = dir.path().join("wt");
+
+    let result = begin_worktree(&repo, "wt", &linked, "x", Some("HEAD"));
+
+    let Err(WorktreeError::AddFailed { reason }) = result else {
+        panic!("expected AddFailed from beginning the add");
+    };
+    assert!(!reason.is_empty());
+    assert!(!has_branch(&repo, "x"));
+    assert!(!linked.exists());
+}
+
 #[test]
 fn a_failed_add_keeps_a_branch_it_did_not_create() {
     let (dir, repo, _) = committed_repo();
