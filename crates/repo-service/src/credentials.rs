@@ -308,6 +308,10 @@ impl<S: CredentialStore> CredentialService<S> {
         self.lookup_https(url, Some(username))
     }
 
+    pub fn has_https(&self, _url: &str, _username: &str) -> Option<bool> {
+        unimplemented!("#1031")
+    }
+
     pub fn forget_https(&self, url: &str, username: &str) -> Result<(), CredentialStoreError> {
         let key = CredentialKey::for_https(url, username)?;
         self.store.delete(&key)?;
@@ -844,6 +848,81 @@ mod tests {
             .expect("the saved token is held");
         assert_eq!(found.token, "token-456");
         assert_eq!(service.store.gets.get(), 0);
+    }
+
+    /// #1031: before anything the user did used the store this session, whether a credential
+    /// is saved is unknown, and asking must not touch the store (it could ask to unlock it).
+    #[test]
+    fn whether_a_credential_is_saved_is_unknown_before_the_store_was_used() {
+        let service =
+            CredentialService::with_session(PanicOnGetStore, CredentialSession::default());
+
+        assert_eq!(service.has_https(URL, "rene"), None);
+    }
+
+    #[test]
+    fn a_credential_held_this_session_is_saved_without_a_store_access() {
+        let service =
+            CredentialService::with_session(CountingStore::default(), CredentialSession::default());
+        service.save_https(URL, "rene", "token-456").unwrap();
+
+        assert_eq!(service.has_https(URL, "rene"), Some(true));
+        assert_eq!(service.store.gets.get(), 0);
+    }
+
+    #[test]
+    fn once_the_store_was_used_it_says_whether_a_credential_is_saved() {
+        let session = CredentialSession::default();
+        let store = CountingStore::default();
+        let key = CredentialKey::for_https(URL, "rene").unwrap();
+        store.inner.set(&key, "token-123").unwrap();
+        let service = CredentialService::with_session(store, session.clone());
+        // Another remote's read, as a fetch the user started does: the store answered.
+        let other = "https://other.example.test/repo.git";
+        assert!(service.lookup_https(other, Some("rene")).unwrap().is_none());
+        assert_eq!(service.store.gets.get(), 1);
+
+        assert_eq!(service.has_https(URL, "rene"), Some(true));
+        assert_eq!(service.store.gets.get(), 2);
+        assert_eq!(service.has_https(URL, "someone-else"), Some(false));
+        assert_eq!(service.has_https(other, "rene"), Some(false));
+        // Asking keeps no token: the session holds none for it afterwards.
+        assert!(!session.tokens().contains_key(&key));
+    }
+
+    #[test]
+    fn a_forgotten_credential_is_no_longer_saved() {
+        let service =
+            CredentialService::with_session(CountingStore::default(), CredentialSession::default());
+        service.save_https(URL, "rene", "token-456").unwrap();
+        service.forget_https(URL, "rene").unwrap();
+
+        assert_eq!(service.has_https(URL, "rene"), Some(false));
+    }
+
+    #[test]
+    fn a_failing_store_leaves_whether_a_credential_is_saved_unknown() {
+        let session = CredentialSession::default();
+        session.record(&CredentialKey::for_https(URL, "other").unwrap(), None);
+        let service = CredentialService::with_session(FailingCredentialStore, session);
+
+        assert_eq!(service.has_https(URL, "rene"), None);
+    }
+
+    /// No credential can be saved for a URL the store has no key for (not HTTPS).
+    #[test]
+    fn no_credential_is_saved_for_a_url_that_is_not_https() {
+        let service =
+            CredentialService::with_session(PanicOnGetStore, CredentialSession::default());
+
+        assert_eq!(
+            service.has_https("git@example.test:owner/repo.git", "rene"),
+            Some(false)
+        );
+        assert_eq!(
+            service.has_https("http://example.test/owner/repo.git", "rene"),
+            Some(false)
+        );
     }
 
     #[test]

@@ -1168,6 +1168,69 @@ fn a_remote_with_user_info_is_listed_and_its_token_saved_and_forgotten() {
     assert!(store.0.lock().unwrap().is_empty());
 }
 
+/// #1031: the worker says whether the credential Forget would delete is saved: the HTTPS
+/// profile's username, under the fetch URL without its user information.
+#[test]
+fn the_worker_says_whether_the_credential_forget_would_delete_is_saved() {
+    let (dir, repo) = init_repo();
+    // Hosts no other test uses: the process-wide credential session is shared between tests.
+    repo.remote("origin", "https://alice@has-credential.example.test/r.git")
+        .unwrap();
+    repo.remote("ssh", "https://has-credential-ssh.example.test/r.git")
+        .unwrap();
+    let store = SharedCredentialStore::default();
+    let worker = Worker::spawn_with(
+        dir.path().to_path_buf(),
+        store.clone(),
+        super::forge::FakeForgeApi::queue(vec![]),
+    )
+    .unwrap();
+    let handle = worker.handle();
+
+    // No authentication profile: Forget deletes nothing, so nothing is saved for it.
+    assert_eq!(
+        handle.has_https_credential("origin".into()).unwrap(),
+        Some(false)
+    );
+
+    handle
+        .set_remote_auth_mode(
+            "origin".into(),
+            git_core::remote::RemoteAuthMode::HttpsToken {
+                username: "rene".into(),
+            },
+        )
+        .unwrap();
+    handle
+        .save_https_credential("origin".into(), "rene".into(), "token".into())
+        .unwrap();
+    assert_eq!(
+        handle.has_https_credential("origin".into()).unwrap(),
+        Some(true)
+    );
+
+    // A token saved for an SSH-agent remote is not Forget's to delete.
+    store.0.lock().unwrap().insert(
+        CredentialKey::for_https("https://has-credential-ssh.example.test/r.git", "rene").unwrap(),
+        "token".into(),
+    );
+    handle
+        .set_remote_auth_mode("ssh".into(), git_core::remote::RemoteAuthMode::SshAgent)
+        .unwrap();
+    assert_eq!(
+        handle.has_https_credential("ssh".into()).unwrap(),
+        Some(false)
+    );
+
+    handle.forget_https_credential("origin".into()).unwrap();
+    assert_eq!(
+        handle.has_https_credential("origin".into()).unwrap(),
+        Some(false)
+    );
+    // The token is never part of the answer, and the store keeps what it had.
+    assert_eq!(store.0.lock().unwrap().len(), 1);
+}
+
 /// Receives events until the operation's `Completed`, without waiting for the channel to close.
 fn until_completed(event_rx: &mpsc::Receiver<TransferEvent>) {
     loop {

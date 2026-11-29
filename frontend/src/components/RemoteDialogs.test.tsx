@@ -187,6 +187,20 @@ describe("RemoteDialogs", () => {
     expect(within(dialog).getByLabelText("Access token")).toHaveValue("tok");
   });
 
+  it("lets the Credentials dialog ask whether an HTTPS credential is saved (#1031)", async () => {
+    const onCheckHttpsCredential = vi.fn().mockResolvedValue(true);
+    render(
+      <RemoteDialogs
+        {...props({ remoteDialog: { kind: "remote", action: "credentials", remoteName: "origin" }, onCheckHttpsCredential })}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Credentials for origin", hidden: true });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Forget HTTPS credential", hidden: true })).toBeInTheDocument(),
+    );
+    expect(onCheckHttpsCredential).toHaveBeenCalledWith("origin");
+  });
+
   it("closes with a notice when opened for a remote that isn't listed", () => {
     const onClose = vi.fn();
     const onRemoteGone = vi.fn();

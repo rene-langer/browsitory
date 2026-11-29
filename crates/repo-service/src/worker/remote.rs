@@ -882,6 +882,9 @@ impl WorkerHandle {
             reply,
         })
     }
+    pub fn has_https_credential(&self, _remote_name: String) -> Result<Option<bool>, ErrorDto> {
+        unimplemented!("#1031")
+    }
     pub fn forget_https_credential(&self, remote_name: String) -> Result<(), ErrorDto> {
         self.request(|reply| Command::ForgetHttpsCredential { remote_name, reply })
     }
