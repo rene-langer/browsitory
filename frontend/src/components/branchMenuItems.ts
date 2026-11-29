@@ -84,6 +84,14 @@ function showAllBranchesItem({ active, onShowAll }: GraphFilter): ContextMenuIte
   return { label: "Show all branches", disabled: !active, onSelect: onShowAll, group: "view" };
 }
 
+/**
+ * "Show in graph": the branch swatch's toggle as a menu item (#143), so the tree's keyboard and
+ * screen-reader users have it without a control nested in the row.
+ */
+function showInGraphItem(shown: boolean, onToggle: () => void): ContextMenuItem {
+  return { label: "Show in graph", checked: shown, onSelect: onToggle, group: "view" };
+}
+
 /** A branch menu's "Show all branches": only while the graph is filtered, never a disabled one. */
 function showAllBranchesItems(filter: GraphFilter): ContextMenuItem[] {
   return filter.active ? [showAllBranchesItem(filter)] : [];
@@ -108,6 +116,8 @@ export function localBranchMenuItems({
   onClearUpstream,
   onOpenPushDialog,
   onIsolateGraphBranch,
+  shownInGraph,
+  onToggleShownInGraph,
   graphFilter,
   onCopy,
   onDelete,
@@ -130,6 +140,9 @@ export function localBranchMenuItems({
   onClearUpstream: () => void;
   onOpenPushDialog: (localBranch: string) => void;
   onIsolateGraphBranch: (kind: "local" | "remote", name: string) => void;
+  /** The graph shows the branch: "Show in graph" is checked (its swatch's action, #143). */
+  shownInGraph: boolean;
+  onToggleShownInGraph: () => void;
   graphFilter: GraphFilter;
   onCopy: CopyToClipboard;
   /** A soft delete that fails asks to force delete. */
@@ -170,6 +183,7 @@ export function localBranchMenuItems({
     items.push({ ...menuItem(actions.clearUpstream, onClearUpstream), group: "remote" });
   }
   items.push({ ...menuItem(actions.pushTo, () => onOpenPushDialog(branch.name)), group: "remote" });
+  items.push(showInGraphItem(shownInGraph, onToggleShownInGraph));
   items.push({
     label: "Isolate branch",
     title: "Show only this branch in the commit graph",
@@ -240,6 +254,8 @@ export function remoteBranchMenuItems({
   onRebaseOnto,
   onCompareBranch,
   onIsolateGraphBranch,
+  shownInGraph,
+  onToggleShownInGraph,
   graphFilter,
   onCopy,
   onOpenDeleteRemoteBranch,
@@ -254,6 +270,9 @@ export function remoteBranchMenuItems({
   onRebaseOnto: (onto: string) => void;
   onCompareBranch?: (refName: string, label: string) => void;
   onIsolateGraphBranch: (kind: "local" | "remote", name: string) => void;
+  /** The graph shows the branch: "Show in graph" is checked (its swatch's action, #143). */
+  shownInGraph: boolean;
+  onToggleShownInGraph: () => void;
   graphFilter: GraphFilter;
   onCopy: CopyToClipboard;
   onOpenDeleteRemoteBranch: (remoteName: string, branchName: string) => void;
@@ -273,6 +292,7 @@ export function remoteBranchMenuItems({
           },
         ]
       : []),
+    showInGraphItem(shownInGraph, onToggleShownInGraph),
     {
       label: "Isolate branch",
       title: "Show only this branch in the commit graph",

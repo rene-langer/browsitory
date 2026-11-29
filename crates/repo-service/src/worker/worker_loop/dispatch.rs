@@ -293,15 +293,9 @@ where
                 branch,
                 start_point,
                 reply,
-            } => worktree::create(
-                &self.repo_path,
-                &mut self.repo,
-                name,
-                path,
-                branch,
-                start_point,
-                reply,
-            ),
+            } => {
+                self.unlocked = worktree::begin(&self.repo, name, path, branch, start_point, reply);
+            }
             Command::RemoveWorktree { name, reply } => {
                 worktree::remove(&self.repo_path, &mut self.repo, name, reply)
             }
@@ -351,6 +345,9 @@ where
             ),
             Command::ForgetHttpsCredential { remote_name, reply } => {
                 remote::forget_https(&self.repo, &self.credential_service, remote_name, reply)
+            }
+            Command::HasHttpsCredential { remote_name, reply } => {
+                remote::has_https(&self.repo, &self.credential_service, remote_name, reply)
             }
             Command::SetRemoteAuthMode {
                 remote_name,

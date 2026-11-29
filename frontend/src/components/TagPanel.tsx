@@ -161,17 +161,17 @@ export function TagPanel({
       count={tags.length}
       revealRequest={revealRequest}
       actions={
-        onCreateTagAtHead === undefined ? undefined : (
-          <button
-            type="button"
-            className={styles.headerButton}
-            aria-label="Create tag at HEAD…"
-            title="Create tag at HEAD…"
-            onClick={onCreateTagAtHead}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </button>
-        )
+      onCreateTagAtHead === undefined ? undefined : (
+        <button
+          type="button"
+          className={styles.headerButton}
+          aria-label="Create tag at HEAD…"
+          title="Create tag at HEAD…"
+          onClick={onCreateTagAtHead}
+        >
+          <Plus size={14} aria-hidden="true" />
+        </button>
+      )
       }
     >
       {tags.length === 0 ? (
@@ -221,47 +221,52 @@ export function TagPanel({
                       setMenu({
                         name: tag.name,
                         ...anchor,
-                        returnFocusTo: trigger?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? undefined,
+                        returnFocusTo:
+                          trigger?.closest("li")?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? undefined,
                       })
                     }
+                    leading={
+                      <input
+                        type="checkbox"
+                        className={styles.select}
+                        checked={selected.has(tag.name)}
+                        onChange={() => toggleTag(tag.name)}
+                        // Ticking the box selects the tag for pushing, not its commit.
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => openFromKey(event, tag.name)}
+                        aria-label={`Select ${tag.name}`}
+                        aria-keyshortcuts="Shift+F10 ContextMenu"
+                      />
+                    }
+                    actions={
+                      <button
+                        type="button"
+                        className={styles.iconButton}
+                        aria-label={`Actions for ${tag.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menu?.name === tag.name}
+                        data-menu-key={tag.name}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const trigger = event.currentTarget;
+                          if (menu?.name === tag.name) {
+                            // A second click closes it; focus stays on the button.
+                            trigger.focus({ preventScroll: true });
+                            setMenu(null);
+                          } else {
+                            setMenu({ name: tag.name, ...rectAnchor(trigger), returnFocusTo: trigger });
+                          }
+                        }}
+                      >
+                        <MoreHorizontal size={14} aria-hidden="true" />
+                      </button>
+                    }
                   >
-                    <input
-                      type="checkbox"
-                      className={styles.select}
-                      checked={selected.has(tag.name)}
-                      onChange={() => toggleTag(tag.name)}
-                      // Ticking the box selects the tag for pushing, not its commit.
-                      onClick={(event) => event.stopPropagation()}
-                      onKeyDown={(event) => openFromKey(event, tag.name)}
-                      aria-label={`Select ${tag.name}`}
-                      aria-keyshortcuts="Shift+F10 ContextMenu"
-                    />
                     <Tag size={14} aria-hidden="true" className={styles.rowIcon} />
                     <span className={styles.tagName} title={tag.name}>
                       {tag.name}
                     </span>
                     <span className={styles.kind}>{tag.annotated ? "Annotated" : "Lightweight"}</span>
-                    <button
-                      type="button"
-                      className={styles.iconButton}
-                      aria-label={`Actions for ${tag.name}`}
-                      aria-haspopup="menu"
-                      aria-expanded={menu?.name === tag.name}
-                      data-menu-key={tag.name}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const trigger = event.currentTarget;
-                        if (menu?.name === tag.name) {
-                          // A second click closes it; focus stays on the button.
-                          trigger.focus({ preventScroll: true });
-                          setMenu(null);
-                        } else {
-                          setMenu({ name: tag.name, ...rectAnchor(trigger), returnFocusTo: trigger });
-                        }
-                      }}
-                    >
-                      <MoreHorizontal size={14} aria-hidden="true" />
-                    </button>
                   </ListRow>
                 ))}
               </ul>

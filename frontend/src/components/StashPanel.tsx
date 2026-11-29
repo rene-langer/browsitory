@@ -131,34 +131,36 @@ export function StashPanel({
                   rowIndex={virtual.start + offset}
                   onClick={() => onSelectRow({ commitId: stash.commitId })}
                   onOpenMenu={(anchor, trigger) => openMenu({ stash, ...anchor, returnFocusTo: trigger })}
+                  actions={
+                    <button
+                      type="button"
+                      className={styles.iconButton}
+                      aria-label={`Actions for ${title}`}
+                      aria-haspopup="menu"
+                      aria-expanded={menu?.stash.commitId === stash.commitId}
+                      data-menu-key={stash.commitId}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const trigger = event.currentTarget;
+                        if (menu?.stash.commitId === stash.commitId) {
+                          // A second click closes it; focus stays on the button (WebKit may not have
+                          // focused it on the click).
+                          trigger.focus({ preventScroll: true });
+                          setMenu(null);
+                        } else {
+                          openMenu({ stash, ...rectAnchor(trigger), returnFocusTo: trigger });
+                        }
+                      }}
+                    >
+                      <MoreHorizontal size={14} aria-hidden="true" />
+                    </button>
+                  }
                 >
                   <Archive size={14} aria-hidden="true" className={styles.rowIcon} />
                   <span className={styles.text} title={`${stash.message}\n${formatAbsoluteDate(stash.timestamp, dateFormat)}`}>
                     <span className={styles.message}>{title}</span>
                     <span className={styles.details}>{details}</span>
                   </span>
-                  <button
-                    type="button"
-                    className={styles.iconButton}
-                    aria-label={`Actions for ${title}`}
-                    aria-haspopup="menu"
-                    aria-expanded={menu?.stash.commitId === stash.commitId}
-                    data-menu-key={stash.commitId}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      const trigger = event.currentTarget;
-                      if (menu?.stash.commitId === stash.commitId) {
-                        // A second click closes it; focus stays on the button (WebKit may not have
-                        // focused it on the click).
-                        trigger.focus({ preventScroll: true });
-                        setMenu(null);
-                      } else {
-                        openMenu({ stash, ...rectAnchor(trigger), returnFocusTo: trigger });
-                      }
-                    }}
-                  >
-                    <MoreHorizontal size={14} aria-hidden="true" />
-                  </button>
                 </ListRow>
               );
             })}

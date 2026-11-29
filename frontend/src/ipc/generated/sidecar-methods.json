@@ -97,6 +97,7 @@
   "get_working_diff",
   "get_working_tree_compare_diff",
   "get_working_tree_compare_files",
+  "has_https_credential",
   "ignore_path",
   "ignore_paths",
   "init_submodule",

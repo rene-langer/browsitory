@@ -6,6 +6,7 @@ import styles from "./ContextMenu.module.css";
 export interface ContextMenuItem {
   label: string;
   onSelect: () => void;
+  /** Shown and focusable (`aria-disabled`), but choosing it does nothing (#355). */
   disabled?: boolean;
   destructive?: boolean;
   /**
@@ -124,18 +125,16 @@ export function ContextMenu({
     setPosition((current) => (current.x === nextX && current.y === nextY ? current : { x: nextX, y: nextY }));
   }, [x, y, items.length]);
 
-  // Indexes of every non-disabled item, in order — the only stops arrow-key navigation and
-  // initial focus-on-open should land on (the WAI-ARIA APG menu pattern skips disabled items
-  // rather than stranding focus on a control that can't activate).
-  const enabledIndexes = items.reduce<number[]>((acc, item, index) => {
-    if (item.disabled !== true) acc.push(index);
-    return acc;
-  }, []);
+  // Arrow keys, Home/End and typeahead stop on every item, a disabled one too (#355): it is
+  // focusable but can't run, so a keyboard or screen-reader user can read why (the APG menu
+  // pattern's option for disabled items). The menu opens on its first enabled item, so Enter
+  // runs something at once; with none enabled, on its first item, whose reason is read.
+  const firstEnabled = items.findIndex((item) => item.disabled !== true);
 
-  // Roving tabindex: exactly one item is a tab stop at a time. Starts on the first enabled item
-  // so the menu is immediately usable from the keyboard the moment it opens, matching the APG
-  // menu pattern's initial-focus expectation.
-  const [focusedIndex, setFocusedIndex] = useState<number>(() => enabledIndexes[0] ?? -1);
+  // Roving tabindex: exactly one item is a tab stop at a time.
+  const [focusedIndex, setFocusedIndex] = useState<number>(() =>
+    firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1,
+  );
   // The open submenu (#992): its item and where it opens, beside that item.
   const [submenu, setSubmenu] = useState<{ index: number; x: number; y: number; button: HTMLButtonElement } | null>(
     null,
@@ -192,8 +191,8 @@ export function ContextMenu({
 
   // Move actual DOM focus onto the initial item once, when the menu first mounts — a menu opened
   // via keyboard (Enter/Space on a "…" affordance, or Shift+F10/Menu-key) should drop focus
-  // straight into it rather than leaving it stranded on the trigger. A menu with no enabled
-  // item focuses the menu itself, so Escape/Tab still work and assistive tech enters it.
+  // straight into it rather than leaving it stranded on the trigger. A menu without items
+  // focuses the menu itself, so Escape/Tab still work and assistive tech enters it.
   useEffect(() => {
     // Only on the first run: StrictMode's re-run would otherwise capture the menu's own item.
     if (capturedTrigger.current === undefined) {
@@ -208,24 +207,19 @@ export function ContextMenu({
   }, []);
 
   function moveFocus(direction: 1 | -1) {
-    if (enabledIndexes.length === 0) return;
-    const currentPosition = enabledIndexes.indexOf(focusedIndex);
-    const nextPosition =
-      currentPosition === -1
+    if (items.length === 0) return;
+    const nextIndex =
+      focusedIndex === -1
         ? direction === 1
           ? 0
-          : enabledIndexes.length - 1
-        : (currentPosition + direction + enabledIndexes.length) % enabledIndexes.length;
-    const nextIndex = enabledIndexes[nextPosition];
-    setFocusedIndex(nextIndex);
-    itemRefs.current[nextIndex]?.focus();
+          : items.length - 1
+        : (focusedIndex + direction + items.length) % items.length;
+    focusItem(nextIndex);
   }
 
   function focusEdge(position: "first" | "last") {
-    if (enabledIndexes.length === 0) return;
-    const nextIndex = position === "first" ? enabledIndexes[0] : enabledIndexes[enabledIndexes.length - 1];
-    setFocusedIndex(nextIndex);
-    itemRefs.current[nextIndex]?.focus();
+    if (items.length === 0) return;
+    focusItem(position === "first" ? 0 : items.length - 1);
   }
 
   function focusItem(index: number) {
@@ -263,14 +257,13 @@ export function ContextMenu({
     onClose();
   };
 
-  // Single-character typeahead: the next enabled item (after the focused one, wrapping) whose
-  // label starts with `key`, case-insensitively. No multi-character buffer.
+  // Single-character typeahead: the next item (after the focused one, wrapping) whose label
+  // starts with `key`, case-insensitively. No multi-character buffer.
   function typeahead(key: string): boolean {
-    if (enabledIndexes.length === 0) return false;
+    if (items.length === 0) return false;
     const needle = key.toLowerCase();
-    const start = enabledIndexes.indexOf(focusedIndex);
-    for (let step = 1; step <= enabledIndexes.length; step += 1) {
-      const index = enabledIndexes[(start + step + enabledIndexes.length) % enabledIndexes.length];
+    for (let step = 1; step <= items.length; step += 1) {
+      const index = (focusedIndex + step + items.length) % items.length;
       if (items[index].label.toLowerCase().startsWith(needle)) {
         focusItem(index);
         return true;
@@ -311,7 +304,7 @@ export function ContextMenu({
         // The item the key was pressed on (the roving index may not have caught up yet).
         const pressed = itemRefs.current.findIndex((button) => button === event.target);
         const index = pressed === -1 ? focusedIndex : pressed;
-        if (items[index]?.submenu !== undefined) {
+        if (items[index]?.submenu !== undefined && items[index].disabled !== true) {
           event.preventDefault();
           activate(index);
         }
@@ -375,7 +368,7 @@ export function ContextMenu({
         maxHeight: `calc(100vh - ${2 * MARGIN}px)`,
         overflowY: "auto",
       }}
-      tabIndex={enabledIndexes.length === 0 ? -1 : undefined}
+      tabIndex={items.length === 0 ? -1 : undefined}
       onKeyDown={handleMenuKeyDown}
       // A keyboard-generated contextmenu (the Menu key fires it on keyup, after focus moved in
       // here) must open neither the webview's native menu nor a row's menu underneath.
@@ -412,7 +405,7 @@ export function ContextMenu({
               aria-expanded={opensSubmenu ? submenuOpen : undefined}
               aria-keyshortcuts={item.ariaKeyShortcuts}
               className={styles.item}
-              disabled={item.disabled}
+              aria-disabled={item.disabled === true ? true : undefined}
               title={item.title}
               aria-describedby={reason === undefined ? undefined : reasonId}
               tabIndex={index === focusedIndex ? 0 : -1}

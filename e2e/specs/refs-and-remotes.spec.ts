@@ -37,10 +37,10 @@ function localHas(ref: string): boolean {
 /** The remote folder as the page shows it, for a failure message: open, its rows, an error. */
 async function remoteFolderState(remote: string): Promise<unknown> {
   return browser.execute((name) => {
-    const header = Array.from(document.querySelectorAll("[data-active-repo='true'] button[aria-expanded]")).find(
-      (button) => button.nextElementSibling?.getAttribute("aria-label") === `Actions for remote ${name}`,
+    const header = document.querySelector(
+      `[data-active-repo='true'] li[role='treeitem'][data-menu-key='remote-folder:${CSS.escape(name)}']`,
     );
-    const folder = header?.closest("li");
+    const folder = header;
     const section = header?.closest("section");
     return {
       expanded: header?.getAttribute("aria-expanded") ?? null,

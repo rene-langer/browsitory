@@ -1787,6 +1787,20 @@ fn remote_lifecycle_round_trips_through_the_sidecar() {
     assert_eq!(remotes_after["result"][0]["authMode"], "HttpsToken");
     assert_eq!(remotes_after["result"][0]["authUsername"], "alice");
 
+    // #1031: an SSH-agent remote has no credential for Forget to delete; asking touches no store.
+    let ssh = sidecar.call(
+        60,
+        "set_remote_auth_mode",
+        serde_json::json!({"repoPath": repo_path, "remoteName": "upstream", "mode": "SshAgent", "username": null}),
+    );
+    assert_eq!(ssh["result"], serde_json::Value::Null);
+    let has_credential = sidecar.call(
+        61,
+        "has_https_credential",
+        serde_json::json!({"repoPath": repo_path, "remoteName": "upstream"}),
+    );
+    assert_eq!(has_credential["result"], false);
+
     let removed = sidecar.call(
         7,
         "remove_remote",

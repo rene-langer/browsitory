@@ -858,8 +858,8 @@ describe("CommitGraph", () => {
     fireEvent.click(row("B"), { shiftKey: true });
     fireEvent.contextMenu(row("B"));
 
-    expect(screen.getByRole("menuitem", { name: "Squash 2 commits…" })).toBeEnabled();
-    expect(screen.getByRole("menuitem", { name: "Interactive rebase…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Squash 2 commits…" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("menuitem", { name: "Interactive rebase…" })).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByText("Branch from here")).not.toBeInTheDocument();
   });
 
@@ -1112,8 +1112,8 @@ describe("CommitGraph", () => {
     fireEvent.click(row("M2"), { shiftKey: true });
     fireEvent.contextMenu(row("M2"));
 
-    expect(screen.getByRole("menuitem", { name: "Squash 2 commits…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Interactive rebase…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Squash 2 commits…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Interactive rebase…" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("disables Rebase current branch onto here… while a repository operation is pending", () => {
@@ -1132,7 +1132,7 @@ describe("CommitGraph", () => {
 
     fireEvent.contextMenu(screen.getByText(/second commit/).closest("li")!);
 
-    expect(screen.getByText("Rebase current branch onto here…")).toBeDisabled();
+    expect(screen.getByText("Rebase current branch onto here…")).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -1381,7 +1381,7 @@ describe("CommitGraph — history actions", () => {
     for (const summary of ["M", "A"]) {
       openMenu(summary);
       const item = screen.getByRole("menuitem", { name: "Interactive rebase from here…" });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAccessibleDescription("Merge and root commits can't be rebased.");
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     }
@@ -1414,7 +1414,7 @@ describe("CommitGraph — history actions", () => {
   it("disables cherry-pick on HEAD and rewords HEAD in the amend box", () => {
     const { openMenu, onEditHeadMessage } = setup();
     openMenu("C");
-    expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("menuitem", { name: "Reword…" }));
     expect(onEditHeadMessage).toHaveBeenCalled();
     openMenu("M");
@@ -1466,22 +1466,22 @@ describe("CommitGraph — history actions", () => {
   it("disables Cherry-pick… on a merge commit at HEAD", () => {
     const { openMenu } = setup({ headInfo: { ...NO_HEAD, headId: "M" } });
     openMenu("M");
-    expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)…" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("disables the new actions while pending", () => {
     const { openMenu } = setup({ operationsBlocked: true });
     openMenu("B");
     for (const name of ["Cherry-pick onto main", "Revert (new commit on main)", "Switch to (detached)", "Reset main to here…"]) {
-      expect(screen.getByRole("menuitem", { name })).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
   });
 
   it("disables reset on a detached HEAD", () => {
     const { openMenu } = setup({ headInfo: { ...NO_HEAD, headId: "C", detachedAt: "C" }, currentBranch: null });
     openMenu("B");
-    expect(screen.getByRole("menuitem", { name: "Reset HEAD to here…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Reset HEAD to here…" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -1556,7 +1556,7 @@ describe("CommitGraph — one-click history edits", () => {
     expect(onEditHistory).toHaveBeenLastCalledWith("E", "D", { kind: "Edit" });
     openMenu("X");
     const item = screen.getByRole("menuitem", { name: "Edit commit…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "Only commits of the current branch can be edited.");
   });
 
@@ -1566,7 +1566,7 @@ describe("CommitGraph — one-click history edits", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Split commit…" }));
     expect(onEditHistory).toHaveBeenLastCalledWith("C", "B", { kind: "Split" });
     openMenu("X");
-    expect(screen.getByRole("menuitem", { name: "Split commit…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Split commit…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers Fold staged changes into this commit only with changes staged (#883)", () => {
@@ -1578,7 +1578,7 @@ describe("CommitGraph — one-click history edits", () => {
     expect(onFoldStaged).toHaveBeenCalledWith("C");
     openMenu("X");
     const item = screen.getByRole("menuitem", { name: "Fold staged changes into this commit" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "Only commits of the current branch can be edited.");
   });
 
@@ -1591,7 +1591,7 @@ describe("CommitGraph — one-click history edits", () => {
   it("rewords HEAD in the amend box and can't move it up", () => {
     const { openMenu, onEditHeadMessage, onRewordCommit } = setup();
     openMenu("E");
-    expect(screen.getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute("title", "This is already the newest commit.");
     fireEvent.click(screen.getByRole("menuitem", { name: "Reword…" }));
     expect(onEditHeadMessage).toHaveBeenCalled();
@@ -1603,7 +1603,7 @@ describe("CommitGraph — one-click history edits", () => {
     openMenu("X");
     for (const name of EDIT_ITEMS) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "Only commits of the current branch can be edited.");
     }
   });
@@ -1619,7 +1619,7 @@ describe("CommitGraph — one-click history edits", () => {
   it("disables every edit while an operation is pending", () => {
     const { openMenu } = setup({ operationsBlocked: true });
     openMenu("C");
-    for (const name of EDIT_ITEMS) expect(screen.getByRole("menuitem", { name })).toBeDisabled();
+    for (const name of EDIT_ITEMS) expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("is reachable from the keyboard through the row's menu", () => {
@@ -1711,7 +1711,7 @@ describe("CommitGraph — tag badges", () => {
     renderGraph({ remotes: [], onPushTag: vi.fn(), onDeleteTag: vi.fn(async () => {}) });
     fireEvent.contextMenu(screen.getByTitle("Tag v2.0"));
     const push = screen.getByRole("menuitem", { name: "Push tag" });
-    expect(push).toBeDisabled();
+    expect(push).toHaveAttribute("aria-disabled", "true");
     expect(push).toHaveAttribute("title", "No remote configured.");
   });
 
@@ -1766,7 +1766,7 @@ describe("CommitGraph — tag badges", () => {
     fireEvent.contextMenu(screen.getByTitle("Tag v2.0"));
     expect(screen.queryByRole("menuitem", { name: "Compare with current branch" })).toBeNull();
     const item = screen.getByRole("menuitem", { name: "Compare with HEAD" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
 
     expect(onCompareTag).toHaveBeenCalledWith("refs/tags/v2.0", "v2.0");
@@ -1776,7 +1776,7 @@ describe("CommitGraph — tag badges", () => {
     renderGraph({ remotes: [], onPushTag: vi.fn(), onDeleteTag: vi.fn(async () => {}), onDeleteTagFromRemote: vi.fn() });
     fireEvent.contextMenu(screen.getByTitle("Tag v2.0"));
     const item = screen.getByRole("menuitem", { name: "Delete from remote…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 });
@@ -1961,7 +1961,7 @@ describe("CommitGraph — copy items (#614)", () => {
         expected.map(([name]) => name),
       );
       const item = within(submenu).getByRole("menuitem", { name: label });
-      expect(item).toBeEnabled();
+      expect(item).not.toHaveAttribute("aria-disabled");
       fireEvent.click(item);
       expect(writeText).toHaveBeenLastCalledWith(text);
     }
@@ -1988,7 +1988,7 @@ describe("CommitGraph — copy items (#614)", () => {
     const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
     expect(names.slice(-2)).toEqual(["Copy tag name", "Delete tag…"]);
     const item = screen.getByRole("menuitem", { name: "Copy tag name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("v2.0");
   });

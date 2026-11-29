@@ -151,6 +151,47 @@ fn worktree_add_waits_for_the_lock_and_sees_a_sequence_stored_meanwhile() {
     assert!(!path.exists());
 }
 
+/// #198: worktree add checks the gate and adds the worktree's entry under the state lock, then
+/// checks the new worktree's files out without it. Meanwhile the other window's changes run and
+/// are recorded instead of waiting (and running unrecorded after `LOCK_WAIT`), and the new
+/// worktree already holds its branch, so nothing can take it away before the files are there.
+#[test]
+fn worktree_add_checks_its_files_out_without_holding_the_state_lock() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "b.txt", "b\n");
+    let (worker, pause) = Worker::spawn_with_pause_unlocked(dir.path().to_path_buf());
+    let other = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let path = dir.path().with_extension("wt");
+
+    pause.arm();
+    let adding = {
+        let (handle, path) = (worker.handle(), path.clone());
+        std::thread::spawn(move || {
+            handle.create_worktree("wt".into(), path, "topic".into(), Some("HEAD".into()))
+        })
+    };
+    pause.wait_reached();
+
+    drop(hold(&repo));
+    other.handle().stage_file("b.txt".into()).unwrap();
+    assert_eq!(
+        other.handle().get_undo_state().unwrap().undo,
+        Some("Stage b.txt".into())
+    );
+    assert!(other.handle().delete_branch("topic".into(), true).is_err());
+    assert!(repo.find_branch("topic", git2::BranchType::Local).is_ok());
+    pause.go();
+
+    assert_eq!(adding.join().unwrap(), Ok(()));
+    assert_eq!(std::fs::read_to_string(path.join("a.txt")).unwrap(), "a\n");
+    let added = Repository::open(&path).unwrap();
+    assert_eq!(added.head().unwrap().shorthand().unwrap(), "topic");
+    assert!(added.statuses(None).unwrap().is_empty());
+    std::fs::remove_dir_all(&path).unwrap();
+}
+
 /// #274: with both a stored sequence and index conflicts, a stash save names the operation
 /// (the worker's gate runs before git-core's conflict check), not the conflicts.
 #[test]

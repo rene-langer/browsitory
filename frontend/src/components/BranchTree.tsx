@@ -1,5 +1,6 @@
 import { stableMemo } from "../lib/stableMemo";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { coversEveryBranch } from "../lib/graphSelection";
 import type { BranchLaneColors } from "../lib/laneColors";
 import { GitBranch, Plus } from "lucide-react";
 import type { BranchInfo, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
@@ -237,7 +238,7 @@ function BranchTreeContent({
     const remote = revealRequest?.remote;
     if (remote !== undefined) remoteCache.markOpen(remote);
   }
-  const remoteHeaders = useRef(new Map<string, HTMLButtonElement>());
+  const remoteHeaders = useRef(new Map<string, HTMLElement>());
   const handledRevealRequest = useRef(revealRequest?.nonce);
   useEffect(() => {
     if (revealRequest === undefined || revealRequest.nonce === handledRevealRequest.current) return;
@@ -249,6 +250,32 @@ function BranchTreeContent({
     // Only a new request triggers this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealRequest]);
+
+  // What the graph shows, once per change rather than per row (#844), and the toggles the
+  // swatches and the branch menus' "Show in graph" (#143) share.
+  const shownLocal = useMemo(
+    () => new Set(graphBranchSelection ?? branches.map((branch) => branch.name)),
+    [graphBranchSelection, branches],
+  );
+  const shownRemote = useMemo(
+    () => new Set(graphRemoteBranchSelection ?? remoteBranchesInGraph),
+    [graphRemoteBranchSelection, remoteBranchesInGraph],
+  );
+  const toggleGraphBranch = (name: string) => {
+    const shown = graphBranchSelection ?? branches.map((b) => b.name);
+    const next = shown.includes(name) ? shown.filter((n) => n !== name) : [...shown, name];
+    // Every local branch shown is the default graph: no saved list, so later branches join it
+    // and a single branch isn't walked by first parents only (#402). The remote selection stays.
+    if (branches.length > 0 && coversEveryBranch(next, branches.map((b) => b.name))) onClearGraphBranchSelection();
+    else onSetGraphBranchSelection(next);
+  };
+  const toggleGraphRemoteBranch = (qualifiedName: string) => {
+    const shown = graphRemoteBranchSelection ?? remoteBranchesInGraph;
+    const next = shown.includes(qualifiedName)
+      ? shown.filter((n) => n !== qualifiedName)
+      : [...shown, qualifiedName];
+    onSetGraphRemoteBranchSelection(next);
+  };
 
   const checkoutRemoteBranch = async (remoteName: string, branchName: string) => {
     const existingLocal = branches.find((b) => b.name === branchName);
@@ -437,7 +464,7 @@ function BranchTreeContent({
       localKey(deleting),
       ...[...counting].map(localKey),
     ],
-    rows: 'button[data-menu-key]:not([data-menu-key="add"])',
+    rows: '[role="treeitem"][data-menu-key]',
   });
 
   const handleDeleteClick = async (name: string) => {
@@ -531,12 +558,10 @@ function BranchTreeContent({
             remotes={remotes}
             blockers={blockers}
             upstream={upstream}
-            graphBranchSelection={graphBranchSelection}
-            onSetGraphBranchSelection={onSetGraphBranchSelection}
-            onClearGraphBranchSelection={onClearGraphBranchSelection}
-            graphRemoteBranchSelection={graphRemoteBranchSelection}
-            onSetGraphRemoteBranchSelection={onSetGraphRemoteBranchSelection}
-            remoteBranchesInGraph={remoteBranchesInGraph}
+            shownLocal={shownLocal}
+            shownRemote={shownRemote}
+            onToggleGraphBranch={toggleGraphBranch}
+            onToggleGraphRemoteBranch={toggleGraphRemoteBranch}
             branchColors={branchColors}
             remoteCache={remoteCache}
             remoteHeaders={remoteHeaders}
@@ -613,6 +638,8 @@ function BranchTreeContent({
                   onClearUpstream: () => setClearUpstreamConfirm(true),
                   onOpenPushDialog,
                   onIsolateGraphBranch,
+                  shownInGraph: shownLocal.has(branch.name),
+                  onToggleShownInGraph: () => toggleGraphBranch(branch.name),
                   graphFilter,
                   onCopy: copyToClipboard,
                   onDelete: (name) => void handleDeleteClick(name),
@@ -710,6 +737,8 @@ function BranchTreeContent({
               onRebaseOnto,
               onCompareBranch,
               onIsolateGraphBranch,
+              shownInGraph: shownRemote.has(`${rowMenu.remoteName}/${rowMenu.branchName}`),
+              onToggleShownInGraph: () => toggleGraphRemoteBranch(`${rowMenu.remoteName}/${rowMenu.branchName}`),
               graphFilter,
               onCopy: copyToClipboard,
               onOpenDeleteRemoteBranch,

@@ -44,13 +44,10 @@ describe("Browsitory branch management", () => {
 
     // "Switch to it after creating" is on by default (#656), so Create switches to it. The branch
     // tree splits a "/"-containing name into nested folders, so "feature/e2e-branch" renders as a "feature" folder containing an
-    // "e2e-branch" leaf row — only that leaf's own text carries the " (current)" suffix. The row
-    // itself is the interactive element (a `role="button"` `<li>`, not a nested `<button>` — see
-    // `ListRow.tsx`), so it's matched by role rather than tag.
-    // The row's text is matched in the DOM, not with getText(): since the current-branch dot
-    // went (#1025), WebKitWebDriver's visible-text algorithm returns "" for a branch name (its
-    // ellipsis span), although the row shows "e2e-branch (current)" (innerText has it).
-    const currentRow = await $('//li[@role="button" and normalize-space(.) = "e2e-branch (current)"]');
+    // "e2e-branch" leaf row — only that leaf is named with the " (current)" suffix. The row
+    // itself is the interactive element (a `role="treeitem"` `<li>` of the branch tree, see `BranchTreeView.tsx`), so it's matched by role
+    // and its accessible name (`aria-label`) rather than by its visible text.
+    const currentRow = await $('//li[@role="treeitem" and @aria-label = "e2e-branch (current)"]');
     await currentRow.waitForDisplayed({ timeoutMsg: "expected the new branch to show as current in the tree" });
   });
 });

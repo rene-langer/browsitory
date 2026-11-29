@@ -25,7 +25,13 @@ import type {
   WorktreeInfo,
 } from "../ipc/RepoClient";
 import { type SavedGraphSelection, toGraphSelection } from "./graphSelection";
-import { failureError, useMutationRunner, withoutStaleErrorHint, withoutStaleErrorSource } from "./useMutationRunner";
+import {
+  failureError,
+  InFlightCount,
+  useMutationRunner,
+  withoutStaleErrorHint,
+  withoutStaleErrorSource,
+} from "./useMutationRunner";
 import { errorAfterOwnSuccess, forgettingStaleOwnErrors, useOwnError } from "./ownError";
 import { failedOperation } from "../lib/operationErrors";
 import { readFetchPrune } from "../lib/fetchPrune";
@@ -218,9 +224,10 @@ export interface AppState {
   // it (#996); a read, which has no operation log entry, so the banner offers Copy details
   // rather than Details (#984).
   errorSource?: ErrorSource | null;
-  // True only while a `runMutation` call is in flight (from just before its `mutate()` call
-  // through the trailing `refresh()`). Lets callers (e.g. `HistoryList`'s Apply/Drop buttons)
-  // disable themselves so a rapid double-click can't fire the same index-based mutation twice
+  // True while any `runMutation` call is in flight (from just before its `mutate()` call
+  // through the trailing `refresh()`), until the last of overlapping ones has ended (#411), and
+  // while a transfer this tab started runs. Lets callers (e.g. `HistoryList`'s Apply/Drop
+  // buttons) disable themselves so a rapid double-click can't fire the same index-based mutation twice
   // before the first one's refresh lands — see the stash Drop race this was added for.
   pending: boolean;
   // Advances once per refresh that runs, whether it succeeded or not (calls made while one waits
@@ -409,12 +416,18 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
   // only that one: a refresh never clears another action's error (#177).
   const refreshError = useOwnError();
   const forgeError = useOwnError();
-  // Every update goes through this, so a read's remembered error never outlives it on screen.
+  // The mutations started and not yet ended (#411, `useMutationRunner`).
+  const [mutationsInFlight] = useState(() => new InFlightCount());
+  // Every update goes through this, so a read's remembered error never outlives it on screen,
+  // and a transfer that ends never clears `pending` while a mutation still runs (#411).
   const setState = useMemo(() => {
     const set = forgettingStaleOwnErrors(setRawState, [refreshError, reflogError, forgeError]);
     return (updater: (prev: AppState) => AppState) =>
-      set((prev) => withoutStaleErrorSource(prev, withoutStaleErrorHint(prev, updater(prev))));
-  }, [refreshError, reflogError, forgeError]);
+      set((prev) => {
+        const next = withoutStaleErrorSource(prev, withoutStaleErrorHint(prev, updater(prev)));
+        return !next.pending && mutationsInFlight.active() ? { ...next, pending: true } : next;
+      });
+  }, [refreshError, reflogError, forgeError, mutationsInFlight]);
   // Replies don't arrive in the order their requests were sent: the VSCode sidecar answers each
   // request on its own thread, Tauri runs commands concurrently. So a read sent before a
   // mutation landed can answer after a later read that already shows it, and its stale result
@@ -859,7 +872,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     [setState],
   );
 
-  const mutationRunner = useMutationRunner(refresh, setState);
+  const mutationRunner = useMutationRunner(refresh, setState, mutationsInFlight);
   const { runMutation, runMutationWithOutcome, runOptimisticMutation, runOptimisticMutationWithMessage } =
     mutationRunner;
 

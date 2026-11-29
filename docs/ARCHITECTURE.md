@@ -474,6 +474,31 @@ data is lost, not for every confirmation. A confirmation's message says what hap
 log, the shortcut sheet, the rebase planner) use `Panel` with a `footer` instead, so their
 buttons stay in view while the list scrolls.
 
+### Rows, trees and menus from the keyboard
+
+No control sits inside an element whose children are presentational (`role="button"`,
+`role="option"` is the documented exception in `ListRow.tsx`): a screen reader would neither
+announce it nor keep its label out of the row's name (#355). A standalone `ListRow` with
+controls of its own (the Tags rows' checkbox, a "…") passes them as `leading`/`actions`: the
+`<li>` keeps the pointer behaviour and the row's content is a `role="button"` element beside
+them, its Tab stop.
+
+The Branches section is a WAI-ARIA tree (#143, the APG tree view pattern, `BranchTreeView.tsx`):
+every row a `treeitem` `<li>` (folders hold their rows in a `group`), one Tab stop by roving
+`tabIndex` (the row focused last while it is shown, else Local), and the keys handled once on the
+`tree`: ↑/↓, Home/End, ←/→ to close, open, or move between a folder and its rows, Enter/Space,
+typeahead, and the Menu key or Shift+F10 for a row's menu. The view builds the rows shown as one
+list per render, which both the keys and the rendering read, so they can't disagree. A row's
+swatch and "…" stay as pointer affordances with `tabIndex={-1}`; their actions are in the row's
+menu ("Show in graph" is the swatch's). The Files tab of a commit (`CommitTreeBrowser`) has the
+tree roles but not yet the keys (#1240).
+
+A `ContextMenu` item that can't run is `aria-disabled`, not `disabled` (#355): the arrow keys,
+Home/End and typeahead stop on it, so its visible reason (its `aria-describedby`) is read, and
+choosing it does nothing. The menu opens on its first enabled item. Tests check menu items with
+`toHaveAttribute("aria-disabled", "true")`: jest-dom's `toBeDisabled`/`toBeEnabled` only read
+`disabled`.
+
 ### Drag and drop inside the app
 
 Dragging inside the page (#744) uses pointer events through one hook,
@@ -1153,9 +1178,17 @@ hook. So commands reach a worker only through `repo_worker(&state, &path)?.call(
 (`off_runtime` → `spawn_blocking`); there is no other way to get a `WorkerHandle`, so a new
 command can't block the runtime by accident. `cancel_transfer`/`cancel_search` use
 `RepoWorker::signal()`, which writes into state shared with the worker and never waits on its
-queue. Clone and the diff/merge tool waits use `off_runtime` too. `scan_repos_in_root` stays
-plain async: it involves no worker and is microseconds of work (see its comment). The VSCode
-sidecar runs each request on its own thread and is unaffected.
+queue. Clone and the diff tool's grace period use `off_runtime` too. `scan_repos_in_root`
+stays plain async: it involves no worker and is microseconds of work (see its comment). The
+VSCode sidecar has no async runtime; see "The sidecar's lanes" below.
+
+**The merge tool waits on the runtime, not a thread (#224).** `open_merge_tool` prepares on the
+worker, then waits until the external tool exits, which can take as long as its window stays
+open. That wait used to hold a blocking-pool thread (and a thread draining the tool's stderr)
+per open tool, out of the pool every repository's calls share. `tools::run_merge_tool` starts
+the tool as a `tokio::process` child and awaits its exit on the runtime, so an open tool holds
+no thread at all; its stderr goes to a file in its temp folder (`PreparedMergeTool::command`),
+read for the 126/127 error once it exits, so nothing reads while it runs.
 
 **One blocking thread per repository (#181).** The blocking pool is capped (512 threads), and
 each queued round trip used to hold one of its threads until the serial worker replied: a long
@@ -1181,6 +1214,30 @@ its closure a `ReadHandle`, which has only the read lane's methods, so nothing e
 that way. A pull's call holds the main gate until the pull ends; its reads pass it, and the
 worker answers them while the pull's fetch runs. A repository then holds at most two blocking
 threads, one per gate.
+
+The gate keeps the order of calls that reach it, not of commands the webview sent: Tauri spawns
+each async command as its own task, and two tasks spawned back to back can reach the gate in
+either order. Clicks are milliseconds apart, far more than that window, and the frontend makes
+no two mutations back to back without awaiting the first (#411).
+
+**The sidecar's lanes (#221).** The sidecar used to start an OS thread per request, each
+blocking until its repository's worker replied: 300 requests queued behind a long hook held
+301 threads, and requests sent back to back could reach the worker in any order (a branch
+delete overtaking the create sent before it). Now the thread reading stdin routes each request
+(`dispatch::route`): one that waits for its repository's worker goes to that repository's lane
+(`lanes::Lanes`, keyed by the registry's repository key and a `dispatch::Lane`), a queue run in
+arrival order on one thread that exists only while the lane has work; a job that panics loses
+its answer but not the lane. The lanes mirror the desktop app's gates: `main` for what goes
+through `RepoWorker::call`, `read` for `RepoWorker::read` (#734), and `free`, a thread of its
+own as before, for what never waits on the worker's queue (cancels, `get_root_files`,
+`repo_workdir`, the operation log, settings) and for `run_user_command`, which spends most of
+its time running the command outside the worker, as on the desktop. Each method's lane is
+declared in its `methods!` arm, so a new method can't be added without one. A busy repository
+holds at most two threads however many requests queue behind it, another repository's
+requests aren't affected, and a repository's changes reach its worker in the order the
+extension sent them. A search claims its generation when it is routed, as `queue_search` does
+on the desktop, so a cancel sent after it stops it while it waits in the lane. When stdin ends,
+the lanes' threads count among the running requests the exit waits for (#1129).
 
 **One worker per repository, whatever the spelling (#223).** Commands name a repository by the
 path string the frontend sent, and one repository has many spellings: a trailing slash, a
@@ -1377,7 +1434,18 @@ certificate.
   "the operation ended, but its entry isn't recorded yet" and drops it as stale. Stash save and
   worktree add (#174) take it too, though they record nothing: the gate refuses them while a
   rebase or sequence is stored, and under the lock that check and the change can't interleave
-  with the other app starting one. Other commands (reads, fetch, staging, resolving) never wait:
+  with the other app starting one. Worktree add releases it before its checkout (#198): under
+  the lock it does what `git worktree add --no-checkout` does (`worktree::begin_worktree`: the
+  checks, the new branch, the worktree's entry, folder and HEAD), so the other app already sees
+  the branch held; the new folder's files are then written after `finish`, without the lock
+  (`BegunWorktree::check_out`, run by `WorkerLoop::run_step` once `after` has released it). They
+  are outside this worktree and its index, so nothing the other app records reads or writes
+  them, and a large add no longer makes its locked commands wait out `LOCK_WAIT`. A failed
+  checkout rolls back unlocked (the new branch included); only a command the other app records
+  in that instant could see the branch come and go. Stash save keeps the lock through its
+  checkout: that resets the shared work tree and index, which the other app's recorded commands
+  write too, and changes made between its reading the files and its reset would be lost.
+  Other commands (reads, fetch, staging, resolving) never wait:
   `settle`/`finish` take the lock only when about to write, and skip the write while it's held
   (a later command repeats it). The guard is
   dropped before the held replies are released. A locked command that can't get the lock within
@@ -3035,8 +3103,9 @@ work to a `HighlightTransport` (`highlightWorkerProtocol.ts`):
 - The repo worker only prepares a tool launch: it resolves config and writes the
   `LOCAL`/`REMOTE`/`BASE` files into a fresh `browsitory-tool-*` directory in the temp dir
   (random name, 0700, files created `O_EXCL` with sanitized names). The Tauri command spawns the
-  tool and, for the merge tool, waits on `off_runtime` (the blocking pool), so a tool window that stays open for
-  hours never blocks the repo's command queue. Stale directories are swept after 24 hours,
+  tool and, for the merge tool, awaits its exit on the async runtime (`tokio::process`, #224),
+  so a tool window that stays open for hours never blocks the repo's command queue nor holds a
+  thread. Stale directories are swept after 24 hours,
   except one whose tool is still running (#129): the spawned tool's PID is written to
   `.browsitory-tool.pid` in its directory, and the sweep keeps the directory while that process
   is alive (`process::process_alive`), even after Browsitory has quit. A PID file rather than
@@ -3200,7 +3269,8 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   fills `${ref}`, a ref must exist, a branch or ref fills `${commit}` with its tip when no commit
   is given, and every path goes through `launch::resolve_in_workdir`. `${path}` needs exactly one
   path. `execute` then runs it off the worker (the Tauri blocking pool with no gate held; the
-  sidecar's per-request thread), so a long command never holds up the repository.
+  sidecar runs it on a thread of its own, in no lane, #221), so a long command never holds up
+  the repository.
 - `user_command::run` resolves the program with `find_program` (absolute `PATH` entries,
   `PATHEXT` on Windows; a relative path such as `./x` is never run, `${repo}/x` is absolute) and
   runs it through `process::run_captured`, as hooks run: stdin closed, stdout and stderr
@@ -3268,6 +3338,18 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   touching the store. A remote failing with
   `MissingCredential`, `CredentialStoreFailure` or `SshAgentFailure` is named once per session
   in a toast. Like every fetch it records no undo entry.
+- **Whether an HTTPS credential is saved follows the same rule (#1031).** The Credentials
+  dialog asks `hasHttpsCredential` when it opens and again after a Forget, and shows "Forget
+  HTTPS credential" from the answer. `remote::has_https` looks for exactly the key
+  `forget_https` deletes (the `HttpsToken` profile's username under the fetch URL without user
+  information; any other profile answers `false`), and `CredentialService::has_https` answers
+  `true` from a token the `CredentialSession` holds, asks the store (`CredentialStore::exists`,
+  which the keyring store answers with `get_credential`, without the secret) only once
+  `store_used`, and otherwise answers `null` without touching it; a store error is `null` too.
+  The answer is never held and never carries the token. `null` leaves the dialog to its old
+  guess (HTTPS mode with a username). Not a `RemoteInfo` field: the remote list refreshes
+  often, and the store is asked only for an open dialog. It runs on the main lane (`free`),
+  where the credential service lives.
 - **No transfer holds the worker past a cancel while it connects or stalls (#462, #547,
   #1064).** A fetch or push blocked connecting, or whose connection went silent after
   connecting, calls no libgit2 callback, so the `CancelRegistry` side channel can't reach it.
@@ -3510,6 +3592,12 @@ Without that rule, a mutation's trailing `refresh()` that overlapped a later, fa
 (Stage all, then Commit and Cancel on the serial worker) wiped the later command's error.
 `dismissError` also clears the force-push offer and the hook failure; starting a mutation clears
 only `error`.
+
+`pending` stays set until the last of overlapping mutations has ended (Stage all, then Commit
+while it runs) and while a transfer runs (#411). The runner counts the mutations in flight
+(`InFlightCount`, shared with `useAppState`): a mutation that ends leaves `pending` set while
+another one or a transfer (`transferSubject`) still runs, and `useAppState`'s update wrapper
+keeps it set while any mutation runs, so a transfer that ends first doesn't clear it either.
 
 ## Testing strategy
 

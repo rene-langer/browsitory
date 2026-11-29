@@ -528,6 +528,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "-",
         ),
         (
+            cmd!(HasHttpsCredential {
+                remote_name: s("origin")
+            }),
+            "-",
+        ),
+        (
             cmd!(SetRemoteAuthMode {
                 remote_name: s("origin"),
                 mode: git_core::remote::RemoteAuthMode::SshAgent

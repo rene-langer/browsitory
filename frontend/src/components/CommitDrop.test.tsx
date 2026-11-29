@@ -115,7 +115,7 @@ function renderBoth({
 
 const graphRow = (summary: string) => screen.getByText(new RegExp(`${summary}$`)).closest("li") as HTMLElement;
 const mainRow = () => screen.getByText(/main.*\(current\)/).closest("li") as HTMLElement;
-const otherRow = () => screen.getByRole("button", { name: "other" });
+const otherRow = () => screen.getByRole("treeitem", { name: "other" });
 const status = () => within(screen.getByRole("region", { name: "Branches" })).getByRole("status");
 const menuNames = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
 
@@ -250,14 +250,14 @@ describe("dragging commits onto a branch (#744)", () => {
 
   it("opens a collapsed folder hovered for a moment during a commit drag", () => {
     renderBoth();
-    const folder = screen.getByRole("button", { name: "feat" });
+    const folder = screen.getByRole("treeitem", { name: "feat" });
     fireEvent.click(folder);
-    expect(screen.queryByRole("button", { name: "foo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "foo" })).not.toBeInTheDocument();
 
     vi.useFakeTimers();
     pressAndMove(graphRow("third commit"), folder);
     act(() => vi.advanceTimersByTime(700));
-    expect(screen.getByRole("button", { name: "foo" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "foo" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
   });
 });

@@ -409,6 +409,7 @@ export function WorkspaceDialogs({
           onRemoveRemote={appState.removeRemote}
           onSaveHttpsCredential={appState.saveHttpsCredential}
           onForgetHttpsCredential={appState.forgetHttpsCredential}
+          onCheckHttpsCredential={appState.hasHttpsCredential}
           onSetRemoteAuthMode={appState.setRemoteAuthMode}
           onClose={() => closeDialog("remote")}
           onRemoteGone={(name) => pushToast(`Remote ${name} was removed or renamed.`, { tone: "warning" })}

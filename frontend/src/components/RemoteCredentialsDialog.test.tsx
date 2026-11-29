@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RemoteInfo } from "../ipc/RepoClient";
 import { RemoteCredentialsDialog } from "./RemoteCredentialsDialog";
@@ -95,5 +95,61 @@ describe("RemoteCredentialsDialog", () => {
     const { props, dialog } = renderDialog({ remote: saved });
     fireEvent.click(within(dialog).getByRole("button", { name: "Forget HTTPS credential", hidden: true }));
     expect(props.onForgetHttpsCredential).toHaveBeenCalledWith("origin");
+  });
+
+  describe("whether a credential is saved (#1031)", () => {
+    const forget = (dialog: HTMLElement) =>
+      within(dialog).queryByRole("button", { name: "Forget HTTPS credential", hidden: true });
+
+    it("offers Forget when one is saved, though the remote's mode isn't HTTPS", async () => {
+      const onCheckHttpsCredential = vi.fn().mockResolvedValue(true);
+      const { dialog } = renderDialog({ remote: origin, onCheckHttpsCredential });
+      await waitFor(() => expect(forget(dialog)).not.toBeNull());
+      expect(onCheckHttpsCredential).toHaveBeenCalledWith("origin");
+    });
+
+    it("hides Forget while asking and when none is saved, though the mode is HTTPS", async () => {
+      let answer: (saved: boolean | null) => void = () => {};
+      const onCheckHttpsCredential = vi.fn(
+        () =>
+          new Promise<boolean | null>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const { dialog } = renderDialog({ remote: saved, onCheckHttpsCredential });
+      expect(onCheckHttpsCredential).toHaveBeenCalledWith("origin");
+      expect(forget(dialog)).toBeNull();
+      await act(async () => answer(false));
+      expect(forget(dialog)).toBeNull();
+    });
+
+    it("goes by the remote's mode when it can't be told without asking to unlock the store", async () => {
+      const { dialog } = renderDialog({ remote: saved, onCheckHttpsCredential: vi.fn().mockResolvedValue(null) });
+      await waitFor(() => expect(forget(dialog)).not.toBeNull());
+    });
+
+    it("goes by the remote's mode when asking fails", async () => {
+      const onCheckHttpsCredential = vi.fn().mockRejectedValue(new Error("worker gone"));
+      const { dialog } = renderDialog({ remote: saved, onCheckHttpsCredential });
+      await waitFor(() => expect(forget(dialog)).not.toBeNull());
+    });
+
+    it("offers no Forget for an unknown answer on a remote without the HTTPS mode", async () => {
+      const onCheckHttpsCredential = vi.fn().mockResolvedValue(null);
+      const { dialog } = renderDialog({ remote: origin, onCheckHttpsCredential });
+      await waitFor(() => expect(onCheckHttpsCredential).toHaveBeenCalled());
+      await act(async () => {});
+      expect(forget(dialog)).toBeNull();
+    });
+
+    it("asks again after Forget, and then hides it", async () => {
+      const onCheckHttpsCredential = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      const { props, dialog } = renderDialog({ remote: saved, onCheckHttpsCredential });
+      await waitFor(() => expect(forget(dialog)).not.toBeNull());
+      fireEvent.click(forget(dialog)!);
+      expect(props.onForgetHttpsCredential).toHaveBeenCalledWith("origin");
+      await waitFor(() => expect(onCheckHttpsCredential).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(forget(dialog)).toBeNull());
+    });
   });
 });

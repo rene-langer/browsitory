@@ -61,6 +61,8 @@ export interface RemoteTransferActions {
   removeRemote(name: string, clearUpstreams: boolean): Promise<void>;
   saveHttpsCredential(remoteName: string, username: string, token: string): Promise<void>;
   forgetHttpsCredential(remoteName: string): Promise<void>;
+  /** Whether an HTTPS credential is saved for the remote (#1031); `null` when unknown or failed. */
+  hasHttpsCredential(remoteName: string): Promise<boolean | null>;
   setRemoteAuthMode(remoteName: string, mode: RemoteAuthMode, username: string | null): Promise<boolean>;
   setCurrentUpstream(remoteName: string, remoteBranch: string): Promise<void>;
   clearCurrentUpstream(): Promise<void>;
@@ -308,6 +310,11 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     (remoteName: string) =>
       runMutation(() => client.forgetHttpsCredential(repoPath, remoteName), failedOperation.forgetCredential(remoteName)),
     [client, runMutation, repoPath],
+  );
+  // Only a hint for the Credentials dialog: a failure means "unknown", not an error to show.
+  const hasHttpsCredential = useCallback(
+    (remoteName: string) => client.hasHttpsCredential(repoPath, remoteName).catch(() => null),
+    [client, repoPath],
   );
   const setRemoteAuthMode = useCallback(
     (remoteName: string, mode: RemoteAuthMode, username: string | null) =>
@@ -610,6 +617,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     removeRemote,
     saveHttpsCredential,
     forgetHttpsCredential,
+    hasHttpsCredential,
     setRemoteAuthMode,
     setCurrentUpstream,
     clearCurrentUpstream,

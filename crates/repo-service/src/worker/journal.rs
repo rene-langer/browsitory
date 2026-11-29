@@ -195,6 +195,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetHeadInfo { .. }
         | Command::DetectForgeRepository { .. }
         | Command::ListPullRequests { .. }
+        | Command::HasHttpsCredential { .. }
         | Command::GetUndoState { .. } => None,
 
         // Staging and discarding.

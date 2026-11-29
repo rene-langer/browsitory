@@ -49,6 +49,9 @@ config = { path = "../config" }
 repo-service = { path = "../repo-service" }
 tauri-plugin-log = "2"
 log = "0.4"
+# `process`: waits for an external merge tool's exit on the async runtime, not on a blocking
+# thread (#224). Already in the tree as the runtime Tauri runs.
+tokio = { version = "1", features = ["process", "rt-multi-thread"] }
 
 [dev-dependencies]
 # `test`: a mock app for the exit tests (#1131); dev-only, so the shipped build has no mock runtime.

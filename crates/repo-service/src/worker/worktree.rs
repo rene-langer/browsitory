@@ -11,18 +11,39 @@ pub(super) fn list(repo: &git2::Repository, reply: Sender<Result<Vec<WorktreeInf
     let _ = reply.send(result);
 }
 
-pub(super) fn create(
-    repo_path: &Path,
-    repo: &mut git2::Repository,
+/// Worktree add up to its checkout, under the state lock when the worker holds it: the gate
+/// already let it through, and the worktree's entry, HEAD and new branch are written before the
+/// lock goes, so the other window then sees the branch held (#174). Replies at once when it
+/// fails; otherwise the checkout follows once the lock is released (`check_out`, #198).
+pub(super) fn begin(
+    repo: &git2::Repository,
     name: String,
     path: PathBuf,
     branch: String,
     start_point: Option<String>,
     reply: Sender<Result<(), ErrorDto>>,
-) {
-    let mut result =
-        git_core::worktree::create_worktree(repo, &name, &path, &branch, start_point.as_deref())
-            .map_err(ErrorDto::from_error);
+) -> Option<Checkout> {
+    match git_core::worktree::begin_worktree(repo, &name, &path, &branch, start_point.as_deref()) {
+        Ok(begun) => Some(Checkout { begun, reply }),
+        Err(error) => {
+            let _ = reply.send(Err(ErrorDto::from_error(error)));
+            None
+        }
+    }
+}
+
+/// A begun worktree add's checkout and reply (#198).
+pub(super) struct Checkout {
+    begun: git_core::worktree::BegunWorktree,
+    reply: Sender<Result<(), ErrorDto>>,
+}
+
+/// Writes the new worktree's files without the state lock: they are outside this worktree and
+/// its index, so no other window's command reads or writes them meanwhile, and a large checkout
+/// no longer makes that window's locked commands wait, then run unrecorded (#198).
+pub(super) fn check_out(repo_path: &Path, repo: &mut git2::Repository, checkout: Checkout) {
+    let Checkout { begun, reply } = checkout;
+    let mut result = begun.check_out(repo).map_err(ErrorDto::from_error);
     if result.is_ok() {
         result = git_core::repo::open(repo_path)
             .map(|reopened| *repo = reopened)

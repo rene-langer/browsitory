@@ -156,7 +156,7 @@ pub(crate) fn clean_output(text: &str) -> String {
 }
 
 #[cfg(unix)]
-fn spawn_retrying(command: &mut Command) -> std::io::Result<Child> {
+pub(crate) fn spawn_retrying(command: &mut Command) -> std::io::Result<Child> {
     // ETXTBSY: a script written a moment ago can still be open for writing in a child forked by
     // another thread (parallel tests, or the user's editor). It clears within milliseconds.
     const ETXTBSY: i32 = 26;
@@ -173,7 +173,7 @@ fn spawn_retrying(command: &mut Command) -> std::io::Result<Child> {
 }
 
 #[cfg(not(unix))]
-fn spawn_retrying(command: &mut Command) -> std::io::Result<Child> {
+pub(crate) fn spawn_retrying(command: &mut Command) -> std::io::Result<Child> {
     command.spawn()
 }
 
@@ -873,10 +873,25 @@ pub struct SpawnSpec {
     pub capture_stderr: bool,
 }
 
-/// stdin/stdout null; stderr null or piped. Unix: its own process group, so a Ctrl+C in the
-/// terminal Browsitory was started from does not take the tool down. Windows:
-/// `CREATE_NEW_PROCESS_GROUP` plus the console flags above.
+/// Starts `spec` as [`command`] sets it up.
 pub fn spawn(spec: &SpawnSpec) -> Result<Child, LaunchError> {
+    spawn_retrying(&mut command(spec)).map_err(|source| launch_error(&spec.program, source))
+}
+
+/// What a failed start of `program` reports: [`LaunchError::NotFound`] for a missing program.
+pub fn launch_error(program: &std::path::Path, source: std::io::Error) -> LaunchError {
+    let program = program.display().to_string();
+    if source.kind() == std::io::ErrorKind::NotFound {
+        LaunchError::NotFound(program)
+    } else {
+        LaunchError::Io { program, source }
+    }
+}
+
+/// The command that starts `spec`: stdin/stdout null; stderr null or piped. Unix: its own
+/// process group, so a Ctrl+C in the terminal Browsitory was started from does not take the
+/// tool down. Windows: `CREATE_NEW_PROCESS_GROUP` plus the console flags above.
+pub fn command(spec: &SpawnSpec) -> Command {
     let mut command = Command::new(&spec.program);
     command
         .args(&spec.args)
@@ -912,14 +927,7 @@ pub fn spawn(spec: &SpawnSpec) -> Result<Child, LaunchError> {
         }
         command.creation_flags(flags);
     }
-    spawn_retrying(&mut command).map_err(|source| {
-        let program = spec.program.display().to_string();
-        if source.kind() == std::io::ErrorKind::NotFound {
-            LaunchError::NotFound(program)
-        } else {
-            LaunchError::Io { program, source }
-        }
-    })
+    command
 }
 
 /// Whether a process with this id is running (#129). `false` for 0 and ids no process can

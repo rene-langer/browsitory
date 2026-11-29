@@ -284,3 +284,85 @@ describe("ListRow onOpenMenu", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+// #355: a standalone row's own controls sit beside its button, never inside it (a button's
+// children are presentational, so a nested control is neither announced nor its own name).
+describe("ListRow leading and actions", () => {
+  function renderRow({ onClick = vi.fn(), onOpenMenu = vi.fn(), onAction = vi.fn() } = {}) {
+    render(
+      <ul>
+        <ListRow
+          rowIndex={4}
+          onClick={onClick}
+          onOpenMenu={onOpenMenu}
+          leading={<input type="checkbox" aria-label="Select v1" onClick={(event) => event.stopPropagation()} />}
+          actions={
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onAction();
+              }}
+            >
+              Actions for v1
+            </button>
+          }
+        >
+          <span>v1</span>
+        </ListRow>
+      </ul>,
+    );
+    const item = screen.getByRole("listitem");
+    const rowButton = screen.getByRole("button", { name: "v1" });
+    return { onClick, onOpenMenu, onAction, item, rowButton };
+  }
+
+  it("renders the leading control and the actions outside the row's button", () => {
+    const { item, rowButton } = renderRow();
+    expect(item).not.toHaveAttribute("role");
+    expect(item).not.toHaveAttribute("tabindex");
+    expect(item).toHaveAttribute("data-row-index", "4");
+    expect(rowButton).toHaveAttribute("tabindex", "0");
+    expect(rowButton).toHaveAttribute("aria-keyshortcuts", "Shift+F10 ContextMenu");
+    expect(item).toContainElement(rowButton);
+    expect(rowButton).not.toContainElement(screen.getByRole("button", { name: "Actions for v1" }));
+    expect(rowButton).not.toContainElement(screen.getByRole("checkbox", { name: "Select v1" }));
+    expect(item).toContainElement(screen.getByRole("button", { name: "Actions for v1" }));
+    expect(item).toContainElement(screen.getByRole("checkbox", { name: "Select v1" }));
+  });
+
+  it("activates from the row's button by Enter or Space, and from a click anywhere on the row", () => {
+    const { onClick, onAction, item, rowButton } = renderRow();
+    fireEvent.keyDown(rowButton, { key: "Enter" });
+    fireEvent.keyDown(rowButton, { key: " " });
+    expect(onClick).toHaveBeenCalledTimes(2);
+    fireEvent.click(item);
+    expect(onClick).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for v1" }));
+    expect(onAction).toHaveBeenCalledOnce();
+    expect(onClick).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens the menu from a key on the row's button or its actions, and right-click returns focus to the row's button", () => {
+    const { onOpenMenu, item, rowButton } = renderRow();
+    fireEvent.keyDown(rowButton, { key: "ContextMenu" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for v1" }), { key: "F10", shiftKey: true });
+    expect(onOpenMenu).toHaveBeenCalledTimes(2);
+    expect(onOpenMenu).toHaveBeenLastCalledWith(expect.anything(), undefined);
+    fireEvent.contextMenu(item);
+    expect(onOpenMenu).toHaveBeenLastCalledWith(expect.anything(), rowButton);
+  });
+
+  it("marks the row's button unavailable, not the list item", () => {
+    render(
+      <ul>
+        <ListRow onClick={vi.fn()} disabled describedBy="why" actions={<button type="button">More</button>}>
+          blocked
+        </ListRow>
+      </ul>,
+    );
+    expect(screen.getByRole("button", { name: "blocked" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "blocked" })).toHaveAttribute("aria-describedby", "why");
+    expect(screen.getByRole("listitem")).not.toHaveAttribute("aria-disabled");
+  });
+});

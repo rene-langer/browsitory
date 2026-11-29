@@ -25,19 +25,19 @@ describe("BranchTree — local branches", () => {
     // "main"'s row renders its name and " (current)" as a single run of text (see BranchTree.tsx),
     // so it is matched together via regex rather than as two independent exact-text queries.
     expect(screen.getByText(/^main.*\(current\)$/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "foo" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "foo" })).toBeInTheDocument();
   });
 
   it("double-clicking a non-current branch switches to it", () => {
     const { props } = renderTree();
-    fireEvent.doubleClick(screen.getByRole("button", { name: "foo" }));
+    fireEvent.doubleClick(screen.getByRole("treeitem", { name: "foo" }));
     expect(props.onSwitchBranch).toHaveBeenCalledWith("feat/foo");
   });
 
   it("single-clicking a branch selects it and its tip in the graph without switching (#441)", () => {
     const onGoToBranch = vi.fn();
     const { props } = renderTree({ onGoToBranch });
-    fireEvent.click(screen.getByRole("button", { name: "foo" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "foo" }));
     expect(props.onSwitchBranch).not.toHaveBeenCalled();
     expect(onGoToBranch).toHaveBeenCalledWith("local", "feat/foo");
 
@@ -49,14 +49,14 @@ describe("BranchTree — local branches", () => {
 
   it("branches whose name contains a / are nested under a folder split on each segment", () => {
     renderTree();
-    expect(screen.getByRole("button", { name: "feat" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "foo" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "feat" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "foo" })).toBeInTheDocument();
     expect(screen.queryByText("feat/foo")).not.toBeInTheDocument();
   });
 
   it("right-clicking a branch opens a context menu with Rename/Delete, and Merge for non-current branches", () => {
     renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("BranchTree — local branches", () => {
       problem: null,
     };
     renderTree({ userCommands: [deploy], onRunUserCommand });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     const items = screen.getAllByRole("menuitem");
     expect(items[items.length - 1]).toHaveTextContent("Deploy branch");
     fireEvent.click(screen.getByRole("menuitem", { name: /Deploy branch/ }));
@@ -98,7 +98,7 @@ describe("BranchTree — local branches", () => {
   it("Delete counts the branch's own commits first, then one confirm deletes it with force=true (#996)", async () => {
     const onCountCommitsOnlyOnBranch = vi.fn().mockResolvedValue(1);
     const { props } = renderTree({ onCountCommitsOnlyOnBranch });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(onCountCommitsOnlyOnBranch).toHaveBeenCalledWith("feat/foo");
     const dialog = await screen.findByRole("dialog", { name: "Delete feat/foo" });
@@ -113,7 +113,7 @@ describe("BranchTree — local branches", () => {
 
   it("confirms a delete Undo can take back with a plain \"Delete branch\" button, not a danger one (#988)", async () => {
     renderTree({ onCountCommitsOnlyOnBranch: vi.fn().mockResolvedValue(2) });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete feat/foo" });
     expect(within(dialog).getByRole("button", { name: "Delete branch" })).toHaveAttribute("data-tone", "primary");
@@ -126,7 +126,7 @@ describe("BranchTree — local branches", () => {
     const onCountCommitsOnlyOnBranch = vi.fn().mockResolvedValue(0);
     const { props } = renderTree({ onCountCommitsOnlyOnBranch });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     await waitFor(() => expect(props.onDeleteBranch).toHaveBeenCalledWith("feat/foo", true));
 
@@ -145,12 +145,12 @@ describe("BranchTree — local branches", () => {
         }),
     );
     const { props } = renderTree({ onCountCommitsOnlyOnBranch });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     const again = screen.getByRole("menuitem", { name: "Delete" });
-    expect(again).toBeDisabled();
+    expect(again).toHaveAttribute("aria-disabled", "true");
     expect(again).toHaveAttribute("title", "Counting the commits only this branch has…");
     fireEvent.click(again);
     expect(onCountCommitsOnlyOnBranch).toHaveBeenCalledOnce();
@@ -158,13 +158,13 @@ describe("BranchTree — local branches", () => {
     await act(async () => finishCount(0));
     await waitFor(() => expect(props.onDeleteBranch).toHaveBeenCalledWith("feat/foo", true));
     expect(props.onDeleteBranch).toHaveBeenCalledOnce();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeEnabled();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
+    expect(screen.getByRole("menuitem", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("Rename… opens the Rename branch dialog; Rename calls onRenameBranch (#1002)", async () => {
     const { props } = renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = screen.getByRole("dialog", { name: "Rename branch", hidden: true });
     const input = within(dialog).getByRole("textbox", { name: "New name", hidden: true });
@@ -177,7 +177,7 @@ describe("BranchTree — local branches", () => {
 
   it("Merge into current branch calls onMergeBranch with that branch's name", () => {
     const { props } = renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Merge into current branch…" }));
     expect(props.onMergeBranch).toHaveBeenCalledWith("feat/foo");
   });
@@ -185,7 +185,7 @@ describe("BranchTree — local branches", () => {
   // #619
   it("Rebase current branch onto opens the planner with the branch's full ref name", () => {
     const { props } = renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rebase current branch onto feat/foo…" }));
     expect(props.onRebaseOnto).toHaveBeenCalledWith("refs/heads/feat/foo");
   });
@@ -198,52 +198,52 @@ describe("BranchTree — local branches", () => {
 
   it("offers no rebase on a detached HEAD", () => {
     renderTree({ branches: [{ name: "main", isCurrent: false }, { name: "feat/foo", isCurrent: false }] });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /^Rebase current branch onto/ })).toBeNull();
   });
 
   it("disables Rebase current branch onto with the busy reason", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A cherry-pick is in progress." });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     const item = screen.getByRole("menuitem", { name: "Rebase current branch onto feat/foo…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A cherry-pick is in progress.");
   });
 
   it("disables Rename/Delete/Merge menu items while a rebase is in progress", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A rebase is in progress." });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
-    expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
+    expect(screen.getByRole("menuitem", { name: "Rename…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("title", "A rebase is in progress.");
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables Delete with the reason whenever the repository is busy, not just while rebasing (#521)", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     const item = screen.getByRole("menuitem", { name: "Delete" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A merge is in progress.");
   });
 
   // #509: the palette's rule (`branchActions`); before, only a rebase run here disabled them.
   it("disables Switch to and Rename, and ignores a double-click, during a merge, like the palette", () => {
     const { props } = renderTree({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     for (const name of ["Switch to", "Rename…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A merge is in progress.");
     }
-    fireEvent.doubleClick(screen.getByRole("button", { name: "foo" }));
+    fireEvent.doubleClick(screen.getByRole("treeitem", { name: "foo" }));
     expect(props.onSwitchBranch).not.toHaveBeenCalled();
   });
 
   it("blocks an open delete confirmation, saying why, once the repository is busy (#521)", async () => {
     const { props, rerender } = renderTree({ onCountCommitsOnlyOnBranch: vi.fn().mockResolvedValue(1) });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     await screen.findByRole("dialog", { name: "Delete feat/foo" });
 
@@ -291,7 +291,7 @@ describe("BranchTree — local branches", () => {
 
   it("a local branch's context menu lists Switch to first and calls onSwitchBranch", () => {
     const { props } = renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     const items = screen.getAllByRole("menuitem");
     expect(items[0]).toHaveAccessibleName("Switch to");
     fireEvent.click(items[0]);
@@ -301,11 +301,11 @@ describe("BranchTree — local branches", () => {
   it("Compare with current branch is offered on other local branches only", () => {
     const onCompareBranch = vi.fn();
     renderTree({ onCompareBranch });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Compare with current branch" }));
     expect(onCompareBranch).toHaveBeenCalledWith("refs/heads/feat/foo", "feat/foo");
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: /main \(current\)/ }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /main \(current\)/ }));
     expect(screen.queryByRole("menuitem", { name: "Compare with current branch" })).toBeNull();
   });
 
@@ -317,19 +317,19 @@ describe("BranchTree — local branches", () => {
       ],
       onCompareBranch: vi.fn(),
     });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(screen.getByRole("menuitem", { name: "Compare with HEAD" })).toBeInTheDocument();
   });
 
   it("Switch to is disabled for the current branch", () => {
     renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: /main \(current\)/ }));
-    expect(screen.getByRole("menuitem", { name: "Switch to" })).toBeDisabled();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /main \(current\)/ }));
+    expect(screen.getByRole("menuitem", { name: "Switch to" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a branch's context menu Isolate branch isolates only that local branch", () => {
     const { props } = renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Isolate branch" }));
     expect(props.onIsolateGraphBranch).toHaveBeenCalledWith("local", "feat/foo");
     expect(props.onSetGraphBranchSelection).not.toHaveBeenCalled();
@@ -338,7 +338,7 @@ describe("BranchTree — local branches", () => {
   it("the header '+' menu's Show all branches is disabled with no saved selection, and restores the default graph when a filter is active", () => {
     const { props, rerender } = renderTree();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(screen.getByRole("menuitem", { name: "Show all branches" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Show all branches" })).toHaveAttribute("aria-disabled", "true");
 
     // The open menu follows the new props.
     rerender(<BranchTreeWithDialogs {...props} graphBranchSelection={["feat/foo"]} />);
@@ -360,7 +360,7 @@ describe("BranchTree — local branches", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Show all branches" }));
     expect(props.onShowAllGraphBranches).toHaveBeenCalledOnce();
 
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(await screen.findByRole("button", { name: "Actions for origin/topic" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Show all branches" }));
     expect(props.onShowAllGraphBranches).toHaveBeenCalledTimes(2);
@@ -374,7 +374,7 @@ describe("BranchTree — local branches", () => {
     expect(screen.queryByRole("menuitem", { name: "Show all branches" })).toBeNull();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(await screen.findByRole("button", { name: "Actions for origin/topic" }));
     expect(screen.getByRole("menuitem", { name: "Isolate branch" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Show all branches" })).toBeNull();
@@ -462,7 +462,7 @@ describe("BranchTree — local branches", () => {
   it("Cancel in the delete dialog dismisses it without deleting, leaving Delete in place", async () => {
     const { props } = renderTree({ onCountCommitsOnlyOnBranch: vi.fn().mockResolvedValue(2) });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     await Promise.resolve();
 
@@ -475,13 +475,13 @@ describe("BranchTree — local branches", () => {
 
     // "leaving Delete in place": right-clicking again still offers Delete, not a stale
     // force-delete state.
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
   });
 
   /** Opens the Rename branch dialog on feat/foo; returns the dialog and its name field. */
   function openRenameDialog() {
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = screen.getByRole("dialog", { name: "Rename branch", hidden: true });
     return { dialog, input: within(dialog).getByRole("textbox", { name: "New name", hidden: true }) };
@@ -575,24 +575,24 @@ describe("BranchTree — local branches", () => {
   it("disables the merge action while a merge is already in progress", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
 
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables the merge action while another repository operation is pending", () => {
     renderTree({ operationDisabled: true });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
 
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // Disabled buttons went inert with no explanation — issue #31/UX-003.
   it("explains why the merge action is disabled via its title", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A rebase is in progress." });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
 
     expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute(
       "title",
@@ -603,7 +603,7 @@ describe("BranchTree — local branches", () => {
   it("does not switch branches while a rebase is in progress", () => {
     const { props } = renderTree({ operationDisabled: true, operationDisabledReason: "A rebase is in progress." });
 
-    fireEvent.doubleClick(screen.getByRole("button", { name: "foo" }));
+    fireEvent.doubleClick(screen.getByRole("treeitem", { name: "foo" }));
 
     expect(props.onSwitchBranch).not.toHaveBeenCalled();
   });
@@ -614,10 +614,10 @@ describe("BranchTree — local branches", () => {
   // stale per-branch edit state rather than leaving it attached to the wrong row.
   it("the rename is a dialog, so the row keeps its name while renaming (#1002)", () => {
     renderTree();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
     expect(screen.getByRole("dialog", { name: "Rename branch", hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "foo" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "foo" })).toBeInTheDocument();
   });
 });
 
@@ -632,10 +632,10 @@ describe("BranchTree — remotes", () => {
   // enabled and Remove remote gave no reason.
   it("disables every remote action with the reason while the repository is busy, like the palette", () => {
     renderTree({ remotes: oneRemote, operationDisabled: true, operationDisabledReason: "A transfer is in progress." });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     for (const name of ["Fetch", "Push current branch to origin", "Edit remote…", "Manage credentials…", "Remove remote…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A transfer is in progress.");
     }
   });
@@ -655,10 +655,10 @@ describe("BranchTree — remotes", () => {
       const onListRemoteBranches = vi.fn().mockResolvedValue(["develop"]);
       const props = treeProps({ remotes: oneRemote, onListRemoteBranches });
       const { rerender } = render(<BranchTree {...props} />);
-      expect(screen.queryByRole("button", { name: "origin" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("treeitem", { name: "origin" })).not.toBeInTheDocument();
 
       rerender(<BranchTree {...props} revealRequest={{ nonce: 1, remote: "origin" }} />);
-      const folder = screen.getByRole("button", { name: "origin" });
+      const folder = screen.getByRole("treeitem", { name: "origin" });
       expect(folder).toHaveAttribute("aria-expanded", "true");
       expect(screen.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-expanded", "true");
       expect(onListRemoteBranches).toHaveBeenCalledWith("origin");
@@ -672,9 +672,9 @@ describe("BranchTree — remotes", () => {
       Element.prototype.scrollIntoView = scrollIntoView;
       const props = treeProps({ remotes: oneRemote });
       const { rerender } = render(<BranchTree {...props} revealRequest={{ nonce: 1 }} />);
-      fireEvent.click(screen.getByRole("button", { name: "origin" }));
+      fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
       rerender(<BranchTree {...props} revealRequest={{ nonce: 2, remote: "origin" }} />);
-      expect(screen.getByRole("button", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("treeitem", { name: "origin" })).toHaveAttribute("aria-expanded", "true");
       expect(scrollIntoView).toHaveBeenCalledTimes(2); // the section, then the folder
     });
   });
@@ -688,7 +688,7 @@ describe("BranchTree — remotes", () => {
   it("single-clicking a remote branch selects its tip in the graph (#441)", async () => {
     const onGoToBranch = vi.fn();
     renderTree({ remotes: oneRemote, onGoToBranch, onListRemoteBranches: vi.fn().mockResolvedValue(["develop"]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(await screen.findByText("develop"));
     expect(onGoToBranch).toHaveBeenCalledWith("remote", "origin/develop");
   });
@@ -703,7 +703,7 @@ describe("BranchTree — remotes", () => {
       onListRemoteBranches: vi.fn().mockResolvedValue(["main", "develop"]),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     await screen.findByText("main");
 
     expect(screen.getByRole("button", { name: "Show origin/main in graph" })).toHaveAttribute(
@@ -737,7 +737,7 @@ describe("BranchTree — remotes", () => {
 
     // Expand only "origin" — "upstream"'s folder is never touched, so `remoteBranches` (the lazy
     // fetch cache) never gets an entry for it.
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     await screen.findByText("main");
 
     expect(screen.getByRole("button", { name: "Show origin/main in graph" })).toHaveAttribute(
@@ -754,8 +754,8 @@ describe("BranchTree — remotes", () => {
 
   it("right-clicking a remote branch offers Switch to and Set as upstream", async () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]) });
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     // Scoped to the remote's own <li> — `baseBranches` already has a local "feat/foo".
     fireEvent.contextMenu(await within(remoteFolder).findByText("foo"));
     expect(screen.getByRole("menuitem", { name: "Switch to" })).toBeInTheDocument();
@@ -770,25 +770,26 @@ describe("BranchTree — remotes", () => {
       onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]),
       onSwitchBranch,
     });
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.doubleClick(await within(remoteFolder).findByText("foo"));
     expect(onSwitchBranch).toHaveBeenCalledWith("feat/foo");
   });
 
   // AUD-2026-09-05-FE-001: a remote-tracking branch row used to render as a bare `<span>`, which
-  // is never a Tab stop — its context menu was mouse-only. It's now a `role="button"` row (via
-  // `ListRow`), so it must land in the tab order.
-  it("a remote-tracking branch row is a real focusable button, reachable in the tab order", async () => {
+  // is never a Tab stop — its context menu was mouse-only. It's a treeitem of the branch tree
+  // (#143): focusable, and the tree's Tab stop once focused (roving tabindex).
+  it("a remote-tracking branch row is a focusable treeitem that takes the tree's Tab stop", async () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]) });
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const branchLabel = await within(remoteFolder).findByText("foo");
-    const branchRow = branchLabel.closest('[role="button"]') as HTMLElement;
+    const branchRow = branchLabel.closest('[role="treeitem"]') as HTMLElement;
     expect(branchRow).not.toBeNull();
-    expect(branchRow.tabIndex).not.toBe(-1);
-    branchRow.focus();
+    expect(branchRow).toHaveAttribute("tabindex");
+    act(() => branchRow.focus());
     expect(branchRow).toHaveFocus();
+    expect(branchRow.tabIndex).toBe(0);
   });
 
   // The row's context menu is otherwise only reachable via a native contextmenu event
@@ -796,7 +797,7 @@ describe("BranchTree — remotes", () => {
   // for the same actions, and a plain click on it must open the identical menu.
   it("a remote-tracking branch row exposes an explicit '…' actions button that opens its context menu", async () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const actionsButton = await screen.findByRole("button", { name: "Actions for origin/feat/foo" });
     expect(actionsButton).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(actionsButton);
@@ -806,7 +807,7 @@ describe("BranchTree — remotes", () => {
 
   it("names a remote branch's actions button with its remote, distinct from a local branch of the same name", async () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(await screen.findByRole("button", { name: "Actions for origin/feat/foo" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actions for feat/foo" })).toBeInTheDocument();
   });
@@ -821,8 +822,8 @@ describe("BranchTree — remotes", () => {
       onSwitchBranch,
       onCreateBranch,
     });
-    const remoteFolder = screen.getByRole("button", { name: "origin" }).closest("li")!;
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    const remoteFolder = screen.getByRole("treeitem", { name: "origin" }).closest("li")!;
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     // Scoped to the remote's own <li> — `baseBranches` already has a local "feat/foo".
     fireEvent.contextMenu(await within(remoteFolder).findByText("foo"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch to" }));
@@ -840,7 +841,7 @@ describe("BranchTree — remotes", () => {
       onCreateBranch,
       onSetUpstream,
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("only-remote"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch to" }));
     await Promise.resolve();
@@ -851,7 +852,7 @@ describe("BranchTree — remotes", () => {
   it("Compare with current branch on a remote-tracking branch passes its full ref", async () => {
     const onCompareBranch = vi.fn();
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["main"]), onCompareBranch });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Compare with current branch" }));
     expect(onCompareBranch).toHaveBeenCalledWith("refs/remotes/origin/main", "origin/main");
@@ -861,7 +862,7 @@ describe("BranchTree — remotes", () => {
   it("Rebase current branch onto a remote-tracking branch passes its full ref", async () => {
     const onRebaseOnto = vi.fn();
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["main"]), onRebaseOnto });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rebase current branch onto origin/main…" }));
     expect(onRebaseOnto).toHaveBeenCalledWith("refs/remotes/origin/main");
@@ -870,7 +871,7 @@ describe("BranchTree — remotes", () => {
   it("Set as upstream for current branch calls onSetUpstream directly, no dialog", async () => {
     const onSetUpstream = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["main"]), onSetUpstream });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Set as upstream for current branch" }));
     expect(onSetUpstream).toHaveBeenCalledWith("origin", "main");
@@ -878,7 +879,7 @@ describe("BranchTree — remotes", () => {
 
   it("right-clicking a remote folder offers Fetch/Push/Edit/Credentials/Remove", () => {
     renderTree({ remotes: oneRemote });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     expect(screen.getByRole("menuitem", { name: "Fetch" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Edit remote…" })).toBeInTheDocument();
@@ -889,7 +890,7 @@ describe("BranchTree — remotes", () => {
   it("Fetch calls onFetchRemote with the remote's name", () => {
     const onFetchRemote = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onFetchRemote });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Fetch" }));
     expect(onFetchRemote).toHaveBeenCalledWith("origin");
   });
@@ -897,7 +898,7 @@ describe("BranchTree — remotes", () => {
   it("Push current branch to origin calls onPushCurrentBranch with the remote's name", () => {
     const onPushCurrentBranch = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onPushCurrentBranch });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Push current branch to origin" }));
     expect(onPushCurrentBranch).toHaveBeenCalledWith("origin");
   });
@@ -905,7 +906,7 @@ describe("BranchTree — remotes", () => {
   it("Edit remote opens a dialog prefilled with the remote's URLs; saving calls onUpdateRemoteUrls", async () => {
     const onUpdateRemoteUrls = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onUpdateRemoteUrls });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit remote…" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit origin" });
     expect(within(dialog).getByDisplayValue("git@github.com:user/repo.git")).toBeInTheDocument();
@@ -921,7 +922,7 @@ describe("BranchTree — remotes", () => {
     const onSetRemoteAuthMode = vi.fn().mockResolvedValue(true);
     const onSaveHttpsCredential = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onSetRemoteAuthMode, onSaveHttpsCredential });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Manage credentials…" }));
     const dialog = await screen.findByRole("dialog", { name: "Credentials for origin" });
     fireEvent.change(within(dialog).getByLabelText("HTTPS username"), { target: { value: "me" } });
@@ -936,7 +937,7 @@ describe("BranchTree — remotes", () => {
   it("Remove remote opens the existing confirmation flow and calls onRemoveRemote", async () => {
     const onRemoveRemote = vi.fn().mockResolvedValue(undefined);
     renderTree({ remotes: oneRemote, onRemoveRemote });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove remote…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove remote" }));
     expect(onRemoveRemote).toHaveBeenCalledWith("origin", false);
@@ -947,7 +948,7 @@ describe("BranchTree — remotes", () => {
       remotes: oneRemote,
       remoteUpstreams: { origin: [{ localBranch: "main", remoteName: "origin", remoteBranch: "main" }] },
     });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove remote…" }));
     expect(await screen.findByText(/clears the upstream of main/)).toBeInTheDocument();
   });
@@ -969,7 +970,7 @@ describe("BranchTree — remotes", () => {
 
   it("does not offer Set upstream… or Push to <upstream remote> on a non-current branch's context menu", () => {
     renderTree({ remotes: oneRemote, upstream: { localBranch: "main", remoteName: "origin", remoteBranch: "main" } });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(screen.queryByRole("menuitem", { name: "Set upstream…" })).not.toBeInTheDocument();
     // Only the dialog-based "Push to…" (any local branch, 4b); never the current branch's direct push.
     expect(screen.queryByRole("menuitem", { name: /^Push to (?!…$)/ })).not.toBeInTheDocument();
@@ -992,14 +993,14 @@ describe("BranchTree — remotes", () => {
 
   it("disables Push current branch to origin while another operation is active", () => {
     renderTree({ remotes: oneRemote, operationDisabled: true });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
-    expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toBeDisabled();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
+    expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables Fetch and the Add-remote submit button while another operation is active", () => {
     renderTree({ remotes: oneRemote, addRemoteDraftOpen: true, operationDisabled: true });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
-    expect(screen.getByRole("menuitem", { name: "Fetch" })).toBeDisabled();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
+    expect(screen.getByRole("menuitem", { name: "Fetch" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Add remote" })).toBeDisabled();
   });
 
@@ -1012,10 +1013,10 @@ describe("BranchTree — remotes", () => {
   // too, matching the sibling remote-folder items right above.
   it("disables Switch to and Set as upstream on a remote branch while another operation is active", async () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["only-remote"]), operationDisabled: true });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("only-remote"));
-    expect(screen.getByRole("menuitem", { name: "Switch to" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Set as upstream for current branch" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Switch to" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Set as upstream for current branch" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // Disabled buttons went inert with no explanation — issue #31/UX-003.
@@ -1026,7 +1027,7 @@ describe("BranchTree — remotes", () => {
       operationDisabled: true,
       operationDisabledReason: "A rebase is in progress.",
     });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     expect(screen.getByRole("menuitem", { name: "Fetch" })).toHaveAttribute("title", "A rebase is in progress.");
     expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toHaveAttribute(
       "title",
@@ -1052,7 +1053,7 @@ describe("BranchTree — remotes", () => {
       },
       onRemoveRemote,
     });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove remote…" }));
     expect(await screen.findByText(/clears the upstream of main, topic/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove remote" }));
@@ -1061,7 +1062,7 @@ describe("BranchTree — remotes", () => {
 
   it("focuses Cancel when the remove-remote confirmation opens", async () => {
     renderTree({ remotes: oneRemote });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove remote…" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove remote origin" });
     await waitFor(() => {
@@ -1071,7 +1072,7 @@ describe("BranchTree — remotes", () => {
 
   it("marks Remove remote as a destructive context-menu item", () => {
     renderTree({ remotes: oneRemote });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     expect(screen.getByRole("menuitem", { name: "Remove remote…" })).toHaveAttribute("data-destructive", "true");
   });
 });
@@ -1094,7 +1095,7 @@ describe("BranchTree — keys from inner controls", () => {
       remotes: [{ name: "origin", fetchUrl: "git@github.com:user/repo.git", pushUrl: null, authMode: null, authUsername: null }],
       onListRemoteBranches: vi.fn().mockResolvedValue(["feat/foo"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const actions = await screen.findByRole("button", { name: "Actions for origin/feat/foo" });
     fireEvent.keyDown(actions, { key: "Enter" });
     expect(props.onSwitchBranch).not.toHaveBeenCalled();
@@ -1119,7 +1120,7 @@ describe("BranchTree — row layout", () => {
       remotes: [{ name: "origin", fetchUrl: "u", pushUrl: null, authMode: null, authUsername: null }],
       onListRemoteBranches: vi.fn().mockResolvedValue(["feat/bar"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     expect(await screen.findByTitle("feat/bar")).toHaveTextContent("bar");
   });
 });
@@ -1235,7 +1236,7 @@ describe("BranchTree — remote list states and upstream block", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Actions for main" }));
     const item = screen.getByRole("menuitem", { name: "Clear upstream…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A merge is in progress.");
     fireEvent.click(item);
     expect(screen.queryByRole("dialog", { name: "Clear upstream of main", hidden: true })).toBeNull();
@@ -1288,7 +1289,7 @@ describe("BranchTree — refs and remotes (4b)", () => {
     renderTree({ remotes: [] });
     fireEvent.click(screen.getByRole("button", { name: "Actions for feat/foo" }));
     const item = screen.getByRole("menuitem", { name: "Push to…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 
@@ -1297,7 +1298,7 @@ describe("BranchTree — refs and remotes (4b)", () => {
       remotes: originOnly,
       onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const row = (await screen.findByRole("button", { name: "Show origin/topic in graph" })).closest("li")!;
     fireEvent.contextMenu(row);
     const item = screen.getByRole("menuitem", { name: "Delete origin/topic…" });
@@ -1311,7 +1312,7 @@ describe("BranchTree — refs and remotes (4b)", () => {
       remotes: originOnly,
       onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const row = (await screen.findByRole("button", { name: "Show origin/topic in graph" })).closest("li")!;
     fireEvent.contextMenu(row);
     fireEvent.click(screen.getByRole("menuitem", { name: "Isolate branch" }));
@@ -1325,10 +1326,10 @@ describe("BranchTree — refs and remotes (4b)", () => {
       operationDisabledReason: "A transfer is in progress.",
       onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const row = (await screen.findByRole("button", { name: "Show origin/topic in graph" })).closest("li")!;
     fireEvent.contextMenu(row);
-    expect(screen.getByRole("menuitem", { name: "Delete origin/topic…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Delete origin/topic…" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -1353,7 +1354,7 @@ describe("BranchTree — keyboard menus", () => {
   it("Shift+F10 on a local branch row opens its menu at the row and Escape returns focus to the row", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(rect(8, 100, 240, 22));
     renderTree();
-    const row = screen.getByTitle("feat/foo").closest('[role="button"]') as HTMLElement;
+    const row = screen.getByTitle("feat/foo").closest('[role="treeitem"]') as HTMLElement;
     row.focus();
     fireEvent.keyDown(row, { key: "F10", shiftKey: true });
     expect(screen.getByRole("menu")).toHaveStyle({ left: "8px", top: "122px" });
@@ -1365,7 +1366,7 @@ describe("BranchTree — keyboard menus", () => {
 
   it("the Menu key on the current branch focuses the first enabled item (Switch to is disabled)", () => {
     renderTree();
-    const row = screen.getByTitle("main").closest('[role="button"]') as HTMLElement;
+    const row = screen.getByTitle("main").closest('[role="treeitem"]') as HTMLElement;
     row.focus();
     fireEvent.keyDown(row, { key: "ContextMenu" });
     expect(screen.getByRole("menuitem", { name: "Rename…" })).toHaveFocus();
@@ -1382,7 +1383,7 @@ describe("BranchTree — keyboard menus", () => {
 
   it("does not open the row menu from the rename field", () => {
     renderTree();
-    const row = screen.getByTitle("feat/foo").closest('[role="button"]') as HTMLElement;
+    const row = screen.getByTitle("feat/foo").closest('[role="treeitem"]') as HTMLElement;
     row.focus();
     fireEvent.keyDown(row, { key: "ContextMenu" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
@@ -1392,11 +1393,11 @@ describe("BranchTree — keyboard menus", () => {
 
   it("remote-tracking branch rows are focusable and open their menu from the keyboard", async () => {
     renderTree({ remotes: [origin], onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
-    const row = (await screen.findByTitle("topic")).closest('[role="button"]') as HTMLElement;
-    expect(row.tabIndex).toBe(0);
-    row.focus();
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
+    const row = (await screen.findByTitle("topic")).closest('[role="treeitem"]') as HTMLElement;
+    act(() => row.focus());
     expect(row).toHaveFocus();
+    expect(row.tabIndex).toBe(0);
     fireEvent.keyDown(row, { key: "ContextMenu" });
     expect(screen.getByRole("menuitem", { name: "Switch to" })).toHaveFocus();
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Switch to" }), { key: "Escape" });
@@ -1406,7 +1407,7 @@ describe("BranchTree — keyboard menus", () => {
   it("the Menu key on a remote folder header opens the remote's menu at the header", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(rect(4, 300, 240, 22));
     const { props } = renderTree({ remotes: [origin] });
-    const header = screen.getByRole("button", { name: "origin" });
+    const header = screen.getByRole("treeitem", { name: "origin" });
     header.focus();
     const prevented = !fireEvent.keyDown(header, { key: "ContextMenu" });
     expect(prevented).toBe(true);
@@ -1421,7 +1422,7 @@ describe("BranchTree — keyboard menus", () => {
   it("right-click on a remote folder header opens at the pointer", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(rect(0, 300, 240, 22));
     renderTree({ remotes: [origin] });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }), { clientX: 50, clientY: 310 });
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }), { clientX: 50, clientY: 310 });
     expect(screen.getByRole("menu")).toHaveStyle({ left: "50px", top: "310px" });
   });
 
@@ -1444,7 +1445,7 @@ describe("BranchTree — keyboard menus", () => {
       elsewhere.focus();
       const button = screen.getByRole("button", { name });
       fireEvent.click(button);
-      fireEvent.keyDown(screen.getAllByRole("menuitem").find((item) => !item.hasAttribute("disabled"))!, {
+      fireEvent.keyDown(screen.getAllByRole("menuitem").find((item) => item.getAttribute("aria-disabled") !== "true")!, {
         key: "Escape",
       });
       expect(button).toHaveFocus();
@@ -1453,7 +1454,7 @@ describe("BranchTree — keyboard menus", () => {
 
   it("a right-clicked row gets focus back when its menu closes", () => {
     renderTree();
-    const row = screen.getByTitle("feat/foo").closest('[role="button"]') as HTMLElement;
+    const row = screen.getByTitle("feat/foo").closest('[role="treeitem"]') as HTMLElement;
     screen.getByRole("button", { name: "Add" }).focus();
     fireEvent.contextMenu(row);
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Switch to" }), { key: "Escape" });
@@ -1496,7 +1497,7 @@ describe("BranchTree — remote dialogs belong to the owner", () => {
   ] as const)("%s asks onOpenRemoteDialog for the %s dialog and renders none itself", (item, action) => {
     const onOpenRemoteDialog = vi.fn();
     render(<BranchTree {...treeProps({ remotes: [origin], onOpenRemoteDialog })} />);
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: item }));
     expect(onOpenRemoteDialog).toHaveBeenCalledWith({ kind: "remote", action, remoteName: "origin" });
     expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
@@ -1517,22 +1518,22 @@ describe("BranchTree — copy items (#614)", () => {
 
   it("copies a local branch's full name, even while an operation runs", () => {
     renderTree(busy);
-    fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "foo" }));
     expect(menuNames().slice(-2)).toEqual(["Copy branch name", "Delete"]);
     const item = screen.getByRole("menuitem", { name: "Copy branch name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("feat/foo");
   });
 
   it("copies a remote branch's name as remote/branch", async () => {
     renderTree({ ...busy, remotes: originOnly, onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]) });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const row = (await screen.findByRole("button", { name: "Show origin/topic in graph" })).closest("li")!;
     fireEvent.contextMenu(row);
     expect(menuNames().slice(-2)).toEqual(["Copy branch name", "Delete origin/topic…"]);
     const item = screen.getByRole("menuitem", { name: "Copy branch name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("origin/topic");
   });
@@ -1543,10 +1544,10 @@ describe("BranchTree — copy items (#614)", () => {
   ])("copies a remote's fetch URL and offers no push URL with %s", (_label, pushUrl) => {
     const remote = { name: "origin", fetchUrl: "https://example.com/r.git", pushUrl, authMode: null, authUsername: null };
     renderTree({ ...busy, remotes: [remote] });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     expect(screen.queryByRole("menuitem", { name: "Copy push URL" })).toBeNull();
     const item = screen.getByRole("menuitem", { name: "Copy fetch URL" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("https://example.com/r.git");
   });
@@ -1560,7 +1561,7 @@ describe("BranchTree — copy items (#614)", () => {
       authUsername: null,
     };
     renderTree({ remotes: [remote] });
-    fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: "origin" }));
     expect(menuNames().slice(-3)).toEqual(["Copy fetch URL", "Copy push URL", "Remove remote…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy push URL" }));
     expect(writeText).toHaveBeenCalledWith("git@example.com:r.git");
@@ -1586,8 +1587,8 @@ describe("BranchTree — dragging a branch onto a branch", () => {
   ];
 
   const mainRow = () => screen.getByText(/main.*\(current\)/).closest("li") as HTMLElement;
-  const fooRow = () => screen.getByRole("button", { name: "foo" });
-  const otherRow = () => screen.getByRole("button", { name: "other" });
+  const fooRow = () => screen.getByRole("treeitem", { name: "foo" });
+  const otherRow = () => screen.getByRole("treeitem", { name: "other" });
 
   function pressAndMove(source: HTMLElement, over: Element) {
     document.elementFromPoint = vi.fn(() => over);
@@ -1653,8 +1654,8 @@ describe("BranchTree — dragging a branch onto a branch", () => {
       remotes: originOnly,
       onListRemoteBranches: vi.fn().mockResolvedValue(["topic"]),
     });
-    fireEvent.click(screen.getByRole("button", { name: "origin" }));
-    const topicRow = await screen.findByRole("button", { name: "topic" });
+    fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
+    const topicRow = await screen.findByRole("treeitem", { name: "topic" });
     drag(topicRow, mainRow());
     expect(menuNames()).toEqual(["Rebase main onto origin/topic…", "Cancel"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rebase main onto origin/topic…" }));
@@ -1707,23 +1708,24 @@ describe("BranchTree — dragging a branch onto a branch", () => {
 
   it("opens a collapsed folder hovered for a moment during a drag, without remembering it open", () => {
     renderTree({ branches: threeBranches });
-    const folder = screen.getByRole("button", { name: "feat" });
+    const folder = screen.getByRole("treeitem", { name: "feat" });
     fireEvent.click(folder);
-    expect(screen.queryByRole("button", { name: "foo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "foo" })).not.toBeInTheDocument();
     const stored = localStorage.getItem("branchtree.folder.local/feat");
 
     vi.useFakeTimers();
     pressAndMove(mainRow(), folder);
     act(() => vi.advanceTimersByTime(300));
-    expect(screen.queryByRole("button", { name: "foo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "foo" })).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(400));
-    expect(screen.getByRole("button", { name: "foo" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "foo" })).toBeInTheDocument();
     expect(localStorage.getItem("branchtree.folder.local/feat")).toBe(stored);
     fireEvent.keyDown(window, { key: "Escape" });
   });
 });
 
-// #1141: deleting a branch from its menu keeps the focus in the tree, as the Stashes section does.
+// #1141: deleting a branch from its menu keeps the focus in the tree, as the Stashes section does:
+// on the row now in that place, the tree's Tab stop (#143; its "…" is out of the Tab order).
 describe("BranchTree — focus after deleting a branch (#1141)", () => {
   const three = [{ name: "main", isCurrent: true }, { name: "a1", isCurrent: false }, { name: "b1", isCurrent: false }, { name: "c1", isCurrent: false }];
   const left = three.filter((branch) => branch.name !== "b1");
@@ -1741,7 +1743,7 @@ describe("BranchTree — focus after deleting a branch (#1141)", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     await waitFor(() => expect(props.onDeleteBranch).toHaveBeenCalledWith("b1", true));
     rerender(<BranchTreeWithDialogs {...props} branches={left} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Actions for c1" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: "c1" })).toHaveFocus());
   });
 
   it("moves the focus to the row now in that place after a confirmed delete", async () => {
@@ -1754,6 +1756,6 @@ describe("BranchTree — focus after deleting a branch (#1141)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
     expect(props.onDeleteBranch).toHaveBeenCalledWith("b1", true);
     rerender(<BranchTreeWithDialogs {...props} branches={left} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Actions for c1" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: "c1" })).toHaveFocus());
   });
 });

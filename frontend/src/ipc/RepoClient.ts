@@ -1723,6 +1723,12 @@ export interface RepoClient {
   removeRemote(repoPath: string, name: string, clearUpstreams: boolean): Promise<void>;
   saveHttpsCredential(repoPath: string, remoteName: string, username: string, token: string): Promise<void>;
   forgetHttpsCredential(repoPath: string, remoteName: string): Promise<void>;
+  /**
+   * Whether the credential `forgetHttpsCredential` would delete is saved (#1031): `null` when that
+   * can't be told without the system credential store possibly asking to unlock it (nothing the
+   * user did used it in this app session yet). Never returns the token.
+   */
+  hasHttpsCredential(repoPath: string, remoteName: string): Promise<boolean | null>;
   setRemoteAuthMode(repoPath: string, remoteName: string, mode: RemoteAuthMode, username: string | null): Promise<void>;
   setCurrentUpstream(repoPath: string, remoteName: string, remoteBranch: string): Promise<void>;
   clearCurrentUpstream(repoPath: string): Promise<void>;

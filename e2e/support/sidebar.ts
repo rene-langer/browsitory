@@ -15,22 +15,23 @@ export function sidebarSectionToggle(title: string): string {
 }
 
 /**
- * The row (a `role="button"` `<li>`, see `ListRow.tsx`) of the local branch `name` in the
- * Branches section, found by its "Actions for <name>" button. A `li*=name` text selector also
- * matches the folder `<li>`s around the row, and a row in a folder shows only the last part of
- * the name.
+ * The row (a `role="treeitem"` `<li>` of the branch tree, see `BranchTreeView.tsx`) of the local
+ * branch `name` in the Branches section, found by its `data-menu-key`. A `li*=name` text selector
+ * also matches the folder `<li>`s around the row (folders are treeitems holding their rows), and
+ * a row in a folder shows only the last part of the name.
  */
 export function sidebarBranchRow(name: string): string {
-  return `//section[@aria-label='Branches']//li[@role='button'][.//button[@aria-label='Actions for ${name}']]`;
+  return `//section[@aria-label='Branches']//li[@role='treeitem' and @data-menu-key='local-branch:${name}']`;
 }
 
 /**
- * The folder header of the remote `name` in the Branches section: the button beside its
- * "Actions for remote <name>" button. A `button=name` text selector can match other buttons
- * with the same text (for example a local branch folder of that name).
+ * The folder of the remote `name` in the Branches section: its `role="treeitem"` `<li>`, which
+ * carries `aria-expanded` and its menu, found by its `data-menu-key`. A text selector can match
+ * other rows with the same text (for example a local branch folder of that name). Click it only
+ * while it is closed: an open folder's `<li>` also holds its branch rows.
  */
 export function sidebarRemoteFolder(name: string): string {
-  return `//div[button[@aria-label='Actions for remote ${name}']]/button[normalize-space(.)='${name}']`;
+  return `//section[@aria-label='Branches']//li[@role='treeitem' and @data-menu-key='remote-folder:${name}']`;
 }
 
 /** The Remote name field of the Branches section's Add remote form, found by its label. */

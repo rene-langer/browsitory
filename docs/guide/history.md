@@ -98,8 +98,8 @@ branch badges on the graph's rows carry the same colour as a stripe, and the che
 badge is filled with the accent colour. A shown branch whose latest commit isn't loaded yet (older
 than the loaded commits, or inside a collapsed merge) has a grey dashed ring instead; a hidden
 branch a hollow ring. The colours follow the graph's lanes, so a branch's colour can change when
-the history does. Click the dot (**Show … in graph**) to add the branch to the graph or take it
-out. This works for remote branches too: a remote branch you turn on adds
+the history does. Click the dot (**Show … in graph**), or choose **Show in graph** in the
+branch's menu, to add the branch to the graph or take it out. This works for remote branches too: a remote branch you turn on adds
 its commits to the graph, even ones no local branch has (a colleague's fetched branch, for
 example). Until you pick remote branches, the graph shows no remote-only commits, and the badge
 of every remote branch whose commit is already in the graph. A branch's menu, local or remote,
