@@ -65,6 +65,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         ChangedFileDto::from,
     );
     s.add(
+        "CommitFiles",
+        fixtures::commit_files(),
+        CommitFilesDto::from,
+    );
+    s.add(
         "CompareRange",
         fixtures::compare_ranges(),
         CompareRangeDto::from,

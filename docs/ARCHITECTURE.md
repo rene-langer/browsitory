@@ -1049,6 +1049,17 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   an ignored path that only one of the tree and the index has. The result is what
   `git add -A` on a copy of the index followed by `git diff --cached -M <commit>` says, which
   `tests/compare_working_tree.rs` checks with the git CLI.
+- **Renames in a commit's files and line counts** (`diff::detect_commit_renames`, #709): the
+  commit's file list (`commit_changed_files`) and `commit_stats` read one diff, so a rename is
+  one entry in both, counted as `git diff --numstat -M` counts it. libgit2's `find_similar`
+  compares every removed file with every added one, its `rename_limit` is only a per-file cap,
+  and it doesn't read `diff.renameLimit` the way git does. So: an exact-only pass first (ids
+  compared, skipped above `EXACT_RENAME_PAIRS` = 5000 × 5000 pairs, where git would still hash
+  them), then git's rule on what is left (removed × added over `diff.renameLimit` squared,
+  default 1000, 0 meaning 32767: skip the similarity pass), with libgit2's own cap lifted since
+  these limits bound the work. Skipping sets `renames_skipped`, which the details show. No copy
+  detection (git's default `diff.renames=true` has none). `commit_stats` checks its file cap on
+  the diff before pairing. `tests/commit_renames.rs` compares both with the git CLI.
 
 ## Threading model
 

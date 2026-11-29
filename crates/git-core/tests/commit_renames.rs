@@ -351,8 +351,10 @@ fn past_five_thousand_removed_and_added_files_nothing_pairs() {
     let mut new = repo.treebuilder(None).unwrap();
     for n in 0..5001 {
         let blob = repo.blob(format!("{n}\n").as_bytes()).unwrap();
-        old.insert(format!("old{n}.txt"), blob, BLOB as i32).unwrap();
-        new.insert(format!("new{n}.txt"), blob, BLOB as i32).unwrap();
+        old.insert(format!("old{n}.txt"), blob, BLOB as i32)
+            .unwrap();
+        new.insert(format!("new{n}.txt"), blob, BLOB as i32)
+            .unwrap();
     }
     let sig = repo.signature().unwrap();
     let old_tree = repo.find_tree(old.write().unwrap()).unwrap();

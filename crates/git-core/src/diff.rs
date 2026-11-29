@@ -339,24 +339,104 @@ pub fn commit_files(repo: &Repository, commit_id: &str) -> Result<Vec<String>, D
     Ok(paths)
 }
 
-/// A commit's changed files for its file list (#709).
+/// A commit's changed files against its first parent, renames paired (#709).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitFiles {
     pub files: Vec<ChangedFile>,
+    /// The commit removes and adds too many files for `diff.renameLimit`: only files moved
+    /// unchanged are paired, as in git.
     pub renames_skipped: bool,
 }
 
+/// git's `diff.renameLimit` when the repository sets none (`git diff`, `git show`).
+pub const DEFAULT_RENAME_LIMIT: u64 = 1000;
+
+/// What git uses as `diff.renameLimit`: the configured value, 32767 for 0 or less.
+fn rename_limit(repo: &Repository) -> u64 {
+    match repo
+        .config()
+        .and_then(|config| config.get_i64("diff.renameLimit"))
+    {
+        Ok(limit) if limit > 0 => limit.unsigned_abs(),
+        Ok(_) => 32767,
+        Err(_) => DEFAULT_RENAME_LIMIT,
+    }
+}
+
+/// The most removed × added file pairs libgit2 compares to find files moved unchanged: it
+/// compares the ids of every pair (git hashes them instead).
+const EXACT_RENAME_PAIRS: u64 = 5000 * 5000;
+
+/// The commit's removed and added files not paired yet, multiplied.
+fn unpaired_product(diff: &git2::Diff) -> u64 {
+    let (mut added, mut deleted) = (0u64, 0u64);
+    for delta in diff.deltas() {
+        match delta.status() {
+            git2::Delta::Added => added += 1,
+            git2::Delta::Deleted => deleted += 1,
+            _ => {}
+        }
+    }
+    added * deleted
+}
+
+/// Pairs a commit's removed and added files into renames as `git diff -M` does (50% similarity,
+/// no copies): files moved unchanged first, then, unless more removed × added files are left
+/// than `diff.renameLimit` squared (git's rule), the similar ones. The similarity pass grows
+/// with that product, so a commit over the limit gets only the first, and one with more than
+/// `EXACT_RENAME_PAIRS` pairs neither; `true` then. The limits bound the work, so libgit2's own
+/// per-file cap (`rename_limit`) is lifted.
+pub(crate) fn detect_commit_renames(
+    repo: &Repository,
+    diff: &mut git2::Diff,
+) -> Result<bool, DiffError> {
+    let pairs = unpaired_product(diff);
+    if pairs == 0 {
+        return Ok(false);
+    }
+    if pairs > EXACT_RENAME_PAIRS {
+        return Ok(true);
+    }
+    let mut exact = git2::DiffFindOptions::new();
+    exact
+        .renames(true)
+        .exact_match_only(true)
+        .rename_limit(usize::MAX);
+    diff.find_similar(Some(&mut exact))?;
+    let pairs = unpaired_product(diff);
+    if pairs == 0 {
+        return Ok(false);
+    }
+    let limit = rename_limit(repo);
+    if pairs > limit.saturating_mul(limit) {
+        return Ok(true);
+    }
+    let mut find = git2::DiffFindOptions::new();
+    find.renames(true).rename_limit(usize::MAX);
+    diff.find_similar(Some(&mut find))?;
+    Ok(false)
+}
+
+/// `commit_id`'s diff against its first parent (or the empty tree), renames detected by
+/// `detect_commit_renames`: the commit's file list and line counts both read it.
+pub(crate) fn commit_diff_with_renames<'repo>(
+    repo: &'repo Repository,
+    commit_id: &str,
+    git_opts: Option<&mut git2::DiffOptions>,
+) -> Result<(git2::Diff<'repo>, bool), DiffError> {
+    let (old_tree, new_tree) = commit_and_parent_trees(repo, commit_id)?;
+    let mut diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), git_opts)?;
+    let renames_skipped = detect_commit_renames(repo, &mut diff)?;
+    Ok((diff, renames_skipped))
+}
+
+/// The files `commit_id` changed (vs. its first parent, as `commit_diff`), a renamed file once
+/// with its old path, as `git show -M` lists them.
 pub fn commit_changed_files(repo: &Repository, commit_id: &str) -> Result<CommitFiles, DiffError> {
-    let files = commit_files(repo, commit_id)?
-        .into_iter()
-        .map(|path| ChangedFile {
-            path,
-            old_path: None,
-        })
-        .collect();
+    let (diff, renames_skipped) = commit_diff_with_renames(repo, commit_id, None)?;
     Ok(CommitFiles {
-        files,
-        renames_skipped: false,
+        files: changed_files(&diff),
+        renames_skipped,
     })
 }
 

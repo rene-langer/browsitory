@@ -32,11 +32,13 @@ GraphPage/stale {"badges":"","commits":[],"nextCursor":null,"refresh":null,"stal
 GraphPage/refresh {"badges":"fedcba9876543210","commits":[{"authorEmail":"ada@example.com","authorName":"Ada Lovelace","branchRefs":["main"],"id":"0123456789abcdef0123456789abcdef01234567","parentIds":["89abcdef0123456789abcdef0123456789abcdef"],"remoteBranchRefs":["origin/main"],"shortId":"0123456","summary":"New row","tags":["v1.0.0"],"timestamp":1700000000}],"nextCursor":"21:0123456789abcdef","refresh":{"badges":[{"branchRefs":[],"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","remoteBranchRefs":["origin/main"],"tags":["v1.0"]}],"layout":[{"count":1,"kind":"New"},{"count":20,"from":0,"kind":"Kept"}]},"stale":false,"walk":"0123456789abcdef"}
 ChangedFile/plain {"oldPath":null,"path":"a.txt"}
 ChangedFile/renamed {"oldPath":"a.txt","path":"b.txt"}
+CommitFiles/paired {"files":[{"oldPath":"a.txt","path":"b.txt"},{"oldPath":null,"path":"c.txt"}],"renamesSkipped":false}
+CommitFiles/renamesSkipped {"files":[{"oldPath":null,"path":"a.txt"},{"oldPath":null,"path":"b.txt"}],"renamesSkipped":true}
 CompareRange/plain {"fromId":"1111111111111111111111111111111111111111","toId":"2222222222222222222222222222222222222222"}
 CommitLocation/in-graph {"branches":[],"commitId":"1111111111111111111111111111111111111111","position":42,"remoteBranches":[]}
 CommitLocation/hidden {"branches":["feature"],"commitId":"2222222222222222222222222222222222222222","position":null,"remoteBranches":["origin/feature"]}
 CommitLocation/in-merge {"branches":["main"],"commitId":"3333333333333333333333333333333333333333","merge":{"mergeId":"4444444444444444444444444444444444444444","mergePosition":7,"offset":2},"position":null,"remoteBranches":[]}
-CommitStatsEntry/counted {"commitId":"1111111111111111111111111111111111111111","stats":{"deletions":3,"files":[{"binary":false,"deletions":3,"insertions":12,"path":"src/main.rs"},{"binary":true,"deletions":0,"insertions":0,"path":"logo.png"}],"filesChanged":2,"insertions":12}}
+CommitStatsEntry/counted {"commitId":"1111111111111111111111111111111111111111","stats":{"deletions":3,"files":[{"binary":false,"deletions":3,"insertions":12,"oldPath":"src/app.rs","path":"src/main.rs"},{"binary":true,"deletions":0,"insertions":0,"oldPath":null,"path":"logo.png"}],"filesChanged":2,"insertions":12}}
 CommitStatsEntry/capped {"commitId":"2222222222222222222222222222222222222222","stats":null}
 CommitDetails/on-refs {"author":{"email":"ada@example.com","name":"Ada Lovelace","timestamp":1700000000},"branches":["main"],"committer":{"email":"bob@example.com","name":"Bob","timestamp":1700000600},"complete":true,"remoteBranches":["origin/main"],"tags":["v1.0"]}
 CommitDetails/incomplete {"author":{"email":"ada@example.com","name":"Ada Lovelace","timestamp":1700000000},"branches":[],"committer":{"email":"ada@example.com","name":"Ada Lovelace","timestamp":1700000000},"complete":false,"remoteBranches":[],"tags":[]}

@@ -662,6 +662,30 @@ pub fn changed_files() -> Cases<git_core::diff::ChangedFile> {
     ]
 }
 
+/// `getCommitFiles` answers (#709): renames paired, and skipped over the rename limit.
+pub fn commit_files() -> Cases<git_core::diff::CommitFiles> {
+    let file = |path: &str, old_path: Option<&str>| git_core::diff::ChangedFile {
+        path: path.to_string(),
+        old_path: old_path.map(str::to_string),
+    };
+    vec![
+        case(
+            "paired",
+            git_core::diff::CommitFiles {
+                files: vec![file("b.txt", Some("a.txt")), file("c.txt", None)],
+                renames_skipped: false,
+            },
+        ),
+        case(
+            "renamesSkipped",
+            git_core::diff::CommitFiles {
+                files: vec![file("a.txt", None), file("b.txt", None)],
+                renames_skipped: true,
+            },
+        ),
+    ]
+}
+
 pub fn compare_ranges() -> Cases<git_core::diff::CompareRange> {
     vec![case(
         "plain",
@@ -727,7 +751,7 @@ pub fn commit_stats_entries() -> Cases<git_core::commit_stats::CommitStatsEntry>
                     files: vec![
                         FileStats {
                             path: "src/main.rs".to_string(),
-                            old_path: None,
+                            old_path: some("src/app.rs"),
                             insertions: 12,
                             deletions: 3,
                             binary: false,

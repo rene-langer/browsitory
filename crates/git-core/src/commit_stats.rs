@@ -2,21 +2,22 @@
 //! the commit details.
 //!
 //! A commit is counted against its first parent (a root commit against the empty tree), with
-//! the same diff as `diff::commit_files`, so the numbers add up to what the details' file
-//! sections show: no rename detection (a rename is a removed and an added file, as in the file
-//! list) and no similarity pass, whose cost grows with the square of the files a commit touches.
-//! A binary file counts as a changed file with no lines.
+//! the same diff as `diff::commit_changed_files`, so the numbers add up to what the details'
+//! file sections show: a renamed file is one file with only its edits counted (#709), as in
+//! `git diff --numstat -M`, and a commit over `diff.renameLimit` pairs only files moved
+//! unchanged, as the file list does. A binary file counts as a changed file with no lines.
 
 use std::time::{Duration, Instant};
 
 use git2::Repository;
 
-use crate::diff::{commit_and_parent_trees, DiffError};
+use crate::diff::{commit_and_parent_trees, commit_diff_with_renames, DiffError};
 
 /// One changed file's line counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStats {
     pub path: String,
+    /// The path before a rename.
     pub old_path: Option<String>,
     pub insertions: usize,
     pub deletions: usize,
@@ -65,15 +66,17 @@ pub fn commit_stats(
     max_files: usize,
     deadline: Option<Instant>,
 ) -> Result<Option<CommitStats>, DiffError> {
+    // The cap is checked before rename detection, whose cost grows with the files.
     let (old_tree, new_tree) = commit_and_parent_trees(repo, commit_id)?;
+    let unpaired = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), None)?;
+    if unpaired.deltas().len() > max_files {
+        return Ok(None);
+    }
     let mut opts = git2::DiffOptions::new();
     // Context lines are never shown here; without them libgit2 builds smaller hunks.
     opts.context_lines(0);
-    let diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
+    let (diff, _) = commit_diff_with_renames(repo, commit_id, Some(&mut opts))?;
     let deltas = diff.deltas().len();
-    if deltas > max_files {
-        return Ok(None);
-    }
     let mut stats = CommitStats {
         files_changed: deltas,
         insertions: 0,
@@ -97,15 +100,19 @@ pub fn commit_stats(
         if with_files {
             // Loading the patch set the delta's binary flag.
             let delta = diff.get_delta(index).expect("delta in range");
+            let lossy = |path: &std::path::Path| path.to_string_lossy().into_owned();
             let path = delta
                 .new_file()
                 .path()
                 .or_else(|| delta.old_file().path())
-                .map(|path| path.to_string_lossy().into_owned())
+                .map(lossy)
                 .unwrap_or_default();
+            let old_path = (delta.status() == git2::Delta::Renamed)
+                .then(|| delta.old_file().path().map(lossy))
+                .flatten();
             stats.files.push(FileStats {
                 path,
-                old_path: None,
+                old_path,
                 insertions,
                 deletions,
                 binary: delta.flags().is_binary(),

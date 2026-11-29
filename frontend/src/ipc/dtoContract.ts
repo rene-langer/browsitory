@@ -38,6 +38,7 @@ export type DtoContract = [
   Expect<Equal<Hand.BlameLine, Wire.BlameLine>>,
   Expect<Equal<Hand.BranchInfo, Loosen<Wire.BranchInfo, "upstream" | "ahead" | "behind">>>,
   Expect<Equal<Hand.ChangedFile, Wire.ChangedFile>>,
+  Expect<Equal<Hand.CommitFiles, Wire.CommitFiles>>,
   Expect<Equal<Hand.CloneOutcome, Tauri.CloneOutcome>>,
   Expect<Equal<Hand.CloneRequest, Tauri.CloneRequest>>,
   Expect<Equal<Hand.CommitChangeRequest, Wire.CommitChangeRequest>>,

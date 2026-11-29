@@ -161,7 +161,7 @@ pub(crate) enum Command {
     },
     GetCommitFiles {
         commit_id: String,
-        reply: Sender<Result<Vec<String>, ErrorDto>>,
+        reply: Sender<Result<git_core::diff::CommitFiles, ErrorDto>>,
     },
     GetCommitStats {
         commit_ids: Vec<String>,

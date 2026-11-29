@@ -47,6 +47,7 @@ import type {
   FileHistoryPage,
   LineHistory,
   ChangedFile,
+  CommitFiles,
   CommitLocation,
   CommitStatsEntry,
   CommitDetails,
@@ -230,7 +231,7 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     clearGraphRemoteBranchSelection: (repoPath: string) =>
       call<void>("clear_graph_remote_branch_selection", { repoPath }),
     getCommitFiles: (repoPath: string, commitId: string) =>
-      call<string[]>("get_commit_files", { repoPath, commitId }),
+      call<CommitFiles>("get_commit_files", { repoPath, commitId }),
     getCommitDetails: (repoPath: string, commitId: string) =>
       call<CommitDetails>("get_commit_details", { repoPath, commitId }),
     getCommitStats: (repoPath: string, commitIds: string[], withFiles: boolean) =>

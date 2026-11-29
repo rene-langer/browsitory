@@ -110,6 +110,8 @@ export function CommitDiffPane({
       ? { kind: "Range", fromId: otherParent, toId: commitId, oldPath }
       : { kind: "Commit", commitId, oldPath };
   const [files, setFiles] = useState<ChangedFile[]>([]);
+  // #709: the commit has too many removed and added files for rename detection.
+  const [renamesSkipped, setRenamesSkipped] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
@@ -118,12 +120,13 @@ export function CommitDiffPane({
   const loadFiles = () => {
     let ignore = false;
     (otherParent !== null
-      ? client.getRangeFiles(repoPath, otherParent, commitId)
-      : client.getCommitFiles(repoPath, commitId).then((paths) => paths.map((path) => ({ path, oldPath: null })))
+      ? client.getRangeFiles(repoPath, otherParent, commitId).then((files) => ({ files, renamesSkipped: false }))
+      : client.getCommitFiles(repoPath, commitId)
     )
-      .then((next) => {
+      .then(({ files: next, renamesSkipped: skipped }) => {
         if (!ignore) {
           setFiles(next);
+          setRenamesSkipped(skipped);
           setError(null);
           // Each open section fetches its diff: many files start collapsed (#1153).
           setCollapsedPaths(next.length > FILE_EXPAND_LIMIT ? new Set(next.map((file) => file.path)) : new Set());
@@ -245,6 +248,12 @@ export function CommitDiffPane({
         </div>
       )}
       {view !== "tree" && <DiffOptionsToolbar sticky />}
+      {view !== "tree" && renamesSkipped && (
+        <p className={styles.filterNote}>
+          Renames weren't detected: this commit adds and removes too many files. A moved file shows as removed and
+          added.
+        </p>
+      )}
       {view === "tree" ? (
         <CommitTreeBrowser
           repoPath={repoPath}

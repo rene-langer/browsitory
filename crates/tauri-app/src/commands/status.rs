@@ -1,6 +1,7 @@
 use super::{emit_hook_events, repo_worker, AppState};
 use repo_service::wire::ChangeStampDto;
 use repo_service::wire::CommitDetailsDto;
+use repo_service::wire::CommitFilesDto;
 use repo_service::wire::CommitStatsEntryDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StatusWithStampDto;
@@ -175,10 +176,11 @@ pub async fn get_commit_files(
     repo_path: String,
     commit_id: String,
     state: State<'_, AppState>,
-) -> Result<Vec<String>, ErrorDto> {
-    repo_worker(&state, &repo_path)?
+) -> Result<CommitFilesDto, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
         .read(move |w| w.get_commit_files(commit_id))
-        .await
+        .await?
+        .into())
 }
 
 /// Line counts of `commit_ids` (#620). The commits the worker's time budget didn't reach are
