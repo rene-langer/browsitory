@@ -123,8 +123,8 @@ pub async fn open_diff_tool(
     .map_err(ErrorDto::from_error)
 }
 
-/// Waits for the merge tool on a blocking thread, never on the repo worker, which stays free
-/// for other commands while the tool window is open.
+/// Waits for the merge tool (`run_merge_tool`) never on the repo worker, which stays free for
+/// other commands while the tool window is open.
 #[tauri::command]
 pub async fn open_merge_tool(
     repo_path: String,
@@ -134,10 +134,19 @@ pub async fn open_merge_tool(
     let prepared = repo_worker(&state, &repo_path)?
         .call(move |w| w.prepare_merge_tool(path))
         .await?;
-    let outcome = off_runtime(move || git_core::tools::run_merge_tool(prepared))
-        .await?
+    let outcome = run_merge_tool(prepared)
+        .await
         .map_err(ErrorDto::from_error)?;
     Ok(outcome.into())
+}
+
+/// Runs the merge tool and waits until it exits, on a blocking thread.
+pub(crate) async fn run_merge_tool(
+    prepared: git_core::tools::PreparedMergeTool,
+) -> Result<git_core::tools::MergeToolOutcome, git_core::tools::ToolError> {
+    tokio::task::spawn_blocking(move || git_core::tools::run_merge_tool(prepared))
+        .await
+        .expect("the merge tool's wait never panics")
 }
 
 #[tauri::command]

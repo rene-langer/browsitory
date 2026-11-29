@@ -32,3 +32,4 @@ mod dto_operations;
 mod dto_remote;
 mod external_url;
 mod gate;
+mod merge_tool;
