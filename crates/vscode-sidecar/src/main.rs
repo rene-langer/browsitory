@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod dispatch;
+mod lanes;
 mod protocol;
 
 use protocol::{JsonRpcRequest, JsonRpcResponse};
