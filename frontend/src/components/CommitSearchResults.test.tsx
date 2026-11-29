@@ -43,6 +43,7 @@ const base: CommitSearchResultsState = {
   loading: false,
   error: null,
   queryError: null,
+  total: null,
 };
 
 it.each([
