@@ -6,6 +6,92 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-29
+
+0.20.0 makes the Branches section and a commit's file tree real trees for keyboards and screen
+readers, detects renames in a commit's files and stats, counts every search match, and stops
+overlapping actions, worktree add and queued VSCode requests from blocking or reordering each
+other. Changes in behaviour to know about:
+
+- The Branches section and a commit's **All files** tree are one Tab stop each: move between
+  rows with the arrow keys, Home/End or a letter. Tab no longer visits every row, colour dot and
+  **⋯** button.
+- A menu item that can't run is no longer skipped by the arrow keys; it is read out with its
+  reason, and choosing it does nothing.
+- A moved file is one entry in a commit's file list and counts only its edits, so the
+  lines-changed numbers of commits with renames are smaller than before.
+- **Diff against working tree** compares the commit with your files on disk, whatever is staged.
+
+### Keyboards and screen readers
+
+- Changed: the Branches section is a tree for keyboards and screen readers: one Tab stop, ↑/↓
+  and Home/End between the rows, → and ← to open and close folders (or move between a folder and
+  its rows), Enter or Space to open a folder or switch to a branch, a letter to jump to a row.
+  Screen readers announce each row's level, whether a folder is open, and a branch's ahead and
+  behind counts. The Menu key and Shift+F10 still open a row's menu (#143).
+- Added: a branch's menu has **Show in graph**, which does what clicking its dot does (#143).
+- Added: a commit's **All files** tree works from the keyboard like the Branches tree: it is one
+  Tab stop, ↑/↓ and Home/End move between the rows, → and ← open and close a folder or move
+  between it and its rows, a letter jumps to the next row starting with it, and Enter or Space
+  opens a file or a folder. A folder's history is also in its row's menu (right-click, the Menu
+  key or Shift+F10), and its clock button left the Tab order. Before, every row was a Tab stop
+  of its own and the tree's arrow keys did nothing (#1240).
+- Fixed: a menu item that can't run can be reached with the arrow keys, so its reason is read
+  out; choosing it still does nothing (#355).
+- Fixed: the Stashes and Tags rows no longer hold their checkbox and **⋯** button inside the
+  row's own button, so screen readers announce them on their own and name the row by the stash
+  or tag alone (#355).
+
+### Renames and search counts
+
+- Fixed: a commit's file list and its lines-changed numbers now detect renames, as
+  `git show --stat -M` does: a moved file is one entry, "Renamed from …", and only its edits
+  count. A commit with too many removed and added files for git's `diff.renameLimit` pairs only
+  files moved unchanged, as git does, and its details say renames weren't detected (#709).
+- Fixed: Diff against working tree compares the commit with your files as they are on disk,
+  whatever is staged: a file moved without `git add` shows as a rename, a file removed from the
+  index with `git rm --cached` but still on disk is unchanged, and a staged edit undone on disk
+  no longer shows (#118).
+- Added: commit search counts every match in the background and shows the total ("3 of 1,234")
+  instead of "3 of 100+" once the count is done (#776).
+
+### Overlapping actions, worktree add and waiting requests
+
+- Fixed: when two actions overlapped (Stage all, then Commit while it ran), the first to finish
+  enabled Undo, Redo, the sequence buttons and stash Apply/Drop again while the second still
+  ran; they now stay disabled until the last action has finished, also when a fetch or pull ends
+  in between (#411).
+- Fixed: adding a worktree kept the shared undo history locked while it wrote the new worktree's
+  files, so with the desktop app and the VSCode extension open on one repository, a large add
+  made the other window's actions wait about 10 seconds and then run without an undo entry. The
+  files are now written after the lock is released; the branch is held by the new worktree
+  before that (#198).
+- Fixed: in the desktop app, an open merge tool no longer holds a thread for as long as its
+  window stays open (#224).
+- Fixed: in the VSCode extension, requests queued behind a busy repository (a long commit hook)
+  no longer each hold a thread, and changes sent quickly one after the other always reach the
+  repository in the order they were made; a search waiting behind it is cancelled when a newer
+  one starts (#221, #411).
+
+### Saved credentials
+
+- Fixed: the Credentials dialog shows **Forget HTTPS credential** only when a token is saved for
+  the remote, and hides it once the token is forgotten. Opening the dialog never makes your system
+  ask to unlock its credential store: until Browsitory has read or saved a token in this session,
+  it goes by the remote's HTTPS sign-in setting as before (#1031).
+
+### Internal
+
+- Internal: five more e2e specs (first-flow, commit-signing, git-hooks, commit-message-history,
+  hunk-staging) and merge.spec.ts's first merge set or read the commit message inside the page
+  (`e2e/support/commitBox.ts`) instead of through an element handle that a re-render can
+  replace, the cause of #556's flake (#1241).
+- Internal: a test hook waiting for its release file stops once its folder is gone and after
+  60 s (`test_support::wait_for_release`), so a test killed before it released the hook no
+  longer leaves it polling forever (#1244).
+- Internal: the commit graph's end-to-end test sets the commit message by looking the field up
+  in the page, so a re-rendered field no longer leaves Commit disabled (#556).
+
 ## [0.19.0] - 2026-11-29
 
 0.19.0 adds a stacked view of every changed file's diff, commit hovers and file drops in VSCode,
