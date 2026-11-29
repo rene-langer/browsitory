@@ -112,8 +112,9 @@ pub enum Lane {
 pub struct Route {
     /// The repository's registry key (one per repository, whatever its spelling) and the lane.
     pub lane: Option<(String, Lane)>,
-    /// `search_commits`: the generation claimed when the request arrived, on the worker it was
-    /// claimed on, so a cancel or a newer search also stops it while it waits in the lane.
+    /// `search_commits` and `count_search_matches` (#776): the generation claimed when the
+    /// request arrived, on the worker it was claimed on, so a cancel or a newer search also stops
+    /// it while it waits in the lane.
     claimed_search: Option<(repo_service::worker::WorkerHandle, u64)>,
 }
 
@@ -137,7 +138,7 @@ pub fn route(method: &str, params: &Value, repos: &Repos) -> Route {
     else {
         return Route::default();
     };
-    let claimed_search = (method == "search_commits").then(|| {
+    let claimed_search = matches!(method, "search_commits" | "count_search_matches").then(|| {
         let generation = handle.claim_search_generation();
         (handle, generation)
     });

@@ -1235,8 +1235,9 @@ its time running the command outside the worker, as on the desktop. Each method'
 declared in its `methods!` arm, so a new method can't be added without one. A busy repository
 holds at most two threads however many requests queue behind it, another repository's
 requests aren't affected, and a repository's changes reach its worker in the order the
-extension sent them. A search claims its generation when it is routed, as `queue_search` does
-on the desktop, so a cancel sent after it stops it while it waits in the lane. When stdin ends,
+extension sent them. A search, and a match count chunk (#776), claims its generation when it is
+routed, as `queue_search` does on the desktop, so a cancel sent after it stops it while it waits
+in the lane. When stdin ends,
 the lanes' threads count among the running requests the exit waits for (#1129).
 
 **One worker per repository, whatever the spelling (#223).** Commands name a repository by the
