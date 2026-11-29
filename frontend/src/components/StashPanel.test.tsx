@@ -578,3 +578,17 @@ describe("StashPanel — windowed rows", () => {
     }
   });
 });
+
+// #355: the row's button holds no control of its own; its "…" sits beside it.
+describe("StashPanel row semantics (#355)", () => {
+  it("keeps the '…' button outside the row's button, which is named by the stash alone", () => {
+    renderPanel();
+    const item = screen.getByText(/stash0fix/).closest("li")!;
+    expect(item).not.toHaveAttribute("role");
+    const rowButton = within(item).getByRole("button", { name: /^WIP: stash0fix uncommitted edit/ });
+    expect(rowButton).toHaveAttribute("tabindex", "0");
+    expect(within(rowButton).queryByRole("button")).toBeNull();
+    expect(rowButton).not.toContainElement(actionsFor("stash0fix"));
+    expect(item).toContainElement(actionsFor("stash0fix"));
+  });
+});

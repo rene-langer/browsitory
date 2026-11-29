@@ -573,3 +573,17 @@ describe("TagPanel — focus after deleting a tag (#1141)", () => {
     expect(screen.getByRole("button", { name: "Tags" })).toHaveFocus();
   });
 });
+
+// #355: the row's button holds no control of its own; the checkbox and "…" sit beside it.
+describe("TagPanel row semantics (#355)", () => {
+  it("keeps the checkbox and the '…' button outside the row's button", () => {
+    renderPanel({ tags: [tag] });
+    const item = tagRow("v1.0.0");
+    expect(item).not.toHaveAttribute("role");
+    const rowButton = within(item).getByRole("button", { name: /^v1\.0\.0/ });
+    expect(rowButton).toHaveAttribute("tabindex", "0");
+    expect(within(rowButton).queryByRole("button")).toBeNull();
+    expect(within(rowButton).queryByRole("checkbox")).toBeNull();
+    expect(item).toContainElement(screen.getByRole("checkbox", { name: "Select v1.0.0" }));
+  });
+});
