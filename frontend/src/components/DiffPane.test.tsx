@@ -2384,6 +2384,57 @@ describe("DiffPane diff options contract", () => {
       );
       expect(getCommitDiff).not.toHaveBeenCalled();
     });
+
+    it("lists a file the commit renamed once, under its new name, with the rename's diff and lines (#709)", async () => {
+      const getCommitRenameDiff = vi.fn(async () => []);
+      const getCommitDiff = vi.fn(async () => []);
+      const getCommitStats = vi.fn(async () => [
+        {
+          commitId: "abc123",
+          stats: {
+            filesChanged: 1,
+            insertions: 1,
+            deletions: 0,
+            files: [{ path: "src/new.rs", oldPath: "src/old.rs", insertions: 1, deletions: 0, binary: false }],
+          },
+        },
+      ]);
+      renderCommit(
+        fakeClient({
+          getCommitFiles: async () => ({ files: [{ path: "src/new.rs", oldPath: "src/old.rs" }], renamesSkipped: false }),
+          getCommitMessage: async () => "",
+          getCommitRenameDiff,
+          getCommitDiff,
+          getCommitStats,
+        }),
+        "abc123",
+      );
+
+      expect(await screen.findByText("Renamed from src/old.rs")).toBeInTheDocument();
+      expect(screen.getAllByText("src/new.rs")).toHaveLength(1);
+      await waitFor(() =>
+        expect(getCommitRenameDiff).toHaveBeenCalledWith(TEST_REPO_PATH, "abc123", "src/old.rs", "src/new.rs", DEFAULT_DIFF_OPTIONS),
+      );
+      expect(getCommitDiff).not.toHaveBeenCalled();
+      const header = screen.getByText("src/new.rs").parentElement as HTMLElement;
+      expect(await within(header).findByTestId("line-stats")).toHaveTextContent("+1−0");
+      expect(screen.queryByText(/Renames weren't detected/)).toBeNull();
+    });
+
+    it("says when the commit has too many files for rename detection (#709)", async () => {
+      renderCommit(
+        fakeClient({
+          getCommitFiles: async () => ({ ...commitFiles("a.txt", "b.txt"), renamesSkipped: true }),
+          getCommitMessage: async () => "",
+          getCommitDiff: async () => [],
+        }),
+        "abc123",
+      );
+
+      expect(await screen.findByText(/Renames weren't detected/)).toHaveTextContent(
+        "Renames weren't detected: this commit adds and removes too many files. A moved file shows as removed and added.",
+      );
+    });
   });
   describe("commit header signature state", () => {
     it("resets to checking on commit switch and drops a late result for the old commit", async () => {
