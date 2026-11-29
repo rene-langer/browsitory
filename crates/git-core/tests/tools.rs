@@ -1123,6 +1123,17 @@ mod spawning {
         );
     }
 
+    /// The error names what the tool printed to stderr, read from its file once it exits (#224).
+    #[test]
+    fn a_merge_tool_the_shell_cant_run_reports_its_stderr() {
+        let (_dir, outcome, temp_dir) = merge_with("echo broken >&2; exit 126", false);
+        assert_eq!(
+            outcome.unwrap_err().to_string(),
+            "The merge tool failed (exit 126): broken"
+        );
+        assert!(!temp_dir.exists());
+    }
+
     #[test]
     fn file_names_reach_the_cmd_only_as_environment_values() {
         let (dir, repo) = init_repo();

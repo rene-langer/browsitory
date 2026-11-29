@@ -15,7 +15,7 @@ use super::rebase_store::RebaseStore;
 use super::sequence_store::SequenceStore;
 use super::state_lock::{self, StateGuard};
 use super::{
-    background_fetch, gate, journal, merge, rebase, undo, Command, PauseHook, PausePoint,
+    background_fetch, gate, journal, merge, rebase, undo, worktree, Command, PauseHook, PausePoint,
     SearchGeneration,
 };
 
@@ -66,6 +66,8 @@ pub(super) struct WorkerLoop<S: CredentialStore, A: ForgeApi> {
     journal: Arc<crate::oplog::Journal>,
     // Whether a command runs and whether the app asked the worker to stop (#965).
     lifecycle: Arc<super::lifecycle::Lifecycle>,
+    // What the running command still does once its state lock is released (#198).
+    unlocked: Option<worktree::Checkout>,
 }
 
 /// The paused operations a command may run under.
@@ -171,6 +173,7 @@ where
             pause,
             journal,
             lifecycle,
+            unlocked: None,
         }
     }
 
@@ -235,7 +238,7 @@ where
     }
 
     /// Runs one command: lock, undo bookkeeping and gate, the command itself, then the undo
-    /// entry and the lock's release.
+    /// entry and the lock's release, then what the command does without the lock (#198).
     fn run_step(&mut self, mut command: Command) {
         let policy = policy::of(&command);
         // A command that can record an entry or end a paused operation holds the lock
@@ -253,6 +256,12 @@ where
         let (command, turn) = self.before(command, policy, guard.as_ref(), unrecorded);
         self.dispatch(command, guard.as_ref());
         self.after(turn, guard, unrecorded);
+        if let Some(checkout) = self.unlocked.take() {
+            if let Some(pause) = &self.pause {
+                pause.pause_here(PausePoint::Unlocked);
+            }
+            worktree::check_out(&self.repo_path, &mut self.repo, checkout);
+        }
     }
 
     /// Takes the state lock for a command that locks state, logging the first busy and

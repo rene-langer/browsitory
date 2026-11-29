@@ -937,4 +937,43 @@ describe("useAppState", () => {
     expect(result.current.state.loaded).toBe(true);
     expect(result.current.state.error).not.toBeNull();
   });
+  // #411: the transfer ending must not clear `pending` for a mutation still running.
+  it("keeps pending when a fetch ends while a mutation still runs", async () => {
+    let listener: ((progress: TransferProgress) => void) | null = null;
+    const event = (phase: "Starting" | "Completed") => ({
+      operationId: "fetch-all-1", operation: "FetchAll" as const, phase, errorKind: null, current: 0, total: 0, receivedBytes: 0, message: null, hookOutput: null,
+    });
+    let resolveCommit: () => void = () => {};
+    const client = transferClient({
+      subscribeTransferProgress: (next) => {
+        listener = next;
+        return () => {};
+      },
+      fetchAllRemotes: async () => {
+        listener?.(event("Starting"));
+        return "fetch-all-1";
+      },
+      commit: () => new Promise((resolve) => {
+        resolveCommit = () => resolve({ kind: "Committed", commitId: "c0ffee" });
+      }),
+    });
+
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+    await act(() => result.current.fetchAllRemotes());
+    let committing!: Promise<boolean>;
+    act(() => {
+      committing = result.current.commit("message", false);
+    });
+
+    await act(async () => listener?.(event("Completed")));
+    await waitFor(() => expect(result.current.state.transfer).toBeNull());
+    expect(result.current.state.pending).toBe(true);
+
+    await act(async () => {
+      resolveCommit();
+      await committing;
+    });
+    expect(result.current.state.pending).toBe(false);
+  });
 });

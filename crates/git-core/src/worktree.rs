@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use git2::build::CheckoutBuilder;
 use git2::{BranchType, ErrorCode, Repository, WorktreeLockStatus};
 use thiserror::Error;
 
@@ -301,6 +302,48 @@ pub fn create_worktree_with(
     start_point: Option<&str>,
     probe: impl FnOnce(&Path) -> std::io::Result<bool>,
 ) -> Result<(), WorktreeError> {
+    begin_worktree_with(repo, name, path, branch, start_point, probe)?.check_out(repo)
+}
+
+/// A worktree add whose files aren't checked out yet ([`begin_worktree`], #198). It already
+/// holds its branch: its HEAD is on it.
+#[must_use = "the new worktree's files are written only by `check_out`"]
+pub struct BegunWorktree {
+    path: PathBuf,
+    branch: String,
+    tree: git2::Oid,
+    made: Made,
+}
+
+/// [`create_worktree`] up to the checkout, as `git worktree add --no-checkout`: every check,
+/// the branch (when new), the worktree's entry, HEAD and folder, with no files and no index yet.
+/// [`BegunWorktree::check_out`] writes the files. The worker runs the two apart, the checkout
+/// without the state lock (#198).
+pub fn begin_worktree(
+    repo: &Repository,
+    name: &str,
+    path: &Path,
+    branch: &str,
+    start_point: Option<&str>,
+) -> Result<BegunWorktree, WorktreeError> {
+    begin_worktree_with(
+        repo,
+        name,
+        path,
+        branch,
+        start_point,
+        crate::worktree_guard::dir_folds_case,
+    )
+}
+
+fn begin_worktree_with(
+    repo: &Repository,
+    name: &str,
+    path: &Path,
+    branch: &str,
+    start_point: Option<&str>,
+    probe: impl FnOnce(&Path) -> std::io::Result<bool>,
+) -> Result<BegunWorktree, WorktreeError> {
     crate::valueless_setting::refuse_for_checkout::<WorktreeError>(repo)?;
     if cfg!(windows) {
         refuse_unusable_windows_names(name, path)?;
@@ -339,16 +382,46 @@ pub fn create_worktree_with(
         &commit,
         &mut created_branch,
     );
-    let Err(error) = added else {
-        return Ok(());
-    };
     let made = Made {
         folders: created,
         admin,
         admin_existed,
         branch: created_branch,
     };
-    Err(roll_back_add(repo, path, branch, &tree, made, error))
+    match added {
+        Ok(()) => Ok(BegunWorktree {
+            path: path.to_path_buf(),
+            branch: branch.to_string(),
+            tree: tree.id(),
+            made,
+        }),
+        Err(error) => Err(roll_back_add(repo, path, branch, &tree, made, error)),
+    }
+}
+
+impl BegunWorktree {
+    /// Checks the new worktree's files out, as libgit2's worktree add does: a safe checkout of
+    /// HEAD into the empty folder, which writes the index too. A failure removes what the add
+    /// made, as a failed add does.
+    pub fn check_out(self, repo: &Repository) -> Result<(), WorktreeError> {
+        let checked_out = Repository::open(&self.path)
+            .and_then(|worktree| worktree.checkout_head(Some(&mut CheckoutBuilder::new())));
+        let Err(error) = checked_out else {
+            return Ok(());
+        };
+        let error = WorktreeError::AddFailed {
+            reason: plain_reason(&error),
+        };
+        let tree = repo.find_tree(self.tree)?;
+        Err(roll_back_add(
+            repo,
+            &self.path,
+            &self.branch,
+            &tree,
+            self.made,
+            error,
+        ))
+    }
 }
 
 /// What a failed [`create_worktree_with`] made before it failed and must remove again.
@@ -510,12 +583,57 @@ fn add_worktree(
             new_branch.into_reference()
         }
     };
-    let mut options = git2::WorktreeAddOptions::new();
-    options.reference(Some(&reference));
-    repo.worktree(name, path, Some(&options))
-        .map_err(|error| WorktreeError::AddFailed {
-            reason: plain_reason(&error),
-        })?;
+    add_without_checkout(repo, name, path, &reference).map_err(|error| WorktreeError::AddFailed {
+        reason: plain_reason(&error),
+    })
+}
+
+/// libgit2's worktree add with a checkout that writes nothing (`git worktree add
+/// --no-checkout`): the entry, the folder with its `.git` file, and HEAD on `reference`. git2
+/// doesn't pass checkout options to the add, so this one call goes to libgit2 directly, the
+/// way git2's `Repository::worktree` makes it.
+fn add_without_checkout(
+    repo: &Repository,
+    name: &str,
+    path: &Path,
+    reference: &git2::Reference<'_>,
+) -> Result<(), git2::Error> {
+    use git2::{Binding, IntoCString};
+    // libgit2 1.9's `GIT_CHECKOUT_DONT_WRITE_INDEX` and `GIT_CHECKOUT_DRY_RUN`, which
+    // libgit2-sys 0.18 doesn't name: no file and no index written, so the checkout that follows
+    // is the first one, against an empty baseline, as within libgit2's own add.
+    const DONT_WRITE_INDEX: u32 = 1 << 23;
+    const DRY_RUN: u32 = 1 << 24;
+    let name = std::ffi::CString::new(name)?;
+    let path = path.into_c_string()?;
+    // SAFETY: `options` is initialized by libgit2's own init before use; `reference` and `repo`
+    // are live git2 objects borrowed for the call, and libgit2 only reads them (it duplicates
+    // the reference); `name` and `path` are NUL-terminated and outlive the call. The worktree
+    // it returns is freed here and nothing else holds it.
+    unsafe {
+        let mut options: libgit2_sys::git_worktree_add_options = std::mem::zeroed();
+        let code = libgit2_sys::git_worktree_add_options_init(
+            &mut options,
+            libgit2_sys::GIT_WORKTREE_ADD_OPTIONS_VERSION,
+        );
+        if code != 0 {
+            return Err(git2::Error::last_error(code));
+        }
+        options.reference = reference.raw();
+        options.checkout_options.checkout_strategy = DRY_RUN | DONT_WRITE_INDEX;
+        let mut worktree = std::ptr::null_mut();
+        let code = libgit2_sys::git_worktree_add(
+            &mut worktree,
+            repo.raw(),
+            name.as_ptr(),
+            path.as_ptr(),
+            &options,
+        );
+        if code < 0 {
+            return Err(git2::Error::last_error(code));
+        }
+        libgit2_sys::git_worktree_free(worktree);
+    }
     Ok(())
 }
 

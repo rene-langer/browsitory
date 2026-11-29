@@ -6,6 +6,9 @@ license = "MIT"
 
 [dependencies]
 git2 = { version = "0.21", features = ["https", "ssh", "vendored-openssl"] }
+# git2's own libgit2 binding, for the one call git2 doesn't wrap fully: worktree add with
+# checkout options (`worktree::add_without_checkout`, #198).
+libgit2-sys = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

@@ -64,9 +64,10 @@ use worktree::*;
 /// Shared, thread-safe handle to the sidecar's open repositories: one worker per repository,
 /// whatever path spelling a request uses (#223, see `WorkerRegistry`).
 ///
-/// `main.rs` spawns one thread per incoming request (see its module doc comment) so a slow
-/// operation against one repo can never block another request — including one against a
-/// *different* repo — from being read and dispatched. That only holds if the registry's lock is
+/// `main.rs` runs requests off the thread that reads stdin (see its doc comment), in their
+/// repository's lane or on a thread of their own, so a slow operation against one repo can never
+/// block another request — including one against a *different* repo — from being read and
+/// dispatched. That only holds if the registry's lock is
 /// never held across a blocking call: `open_repo`/`close_repo` only update it (the registry
 /// spawns a worker unlocked), and every other handler calls `worker_handle` to clone out a
 /// `WorkerHandle` (a cheap channel `Sender` clone) and sends its command and blocks on the reply
@@ -94,24 +95,82 @@ fn test_delay_before_dispatch(method: &str) {
     }
 }
 
-/// Declares the sidecar's methods once: `dispatch` routes them, and `METHODS` lists the same
-/// names for the transport parity check (#306), which compares it with
+/// Where a request waits for its repository (#221), as the desktop app's `RepoWorker` gates
+/// its commands (#181, #734).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lane {
+    /// Everything that goes through the worker's main queue (`RepoWorker::call`).
+    Main,
+    /// What the worker also answers while it waits for a fetch, pull or push
+    /// (`RepoWorker::read`).
+    Read,
+}
+
+/// How `main.rs` runs one request: in its repository's lane, or at once on a thread of its own
+/// (`lane: None`: no lane, or the repository isn't open, which the handler then reports).
+#[derive(Default)]
+pub struct Route {
+    /// The repository's registry key (one per repository, whatever its spelling) and the lane.
+    pub lane: Option<(String, Lane)>,
+    /// `search_commits`: the generation claimed when the request arrived, on the worker it was
+    /// claimed on, so a cancel or a newer search also stops it while it waits in the lane.
+    claimed_search: Option<(repo_service::worker::WorkerHandle, u64)>,
+}
+
+impl Route {
+    fn claimed_search(&self) -> Option<(&repo_service::worker::WorkerHandle, u64)> {
+        self.claimed_search
+            .as_ref()
+            .map(|(handle, generation)| (handle, *generation))
+    }
+}
+
+/// Decides how a request runs, on the thread that reads stdin: cheap (a registry lookup).
+pub fn route(method: &str, params: &Value, repos: &Repos) -> Route {
+    let Some(lane) = lane_of(method) else {
+        return Route::default();
+    };
+    let Some((key, handle)) = params
+        .get("repoPath")
+        .and_then(Value::as_str)
+        .and_then(|repo_path| repos.get(repo_path))
+    else {
+        return Route::default();
+    };
+    let claimed_search = (method == "search_commits").then(|| {
+        let generation = handle.claim_search_generation();
+        (handle, generation)
+    });
+    Route {
+        lane: Some((key, lane)),
+        claimed_search,
+    }
+}
+
+/// Declares the sidecar's methods once: `dispatch` routes them, `lane_of` names the lane each
+/// waits in (`main`, `read`, or `free` for none), and `METHODS` lists the same names for the
+/// transport parity check (#306), which compares it with
 /// `frontend/src/ipc/generated/sidecar-methods.json`. The arms name the request's `params`,
-/// `repos` and `stdout` through the idents given first (macro hygiene).
+/// `repos`, `stdout` and `route` through the idents given first (macro hygiene).
 ///
-/// An arm names its handler's params type first, as in `get_status(RepoPathParams, repos)`:
-/// `call_handler!` reads the request's `params` into that type before calling the handler. A
-/// handler written with no arguments, as in `list_recent_repos()`, ignores the request's
-/// `params`, whatever they are.
+/// An arm names its lane, then its handler's params type first, as in
+/// `read get_status(RepoPathParams, repos)`: `call_handler!` reads the request's `params` into
+/// that type before calling the handler. A handler written with no arguments, as in
+/// `list_recent_repos()`, ignores the request's `params`, whatever they are.
+///
+/// A method's lane is its desktop command's gate: `main` for `RepoWorker::call`, `read` for
+/// `RepoWorker::read`, `free` for one that never waits on the worker's queue (`signal()`, the
+/// log, settings) or, like `run_user_command`, runs most of its time outside it.
 macro_rules! methods {
-    (|$params:ident, $repos:ident, $stdout:ident| {
-        $($name:literal => $handler:ident($($args:tt)*)),* $(,)?
+    (|$params:ident, $repos:ident, $stdout:ident, $route:ident| {
+        $($name:literal => $lane:ident $handler:ident($($args:tt)*)),* $(,)?
     }) => {
         pub fn dispatch(
             method: &str,
             $params: Value,
             $repos: &Repos,
             $stdout: &Arc<Mutex<std::io::Stdout>>,
+            $route: &Route,
         ) -> Result<Value, ErrorDto> {
             test_delay_before_dispatch(method);
             match method {
@@ -120,8 +179,28 @@ macro_rules! methods {
             }
         }
 
+        fn lane_of(method: &str) -> Option<Lane> {
+            match method {
+                $($name => lane!($lane),)*
+                _ => None,
+            }
+        }
+
         #[cfg(test)]
         const METHODS: &[&str] = &[$($name),*];
+    };
+}
+
+/// A `methods!` arm's lane, as `lane_of` returns it.
+macro_rules! lane {
+    (main) => {
+        Some(Lane::Main)
+    };
+    (read) => {
+        Some(Lane::Read)
+    };
+    (free) => {
+        None
     };
 }
 
@@ -141,206 +220,206 @@ macro_rules! call_handler {
     };
 }
 
-methods!(|params, repos, stdout| {
-    "open_repo" => open_repo(OpenRepoParams, repos),
-    "close_repo" => close_repo(RepoPathParams, repos),
-    "watch_repo" => watch_repo(RepoPathParams, stdout),
-    "unwatch_repo" => unwatch_repo(RepoPathParams),
-    "get_status" => get_status(RepoPathParams, repos),
-    "get_change_stamp" => get_change_stamp(RepoPathParams, repos),
-    "get_status_with_stamp" => get_status_with_stamp(RepoPathParams, repos),
-    "list_untracked_folder" => list_untracked_folder(RepoFilePathParams, repos),
-    "get_commit_graph" => get_commit_graph(GetCommitGraphParams, repos),
-    "locate_commit" => locate_commit(LocateCommitParams, repos),
-    "get_merged_commits" => get_merged_commits(GetMergedCommitsParams, repos),
-    "get_graph_collapse_merges" => get_graph_collapse_merges(RepoPathParams),
-    "set_graph_collapse_merges" => set_graph_collapse_merges(SetGraphCollapseMergesParams),
-    "get_working_diff" => get_working_diff(GetWorkingDiffParams, repos),
-    "get_commit_diff" => get_commit_diff(GetCommitDiffParams, repos),
-    "get_file_history" => get_file_history(GetFileHistoryParams, repos),
-    "get_line_history" => get_line_history(GetLineHistoryParams, repos),
-    "search_commits" => search_commits(SearchCommitsParams, repos),
-    "cancel_search" => cancel_search(RepoPathParams, repos),
-    "get_commit_rename_diff" => get_commit_rename_diff(GetCommitRenameDiffParams, repos),
-    "get_range_files" => get_range_files(GetRangeFilesParams, repos),
-    "get_range_diff" => get_range_diff(GetRangeDiffParams, repos),
-    "get_working_tree_compare_files" => get_working_tree_compare_files(GetCommitFilesParams, repos),
-    "get_working_tree_compare_diff" => get_working_tree_compare_diff(
+methods!(|params, repos, stdout, route| {
+    "open_repo" => free open_repo(OpenRepoParams, repos),
+    "close_repo" => free close_repo(RepoPathParams, repos),
+    "watch_repo" => free watch_repo(RepoPathParams, stdout),
+    "unwatch_repo" => free unwatch_repo(RepoPathParams),
+    "get_status" => read get_status(RepoPathParams, repos),
+    "get_change_stamp" => read get_change_stamp(RepoPathParams, repos),
+    "get_status_with_stamp" => read get_status_with_stamp(RepoPathParams, repos),
+    "list_untracked_folder" => read list_untracked_folder(RepoFilePathParams, repos),
+    "get_commit_graph" => read get_commit_graph(GetCommitGraphParams, repos),
+    "locate_commit" => read locate_commit(LocateCommitParams, repos),
+    "get_merged_commits" => read get_merged_commits(GetMergedCommitsParams, repos),
+    "get_graph_collapse_merges" => free get_graph_collapse_merges(RepoPathParams),
+    "set_graph_collapse_merges" => free set_graph_collapse_merges(SetGraphCollapseMergesParams),
+    "get_working_diff" => read get_working_diff(GetWorkingDiffParams, repos),
+    "get_commit_diff" => read get_commit_diff(GetCommitDiffParams, repos),
+    "get_file_history" => read get_file_history(GetFileHistoryParams, repos),
+    "get_line_history" => read get_line_history(GetLineHistoryParams, repos),
+    "search_commits" => read search_commits(SearchCommitsParams, repos, route),
+    "cancel_search" => free cancel_search(RepoPathParams, repos),
+    "get_commit_rename_diff" => read get_commit_rename_diff(GetCommitRenameDiffParams, repos),
+    "get_range_files" => read get_range_files(GetRangeFilesParams, repos),
+    "get_range_diff" => read get_range_diff(GetRangeDiffParams, repos),
+    "get_working_tree_compare_files" => read get_working_tree_compare_files(GetCommitFilesParams, repos),
+    "get_working_tree_compare_diff" => read get_working_tree_compare_diff(
         GetWorkingTreeCompareDiffParams, repos
     ),
-    "get_branch_compare_range" => get_branch_compare_range(GetBranchCompareRangeParams, repos),
-    "list_recent_repos" => list_recent_repos(),
-    "remove_recent_repo" => remove_recent_repo(RemoveRecentRepoParams),
-    "list_missing_recent_repos" => list_missing_recent_repos(),
-    "list_pinned_repos" => list_pinned_repos(),
-    "pin_recent_repo" => pin_recent_repo(PinRecentRepoParams),
-    "unpin_recent_repo" => unpin_recent_repo(PinRecentRepoParams),
-    "list_repo_aliases" => list_repo_aliases(),
-    "set_repo_alias" => set_repo_alias(SetRepoAliasParams),
-    "scan_repos_in_root" => scan_repos_in_root(ScanReposInRootParams),
-    "list_workspaces" => list_workspaces_handler(),
-    "save_workspace" => save_workspace(SaveWorkspaceParams),
-    "update_workspace" => update_workspace(UpdateWorkspaceParams),
-    "delete_workspace" => delete_workspace(DeleteWorkspaceParams),
-    "get_graph_branch_selection" => get_graph_branch_selection(RepoPathParams),
-    "set_graph_branch_selection" => set_graph_branch_selection(SetGraphBranchSelectionParams),
-    "clear_graph_branch_selection" => clear_graph_branch_selection(RepoPathParams),
-    "get_diff_settings" => get_diff_settings(),
-    "set_diff_settings" => set_diff_settings(SetDiffSettingsParams),
-    "get_external_tool_settings" => get_external_tool_settings(),
-    "set_external_tool_settings" => set_external_tool_settings(SetExternalToolSettingsParams),
-    "list_user_commands" => list_user_commands(ListUserCommandsParams),
-    "set_user_commands" => set_user_commands(SetUserCommandsParams),
-    "check_user_command" => check_user_command(CheckUserCommandParams),
-    "run_user_command" => run_user_command(RunUserCommandParams, repos),
-    "cancel_user_command" => cancel_user_command(CancelUserCommandParams),
-    "get_git_tools" => get_git_tools(RepoPathParams, repos),
-    "get_file_sides" => get_file_sides(FileSidesParams, repos),
-    "get_commit_tree" => get_commit_tree(GetCommitTreeParams, repos),
-    "get_file_at_commit" => get_file_at_commit(CommitFileParams, repos),
-    "restore_file_version" => restore_file_version(CommitFileParams, repos),
-    "write_file_version" => write_file_version(WriteFileVersionParams, repos),
-    "list_recent_authors" => list_recent_authors(RepoPathParams, repos),
-    "get_commit_message_settings" => get_commit_message_settings(),
-    "set_commit_message_settings" => set_commit_message_settings(SetCommitMessageSettingsParams),
-    "get_fetch_settings" => get_fetch_settings(),
-    "set_fetch_settings" => set_fetch_settings(SetFetchSettingsParams),
-    "get_keybinding_settings" => get_keybinding_settings(),
-    "set_keybinding_settings" => set_keybinding_settings(SetKeybindingSettingsParams),
-    "get_appearance_settings" => get_appearance_settings(),
-    "set_appearance_settings" => set_appearance_settings(SetAppearanceSettingsParams),
-    "list_font_families" => list_font_families(),
-    "get_update_settings" => get_update_settings(),
-    "set_update_settings" => set_update_settings(SetUpdateSettingsParams),
-    "mark_resolved" => mark_resolved(MarkResolvedParams, repos),
-    "resolve_whole_file" => resolve_whole_file(ResolveWholeFileParams, repos),
-    "read_file_version" => read_file_version(ReadFileVersionParams, repos),
-    "repo_workdir" => repo_workdir(RepoPathParams, repos),
-    "check_merge_target" => check_merge_target(RepoFileParams, repos),
-    "get_root_files" => get_root_files(RepoPathParams, repos),
-    "create_root_file" => create_root_file(CreateRootFileParams, repos),
-    "get_graph_remote_branch_selection" => get_graph_remote_branch_selection(RepoPathParams),
-    "set_graph_remote_branch_selection" => set_graph_remote_branch_selection(
+    "get_branch_compare_range" => read get_branch_compare_range(GetBranchCompareRangeParams, repos),
+    "list_recent_repos" => free list_recent_repos(),
+    "remove_recent_repo" => free remove_recent_repo(RemoveRecentRepoParams),
+    "list_missing_recent_repos" => free list_missing_recent_repos(),
+    "list_pinned_repos" => free list_pinned_repos(),
+    "pin_recent_repo" => free pin_recent_repo(PinRecentRepoParams),
+    "unpin_recent_repo" => free unpin_recent_repo(PinRecentRepoParams),
+    "list_repo_aliases" => free list_repo_aliases(),
+    "set_repo_alias" => free set_repo_alias(SetRepoAliasParams),
+    "scan_repos_in_root" => free scan_repos_in_root(ScanReposInRootParams),
+    "list_workspaces" => free list_workspaces_handler(),
+    "save_workspace" => free save_workspace(SaveWorkspaceParams),
+    "update_workspace" => free update_workspace(UpdateWorkspaceParams),
+    "delete_workspace" => free delete_workspace(DeleteWorkspaceParams),
+    "get_graph_branch_selection" => free get_graph_branch_selection(RepoPathParams),
+    "set_graph_branch_selection" => free set_graph_branch_selection(SetGraphBranchSelectionParams),
+    "clear_graph_branch_selection" => free clear_graph_branch_selection(RepoPathParams),
+    "get_diff_settings" => free get_diff_settings(),
+    "set_diff_settings" => free set_diff_settings(SetDiffSettingsParams),
+    "get_external_tool_settings" => free get_external_tool_settings(),
+    "set_external_tool_settings" => free set_external_tool_settings(SetExternalToolSettingsParams),
+    "list_user_commands" => free list_user_commands(ListUserCommandsParams),
+    "set_user_commands" => free set_user_commands(SetUserCommandsParams),
+    "check_user_command" => free check_user_command(CheckUserCommandParams),
+    "run_user_command" => free run_user_command(RunUserCommandParams, repos),
+    "cancel_user_command" => free cancel_user_command(CancelUserCommandParams),
+    "get_git_tools" => read get_git_tools(RepoPathParams, repos),
+    "get_file_sides" => read get_file_sides(FileSidesParams, repos),
+    "get_commit_tree" => read get_commit_tree(GetCommitTreeParams, repos),
+    "get_file_at_commit" => read get_file_at_commit(CommitFileParams, repos),
+    "restore_file_version" => main restore_file_version(CommitFileParams, repos),
+    "write_file_version" => read write_file_version(WriteFileVersionParams, repos),
+    "list_recent_authors" => read list_recent_authors(RepoPathParams, repos),
+    "get_commit_message_settings" => free get_commit_message_settings(),
+    "set_commit_message_settings" => free set_commit_message_settings(SetCommitMessageSettingsParams),
+    "get_fetch_settings" => free get_fetch_settings(),
+    "set_fetch_settings" => free set_fetch_settings(SetFetchSettingsParams),
+    "get_keybinding_settings" => free get_keybinding_settings(),
+    "set_keybinding_settings" => free set_keybinding_settings(SetKeybindingSettingsParams),
+    "get_appearance_settings" => free get_appearance_settings(),
+    "set_appearance_settings" => free set_appearance_settings(SetAppearanceSettingsParams),
+    "list_font_families" => free list_font_families(),
+    "get_update_settings" => free get_update_settings(),
+    "set_update_settings" => free set_update_settings(SetUpdateSettingsParams),
+    "mark_resolved" => main mark_resolved(MarkResolvedParams, repos),
+    "resolve_whole_file" => main resolve_whole_file(ResolveWholeFileParams, repos),
+    "read_file_version" => read read_file_version(ReadFileVersionParams, repos),
+    "repo_workdir" => free repo_workdir(RepoPathParams, repos),
+    "check_merge_target" => read check_merge_target(RepoFileParams, repos),
+    "get_root_files" => free get_root_files(RepoPathParams, repos),
+    "create_root_file" => main create_root_file(CreateRootFileParams, repos),
+    "get_graph_remote_branch_selection" => free get_graph_remote_branch_selection(RepoPathParams),
+    "set_graph_remote_branch_selection" => free set_graph_remote_branch_selection(
         SetGraphRemoteBranchSelectionParams
     ),
-    "clear_graph_remote_branch_selection" => clear_graph_remote_branch_selection(RepoPathParams),
-    "get_commit_files" => get_commit_files(GetCommitFilesParams, repos),
-    "get_commit_stats" => get_commit_stats(GetCommitStatsParams, repos),
-    "get_commit_message" => get_commit_message(GetCommitFilesParams, repos),
-    "get_commit_signature" => get_commit_signature(GetCommitFilesParams, repos),
-    "get_commit_details" => get_commit_details(GetCommitFilesParams, repos),
-    "stage_file" => stage_file(RepoFilePathParams, repos),
-    "unstage_file" => unstage_file(RepoFilePathParams, repos),
-    "stage_paths" => stage_paths(RepoPathsParams, repos),
-    "unstage_paths" => unstage_paths(RepoPathsParams, repos),
-    "stage_hunk" => stage_hunk(HunkParams, repos),
-    "unstage_hunk" => unstage_hunk(HunkParams, repos),
-    "discard_hunk" => discard_hunk(HunkParams, repos),
-    "stage_lines" => stage_lines(LinesParams, repos),
-    "unstage_lines" => unstage_lines(LinesParams, repos),
-    "discard_lines" => discard_lines(LinesParams, repos),
-    "discard_file" => discard_file(RepoFilePathParams, repos),
-    "discard_all_unstaged" => discard_all_unstaged(DiscardAllParams, repos),
-    "apply_commit_change" => apply_commit_change(ApplyCommitChangeParams, repos),
-    "get_patch" => get_patch(GetPatchParams, repos),
-    "apply_patch" => apply_patch(ApplyPatchParams, repos, stdout),
-    "preview_patch" => preview_patch(PreviewPatchParams, repos),
-    "ignore_path" => ignore_path(IgnorePathParams, repos),
-    "ignore_paths" => ignore_paths(IgnorePathsParams, repos),
-    "commit" => commit(CommitMessageParams, repos, stdout),
-    "set_identity" => set_identity(SetIdentityParams, repos),
-    "list_branches" => list_branches(RepoPathParams, repos),
-    "create_branch" => create_branch(CreateBranchParams, repos),
-    "switch_branch" => switch_branch(SwitchBranchParams, repos, stdout),
-    "get_switch_conflicts" => get_switch_conflicts(SwitchBranchParams, repos),
-    "count_commits_only_on_branch" => count_commits_only_on_branch(SwitchBranchParams, repos),
-    "stash_and_switch" => stash_and_switch(StashAndSwitchParams, repos, stdout),
-    "delete_branch" => delete_branch(DeleteBranchParams, repos),
-    "rename_branch" => rename_branch(RenameBranchParams, repos),
-    "list_worktrees" => list_worktrees(RepoPathParams, repos),
-    "create_worktree" => create_worktree(CreateWorktreeParams, repos),
-    "remove_worktree" => remove_worktree(WorktreeNameParams, repos),
-    "prune_worktrees" => prune_worktrees(RepoPathParams, repos),
-    "list_submodules" => list_submodules(RepoPathParams, repos),
-    "init_submodule" => init_submodule(RepoFilePathParams, repos),
-    "update_submodule" => update_submodule(UpdateSubmoduleParams, repos),
-    "list_reflog_refs" => list_reflog_refs(RepoPathParams, repos),
-    "get_reflog" => get_reflog(GetReflogParams, repos),
-    "restore_reflog_entry" => restore_reflog_entry(RestoreReflogEntryParams, repos),
-    "list_remotes" => list_remotes(RepoPathParams, repos),
-    "list_remote_branches" => list_remote_branches(RemoteNameParams, repos),
-    "get_current_upstream" => get_current_upstream(RepoPathParams, repos),
-    "get_remote_upstreams" => get_remote_upstreams(GetRemoteUpstreamsParams, repos),
-    "add_remote" => add_remote(AddRemoteParams, repos),
-    "rename_remote" => rename_remote(RenameRemoteParams, repos),
-    "update_remote_urls" => update_remote_urls(UpdateRemoteUrlsParams, repos),
-    "remove_remote" => remove_remote(RemoveRemoteParams, repos),
-    "save_https_credential" => save_https_credential(SaveHttpsCredentialParams, repos),
-    "forget_https_credential" => forget_https_credential(RemoteNameParams, repos),
-    "has_https_credential" => has_https_credential(RemoteNameParams, repos),
-    "set_remote_auth_mode" => set_remote_auth_mode(SetRemoteAuthModeParams, repos),
-    "set_current_upstream" => set_current_upstream(SetCurrentUpstreamParams, repos),
-    "clear_current_upstream" => clear_current_upstream(RepoPathParams, repos),
-    "list_tags" => list_tags(RepoPathParams, repos),
-    "create_tag" => create_tag(CreateTagParams, repos),
-    "delete_tag" => delete_tag(DeleteTagParams, repos),
-    "fetch_remote" => fetch_remote(FetchRemoteParams, repos, stdout),
-    "cancel_transfer" => cancel_transfer(CancelTransferParams, repos),
-    "push_current_branch" => push_current_branch(PushParams, repos, stdout),
-    "force_push_current_branch" => force_push_current_branch(PushParams, repos, stdout),
-    "get_head_info" => get_head_info(RepoPathParams, repos),
-    "amend_commit" => amend_commit(CommitMessageParams, repos, stdout),
-    "get_undo_state" => get_undo_state(RepoPathParams, repos),
-    "undo_last" => undo_last(RepoPathParams, repos),
-    "redo_last" => redo_last(RepoPathParams, repos),
-    "clear_undo_history" => clear_undo_history(RepoPathParams, repos),
-    "list_operations" => list_operations(ListOperationsParams, repos, stdout),
-    "cherry_pick" => cherry_pick(PickParams, repos, stdout),
-    "revert_commit" => revert_commit(PickParams, repos, stdout),
-    "cherry_pick_many" => cherry_pick_many(CommitIdsParams, repos, stdout),
-    "revert_many" => revert_many(CommitIdsParams, repos, stdout),
-    "continue_sequence" => continue_sequence(ContinueSequenceParams, repos, stdout),
-    "abort_sequence" => abort_sequence(AbortSequenceParams, repos),
-    "reset_to_commit" => reset_to_commit(ResetParams, repos),
-    "checkout_commit" => checkout_commit(CommitIdParams, repos, stdout),
-    "push_tags" => push_tags(PushTagsParams, repos, stdout),
-    "fetch_all_remotes" => fetch_all_remotes(FetchAllRemotesParams, repos, stdout),
-    "background_fetch" => background_fetch(BackgroundFetchParams, repos, stdout),
-    "push_branch" => push_branch(PushBranchParams, repos, stdout),
-    "delete_remote_branch" => delete_remote_branch(DeleteRemoteBranchParams, repos, stdout),
-    "delete_remote_tag" => delete_remote_tag(DeleteRemoteTagParams, repos, stdout),
-    "pull_current_upstream" => pull_current_upstream(RepoPathParams, repos, stdout),
-    "get_pull_strategy" => get_pull_strategy(RepoPathParams, repos),
-    "set_pull_strategy" => set_pull_strategy(SetPullStrategyParams),
-    "list_stashes" => list_stashes(RepoPathParams, repos),
-    "save_stash" => save_stash(SaveStashParams, repos),
-    "apply_stash" => apply_stash(StashApplyParams, repos),
-    "pop_stash" => pop_stash(StashApplyParams, repos),
-    "get_stash_files" => get_stash_files(StashFilesParams, repos),
-    "drop_stash" => drop_stash(StashIndexParams, repos),
-    "get_blame" => get_blame(GetBlameParams, repos),
-    "start_merge" => start_merge(StartMergeParams, repos, stdout),
-    "get_merge_options" => get_merge_options(RepoPathParams, repos),
-    "set_merge_options" => set_merge_options(SetMergeOptionsParams),
-    "get_conflict_hunks" => get_conflict_hunks(RepoFilePathParams, repos),
-    "resolve_conflict" => resolve_conflict(ResolveConflictParams, repos),
-    "abort_merge" => abort_merge(RepoPathParams, repos),
-    "get_merge_message" => get_merge_message(RepoPathParams, repos),
-    "resolve_add_delete_conflict" => resolve_add_delete_conflict(
+    "clear_graph_remote_branch_selection" => free clear_graph_remote_branch_selection(RepoPathParams),
+    "get_commit_files" => read get_commit_files(GetCommitFilesParams, repos),
+    "get_commit_stats" => read get_commit_stats(GetCommitStatsParams, repos),
+    "get_commit_message" => read get_commit_message(GetCommitFilesParams, repos),
+    "get_commit_signature" => read get_commit_signature(GetCommitFilesParams, repos),
+    "get_commit_details" => read get_commit_details(GetCommitFilesParams, repos),
+    "stage_file" => main stage_file(RepoFilePathParams, repos),
+    "unstage_file" => main unstage_file(RepoFilePathParams, repos),
+    "stage_paths" => main stage_paths(RepoPathsParams, repos),
+    "unstage_paths" => main unstage_paths(RepoPathsParams, repos),
+    "stage_hunk" => main stage_hunk(HunkParams, repos),
+    "unstage_hunk" => main unstage_hunk(HunkParams, repos),
+    "discard_hunk" => main discard_hunk(HunkParams, repos),
+    "stage_lines" => main stage_lines(LinesParams, repos),
+    "unstage_lines" => main unstage_lines(LinesParams, repos),
+    "discard_lines" => main discard_lines(LinesParams, repos),
+    "discard_file" => main discard_file(RepoFilePathParams, repos),
+    "discard_all_unstaged" => main discard_all_unstaged(DiscardAllParams, repos),
+    "apply_commit_change" => main apply_commit_change(ApplyCommitChangeParams, repos),
+    "get_patch" => read get_patch(GetPatchParams, repos),
+    "apply_patch" => main apply_patch(ApplyPatchParams, repos, stdout),
+    "preview_patch" => read preview_patch(PreviewPatchParams, repos),
+    "ignore_path" => main ignore_path(IgnorePathParams, repos),
+    "ignore_paths" => main ignore_paths(IgnorePathsParams, repos),
+    "commit" => main commit(CommitMessageParams, repos, stdout),
+    "set_identity" => main set_identity(SetIdentityParams, repos),
+    "list_branches" => read list_branches(RepoPathParams, repos),
+    "create_branch" => main create_branch(CreateBranchParams, repos),
+    "switch_branch" => main switch_branch(SwitchBranchParams, repos, stdout),
+    "get_switch_conflicts" => read get_switch_conflicts(SwitchBranchParams, repos),
+    "count_commits_only_on_branch" => read count_commits_only_on_branch(SwitchBranchParams, repos),
+    "stash_and_switch" => main stash_and_switch(StashAndSwitchParams, repos, stdout),
+    "delete_branch" => main delete_branch(DeleteBranchParams, repos),
+    "rename_branch" => main rename_branch(RenameBranchParams, repos),
+    "list_worktrees" => read list_worktrees(RepoPathParams, repos),
+    "create_worktree" => main create_worktree(CreateWorktreeParams, repos),
+    "remove_worktree" => main remove_worktree(WorktreeNameParams, repos),
+    "prune_worktrees" => main prune_worktrees(RepoPathParams, repos),
+    "list_submodules" => read list_submodules(RepoPathParams, repos),
+    "init_submodule" => main init_submodule(RepoFilePathParams, repos),
+    "update_submodule" => main update_submodule(UpdateSubmoduleParams, repos),
+    "list_reflog_refs" => read list_reflog_refs(RepoPathParams, repos),
+    "get_reflog" => read get_reflog(GetReflogParams, repos),
+    "restore_reflog_entry" => main restore_reflog_entry(RestoreReflogEntryParams, repos),
+    "list_remotes" => read list_remotes(RepoPathParams, repos),
+    "list_remote_branches" => read list_remote_branches(RemoteNameParams, repos),
+    "get_current_upstream" => read get_current_upstream(RepoPathParams, repos),
+    "get_remote_upstreams" => read get_remote_upstreams(GetRemoteUpstreamsParams, repos),
+    "add_remote" => main add_remote(AddRemoteParams, repos),
+    "rename_remote" => main rename_remote(RenameRemoteParams, repos),
+    "update_remote_urls" => main update_remote_urls(UpdateRemoteUrlsParams, repos),
+    "remove_remote" => main remove_remote(RemoveRemoteParams, repos),
+    "save_https_credential" => main save_https_credential(SaveHttpsCredentialParams, repos),
+    "forget_https_credential" => main forget_https_credential(RemoteNameParams, repos),
+    "has_https_credential" => main has_https_credential(RemoteNameParams, repos),
+    "set_remote_auth_mode" => main set_remote_auth_mode(SetRemoteAuthModeParams, repos),
+    "set_current_upstream" => main set_current_upstream(SetCurrentUpstreamParams, repos),
+    "clear_current_upstream" => main clear_current_upstream(RepoPathParams, repos),
+    "list_tags" => read list_tags(RepoPathParams, repos),
+    "create_tag" => main create_tag(CreateTagParams, repos),
+    "delete_tag" => main delete_tag(DeleteTagParams, repos),
+    "fetch_remote" => main fetch_remote(FetchRemoteParams, repos, stdout),
+    "cancel_transfer" => free cancel_transfer(CancelTransferParams, repos),
+    "push_current_branch" => main push_current_branch(PushParams, repos, stdout),
+    "force_push_current_branch" => main force_push_current_branch(PushParams, repos, stdout),
+    "get_head_info" => read get_head_info(RepoPathParams, repos),
+    "amend_commit" => main amend_commit(CommitMessageParams, repos, stdout),
+    "get_undo_state" => read get_undo_state(RepoPathParams, repos),
+    "undo_last" => main undo_last(RepoPathParams, repos),
+    "redo_last" => main redo_last(RepoPathParams, repos),
+    "clear_undo_history" => main clear_undo_history(RepoPathParams, repos),
+    "list_operations" => free list_operations(ListOperationsParams, repos, stdout),
+    "cherry_pick" => main cherry_pick(PickParams, repos, stdout),
+    "revert_commit" => main revert_commit(PickParams, repos, stdout),
+    "cherry_pick_many" => main cherry_pick_many(CommitIdsParams, repos, stdout),
+    "revert_many" => main revert_many(CommitIdsParams, repos, stdout),
+    "continue_sequence" => main continue_sequence(ContinueSequenceParams, repos, stdout),
+    "abort_sequence" => main abort_sequence(AbortSequenceParams, repos),
+    "reset_to_commit" => main reset_to_commit(ResetParams, repos),
+    "checkout_commit" => main checkout_commit(CommitIdParams, repos, stdout),
+    "push_tags" => main push_tags(PushTagsParams, repos, stdout),
+    "fetch_all_remotes" => main fetch_all_remotes(FetchAllRemotesParams, repos, stdout),
+    "background_fetch" => main background_fetch(BackgroundFetchParams, repos, stdout),
+    "push_branch" => main push_branch(PushBranchParams, repos, stdout),
+    "delete_remote_branch" => main delete_remote_branch(DeleteRemoteBranchParams, repos, stdout),
+    "delete_remote_tag" => main delete_remote_tag(DeleteRemoteTagParams, repos, stdout),
+    "pull_current_upstream" => main pull_current_upstream(RepoPathParams, repos, stdout),
+    "get_pull_strategy" => read get_pull_strategy(RepoPathParams, repos),
+    "set_pull_strategy" => free set_pull_strategy(SetPullStrategyParams),
+    "list_stashes" => read list_stashes(RepoPathParams, repos),
+    "save_stash" => main save_stash(SaveStashParams, repos),
+    "apply_stash" => main apply_stash(StashApplyParams, repos),
+    "pop_stash" => main pop_stash(StashApplyParams, repos),
+    "get_stash_files" => read get_stash_files(StashFilesParams, repos),
+    "drop_stash" => main drop_stash(StashIndexParams, repos),
+    "get_blame" => read get_blame(GetBlameParams, repos),
+    "start_merge" => main start_merge(StartMergeParams, repos, stdout),
+    "get_merge_options" => read get_merge_options(RepoPathParams, repos),
+    "set_merge_options" => free set_merge_options(SetMergeOptionsParams),
+    "get_conflict_hunks" => read get_conflict_hunks(RepoFilePathParams, repos),
+    "resolve_conflict" => main resolve_conflict(ResolveConflictParams, repos),
+    "abort_merge" => main abort_merge(RepoPathParams, repos),
+    "get_merge_message" => read get_merge_message(RepoPathParams, repos),
+    "resolve_add_delete_conflict" => main resolve_add_delete_conflict(
         ResolveAddDeleteConflictParams, repos
     ),
-    "commits_since" => commits_since(CommitsSinceParams, repos),
-    "start_rebase" => start_rebase(StartRebaseParams, repos, stdout),
-    "rebase_continue" => rebase_continue(RebaseContinueParams, repos, stdout),
-    "rebase_commit_part" => rebase_commit_part(CommitPartParams, repos, stdout),
-    "get_edit_rest" => get_edit_rest(RepoPathParams, repos),
-    "fold_staged_into" => fold_staged_into(FoldStagedParams, repos, stdout),
-    "abort_rebase" => abort_rebase(RepoPathParams, repos),
-    "detect_forge_repository" => detect_forge_repository(RepoPathParams, repos),
-    "save_forge_token" => save_forge_token(ForgeTokenParams, repos),
-    "forget_forge_token" => forget_forge_token(ForgetForgeTokenParams, repos),
-    "list_pull_requests" => list_pull_requests(ListPullRequestsParams, repos),
-    "create_pull_request" => create_pull_request(CreatePullRequestParams, repos),
+    "commits_since" => read commits_since(CommitsSinceParams, repos),
+    "start_rebase" => main start_rebase(StartRebaseParams, repos, stdout),
+    "rebase_continue" => main rebase_continue(RebaseContinueParams, repos, stdout),
+    "rebase_commit_part" => main rebase_commit_part(CommitPartParams, repos, stdout),
+    "get_edit_rest" => main get_edit_rest(RepoPathParams, repos),
+    "fold_staged_into" => main fold_staged_into(FoldStagedParams, repos, stdout),
+    "abort_rebase" => main abort_rebase(RepoPathParams, repos),
+    "detect_forge_repository" => read detect_forge_repository(RepoPathParams, repos),
+    "save_forge_token" => main save_forge_token(ForgeTokenParams, repos),
+    "forget_forge_token" => main forget_forge_token(ForgetForgeTokenParams, repos),
+    "list_pull_requests" => main list_pull_requests(ListPullRequestsParams, repos),
+    "create_pull_request" => main create_pull_request(CreatePullRequestParams, repos),
 });
 
 /// Locks `repos` only long enough to clone out a `WorkerHandle` (a cheap channel `Sender`
