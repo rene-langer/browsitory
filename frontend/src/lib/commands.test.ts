@@ -159,6 +159,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     removeRemote: vi.fn(),
     saveHttpsCredential: vi.fn(),
     forgetHttpsCredential: vi.fn(),
+    hasHttpsCredential: vi.fn(),
     setRemoteAuthMode: vi.fn(),
     setCurrentUpstream: vi.fn(),
     clearCurrentUpstream: vi.fn(),

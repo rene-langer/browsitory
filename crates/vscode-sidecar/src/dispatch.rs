@@ -277,6 +277,7 @@ methods!(|params, repos, stdout| {
     "remove_remote" => remove_remote(RemoveRemoteParams, repos),
     "save_https_credential" => save_https_credential(SaveHttpsCredentialParams, repos),
     "forget_https_credential" => forget_https_credential(RemoteNameParams, repos),
+    "has_https_credential" => has_https_credential(RemoteNameParams, repos),
     "set_remote_auth_mode" => set_remote_auth_mode(SetRemoteAuthModeParams, repos),
     "set_current_upstream" => set_current_upstream(SetCurrentUpstreamParams, repos),
     "clear_current_upstream" => clear_current_upstream(RepoPathParams, repos),

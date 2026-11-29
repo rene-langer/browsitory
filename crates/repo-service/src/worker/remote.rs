@@ -138,6 +138,31 @@ pub(super) fn forget_https<S: CredentialStore>(
     let _ = reply.send(result);
 }
 
+/// Looks for the key `forget_https` deletes: the HTTPS profile's username under the fetch URL
+/// without its user information. Any other profile has none.
+pub(super) fn has_https<S: CredentialStore>(
+    repo: &git2::Repository,
+    credentials: &CredentialService<S>,
+    remote_name: String,
+    reply: Sender<Result<Option<bool>, ErrorDto>>,
+) {
+    let result = (|| -> Result<Option<bool>, ErrorDto> {
+        let profile = git_core::remote::remote_auth_profile(repo, &remote_name)
+            .map_err(|_| "could not read remote authentication settings".to_string())?;
+        let Some(git_core::remote::RemoteAuthMode::HttpsToken { username }) = profile else {
+            return Ok(Some(false));
+        };
+        let remote = git_core::remote::list_remotes(repo)
+            .map_err(|_| "could not find remote".to_string())?
+            .into_iter()
+            .find(|remote| remote.name == remote_name)
+            .ok_or_else(|| "could not find remote".to_string())?;
+        let url = git_core::remote::url_without_user_info(&remote.fetch_url);
+        Ok(credentials.has_https(&url, &username))
+    })();
+    let _ = reply.send(result);
+}
+
 pub(super) fn set_auth_mode(
     repo: &git2::Repository,
     remote_name: String,
@@ -882,8 +907,10 @@ impl WorkerHandle {
             reply,
         })
     }
-    pub fn has_https_credential(&self, _remote_name: String) -> Result<Option<bool>, ErrorDto> {
-        unimplemented!("#1031")
+    /// Whether the credential Forget would delete is saved (#1031); `None` when that can't be
+    /// told without the OS store possibly asking to unlock it (`CredentialService::has_https`).
+    pub fn has_https_credential(&self, remote_name: String) -> Result<Option<bool>, ErrorDto> {
+        self.request(|reply| Command::HasHttpsCredential { remote_name, reply })
     }
     pub fn forget_https_credential(&self, remote_name: String) -> Result<(), ErrorDto> {
         self.request(|reply| Command::ForgetHttpsCredential { remote_name, reply })

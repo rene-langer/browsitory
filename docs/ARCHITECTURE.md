@@ -3236,6 +3236,18 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   touching the store. A remote failing with
   `MissingCredential`, `CredentialStoreFailure` or `SshAgentFailure` is named once per session
   in a toast. Like every fetch it records no undo entry.
+- **Whether an HTTPS credential is saved follows the same rule (#1031).** The Credentials
+  dialog asks `hasHttpsCredential` when it opens and again after a Forget, and shows "Forget
+  HTTPS credential" from the answer. `remote::has_https` looks for exactly the key
+  `forget_https` deletes (the `HttpsToken` profile's username under the fetch URL without user
+  information; any other profile answers `false`), and `CredentialService::has_https` answers
+  `true` from a token the `CredentialSession` holds, asks the store (`CredentialStore::exists`,
+  which the keyring store answers with `get_credential`, without the secret) only once
+  `store_used`, and otherwise answers `null` without touching it; a store error is `null` too.
+  The answer is never held and never carries the token. `null` leaves the dialog to its old
+  guess (HTTPS mode with a username). Not a `RemoteInfo` field: the remote list refreshes
+  often, and the store is asked only for an open dialog. It runs on the main lane (`free`),
+  where the credential service lives.
 - **No transfer holds the worker past a cancel while it connects or stalls (#462, #547,
   #1064).** A fetch or push blocked connecting, or whose connection went silent after
   connecting, calls no libgit2 callback, so the `CancelRegistry` side channel can't reach it.

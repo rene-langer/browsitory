@@ -93,6 +93,11 @@ pub trait CredentialStore {
     fn get(&self, key: &CredentialKey) -> Result<Option<String>, CredentialStoreError>;
     fn set(&self, key: &CredentialKey, token: &str) -> Result<(), CredentialStoreError>;
     fn delete(&self, key: &CredentialKey) -> Result<(), CredentialStoreError>;
+    /// Whether an entry is saved under `key`. The secret never leaves the store's
+    /// implementation; a store that can tell without reading it should.
+    fn exists(&self, key: &CredentialKey) -> Result<bool, CredentialStoreError> {
+        self.get(key).map(|token| token.is_some())
+    }
 }
 
 // Cfg-gated out (rather than merely unused) under `forge-fixture-override`: `Worker::spawn`
@@ -132,6 +137,15 @@ impl CredentialStore for KeyringCredentialStore {
     fn delete(&self, key: &CredentialKey) -> Result<(), CredentialStoreError> {
         match self.entry(key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(CredentialStoreError::Keychain(error.to_string())),
+        }
+    }
+
+    // Finds the entry without asking for its secret (the Secret Service sends none then).
+    fn exists(&self, key: &CredentialKey) -> Result<bool, CredentialStoreError> {
+        match self.entry(key)?.inner.get_credential() {
+            Ok(_) | Err(keyring::Error::Ambiguous(_)) => Ok(true),
+            Err(keyring::Error::NoEntry) => Ok(false),
             Err(error) => Err(CredentialStoreError::Keychain(error.to_string())),
         }
     }
@@ -308,8 +322,22 @@ impl<S: CredentialStore> CredentialService<S> {
         self.lookup_https(url, Some(username))
     }
 
-    pub fn has_https(&self, _url: &str, _username: &str) -> Option<bool> {
-        unimplemented!("#1031")
+    /// Whether a token is saved for `url` and `username` (#1031), for the Credentials dialog:
+    /// `None` when that can't be told without the OS store possibly asking to unlock it (nothing
+    /// the user did used the store in this process yet, see `CredentialSession`) or when the
+    /// store fails. A token held from this session answers without a store access; the store's
+    /// answer is not held, and the token is never returned.
+    pub fn has_https(&self, url: &str, username: &str) -> Option<bool> {
+        let Ok(key) = CredentialKey::for_https(url, username) else {
+            return Some(false);
+        };
+        if self.session.tokens().contains_key(&key) {
+            return Some(true);
+        }
+        if !self.session.store_used() {
+            return None;
+        }
+        self.store.exists(&key).ok()
     }
 
     pub fn forget_https(&self, url: &str, username: &str) -> Result<(), CredentialStoreError> {

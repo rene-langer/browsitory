@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { RemoteAuthMode, RemoteInfo } from "../ipc/RepoClient";
 import { DialogActions } from "./primitives/DialogActions";
 import { FormDialog } from "./primitives/FormDialog";
@@ -13,12 +13,17 @@ import { describedBy } from "../lib/ariaDescribedBy";
  * dialog mounts; the token is never held in React state and is cleared after every attempt.
  * `blockedReason` (`operationBlockers`) disables saving and forgetting while it applies: the
  * repository can become busy after the dialog opened (#561).
+ *
+ * "Forget HTTPS credential" shows when `onCheckHttpsCredential` says a credential is saved, and
+ * asks again after a Forget (#1031). Until it answers, Forget is hidden. When it can't tell
+ * (`null`, a failure, or no callback) the remote's mode decides, as below.
  */
 export function RemoteCredentialsDialog({
   remote,
   onSetAuthMode,
   onSaveHttpsCredential,
   onForgetHttpsCredential,
+  onCheckHttpsCredential,
   onClose,
   blockedReason = null,
 }: {
@@ -26,6 +31,8 @@ export function RemoteCredentialsDialog({
   onSetAuthMode: (remoteName: string, mode: RemoteAuthMode, username: string | null) => Promise<boolean>;
   onSaveHttpsCredential: (remoteName: string, username: string, token: string) => Promise<void>;
   onForgetHttpsCredential: (remoteName: string) => Promise<void>;
+  /** Whether a credential is saved for the remote: `null` when that can't be told. */
+  onCheckHttpsCredential?: (remoteName: string) => Promise<boolean | null>;
   onClose: () => void;
   /** Why repository operations are blocked now, or `null`. */
   blockedReason?: string | null;
@@ -35,8 +42,35 @@ export function RemoteCredentialsDialog({
   const accessTokenRef = useRef<HTMLInputElement>(null);
   const remoteName = remote.name;
   // The app saves an HTTPS credential only together with the HTTPS mode and its username, so a
-  // remote without them has none it saved: no Forget then (#1014).
-  const credentialSaved = remote.authMode === "HttpsToken" && remote.authUsername !== null;
+  // remote without them has none it saved (#1014): the guess when the store can't say.
+  const savedByMode = remote.authMode === "HttpsToken" && remote.authUsername !== null;
+  // `undefined` while asking.
+  const [storeSays, setStoreSays] = useState<boolean | null | undefined>(
+    onCheckHttpsCredential === undefined ? null : undefined,
+  );
+  const checkRef = useRef(onCheckHttpsCredential);
+  useEffect(() => {
+    checkRef.current = onCheckHttpsCredential;
+  });
+  const askStore = useCallback(async () => {
+    const check = checkRef.current;
+    if (check === undefined) return null;
+    try {
+      return await check(remoteName);
+    } catch {
+      return null;
+    }
+  }, [remoteName]);
+  useEffect(() => {
+    let current = true;
+    void askStore().then((answer) => {
+      if (current) setStoreSays(answer);
+    });
+    return () => {
+      current = false;
+    };
+  }, [askStore]);
+  const credentialSaved = storeSays === undefined ? false : (storeSays ?? savedByMode);
   const blocked = blockedReason !== null;
   const blockedTitle = blockedReason ?? undefined;
   // The visible reason is the buttons' description (#748).
@@ -99,7 +133,11 @@ export function RemoteCredentialsDialog({
                   title={blockedTitle}
                   aria-describedby={reasonRef}
                   onClick={() => {
-                    if (!blocked) void onForgetHttpsCredential(remoteName);
+                    if (blocked) return;
+                    void Promise.resolve(onForgetHttpsCredential(remoteName))
+                      .catch(() => undefined)
+                      .then(askStore)
+                      .then(setStoreSays);
                   }}
                 >
                   Forget HTTPS credential

@@ -31,6 +31,7 @@ export function RemoteDialogs({
   onRemoveRemote,
   onSaveHttpsCredential,
   onForgetHttpsCredential,
+  onCheckHttpsCredential,
   onSetRemoteAuthMode,
   onClose,
   onRemoteGone,
@@ -45,6 +46,8 @@ export function RemoteDialogs({
   onRemoveRemote: (name: string, clearUpstreams: boolean) => Promise<void>;
   onSaveHttpsCredential: (remoteName: string, username: string, token: string) => Promise<void>;
   onForgetHttpsCredential: (remoteName: string) => Promise<void>;
+  /** Whether an HTTPS credential is saved for the remote (#1031); see `RemoteCredentialsDialog`. */
+  onCheckHttpsCredential?: (remoteName: string) => Promise<boolean | null>;
   onSetRemoteAuthMode: (remoteName: string, mode: RemoteAuthMode, username: string | null) => Promise<boolean>;
   onClose: () => void;
   /** The open dialog's remote is no longer listed (and the dialog did not remove or rename it). */
@@ -149,6 +152,7 @@ export function RemoteDialogs({
       onForgetHttpsCredential={async (remoteName) => {
         if (!blocked) await onForgetHttpsCredential(remoteName);
       }}
+      onCheckHttpsCredential={onCheckHttpsCredential}
       onClose={onClose}
     />
   );

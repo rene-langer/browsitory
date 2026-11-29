@@ -351,6 +351,9 @@ where
             Command::ForgetHttpsCredential { remote_name, reply } => {
                 remote::forget_https(&self.repo, &self.credential_service, remote_name, reply)
             }
+            Command::HasHttpsCredential { remote_name, reply } => {
+                remote::has_https(&self.repo, &self.credential_service, remote_name, reply)
+            }
             Command::SetRemoteAuthMode {
                 remote_name,
                 mode,

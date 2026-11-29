@@ -70,6 +70,15 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     without it, save, and set the user name and token in **Manage credentials…**. A URL with
     `***` that isn't the saved one is refused, like any other URL with a user name.
 
+    **Manage credentials….** The dialog sets how the remote signs in: an HTTPS user name and
+    token, or your SSH agent. The token goes to your system's credential store, never into a
+    file. **Forget HTTPS credential** shows when a token is saved for the remote's HTTPS user
+    name, and disappears once it is forgotten. Opening the dialog never makes your system ask to
+    unlock its credential store: until Browsitory has read or saved a token in this session (a
+    fetch, pull or push you started, or **Save HTTPS credential**), it can't tell whether one is
+    saved, and shows **Forget HTTPS credential** for any remote set to sign in with an HTTPS
+    token.
+
 ## Creating a branch
 
 The **+** button in the section header opens **New branch…**, **Add remote…** and **Show all
