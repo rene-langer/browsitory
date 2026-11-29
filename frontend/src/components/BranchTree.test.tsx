@@ -150,7 +150,7 @@ describe("BranchTree — local branches", () => {
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
     const again = screen.getByRole("menuitem", { name: "Delete" });
-    expect(again).toBeDisabled();
+    expect(again).toHaveAttribute("aria-disabled", "true");
     expect(again).toHaveAttribute("title", "Counting the commits only this branch has…");
     fireEvent.click(again);
     expect(onCountCommitsOnlyOnBranch).toHaveBeenCalledOnce();
@@ -159,7 +159,7 @@ describe("BranchTree — local branches", () => {
     await waitFor(() => expect(props.onDeleteBranch).toHaveBeenCalledWith("feat/foo", true));
     expect(props.onDeleteBranch).toHaveBeenCalledOnce();
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("Rename… opens the Rename branch dialog; Rename calls onRenameBranch (#1002)", async () => {
@@ -207,24 +207,24 @@ describe("BranchTree — local branches", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A cherry-pick is in progress." });
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
     const item = screen.getByRole("menuitem", { name: "Rebase current branch onto feat/foo…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A cherry-pick is in progress.");
   });
 
   it("disables Rename/Delete/Merge menu items while a rebase is in progress", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A rebase is in progress." });
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
-    expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Rename…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute("title", "A rebase is in progress.");
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables Delete with the reason whenever the repository is busy, not just while rebasing (#521)", () => {
     renderTree({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
     const item = screen.getByRole("menuitem", { name: "Delete" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A merge is in progress.");
   });
 
@@ -234,7 +234,7 @@ describe("BranchTree — local branches", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
     for (const name of ["Switch to", "Rename…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A merge is in progress.");
     }
     fireEvent.doubleClick(screen.getByRole("button", { name: "foo" }));
@@ -324,7 +324,7 @@ describe("BranchTree — local branches", () => {
   it("Switch to is disabled for the current branch", () => {
     renderTree();
     fireEvent.contextMenu(screen.getByRole("button", { name: /main \(current\)/ }));
-    expect(screen.getByRole("menuitem", { name: "Switch to" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Switch to" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a branch's context menu Isolate branch isolates only that local branch", () => {
@@ -338,7 +338,7 @@ describe("BranchTree — local branches", () => {
   it("the header '+' menu's Show all branches is disabled with no saved selection, and restores the default graph when a filter is active", () => {
     const { props, rerender } = renderTree();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(screen.getByRole("menuitem", { name: "Show all branches" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Show all branches" })).toHaveAttribute("aria-disabled", "true");
 
     // The open menu follows the new props.
     rerender(<BranchTreeWithDialogs {...props} graphBranchSelection={["feat/foo"]} />);
@@ -577,7 +577,7 @@ describe("BranchTree — local branches", () => {
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
 
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables the merge action while another repository operation is pending", () => {
@@ -585,7 +585,7 @@ describe("BranchTree — local branches", () => {
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
 
-    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into current branch…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // Disabled buttons went inert with no explanation — issue #31/UX-003.
@@ -635,7 +635,7 @@ describe("BranchTree — remotes", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
     for (const name of ["Fetch", "Push current branch to origin", "Edit remote…", "Manage credentials…", "Remove remote…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A transfer is in progress.");
     }
   });
@@ -993,13 +993,13 @@ describe("BranchTree — remotes", () => {
   it("disables Push current branch to origin while another operation is active", () => {
     renderTree({ remotes: oneRemote, operationDisabled: true });
     fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
-    expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Push current branch to origin" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables Fetch and the Add-remote submit button while another operation is active", () => {
     renderTree({ remotes: oneRemote, addRemoteDraftOpen: true, operationDisabled: true });
     fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
-    expect(screen.getByRole("menuitem", { name: "Fetch" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Fetch" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Add remote" })).toBeDisabled();
   });
 
@@ -1014,8 +1014,8 @@ describe("BranchTree — remotes", () => {
     renderTree({ remotes: oneRemote, onListRemoteBranches: vi.fn().mockResolvedValue(["only-remote"]), operationDisabled: true });
     fireEvent.click(screen.getByRole("button", { name: "origin" }));
     fireEvent.contextMenu(await screen.findByText("only-remote"));
-    expect(screen.getByRole("menuitem", { name: "Switch to" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Set as upstream for current branch" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Switch to" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Set as upstream for current branch" })).toHaveAttribute("aria-disabled", "true");
   });
 
   // Disabled buttons went inert with no explanation — issue #31/UX-003.
@@ -1235,7 +1235,7 @@ describe("BranchTree — remote list states and upstream block", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Actions for main" }));
     const item = screen.getByRole("menuitem", { name: "Clear upstream…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "A merge is in progress.");
     fireEvent.click(item);
     expect(screen.queryByRole("dialog", { name: "Clear upstream of main", hidden: true })).toBeNull();
@@ -1288,7 +1288,7 @@ describe("BranchTree — refs and remotes (4b)", () => {
     renderTree({ remotes: [] });
     fireEvent.click(screen.getByRole("button", { name: "Actions for feat/foo" }));
     const item = screen.getByRole("menuitem", { name: "Push to…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 
@@ -1328,7 +1328,7 @@ describe("BranchTree — refs and remotes (4b)", () => {
     fireEvent.click(screen.getByRole("button", { name: "origin" }));
     const row = (await screen.findByRole("button", { name: "Show origin/topic in graph" })).closest("li")!;
     fireEvent.contextMenu(row);
-    expect(screen.getByRole("menuitem", { name: "Delete origin/topic…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Delete origin/topic…" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -1444,7 +1444,7 @@ describe("BranchTree — keyboard menus", () => {
       elsewhere.focus();
       const button = screen.getByRole("button", { name });
       fireEvent.click(button);
-      fireEvent.keyDown(screen.getAllByRole("menuitem").find((item) => !item.hasAttribute("disabled"))!, {
+      fireEvent.keyDown(screen.getAllByRole("menuitem").find((item) => item.getAttribute("aria-disabled") !== "true")!, {
         key: "Escape",
       });
       expect(button).toHaveFocus();
@@ -1520,7 +1520,7 @@ describe("BranchTree — copy items (#614)", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: "foo" }));
     expect(menuNames().slice(-2)).toEqual(["Copy branch name", "Delete"]);
     const item = screen.getByRole("menuitem", { name: "Copy branch name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("feat/foo");
   });
@@ -1532,7 +1532,7 @@ describe("BranchTree — copy items (#614)", () => {
     fireEvent.contextMenu(row);
     expect(menuNames().slice(-2)).toEqual(["Copy branch name", "Delete origin/topic…"]);
     const item = screen.getByRole("menuitem", { name: "Copy branch name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("origin/topic");
   });
@@ -1546,7 +1546,7 @@ describe("BranchTree — copy items (#614)", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: "origin" }));
     expect(screen.queryByRole("menuitem", { name: "Copy push URL" })).toBeNull();
     const item = screen.getByRole("menuitem", { name: "Copy fetch URL" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
     expect(writeText).toHaveBeenCalledWith("https://example.com/r.git");
   });

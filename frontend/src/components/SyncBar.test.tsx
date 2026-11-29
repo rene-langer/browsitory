@@ -296,7 +296,7 @@ describe("SyncBar leading slot", () => {
     });
     expect(screen.getByRole("button", { name: "Stash" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("button", { name: "More stash options" }));
-    expect(screen.getByRole("menuitem", { name: "Stash all changes" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Stash all changes" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("menuitem", { name: "Apply patch…" }));
     expect(onApplyPatch).toHaveBeenCalledOnce();
   });

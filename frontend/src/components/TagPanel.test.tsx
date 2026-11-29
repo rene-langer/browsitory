@@ -166,7 +166,7 @@ describe("TagPanel", () => {
 
     openMenu("v1.0.0");
     const item = screen.getByRole("menuitem", { name: "Copy tag name" });
-    expect(item).toBeEnabled();
+    expect(item).not.toHaveAttribute("aria-disabled");
     fireEvent.click(item);
 
     expect(writeText).toHaveBeenCalledWith("v1.0.0");
@@ -206,7 +206,7 @@ describe("TagPanel", () => {
     });
 
     openMenu("v1.0.0");
-    expect(screen.getByRole("menuitem", { name: "Compare with HEAD" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Compare with HEAD" })).not.toHaveAttribute("aria-disabled");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
     openMenu("tree-tag");
@@ -265,7 +265,7 @@ describe("TagPanel", () => {
     openMenu("v1.0.0");
 
     const item = screen.getByRole("menuitem", { name: "Delete from remote…" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 
@@ -275,7 +275,7 @@ describe("TagPanel", () => {
 
     for (const name of ["Push v1.0.0 to origin", "Switch to (detached)", "Delete from remote…", "Delete tag…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A transfer is in progress.");
     }
   });

@@ -35,7 +35,8 @@ describe("Browsitory submodules", () => {
     // Not checked out yet: nothing to open in a tab (#445), and the menu offers Initialize.
     await openSubmoduleMenu();
     const openItem = await $(OPEN_IN_NEW_TAB);
-    expect(await openItem.isEnabled()).toBe(false);
+    // Unavailable menu items stay focusable, marked aria-disabled (#355).
+    expect(await openItem.getAttribute("aria-disabled")).toBe("true");
     expect(await openItem.getAttribute("title")).toContain("Not initialized");
     await expect($("//*[@role='menu']//button[@role='menuitem' and normalize-space(.)='Initialize']")).toBeExisting();
     await closeMenu();
@@ -83,7 +84,7 @@ describe("Browsitory submodules", () => {
     await expandSidebarSection("Submodules");
     await openSubmoduleMenu();
     const openItem = await $(OPEN_IN_NEW_TAB);
-    await browser.waitUntil(() => openItem.isEnabled(), {
+    await browser.waitUntil(async () => (await openItem.getAttribute("aria-disabled")) !== "true", {
       timeoutMsg: "expected Open in new tab to be enabled for the checked-out submodule",
     });
     // The menu focuses its first enabled item, Open in new tab.

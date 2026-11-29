@@ -411,7 +411,7 @@ describe("StashPanel", () => {
     openMenu(/stash0fix/);
     for (const name of ["Apply", "Pop", "Drop…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", reason);
     }
   });
@@ -421,7 +421,7 @@ describe("StashPanel", () => {
     renderPanel({ onDropStash, blockers: { apply: "A merge is in progress.", drop: null } });
 
     openMenu(/stash0fix/);
-    expect(screen.getByRole("menuitem", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("menuitem", { name: "Drop…" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: /Drop stash/ })).getByRole("button", { name: "Drop stash" }));
 
@@ -508,10 +508,10 @@ describe("StashPanel pop and restore staged changes", () => {
     openMenu(/stash0fix/);
     for (const name of ["Apply", "Pop"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "Unstage or commit staged changes first.");
     }
-    expect(screen.getByRole("menuitem", { name: "Drop…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Drop…" })).not.toHaveAttribute("aria-disabled");
   });
 });
 

@@ -65,7 +65,7 @@ describe("ContextMenu", () => {
       <ContextMenu x={0} y={0} onClose={() => {}} items={[{ label: "Rebase onto here", onSelect, disabled: true }]} />,
     );
     const item = screen.getByRole("menuitem", { name: "Rebase onto here" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(item);
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -285,7 +285,7 @@ describe("ContextMenu", () => {
       expect(screen.getByRole("menuitem", { name: "Third" })).toHaveFocus();
     });
 
-    it("ArrowDown skips disabled items", () => {
+    it("ArrowDown stops on a disabled item (#355)", () => {
       render(
         <ContextMenu
           x={0}
@@ -300,7 +300,7 @@ describe("ContextMenu", () => {
       );
       const menu = screen.getByRole("menu");
       fireEvent.keyDown(menu, { key: "ArrowDown" });
-      expect(screen.getByRole("menuitem", { name: "Third" })).toHaveFocus();
+      expect(screen.getByRole("menuitem", { name: "Second" })).toHaveFocus();
     });
 
     it("Home/End jump to the first/last item", () => {
@@ -460,7 +460,7 @@ describe("ContextMenu focus and keys", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("typeahead jumps to the next enabled item starting with the letter, wrapping", () => {
+  it("typeahead jumps to the next item starting with the letter, a disabled one too (#355), wrapping", () => {
     render(
       <ContextMenu
         x={0}
@@ -478,6 +478,8 @@ describe("ContextMenu focus and keys", () => {
     fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Beta" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "B" });
+    expect(screen.getByRole("menuitem", { name: "Blocked" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Bravo" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Beta" })).toHaveFocus();
@@ -499,11 +501,11 @@ describe("ContextMenu focus and keys", () => {
     expect(onRowMenu).not.toHaveBeenCalled();
   });
 
-  it("focuses the menu itself when every item is disabled, and Escape still closes", () => {
+  it("focuses the first item when every item is disabled (#355), and Escape still closes", () => {
     const onClose = vi.fn();
     render(<ContextMenu x={0} y={0} onClose={onClose} items={[{ label: "Off", onSelect: () => {}, disabled: true }]} />);
     const menu = screen.getByRole("menu");
-    expect(menu).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Off" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

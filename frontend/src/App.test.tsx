@@ -2451,8 +2451,8 @@ describe("App", () => {
       expect(within(strip).queryByRole("button")).toBeNull();
 
       fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
-      expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).toBeEnabled();
-      expect(screen.getByRole("menuitem", { name: /^Reset .* to here…$/ })).toBeEnabled();
+      expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).not.toHaveAttribute("aria-disabled");
+      expect(screen.getByRole("menuitem", { name: /^Reset .* to here…$/ })).not.toHaveAttribute("aria-disabled");
       fireEvent.click(screen.getByRole("menuitem", { name: "Cherry-pick onto main" }));
       await waitFor(() => expect(cherryPick).toHaveBeenCalledWith("/repos/a", "c1", null));
       expect(await screen.findByText(/^Cherry-picked \S+$/)).toBeInTheDocument();
@@ -2474,8 +2474,8 @@ describe("App", () => {
       expect(within(strip).queryByRole("button")).toBeNull();
 
       fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
-      expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toBeDisabled();
-      expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).toHaveAttribute("aria-disabled", "true");
     });
 
     // #503: between steps a terminal rebase leaves no MERGE_MSG; the palette must still agree
@@ -2500,7 +2500,7 @@ describe("App", () => {
         fireEvent.contextMenu(row);
         for (const name of ["Cherry-pick onto main", "Revert (new commit on main)", "Switch to (detached)"]) {
           const item = screen.getByRole("menuitem", { name });
-          expect(item).toBeDisabled();
+          expect(item).toHaveAttribute("aria-disabled", "true");
           expect(item).toHaveAttribute("title", "A rebase started in a terminal is in progress.");
         }
         fireEvent.keyDown(screen.getByRole("menuitem", { name: "Cherry-pick onto main" }), { key: "Escape" });
@@ -2538,7 +2538,7 @@ describe("App", () => {
       const strip = await screen.findByRole("status", { name: "Operation status" });
       expect(strip).toHaveTextContent("Cherry-picking 1/2");
       fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
-      expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "Cherry-pick onto main" })).toHaveAttribute("aria-disabled", "true");
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
       fireEvent.click(within(strip).getByRole("button", { name: "Continue cherry-pick" }));
@@ -3265,7 +3265,7 @@ describe("App", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Stashes" }));
       const row = (await screen.findByText("wip")).closest("li")!;
       fireEvent.click(within(row).getByRole("button", { name: "Actions for wip" }));
-      await waitFor(() => expect(screen.getByRole("menuitem", { name: "Pop" })).toBeDisabled());
+      await waitFor(() => expect(screen.getByRole("menuitem", { name: "Pop" })).toHaveAttribute("aria-disabled", "true"));
       expect(screen.getByRole("menuitem", { name: "Apply" })).toHaveAttribute(
         "title",
         "Unstage or commit staged changes first.",
@@ -4797,7 +4797,7 @@ describe("commit flow (#651)", () => {
     await typeAndFind();
     fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
     const item = screen.getByRole("menuitem", { name: "Commit and push" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAttribute("title", "No remote configured.");
   });
 });

@@ -123,7 +123,7 @@ describe("SubmodulePanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Actions for deps/child" }));
     const open = screen.getByRole("menuitem", { name: "Open in new tab" });
-    expect(open).toBeDisabled();
+    expect(open).toHaveAttribute("aria-disabled", "true");
     expect(open).toHaveAttribute("title", "Not initialized: initialize and update it to check it out first.");
     fireEvent.click(open);
     expect(onOpenInNewTab).not.toHaveBeenCalled();
@@ -137,10 +137,10 @@ describe("SubmodulePanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Actions for deps/ready-child" }));
     const open = screen.getByRole("menuitem", { name: "Open in new tab" });
-    expect(open).toBeDisabled();
+    expect(open).toHaveAttribute("aria-disabled", "true");
     expect(open).toHaveAttribute("title", "Not checked out: update it to check it out first.");
     expect(screen.queryByRole("menuitem", { name: "Initialize" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Update" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Update" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("disables the row menu's actions while an operation runs, with its reason", () => {
@@ -149,7 +149,7 @@ describe("SubmodulePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for deps/ready-child" }));
     for (const name of ["Open in new tab", "Update"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "A rebase is in progress.");
     }
   });
@@ -167,7 +167,7 @@ describe("SubmodulePanel", () => {
     const actions = screen.getByRole("button", { name: "Actions for deps/ready-child" });
     expect(actions).toHaveAttribute("aria-keyshortcuts", "Shift+F10 ContextMenu");
     fireEvent.keyDown(actions, { key: "F10", shiftKey: true });
-    expect(screen.getByRole("menuitem", { name: "Open in new tab" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Open in new tab" })).not.toHaveAttribute("aria-disabled");
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Open in new tab" }), { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
 
