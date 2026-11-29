@@ -10,3 +10,6 @@ description = "Test-only helpers shared by the workspace's Rust test suites (nev
 ctor = "1.0"
 git2 = "0.21"
 ts-rs = "12"
+
+[dev-dependencies]
+tempfile = "3"
