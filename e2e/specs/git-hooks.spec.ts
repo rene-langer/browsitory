@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { waitUntilGoneInPage } from "../support/dom";
-import { expandSidebarSection } from "../support/sidebar";
+import { expandSidebarSection, sidebarBranchRow } from "../support/sidebar";
 import { gitIn } from "../support/git";
 import { SLOW_UI_TIMEOUT } from "../support/timeouts";
 
@@ -121,7 +121,7 @@ describe("Browsitory post-checkout status", () => {
 
   it("shows a running post-checkout hook with Cancel, and Cancel keeps the switch", async () => {
     await expandSidebarSection("Branches");
-    const row = await $(`//li[@role="button" and contains(., "${BRANCH}")]`);
+    const row = await $(sidebarBranchRow(BRANCH));
     await row.waitForExist();
     // Double-click switches (BranchTree); dispatched in the page like the other row clicks.
     await browser.execute((el) => {

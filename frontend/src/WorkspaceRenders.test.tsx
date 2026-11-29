@@ -142,7 +142,7 @@ async function openWorkspace() {
   const view = render(<App client={client()} />);
   await screen.findByRole("tab", { name: "a" });
   await waitFor(() => expect(view.container.querySelector(`[data-commit-id="${id(0)}"]`)).not.toBeNull());
-  const origin = await screen.findByRole("button", { name: "origin" });
+  const origin = await screen.findByRole("treeitem", { name: "origin" });
   if (origin.getAttribute("aria-expanded") !== "true") fireEvent.click(origin);
   await screen.findByText("head-0");
   await screen.findByText("topic-0");

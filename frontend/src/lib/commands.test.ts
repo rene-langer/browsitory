@@ -159,6 +159,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     removeRemote: vi.fn(),
     saveHttpsCredential: vi.fn(),
     forgetHttpsCredential: vi.fn(),
+    hasHttpsCredential: vi.fn(),
     setRemoteAuthMode: vi.fn(),
     setCurrentUpstream: vi.fn(),
     clearCurrentUpstream: vi.fn(),
@@ -1468,8 +1469,8 @@ describe("history commands", () => {
         const resetItem = screen.getByRole("menuitem", { name: /^Reset .* to here…$/ });
         for (const [label, id] of [...pairs, [new RegExp(`^${resetItem.textContent!}$`), "reset-selected"] as [RegExp, string]]) {
           const item = screen.getByRole("menuitem", { name: label });
-          expect({ label, offered: ids.includes(id) }).toEqual({ label, offered: !item.hasAttribute("disabled") });
-          if (item.hasAttribute("disabled") && blockers.blocked) expect(item).toHaveAttribute("title", blockers.reason);
+          expect({ label, offered: ids.includes(id) }).toEqual({ label, offered: item.getAttribute("aria-disabled") !== "true" });
+          if (item.getAttribute("aria-disabled") === "true" && blockers.blocked) expect(item).toHaveAttribute("title", blockers.reason);
         }
       } finally {
         cleanup();
@@ -2446,7 +2447,7 @@ describe("agree with the branch, remote, stash and worktree menus (#509)", () =>
       if (sectionTitle !== undefined) fireEvent.click(screen.getByRole("button", { name: sectionTitle }));
       fireEvent.click(screen.getByRole("button", { name: button }));
       return new Map(
-        screen.getAllByRole("menuitem").map((item) => [item.textContent!, { enabled: !item.hasAttribute("disabled"), title: item.getAttribute("title") }]),
+        screen.getAllByRole("menuitem").map((item) => [item.textContent!, { enabled: item.getAttribute("aria-disabled") !== "true", title: item.getAttribute("title") }]),
       );
     } finally {
       cleanup();

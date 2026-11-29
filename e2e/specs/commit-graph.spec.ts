@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
-import { chooseViewOption, clickInPage, waitUntilInPage } from "../support/dom";
+import { chooseViewOption, clickInPage, setValueInPage, waitUntilInPage } from "../support/dom";
+import { withFailureDiagnostics } from "../support/diagnostics";
 import { git } from "../support/git";
 
 const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
@@ -12,6 +13,20 @@ const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
 const PRIME_FILE = "graph-prime.txt";
 const DETACHED_FILE = "graph-detached.txt";
 const CONTINUED_FILE = "graph-continued.txt";
+const COMMIT_MESSAGE = "textarea[placeholder='Commit message']";
+
+/**
+ * Types `message` and presses Commit. The field is looked up again inside the page, not taken
+ * from an earlier handle: a handle can point at a field React has since replaced, and the
+ * message then never reaches the Commit button (#556, as #810 in `blame-viewer.spec.ts`). On
+ * failure, the commit box's state and a screenshot say which side it was.
+ */
+async function commitFromBox(name: string, message: string): Promise<void> {
+  await withFailureDiagnostics(name, async () => {
+    await setValueInPage(COMMIT_MESSAGE, message);
+    await clickInPage('button[data-action="commit"]');
+  });
+}
 
 describe("Browsitory commit graph", () => {
   before(() => {
@@ -32,8 +47,7 @@ describe("Browsitory commit graph", () => {
   });
 
   it("shows commits from every local branch with correct branch labels", async () => {
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await commitMessageInput.waitForExist();
+    await waitUntilInPage(COMMIT_MESSAGE);
 
     // The per-row stage control is icon-only (aria-label only, no visible text) since the
     // file-list migration to `ListRow` — target the throwaway file this spec's `before` hook
@@ -46,8 +60,7 @@ describe("Browsitory commit graph", () => {
     await browser.execute((el) => (el as HTMLElement).click(), stageButton);
     // Wait for the row to move under Staged before committing (#697).
     await waitUntilInPage(`button[aria-label="Unstage ${PRIME_FILE}"]`);
-    await browser.execute((el) => { const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set; setter?.call(el, "e2e: prime the refresh"); el.dispatchEvent(new Event("input", { bubbles: true })); }, commitMessageInput);
-    await clickInPage('button[data-action="commit"]');
+    await commitFromBox("commit-graph-prime", "e2e: prime the refresh");
 
     const baseCommitEntry = await $("li*=e2e: commit graph base commit");
     await baseCommitEntry.waitForExist();
@@ -69,15 +82,13 @@ describe("Browsitory commit graph", () => {
   it("moves the branch badge to a new commit and keeps the rows below it", async () => {
     const baseBranch = git(E2E_REPO_PATH, "rev-parse", "--abbrev-ref", "HEAD");
     fs.writeFileSync(path.join(E2E_REPO_PATH, CONTINUED_FILE), "continued\n");
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await commitMessageInput.waitForExist();
+    await waitUntilInPage(COMMIT_MESSAGE);
     const stageButton = await $(`button[aria-label="Stage ${CONTINUED_FILE}"]`);
     await stageButton.waitForExist();
     await browser.execute((el) => (el as HTMLElement).scrollIntoView({ block: "center" }), stageButton);
     await browser.execute((el) => (el as HTMLElement).click(), stageButton);
     await waitUntilInPage(`button[aria-label="Unstage ${CONTINUED_FILE}"]`);
-    await browser.execute((el) => { const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set; setter?.call(el, "e2e: continued refresh"); el.dispatchEvent(new Event("input", { bubbles: true })); }, commitMessageInput);
-    await clickInPage('button[data-action="commit"]');
+    await commitFromBox("commit-graph-continued", "e2e: continued refresh");
 
     const newRow = await $("li*=e2e: continued refresh");
     await newRow.waitForExist();
@@ -170,9 +181,7 @@ describe("Browsitory commit graph", () => {
     await browser.execute((el) => (el as HTMLElement).click(), stageButton);
     // Wait for the row to move under Staged before committing (#697).
     await waitUntilInPage(`button[aria-label="Unstage ${DETACHED_FILE}"]`);
-    const commitMessageInput = await $("textarea[placeholder='Commit message']");
-    await browser.execute((el) => { const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set; setter?.call(el, "e2e: commit on a detached HEAD"); el.dispatchEvent(new Event("input", { bubbles: true })); }, commitMessageInput);
-    await clickInPage('button[data-action="commit"]');
+    await commitFromBox("commit-graph-detached", "e2e: commit on a detached HEAD");
 
     await browser.waitUntil(
       () =>

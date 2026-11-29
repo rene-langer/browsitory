@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
+import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { isMenuKey, menuAnchor, rectAnchor } from "../../lib/menuKeys";
 import styles from "./ListRow.module.css";
 
@@ -54,6 +54,16 @@ type MenuProps =
  * `aria-keyshortcuts`). The container is the single tab stop, so that keeps the whole flow
  * keyboard-reachable without inventing a second focus model inside each row.
  *
+ * ## Controls of a standalone row: `leading` and `actions`
+ *
+ * A button's children are presentational: a control nested in a `role="button"` row is not
+ * announced as its own widget, and its label becomes part of the row's name (#355). So a
+ * standalone row that has controls of its own (a checkbox, a "…" menu button) passes them as
+ * `leading` (before the content) and `actions` (after it). The row is then a plain `<li>` that
+ * keeps the pointer behaviour (a click anywhere on it activates, a right-click opens its menu),
+ * and its content is a `role="button"` element beside those controls, the row's Tab stop.
+ * Never nest a control in a standalone row's `children`.
+ *
  * ## Context menus: `onOpenMenu`
  *
  * A row with a context menu passes `onOpenMenu` (instead of `onContextMenu`) and gets an anchor
@@ -73,7 +83,7 @@ export function ListRow({
   onMouseEnter,
   onMouseLeave,
   onPointerDown,
-  className,
+  className: className_,
   "data-commit-id": dataCommitId,
   rowIndex,
   setSize,
@@ -81,6 +91,8 @@ export function ListRow({
   describedBy,
   dropTarget,
   dragging,
+  leading,
+  actions,
   children,
 }: {
   id?: string;
@@ -115,6 +127,10 @@ export function ListRow({
   dropTarget?: { scope: string; key: string; position?: "before" | "after" | "on" | "refused" };
   /** `data-dragging`: this row is the one being dragged, for its styling. */
   dragging?: boolean;
+  /** A standalone row's controls before its content, kept outside its button (#355). */
+  leading?: ReactNode;
+  /** A standalone row's controls after its content (its "…"), kept outside its button (#355). */
+  actions?: ReactNode;
   children: ReactNode;
 } & MenuProps) {
   const interactive = onClick !== undefined;
@@ -122,18 +138,22 @@ export function ListRow({
   // handles keyboard navigation itself — see the doc comment above.
   const standalone = interactive && selected === undefined;
   const containerOwnsSelection = interactive && selected !== undefined;
+  // A standalone row with controls of its own: its button is an element beside them.
+  const split = standalone && (leading !== undefined || actions !== undefined);
+  const rowButton = useRef<HTMLSpanElement>(null);
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (onOpenMenu !== undefined && isMenuKey(event)) {
       // The row's nested buttons (swatch, "…") open the row's menu too; text fields keep the key.
       if ((event.target as HTMLElement).closest("input, textarea, select") !== null) return;
       event.preventDefault();
-      onOpenMenu(rectAnchor(event.currentTarget), undefined);
+      onOpenMenu(rectAnchor(event.currentTarget as HTMLElement), undefined);
       return;
     }
     if (onClick === undefined) return;
     // Keys bubbling from nested controls (swatch toggle, "..." button) belong to those controls.
-    if (event.target !== event.currentTarget) return;
+    const button = split ? rowButton.current : event.currentTarget;
+    if (event.target !== button) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       // Mirrors mouse behavior for a row with a distinct double-click "activate" action (e.g. a
@@ -143,6 +163,11 @@ export function ListRow({
       else onClick();
     }
   };
+
+  const className = [styles.row, interactive ? styles.interactive : null, split ? styles.split : null, className_]
+    .filter((part) => part !== null && part !== undefined && part !== "")
+    .join(" ");
+  const keyShortcuts = onOpenMenu !== undefined && standalone ? "Shift+F10 ContextMenu" : undefined;
 
   return (
     <li
@@ -156,15 +181,13 @@ export function ListRow({
       // Not supported on role="button" (#775): a standalone row keeps only its index.
       aria-posinset={rowIndex === undefined || standalone ? undefined : rowIndex + 1}
       aria-setsize={standalone ? undefined : setSize}
-      className={[styles.row, interactive ? styles.interactive : null, className]
-        .filter((part) => part !== null && part !== undefined && part !== "")
-        .join(" ")}
-      role={standalone ? "button" : containerOwnsSelection ? "option" : undefined}
-      tabIndex={standalone ? 0 : undefined}
+      className={className}
+      role={split ? undefined : standalone ? "button" : containerOwnsSelection ? "option" : undefined}
+      tabIndex={standalone && !split ? 0 : undefined}
       aria-selected={selected}
-      aria-disabled={disabled === true ? true : undefined}
-      aria-describedby={describedBy}
-      aria-keyshortcuts={onOpenMenu !== undefined && standalone ? "Shift+F10 ContextMenu" : undefined}
+      aria-disabled={disabled === true && !split ? true : undefined}
+      aria-describedby={split ? undefined : describedBy}
+      aria-keyshortcuts={split ? undefined : keyShortcuts}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onKeyDown={standalone ? handleKeyDown : undefined}
@@ -172,7 +195,9 @@ export function ListRow({
         onOpenMenu !== undefined
           ? (event) => {
               event.preventDefault();
-              onOpenMenu(menuAnchor(event, event.currentTarget), event.currentTarget);
+              // Focus goes back to the row's Tab stop: its button in a split row.
+              const trigger = split ? (rowButton.current ?? undefined) : event.currentTarget;
+              onOpenMenu(menuAnchor(event, event.currentTarget), trigger);
             }
           : onContextMenu
       }
@@ -180,7 +205,29 @@ export function ListRow({
       onMouseLeave={onMouseLeave}
       onPointerDown={onPointerDown}
     >
-      {children}
+      {split ? (
+        <>
+          {leading}
+          <span
+            ref={rowButton}
+            role="button"
+            tabIndex={0}
+            className={styles.rowButton}
+            aria-disabled={disabled === true ? true : undefined}
+            aria-describedby={describedBy}
+            aria-keyshortcuts={keyShortcuts}
+          >
+            {children}
+          </span>
+          {actions}
+        </>
+      ) : (
+        <>
+          {leading}
+          {children}
+          {actions}
+        </>
+      )}
     </li>
   );
 }

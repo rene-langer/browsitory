@@ -2727,7 +2727,7 @@ describe("DiffPane external tools", () => {
       externalTools: tools({ mergeToolRunning: new Set(["c.txt"]) }),
     });
     fireEvent.click(screen.getByRole("button", { name: "Actions for c.txt" }));
-    expect(screen.getByRole("menuitem", { name: "Open in merge tool" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Open in merge tool" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a stash's file rows open in the editor and the diff tool, each against its own commit (#129)", async () => {

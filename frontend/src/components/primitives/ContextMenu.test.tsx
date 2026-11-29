@@ -65,7 +65,7 @@ describe("ContextMenu", () => {
       <ContextMenu x={0} y={0} onClose={() => {}} items={[{ label: "Rebase onto here", onSelect, disabled: true }]} />,
     );
     const item = screen.getByRole("menuitem", { name: "Rebase onto here" });
-    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(item);
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -285,7 +285,7 @@ describe("ContextMenu", () => {
       expect(screen.getByRole("menuitem", { name: "Third" })).toHaveFocus();
     });
 
-    it("ArrowDown skips disabled items", () => {
+    it("ArrowDown stops on a disabled item (#355)", () => {
       render(
         <ContextMenu
           x={0}
@@ -300,7 +300,7 @@ describe("ContextMenu", () => {
       );
       const menu = screen.getByRole("menu");
       fireEvent.keyDown(menu, { key: "ArrowDown" });
-      expect(screen.getByRole("menuitem", { name: "Third" })).toHaveFocus();
+      expect(screen.getByRole("menuitem", { name: "Second" })).toHaveFocus();
     });
 
     it("Home/End jump to the first/last item", () => {
@@ -460,7 +460,7 @@ describe("ContextMenu focus and keys", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("typeahead jumps to the next enabled item starting with the letter, wrapping", () => {
+  it("typeahead jumps to the next item starting with the letter, a disabled one too (#355), wrapping", () => {
     render(
       <ContextMenu
         x={0}
@@ -478,6 +478,8 @@ describe("ContextMenu focus and keys", () => {
     fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Beta" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "B" });
+    expect(screen.getByRole("menuitem", { name: "Blocked" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Bravo" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "b" });
     expect(screen.getByRole("menuitem", { name: "Beta" })).toHaveFocus();
@@ -499,11 +501,11 @@ describe("ContextMenu focus and keys", () => {
     expect(onRowMenu).not.toHaveBeenCalled();
   });
 
-  it("focuses the menu itself when every item is disabled, and Escape still closes", () => {
+  it("focuses the first item when every item is disabled (#355), and Escape still closes", () => {
     const onClose = vi.fn();
     render(<ContextMenu x={0} y={0} onClose={onClose} items={[{ label: "Off", onSelect: () => {}, disabled: true }]} />);
     const menu = screen.getByRole("menu");
-    expect(menu).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Off" })).toHaveFocus();
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -741,5 +743,107 @@ describe("ContextMenu: long menus (#992)", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(trigger).toHaveFocus();
     trigger.remove();
+  });
+});
+
+// #355: a disabled item is reachable from the keyboard, so its reason can be read.
+describe("ContextMenu disabled items (#355)", () => {
+  const reason = "A merge is in progress.";
+
+  it("renders a disabled item focusable with aria-disabled and ignores its activation", () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ContextMenu
+        x={0}
+        y={0}
+        onClose={onClose}
+        items={[
+          { label: "Fetch", onSelect: () => {} },
+          { label: "Push", onSelect, disabled: true, title: reason },
+        ]}
+      />,
+    );
+    const push = screen.getByRole("menuitem", { name: "Push" });
+    expect(push).toHaveAttribute("aria-disabled", "true");
+    expect(push).not.toHaveAttribute("disabled");
+    expect(push).toHaveAccessibleDescription(reason);
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(push).toHaveFocus();
+    fireEvent.keyDown(push, { key: "Enter" });
+    fireEvent.keyDown(push, { key: " " });
+    fireEvent.click(push);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(push).toHaveFocus();
+  });
+
+  it("ArrowDown and ArrowUp stop on disabled items", () => {
+    render(
+      <ContextMenu
+        x={0}
+        y={0}
+        onClose={() => {}}
+        items={[
+          { label: "First", onSelect: () => {} },
+          { label: "Second", onSelect: () => {}, disabled: true, title: reason },
+          { label: "Third", onSelect: () => {} },
+        ]}
+      />,
+    );
+    const menu = screen.getByRole("menu");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Second" })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Second" })).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Third" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(screen.getByRole("menuitem", { name: "Second" })).toHaveFocus();
+  });
+
+  it("Home and End reach disabled first and last items", () => {
+    render(
+      <ContextMenu
+        x={0}
+        y={0}
+        onClose={() => {}}
+        items={[
+          { label: "Undo", onSelect: () => {}, disabled: true, title: reason },
+          { label: "Copy", onSelect: () => {} },
+          { label: "Redo", onSelect: () => {}, disabled: true, title: reason },
+        ]}
+      />,
+    );
+    const menu = screen.getByRole("menu");
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(screen.getByRole("menuitem", { name: "Redo" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(screen.getByRole("menuitem", { name: "Undo" })).toHaveFocus();
+  });
+
+  it("a disabled item that opens a submenu does not open it", () => {
+    render(
+      <ContextMenu
+        x={0}
+        y={0}
+        onClose={() => {}}
+        items={[
+          {
+            label: "Copy",
+            onSelect: () => {},
+            disabled: true,
+            title: reason,
+            submenu: [{ label: "Copy SHA", onSelect: () => {} }],
+          },
+        ]}
+      />,
+    );
+    const copy = screen.getByRole("menuitem", { name: "Copy" });
+    expect(copy).toHaveFocus();
+    fireEvent.keyDown(copy, { key: "ArrowRight" });
+    fireEvent.click(copy);
+    expect(screen.queryByRole("menuitem", { name: "Copy SHA" })).toBeNull();
   });
 });

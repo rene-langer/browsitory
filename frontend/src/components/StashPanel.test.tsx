@@ -411,7 +411,7 @@ describe("StashPanel", () => {
     openMenu(/stash0fix/);
     for (const name of ["Apply", "Pop", "Drop…"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", reason);
     }
   });
@@ -421,7 +421,7 @@ describe("StashPanel", () => {
     renderPanel({ onDropStash, blockers: { apply: "A merge is in progress.", drop: null } });
 
     openMenu(/stash0fix/);
-    expect(screen.getByRole("menuitem", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("menuitem", { name: "Drop…" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: /Drop stash/ })).getByRole("button", { name: "Drop stash" }));
 
@@ -508,10 +508,10 @@ describe("StashPanel pop and restore staged changes", () => {
     openMenu(/stash0fix/);
     for (const name of ["Apply", "Pop"]) {
       const item = screen.getByRole("menuitem", { name });
-      expect(item).toBeDisabled();
+      expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).toHaveAttribute("title", "Unstage or commit staged changes first.");
     }
-    expect(screen.getByRole("menuitem", { name: "Drop…" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Drop…" })).not.toHaveAttribute("aria-disabled");
   });
 });
 
@@ -576,5 +576,19 @@ describe("StashPanel — windowed rows", () => {
     } finally {
       restore();
     }
+  });
+});
+
+// #355: the row's button holds no control of its own; its "…" sits beside it.
+describe("StashPanel row semantics (#355)", () => {
+  it("keeps the '…' button outside the row's button, which is named by the stash alone", () => {
+    renderPanel();
+    const item = screen.getByText(/stash0fix/).closest("li")!;
+    expect(item).not.toHaveAttribute("role");
+    const rowButton = within(item).getByRole("button", { name: /^WIP: stash0fix uncommitted edit/ });
+    expect(rowButton).toHaveAttribute("tabindex", "0");
+    expect(within(rowButton).queryByRole("button")).toBeNull();
+    expect(rowButton).not.toContainElement(actionsFor("stash0fix"));
+    expect(item).toContainElement(actionsFor("stash0fix"));
   });
 });

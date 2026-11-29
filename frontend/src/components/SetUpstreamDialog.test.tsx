@@ -60,10 +60,10 @@ describe("SetUpstreamDialog (in BranchTree)", () => {
 
     fireEvent.contextMenu(screen.getByText(/main.*\(current\)/));
     const clearItem = screen.getByRole("menuitem", { name: "Clear upstream…" });
-    expect(clearItem).toBeDisabled();
+    expect(clearItem).toHaveAttribute("aria-disabled", "true");
     expect(clearItem).toHaveAttribute("title", reason);
     const setItem = screen.getByRole("menuitem", { name: "Set upstream…" });
-    expect(setItem).toBeDisabled();
+    expect(setItem).toHaveAttribute("aria-disabled", "true");
     expect(setItem).toHaveAttribute("title", reason);
   });
 });

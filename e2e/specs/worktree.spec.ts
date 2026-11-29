@@ -49,12 +49,12 @@ async function activeElement(selector: string, timeout = UI_TIMEOUT) {
 }
 
 // BranchTree has no separate switcher control — the current branch is just the row in the Local
-// folder whose text carries the " (current)" suffix. The row itself is the interactive element
-// (a `role="button"` `<li>`, not a nested `<button>` — see `ListRow.tsx`). Since tabs stay
+// folder named with the " (current)" suffix. The row itself is the interactive element
+// (a `role="treeitem"` `<li>` of the branch tree, see `BranchTreeView.tsx`). Since tabs stay
 // mounted (#642), the tab being left still shows its own current-branch row for a moment after
 // the click: waiting for the row that names `branch` keeps the poll from picking that one up.
 function activeCurrentBranchButton(branch: string) {
-  return activeElement(`//li[@role="button" and contains(., '${branch} (current)')]`);
+  return activeElement(`//li[@role="treeitem" and @aria-label='${branch} (current)']`);
 }
 
 /** The ⋯ menu button of the worktree at `worktreePath`, in the active tab's workspace. */
@@ -88,7 +88,7 @@ describe("Browsitory worktrees", () => {
     const newWorktree = await $('button[aria-label="New worktree…"]');
     // On failure, the sidebar's sections (which are open) and a screenshot (#824).
     await withFailureDiagnostics("worktree-new-button", () => newWorktree.waitForExist(), sidebarState);
-    const currentBranchButton = await $('//li[@role="button" and contains(., \' (current)\')]');
+    const currentBranchButton = await $('//li[@role="treeitem" and contains(@aria-label, \' (current)\')]');
     await currentBranchButton.waitForExist();
     // The row reads "<name> (current)" optionally followed by ahead/behind counts (↑n ↓m).
     // From the DOM text, not getText(): WebKitWebDriver's visible text leaves out a branch row's

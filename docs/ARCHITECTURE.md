@@ -474,6 +474,31 @@ data is lost, not for every confirmation. A confirmation's message says what hap
 log, the shortcut sheet, the rebase planner) use `Panel` with a `footer` instead, so their
 buttons stay in view while the list scrolls.
 
+### Rows, trees and menus from the keyboard
+
+No control sits inside an element whose children are presentational (`role="button"`,
+`role="option"` is the documented exception in `ListRow.tsx`): a screen reader would neither
+announce it nor keep its label out of the row's name (#355). A standalone `ListRow` with
+controls of its own (the Tags rows' checkbox, a "…") passes them as `leading`/`actions`: the
+`<li>` keeps the pointer behaviour and the row's content is a `role="button"` element beside
+them, its Tab stop.
+
+The Branches section is a WAI-ARIA tree (#143, the APG tree view pattern, `BranchTreeView.tsx`):
+every row a `treeitem` `<li>` (folders hold their rows in a `group`), one Tab stop by roving
+`tabIndex` (the row focused last while it is shown, else Local), and the keys handled once on the
+`tree`: ↑/↓, Home/End, ←/→ to close, open, or move between a folder and its rows, Enter/Space,
+typeahead, and the Menu key or Shift+F10 for a row's menu. The view builds the rows shown as one
+list per render, which both the keys and the rendering read, so they can't disagree. A row's
+swatch and "…" stay as pointer affordances with `tabIndex={-1}`; their actions are in the row's
+menu ("Show in graph" is the swatch's). The Files tab of a commit (`CommitTreeBrowser`) has the
+tree roles but not yet the keys (#1240).
+
+A `ContextMenu` item that can't run is `aria-disabled`, not `disabled` (#355): the arrow keys,
+Home/End and typeahead stop on it, so its visible reason (its `aria-describedby`) is read, and
+choosing it does nothing. The menu opens on its first enabled item. Tests check menu items with
+`toHaveAttribute("aria-disabled", "true")`: jest-dom's `toBeDisabled`/`toBeEnabled` only read
+`disabled`.
+
 ### Drag and drop inside the app
 
 Dragging inside the page (#744) uses pointer events through one hook,
@@ -3236,6 +3261,18 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   touching the store. A remote failing with
   `MissingCredential`, `CredentialStoreFailure` or `SshAgentFailure` is named once per session
   in a toast. Like every fetch it records no undo entry.
+- **Whether an HTTPS credential is saved follows the same rule (#1031).** The Credentials
+  dialog asks `hasHttpsCredential` when it opens and again after a Forget, and shows "Forget
+  HTTPS credential" from the answer. `remote::has_https` looks for exactly the key
+  `forget_https` deletes (the `HttpsToken` profile's username under the fetch URL without user
+  information; any other profile answers `false`), and `CredentialService::has_https` answers
+  `true` from a token the `CredentialSession` holds, asks the store (`CredentialStore::exists`,
+  which the keyring store answers with `get_credential`, without the secret) only once
+  `store_used`, and otherwise answers `null` without touching it; a store error is `null` too.
+  The answer is never held and never carries the token. `null` leaves the dialog to its old
+  guess (HTTPS mode with a username). Not a `RemoteInfo` field: the remote list refreshes
+  often, and the store is asked only for an open dialog. It runs on the main lane (`free`),
+  where the credential service lives.
 - **No transfer holds the worker past a cancel while it connects or stalls (#462, #547,
   #1064).** A fetch or push blocked connecting, or whose connection went silent after
   connecting, calls no libgit2 callback, so the `CancelRegistry` side channel can't reach it.
