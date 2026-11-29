@@ -13,15 +13,22 @@ use protocol::{JsonRpcRequest, JsonRpcResponse};
 /// `exit_grace`'s default, the extension's `SIDECAR_EXIT_GRACE_MS`.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
-/// One JSON-RPC request in, one response line out — but each request is dispatched on its own
-/// thread rather than inline in this loop. `dispatch::dispatch` blocks the calling thread on a
-/// per-repo `Worker`'s reply channel for the whole duration of the underlying git operation
-/// (`get_blame`, a big `get_commit_graph`, etc.); if that happened on *this* thread, the next
-/// line of stdin wouldn't be read again until it returned, so one slow request against one open
-/// repo would stall every other request against every other open repo — exactly the freeze the
-/// desktop app's async-command design (see `docs/ARCHITECTURE.md`) exists to avoid. Spawning a
-/// thread per request means this loop is only ever busy for the time it takes to parse a line and
-/// spawn a thread, so it's always ready to read the next one.
+/// One JSON-RPC request in, one response line out — but each request runs off this loop.
+/// `dispatch::dispatch` blocks the calling thread on a per-repo `Worker`'s reply channel for the
+/// whole duration of the underlying git operation (`get_blame`, a big `get_commit_graph`, etc.);
+/// if that happened on *this* thread, the next line of stdin wouldn't be read again until it
+/// returned, so one slow request against one open repo would stall every other request against
+/// every other open repo — exactly the freeze the desktop app's async-command design (see
+/// `docs/ARCHITECTURE.md`) exists to avoid. This loop only parses a line, routes it
+/// (`dispatch::route`) and hands it on, so it's always ready to read the next one.
+///
+/// A request that waits for its repository's worker goes to that repository's lane
+/// (`lanes::Lanes`, #221): one queue per repository and lane (`dispatch::Lane`, as the desktop
+/// app's gates, #181, #734), run in arrival order on one thread while it has work. A busy
+/// repository (a long hook) then holds at most one thread per lane however many requests queue
+/// behind it, and its changes reach the worker in the order they were sent (#411). Everything
+/// else (a cancel, settings, the operation log, a request for a repository that isn't open) runs
+/// at once on a thread of its own.
 ///
 /// `repos` is therefore an `Arc<WorkerRegistry>` (`dispatch::Repos`), shared by every in-flight
 /// request thread. The registry holds its lock only long enough to update its maps or clone a
@@ -40,7 +47,8 @@ fn main() {
     let repos: dispatch::Repos = Arc::default();
     // Set once an answer can't be written: nothing reads stdout any more.
     let reader_gone = Arc::new(AtomicBool::new(false));
-    // The request threads still running, finished ones dropped as new requests arrive.
+    let lanes: Arc<lanes::Lanes<(String, dispatch::Lane)>> = Arc::default();
+    // The request and lane threads still running, finished ones dropped as new requests arrive.
     let mut running: Vec<thread::JoinHandle<()>> = Vec::new();
 
     for line in stdin.lock().lines() {
@@ -57,33 +65,18 @@ fn main() {
             }
         };
 
+        let route = dispatch::route(&request.method, &request.params, &repos);
+        let lane = route.lane.clone();
         let repos = Arc::clone(&repos);
         let stdout = Arc::clone(&stdout);
         let reader_gone = Arc::clone(&reader_gone);
+        let job: lanes::Job =
+            Box::new(move || answer(request, &route, &repos, &stdout, &reader_gone));
         running.retain(|request| !request.is_finished());
-        running.push(thread::spawn(move || {
-            let response =
-                match dispatch::dispatch(&request.method, request.params, &repos, &stdout) {
-                    Ok(result) => JsonRpcResponse::ok(request.id, result),
-                    Err(error) => JsonRpcResponse::err(request.id, error),
-                };
-
-            if reader_gone.load(Ordering::Relaxed) {
-                return;
-            }
-            let serialized = serde_json::to_string(&response).expect("response always serializes");
-            let mut out = stdout.lock().unwrap_or_else(|error| error.into_inner());
-            if writeln!(out, "{serialized}")
-                .and_then(|()| out.flush())
-                .is_err()
-            {
-                // The extension host has gone away (a window reload or close). The other
-                // requests keep running to their end (#1129): exiting here would cut a
-                // checkout or an index write off halfway. Stdin ends with the host too, and
-                // `main` then returns below.
-                reader_gone.store(true, Ordering::Relaxed);
-            }
-        }));
+        match lane {
+            Some(lane) => running.extend(lanes.run(lane, job)),
+            None => running.push(thread::spawn(job)),
+        }
     }
 
     // Stdin ended: the extension closes it when its panel closes (#961), and it ends when the
@@ -107,6 +100,35 @@ fn main() {
             std::process::exit(1);
         }
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Dispatches `request` and writes its answer, unless nothing reads stdout any more.
+fn answer(
+    request: JsonRpcRequest,
+    route: &dispatch::Route,
+    repos: &dispatch::Repos,
+    stdout: &Arc<Mutex<io::Stdout>>,
+    reader_gone: &AtomicBool,
+) {
+    let response = match dispatch::dispatch(&request.method, request.params, repos, stdout, route) {
+        Ok(result) => JsonRpcResponse::ok(request.id, result),
+        Err(error) => JsonRpcResponse::err(request.id, error),
+    };
+
+    if reader_gone.load(Ordering::Relaxed) {
+        return;
+    }
+    let serialized = serde_json::to_string(&response).expect("response always serializes");
+    let mut out = stdout.lock().unwrap_or_else(|error| error.into_inner());
+    if writeln!(out, "{serialized}")
+        .and_then(|()| out.flush())
+        .is_err()
+    {
+        // The extension host has gone away (a window reload or close). The other requests keep
+        // running to their end (#1129): exiting here would cut a checkout or an index write off
+        // halfway. Stdin ends with the host too, and `main` then returns below.
+        reader_gone.store(true, Ordering::Relaxed);
     }
 }
 

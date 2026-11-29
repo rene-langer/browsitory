@@ -1,15 +1,24 @@
 //! Per-repository request lanes (#221): the sidecar's counterpart of the desktop app's
 //! per-repository gates (#181, #734).
+//!
+//! A repository's worker runs one command at a time, so a request sent while it is busy (a long
+//! hook, a pull) only waits. With a thread per request, every waiting request held an OS thread
+//! until the worker got to it. A lane holds the waiting requests as queued jobs instead, run one
+//! after the other on one thread that exists only while the lane has work. The reading thread
+//! queues each request in the order it was read, so a repository's changes also reach its worker
+//! in the order the extension sent them.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::sync::{Arc, Mutex};
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
 /// One request's work: dispatch it and write its answer.
 pub type Job = Box<dyn FnOnce() + Send + 'static>;
 
-/// Queues of jobs, one per key; a key with jobs has one thread running them.
+/// Queues of jobs, one per key. A key is in the map exactly while a thread runs its jobs: the
+/// jobs waiting behind the running one are its queue.
 pub struct Lanes<K> {
     queues: Mutex<HashMap<K, VecDeque<Job>>>,
 }
@@ -26,8 +35,39 @@ impl<K: Clone + Eq + Hash + Send + 'static> Lanes<K> {
     /// Runs `job` once the jobs queued on `key` before it have run. Returns the thread it
     /// started when `key` had none running.
     pub fn run(self: &Arc<Self>, key: K, job: Job) -> Option<JoinHandle<()>> {
-        let _ = (key, job);
-        todo!()
+        let mut queues = self.queues();
+        if let Some(waiting) = queues.get_mut(&key) {
+            waiting.push_back(job);
+            return None;
+        }
+        queues.insert(key.clone(), VecDeque::new());
+        drop(queues);
+        let lanes = Arc::clone(self);
+        Some(std::thread::spawn(move || lanes.drain(&key, job)))
+    }
+
+    /// Runs `job`, then the jobs queued on `key` meanwhile, and leaves the map once none is left
+    /// (under the lock, so a job queued at that moment starts a new thread instead).
+    fn drain(&self, key: &K, mut job: Job) {
+        loop {
+            // A panicking handler has already lost its answer; the requests behind it still run.
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(job));
+            let mut queues = self.queues();
+            match queues.get_mut(key).and_then(VecDeque::pop_front) {
+                Some(next) => job = next,
+                None => {
+                    queues.remove(key);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn queues(&self) -> MutexGuard<'_, HashMap<K, VecDeque<Job>>> {
+        // The lock is never held while a job runs, so a poisoned one holds consistent maps.
+        self.queues
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 }
 
