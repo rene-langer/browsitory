@@ -343,6 +343,35 @@ fn a_search_queued_behind_a_busy_repository_is_cancelled_before_it_runs() {
     assert_eq!(search["error"]["message"], "Search cancelled.", "{search}");
 }
 
+/// A match count chunk (#776) claims the search generation when it arrives, like a search, so
+/// a cancel sent while it waits in the read lane stops it before it runs.
+#[test]
+fn a_match_count_queued_behind_a_busy_repository_is_cancelled_before_it_runs() {
+    let (dir, _repo, release) = repo_with_waiting_pre_commit();
+    let repo_path = path_of(&dir);
+    let mut sidecar = Sidecar::spawn();
+    start_waiting_commit(&mut sidecar, &repo_path, 1, 2);
+    // Holds the read lane: the worker answers it only after the commit.
+    sidecar.send(3, "get_status", json!({"repoPath": repo_path}));
+    sidecar.send(
+        4,
+        "count_search_matches",
+        json!({
+            "repoPath": repo_path,
+            "query": "base",
+            "selection": {"local": null, "remote": []},
+            "cursor": null,
+        }),
+    );
+    let cancelled = sidecar.call(5, "cancel_search", json!({"repoPath": repo_path}));
+    assert_eq!(cancelled["result"], Value::Null, "{cancelled}");
+
+    std::fs::write(&release, "").unwrap();
+    assert_eq!(sidecar.response(2)["result"]["kind"], "Committed");
+    let count = sidecar.response(4);
+    assert_eq!(count["error"]["message"], "Search cancelled.", "{count}");
+}
+
 /// A TCP server that accepts connections and never answers, so a pull from it stays connecting
 /// until it is cancelled. Stops accepting when dropped.
 struct SilentServer {
