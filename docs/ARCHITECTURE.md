@@ -490,8 +490,10 @@ every row a `treeitem` `<li>` (folders hold their rows in a `group`), one Tab st
 typeahead, and the Menu key or Shift+F10 for a row's menu. The view builds the rows shown as one
 list per render, which both the keys and the rendering read, so they can't disagree. A row's
 swatch and "…" stay as pointer affordances with `tabIndex={-1}`; their actions are in the row's
-menu ("Show in graph" is the swatch's). The Files tab of a commit (`CommitTreeBrowser`) has the
-tree roles but not yet the keys (#1240).
+menu ("Show in graph" is the swatch's). The keys live in one hook, `state/useTreeKeyboard.ts`,
+which takes the render's tree of rows and returns the rows shown, each row's `tabIndex` and the
+tree's handlers; the Files tab of a commit (`CommitTreeBrowser`, #1240) uses it too: Enter opens
+a file, and a folder's clock button has its menu's **History of folder** as its keyboard path.
 
 A `ContextMenu` item that can't run is `aria-disabled`, not `disabled` (#355): the arrow keys,
 Home/End and typeahead stop on it, so its visible reason (its `aria-describedby`) is read, and

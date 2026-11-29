@@ -2,11 +2,8 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   type CSSProperties,
-  type FocusEvent,
-  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -17,10 +14,11 @@ import type { BranchInfo, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { branchActions, remoteBranchActions, type RebaseTarget } from "../lib/actions/branchActions";
 import { buildBranchTree, type BranchTreeNode } from "../lib/branchTree";
 import { type BranchLaneColors, NO_BRANCH_LANE_COLORS } from "../lib/laneColors";
-import { isMenuKey, menuAnchor, rectAnchor } from "../lib/menuKeys";
+import { menuAnchor, rectAnchor } from "../lib/menuKeys";
 import type { OperationBlockers } from "../lib/operationStatus";
 import { loadPersistedOpen, persistOpen } from "../lib/persistedOpenState";
 import { dropTargetProps } from "../state/usePointerDrag";
+import { ownTreeEvent, treeRowLine, useTreeKeyboard, type TreeKeyNode } from "../state/useTreeKeyboard";
 import { branchDropKey } from "../lib/branchDropKey";
 import { currentBranchName, type RowContextMenu } from "./branchMenuItems";
 import type { RemoteBranchCache } from "./useRemoteBranchCache";
@@ -29,7 +27,6 @@ import styles from "./BranchTree.module.css";
 
 const LOCAL_FOLDER_KEY = "branchtree.local";
 const LOCAL_ROOT = "folder:local";
-const TREE_ITEM = '[role="treeitem"]';
 const MENU_KEYS = "Shift+F10 ContextMenu";
 
 /** The drop-target scope of the Branches section's rows and folder headers (#744). */
@@ -105,33 +102,15 @@ function branchTitle(branch: BranchInfo, upstream: UpstreamInfo | null): string 
   return `${branch.name}\nTracks ${upstream.remoteName}/${upstream.remoteBranch}`;
 }
 
-/** One row of the tree, shown now: what the keys do with it, and its rows when it is open. */
-type TreeNode = {
-  key: string;
-  /** Its accessible name, and what typeahead matches. */
-  label: string;
+/**
+ * One row of the tree, shown now (`activate` on a branch: what a double-click does), as the
+ * keys of `useTreeKeyboard` see it, plus how it is drawn.
+ */
+interface TreeNode extends TreeKeyNode<TreeNode> {
   level: number;
-  parent: string | null;
-  /** A folder's open state; `undefined` for a row that doesn't open. */
-  expanded?: boolean;
-  toggle?: () => void;
-  /** Enter and Space on a branch: what a double-click does. */
-  activate?: () => void;
-  openMenu?: (anchor: { x: number; y: number }) => void;
   /** A "/" folder's drop key path (#744): a drag hovering it opens it. */
   dropPath?: string;
-  children: TreeNode[];
   render: (children: ReactNode) => ReactNode;
-};
-
-/** Whether a pointer event happened on this row itself, not on a row nested in its group. */
-function ownEvent(event: { target: EventTarget; currentTarget: EventTarget }): boolean {
-  return event.target instanceof Element && event.target.closest(TREE_ITEM) === event.currentTarget;
-}
-
-/** The part of a row that is drawn as its line: a folder's header row, else the row itself. */
-function rowLine(element: HTMLElement): HTMLElement {
-  return element.querySelector<HTMLElement>(":scope > [data-tree-line]") ?? element;
 }
 
 /**
@@ -195,13 +174,10 @@ export function BranchTreeView({
   const [localOpen, setLocalOpen] = useState(() => loadPersistedOpen(LOCAL_FOLDER_KEY, true));
   // The row last clicked: a highlight, and where a click went in the graph. Keyed like the rows.
   const [selectedRow, setSelectedRow] = useState<string | null>(null);
-  // The row that holds the tree's Tab stop: the one focused last.
-  const [activeKey, setActiveKey] = useState<string | null>(null);
   // Open/closed state for the "/"-split subfolders inside the Local tree and inside each remote's
   // tree — distinct from `localOpen` (the top-level "Local" folder) and the remote cache's open
   // remotes (the top-level remote folders, which also trigger the lazy branch-list fetch on first expand).
   const [openSubfolders, setOpenSubfolders] = useState<Record<string, boolean>>({});
-  const treeRef = useRef<HTMLUListElement>(null);
   const idPrefix = useId();
 
   function isSubfolderOpen(folderPath: string): boolean {
@@ -347,18 +323,18 @@ export function BranchTreeView({
           aria-label={branch.isCurrent ? `${label} (current)` : label}
           aria-describedby={counts === null ? undefined : countsId}
           aria-keyshortcuts={MENU_KEYS}
-          tabIndex={key === tabStop ? 0 : -1}
+          tabIndex={tabIndex(key)}
           data-tree-key={key}
           data-menu-key={menuKey}
           className={rowClass(key)}
           {...dragProps({ kind: "local", name: branch.name })}
           onClick={(event) => {
-            if (!ownEvent(event)) return;
+            if (!ownTreeEvent(event)) return;
             setSelectedRow(key);
             onGoToBranch?.("local", branch.name);
           }}
           onDoubleClick={(event) => {
-            if (ownEvent(event)) activate();
+            if (ownTreeEvent(event)) activate();
           }}
           onContextMenu={(event) => openFromPointer(event, openMenu)}
         >
@@ -463,18 +439,18 @@ export function BranchTreeView({
           aria-level={level}
           aria-label={label}
           aria-keyshortcuts={MENU_KEYS}
-          tabIndex={key === tabStop ? 0 : -1}
+          tabIndex={tabIndex(key)}
           data-tree-key={key}
           data-menu-key={menuKey}
           className={rowClass(key)}
           {...dragProps({ kind: "remote", remoteName, branchName })}
           onClick={(event) => {
-            if (!ownEvent(event)) return;
+            if (!ownTreeEvent(event)) return;
             setSelectedRow(key);
             onGoToBranch?.("remote", qualified);
           }}
           onDoubleClick={(event) => {
-            if (ownEvent(event)) activate();
+            if (ownTreeEvent(event)) activate();
           }}
           onContextMenu={(event) => openFromPointer(event, openMenu)}
         >
@@ -534,7 +510,7 @@ export function BranchTreeView({
       parent,
       children: [],
       render: () => (
-        <li key={key} role="treeitem" aria-level={2} tabIndex={key === tabStop ? 0 : -1} data-tree-key={key} className={styles.statusRow}>
+        <li key={key} role="treeitem" aria-level={2} tabIndex={tabIndex(key)} data-tree-key={key} className={styles.statusRow}>
           {text}
         </li>
       ),
@@ -579,7 +555,7 @@ export function BranchTreeView({
           aria-expanded={open}
           aria-label={name}
           aria-keyshortcuts={MENU_KEYS}
-          tabIndex={key === tabStop ? 0 : -1}
+          tabIndex={tabIndex(key)}
           data-tree-key={key}
           data-menu-key={key}
           className={styles.folder}
@@ -633,14 +609,14 @@ export function BranchTreeView({
     event: MouseEvent<HTMLElement>,
     openMenu: (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) => void,
   ) {
-    if (!ownEvent(event)) return;
+    if (!ownTreeEvent(event)) return;
     event.preventDefault();
-    openMenu(menuAnchor(event, rowLine(event.currentTarget)), event.currentTarget);
+    openMenu(menuAnchor(event, treeRowLine(event.currentTarget)), event.currentTarget);
   }
 
   /** A click on a folder's own line opens or closes it; its "…" keeps its click. */
   function toggleFromPointer(event: MouseEvent<HTMLElement>, toggle: () => void) {
-    if (!ownEvent(event) || (event.target as Element).closest("button") !== null) return;
+    if (!ownTreeEvent(event) || (event.target as Element).closest("button") !== null) return;
     toggle();
   }
 
@@ -654,17 +630,7 @@ export function BranchTreeView({
     folderNode(LOCAL_ROOT, "Local", "local", 1, null, localOpen, toggleLocal, (key) => localNodes(localTree, 2, key)),
     ...remotes.map(remoteNode),
   ];
-  // The rows shown, in order: what the arrow keys, Home/End and typeahead move through.
-  const shown: TreeNode[] = [];
-  const collect = (nodes: TreeNode[]) => {
-    for (const node of nodes) {
-      shown.push(node);
-      collect(node.children);
-    }
-  };
-  collect(roots);
-  // The row focused last keeps the Tab stop while it is shown; else the first row has it.
-  const tabStop = activeKey !== null && shown.some((node) => node.key === activeKey) ? activeKey : LOCAL_ROOT;
+  const { tabIndex, treeProps } = useTreeKeyboard(roots);
 
   function renderNodes(nodes: TreeNode[]): ReactNode {
     return nodes.map((node) => {
@@ -678,7 +644,7 @@ export function BranchTreeView({
           aria-level={node.level}
           aria-expanded={node.expanded}
           aria-label={node.label}
-          tabIndex={node.key === tabStop ? 0 : -1}
+          tabIndex={tabIndex(node.key)}
           data-tree-key={node.key}
           className={styles.folder}
           {...(node.dropPath === undefined ? {} : folderDropProps(node.dropPath))}
@@ -692,98 +658,8 @@ export function BranchTreeView({
     });
   }
 
-  function focusRow(key: string | undefined) {
-    if (key === undefined) return;
-    const rows = treeRef.current?.querySelectorAll<HTMLElement>(TREE_ITEM) ?? [];
-    for (const row of rows) {
-      if (row.dataset.treeKey === key) {
-        row.focus();
-        return;
-      }
-    }
-  }
-
-  function handleFocus(event: FocusEvent<HTMLUListElement>) {
-    const row = (event.target as Element).closest<HTMLElement>(TREE_ITEM);
-    const key = row?.dataset.treeKey;
-    if (key !== undefined) setActiveKey(key);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLUListElement>) {
-    const target = event.target as HTMLElement;
-    // A text field keeps its keys.
-    if (target.closest("input, textarea, select") !== null) return;
-    const row = target.closest<HTMLElement>(TREE_ITEM);
-    if (row === null) return;
-    const index = shown.findIndex((node) => node.key === row.dataset.treeKey);
-    if (index === -1) return;
-    const node = shown[index];
-    if (isMenuKey(event)) {
-      if (node.openMenu === undefined) return;
-      event.preventDefault();
-      node.openMenu(rectAnchor(rowLine(row)));
-      return;
-    }
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    switch (event.key) {
-      case "ArrowDown":
-        event.preventDefault();
-        focusRow(shown[Math.min(index + 1, shown.length - 1)]?.key);
-        return;
-      case "ArrowUp":
-        event.preventDefault();
-        focusRow(shown[Math.max(index - 1, 0)]?.key);
-        return;
-      case "Home":
-        event.preventDefault();
-        focusRow(shown[0]?.key);
-        return;
-      case "End":
-        event.preventDefault();
-        focusRow(shown[shown.length - 1]?.key);
-        return;
-      case "ArrowRight":
-        event.preventDefault();
-        if (node.expanded === false) node.toggle?.();
-        else if (node.expanded === true && shown[index + 1]?.parent === node.key) focusRow(shown[index + 1].key);
-        return;
-      case "ArrowLeft":
-        event.preventDefault();
-        if (node.expanded === true) node.toggle?.();
-        else if (node.parent !== null) focusRow(node.parent);
-        return;
-      case "Enter":
-      case " ":
-        // On a row's own button (its "…", focused again after its menu closed) the key is the button's.
-        if (target !== row) return;
-        event.preventDefault();
-        if (node.expanded !== undefined) node.toggle?.();
-        else node.activate?.();
-        return;
-      default:
-        if (/^[\p{L}\p{N}]$/u.test(event.key)) {
-          const needle = event.key.toLowerCase();
-          for (let step = 1; step < shown.length; step += 1) {
-            const candidate = shown[(index + step) % shown.length];
-            if (candidate.label.toLowerCase().startsWith(needle)) {
-              event.preventDefault();
-              focusRow(candidate.key);
-              return;
-            }
-          }
-        }
-    }
-  }
-
   return (
-    <ul
-      ref={treeRef}
-      role="tree"
-      aria-label="Branches"
-      className={styles.tree}
-      onKeyDown={handleKeyDown}
-      onFocus={handleFocus}
-    >
+    <ul role="tree" aria-label="Branches" className={styles.tree} {...treeProps}>
       {renderNodes(roots)}
     </ul>
   );

@@ -12,7 +12,16 @@ path in the commit (case doesn't matter): the tree is replaced by the matching f
 full paths. At most 500 matches are listed; type more to narrow them down.
 
 The clock button at the end of a folder's row opens its
-[folder history](file-history.md#folder-history).
+[folder history](file-history.md#folder-history); so does **History of folder ⟨folder⟩** in the
+row's menu (right-click the row).
+
+**From the keyboard.** The tree is one Tab stop, as the Branches section is: Tab moves into it,
+on the row you were on last (else the first), and Tab again moves on past it. ↑/↓ move between
+the rows shown, Home/End to the first and last, → opens a folder or goes to its first row, ←
+closes a folder or goes to the folder around a row, and a letter goes to the next row starting
+with it. Enter or Space opens a file, or opens and closes a folder. The Menu key or Shift+F10
+(Fn+Shift+F10 on most Mac keyboards) opens a folder's menu. Screen readers announce the tree,
+each row's level, whether a folder is open, and which file is open.
 
 ## Viewing a file
 

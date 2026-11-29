@@ -43,7 +43,7 @@ describe("Browsitory files at a commit", () => {
     const filter = await $('input[aria-label="Filter files"]');
     await filter.waitForExist({ timeout: UI_TIMEOUT });
     await filter.setValue("nested");
-    await clickInPage('[role="tree"] button', FILE, { contains: true });
+    await clickInPage('[role="tree"] [role="treeitem"]', FILE, { contains: true });
     await waitUntilInPage(`[role="region"][aria-label="Content of ${FILE}"]`, "version one", { contains: true });
 
     await clickInPage("button", "Restore…");
