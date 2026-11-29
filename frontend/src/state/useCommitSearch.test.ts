@@ -274,13 +274,16 @@ describe("useCommitSearch match count", () => {
 
   it("counts in chunks once the first round leaves pages unread, and keeps the total", async () => {
     const searchCommits = vi.fn(async () => page(full, "100:fp", 500));
+    const firstChunk = deferred<{ matches: number; nextCursor: string | null; scanned: number }>();
     const countSearchMatches = vi.fn()
-      .mockResolvedValueOnce({ matches: 120, nextCursor: "9000:fp", scanned: 9000 })
+      .mockReturnValueOnce(firstChunk.promise)
       .mockResolvedValueOnce({ matches: 22, nextCursor: null, scanned: 12_000 });
     const { result } = setupCount(searchCommits, countSearchMatches);
 
     act(() => result.current.setQuery("x"));
+    await waitFor(() => expect(countSearchMatches).toHaveBeenCalledTimes(1));
     expect(result.current.results?.total).toBeNull();
+    await act(async () => firstChunk.resolve({ matches: 120, nextCursor: "9000:fp", scanned: 9000 }));
 
     await waitFor(() => expect(result.current.results?.total).toBe(142));
     expect(countSearchMatches).toHaveBeenCalledTimes(2);
