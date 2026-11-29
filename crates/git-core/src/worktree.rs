@@ -351,6 +351,30 @@ pub fn create_worktree_with(
     Err(roll_back_add(repo, path, branch, &tree, made, error))
 }
 
+/// A worktree add whose files aren't checked out yet ([`begin_worktree`], #198).
+#[must_use = "the new worktree's files are written only by `check_out`"]
+pub struct BegunWorktree {}
+
+/// [`create_worktree`] up to the checkout, as `git worktree add --no-checkout` (#198).
+pub fn begin_worktree(
+    repo: &Repository,
+    name: &str,
+    path: &Path,
+    branch: &str,
+    start_point: Option<&str>,
+) -> Result<BegunWorktree, WorktreeError> {
+    let _ = (repo, name, path, branch, start_point);
+    todo!()
+}
+
+impl BegunWorktree {
+    /// Checks the new worktree's files out.
+    pub fn check_out(self, repo: &Repository) -> Result<(), WorktreeError> {
+        let _ = repo;
+        todo!()
+    }
+}
+
 /// What a failed [`create_worktree_with`] made before it failed and must remove again.
 struct Made {
     /// Parent folders of the destination it created, in the order it created them.

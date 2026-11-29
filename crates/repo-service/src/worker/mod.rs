@@ -1016,6 +1016,13 @@ impl Worker {
         Self::spawn_with_pause(path, PausePoint::LockWait)
     }
 
+    /// Test-only: a worker that stops once an armed command has released the state lock, before
+    /// the work it does without it (a new worktree's checkout, #198), until the test lets it go.
+    #[cfg(test)]
+    pub(crate) fn spawn_with_pause_unlocked(path: PathBuf) -> (Self, PauseControl) {
+        Self::spawn_with_pause(path, PausePoint::Unlocked)
+    }
+
     #[cfg(test)]
     fn spawn_with_pause(path: PathBuf, point: PausePoint) -> (Self, PauseControl) {
         let (hook, control) = PauseHook::new(point);
@@ -1107,6 +1114,10 @@ enum PausePoint {
     /// When a command first finds the state lock busy, before its wait starts
     /// (`Worker::spawn_with_pause_on_lock_wait`, #274).
     LockWait,
+    /// After a command released the state lock, before the work it does without it
+    /// (`Worker::spawn_with_pause_unlocked`, #198).
+    #[cfg_attr(not(test), allow(dead_code))]
+    Unlocked,
 }
 
 /// Test-only pause of the worker at one `PausePoint`. Uninhabited outside tests, so the loop's

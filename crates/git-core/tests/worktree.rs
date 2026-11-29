@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use common::{commit_all, init_repo, write_file};
 use git_core::worktree::{
-    create_worktree, list_worktrees, prune_worktrees, remove_worktree, remove_worktree_named,
-    resolve_destination, roll_back_destination, WorktreeError,
+    begin_worktree, create_worktree, list_worktrees, prune_worktrees, remove_worktree,
+    remove_worktree_named, resolve_destination, roll_back_destination, WorktreeError,
 };
 
 #[test]
@@ -551,6 +551,87 @@ fn a_checkout_failure_is_rolled_back() {
     assert!(!twin_linked.exists());
     assert!(!twin_repo.path().join("worktrees").join("wt").exists());
     assert!(has_branch(&twin_repo, "newb"));
+}
+
+/// The names in `folder`, sorted.
+fn entries(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// #198: beginning a worktree add makes what `git worktree add --no-checkout` makes (the entry,
+/// HEAD on the branch, the folder with only its `.git` file, no index), and the new worktree
+/// already holds its branch; `check_out` then writes its files as `git worktree add` does.
+#[test]
+fn beginning_a_worktree_add_holds_the_branch_and_check_out_writes_the_files() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, _) = committed_repo();
+    let linked = dir.path().join("wt");
+    let (twin, _twin_repo, _) = committed_repo();
+    let twin_linked = twin.path().join("wt");
+    let added = git(
+        twin.path(),
+        &[
+            "worktree",
+            "add",
+            "--no-checkout",
+            "-b",
+            "topic",
+            twin_linked.to_str().unwrap(),
+            "HEAD",
+        ],
+    );
+    assert!(added.status.success(), "{added:?}");
+
+    let begun = begin_worktree(&repo, "wt", &linked, "topic", Some("HEAD")).unwrap();
+
+    assert_eq!(entries(&linked), entries(&twin_linked));
+    assert_eq!(entries(&linked), [".git"]);
+    let (admin, twin_admin) = (
+        repo.path().join("worktrees").join("wt"),
+        twin.path().join(".git").join("worktrees").join("wt"),
+    );
+    assert_eq!(
+        std::fs::read_to_string(admin.join("HEAD")).unwrap(),
+        std::fs::read_to_string(twin_admin.join("HEAD")).unwrap(),
+    );
+    assert!(!admin.join("index").exists());
+    assert!(!twin_admin.join("index").exists());
+    let refused = git(dir.path(), &["branch", "-D", "topic"]);
+    assert!(!refused.status.success(), "{refused:?}");
+
+    begun.check_out(&repo).unwrap();
+
+    assert_eq!(common::read(&linked, "file.txt"), "initial");
+    let status = git(&linked, &["status", "--porcelain"]);
+    assert!(status.status.success(), "{status:?}");
+    assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+    let twin_checked_out = git(&twin_linked, &["checkout", "-f", "topic"]);
+    assert!(twin_checked_out.status.success(), "{twin_checked_out:?}");
+    assert_eq!(entries(&linked), entries(&twin_linked));
+}
+
+/// #198: a checkout that fails after the add began is rolled back as a failed add is.
+#[test]
+fn a_check_out_failure_after_beginning_is_rolled_back() {
+    let (dir, repo, _) = committed_repo();
+    branch_with_unwritable_name(&repo, &too_long_name());
+    let linked = dir.path().join("wt");
+
+    let begun = begin_worktree(&repo, "wt", &linked, "newb", Some("bad")).unwrap();
+    assert!(has_branch(&repo, "newb"));
+    let result = begun.check_out(&repo);
+
+    assert_add_failed_and_nothing_left(result, &repo, &linked);
+    assert!(!has_branch(&repo, "newb"));
+    create_worktree(&repo, "wt", &linked, "good", Some("HEAD")).unwrap();
+    assert!(linked.join("file.txt").is_file());
 }
 
 #[test]
