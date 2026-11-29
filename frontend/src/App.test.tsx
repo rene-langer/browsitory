@@ -6,7 +6,7 @@ import { RepoError, type CommitOutcome, type HeadInfo, type HostRequest, type Ho
 import { credentialRemediation } from "./lib/errorMessages";
 import { publishTransportStatus } from "./ipc/transportStatus";
 import type { ReleaseNotesEntry } from "./components/ReleaseNotesModal";
-import { fakeRepoClient, graphPage } from "./test/fakeRepoClient";
+import { fakeRepoClient, graphPage, commitFiles } from "./test/fakeRepoClient";
 import { chooseCommitMenuItem, commitMenuItems } from "./test/commitMenu";
 import { STALE_UNDO_MESSAGE } from "./state/useUndoRedoActions";
 import { writeSearchView } from "./lib/searchViewPreference";
@@ -2047,7 +2047,7 @@ describe("App", () => {
         listBranches: async () => [{ name: "main", isCurrent: true }],
         listStashes: async () => [],
         getGraphBranchSelection: async () => null,
-        getCommitFiles: async () => [],
+        getCommitFiles: async () => commitFiles(),
         getCommitMessage: async () => "two",
         getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
         getHeadInfo: async () => ({ headId: "c2", detachedAt: null, headPushed: false, operation: null, operationLeftover: false, squashMessage: null, commitHooks: [], sequence: null, rebase: null, bisect: null, terminalSequence: null, terminalRebase: null }),
@@ -3360,7 +3360,7 @@ describe("App", () => {
       listBranches: async () => [],
       listStashes: async () => [],
       getFileHistory,
-      getCommitFiles: async () => ["a.txt"],
+      getCommitFiles: async () => commitFiles("a.txt"),
       getCommitMessage: async () => "edit a",
     });
 
@@ -3399,7 +3399,7 @@ describe("App", () => {
       listBranches: async () => [],
       listStashes: async () => [],
       getGraphBranchSelection: async () => ["main"],
-      getCommitFiles: async () => [],
+      getCommitFiles: async () => commitFiles(),
       getCommitMessage: async () => "search hit",
       getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
       searchCommits,
@@ -3448,7 +3448,7 @@ describe("App", () => {
       listBranches: async () => [],
       listStashes: async () => [],
       getGraphBranchSelection: async () => null,
-      getCommitFiles: async () => [],
+      getCommitFiles: async () => commitFiles(),
       getCommitMessage: async () => "older commit",
       getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
       getRangeFiles,
@@ -3485,7 +3485,7 @@ describe("App", () => {
         listStashes: async () => [stash],
         getStashFiles: async () => ({ tracked: [], untracked: [], untrackedCommitId: null }),
         getGraphBranchSelection: async () => null,
-        getCommitFiles: async () => [],
+        getCommitFiles: async () => commitFiles(),
         getCommitMessage: async () => "commit",
         getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
         getRangeFiles: async () => [],
@@ -4466,7 +4466,7 @@ describe("App back and forward through the selected commits (#618)", () => {
       listBranches: async () => [{ name: "main", isCurrent: true }],
       listStashes: async () => [],
       getGraphBranchSelection: async () => null,
-      getCommitFiles: async () => [],
+      getCommitFiles: async () => commitFiles(),
       getCommitMessage: async () => "message",
       getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
     });

@@ -12,7 +12,7 @@ import { splitWorkspaceActions, testWorkspaceActions } from "../test/workspaceAc
 import styles from "./DiffPane.module.css";
 import diffPaneCss from "./DiffPane.module.css?raw";
 import { cascadedValue, rulesOf, subjectOf } from "../test/cssCascade";
-import { fakeRepoClient } from "../test/fakeRepoClient";
+import { fakeRepoClient, commitFiles } from "../test/fakeRepoClient";
 import { describedByText } from "../test/describedBy";
 import { chooseCommitMenuItem, commitMenuItems } from "../test/commitMenu";
 import { chooseViewOption } from "../test/viewMenu";
@@ -1584,7 +1584,7 @@ describe("DiffPane", () => {
   });
 
   describe("commit", () => {
-    const getCommitFiles = vi.fn(async () => ["src/main.rs"]);
+    const getCommitFiles = vi.fn(async () => commitFiles("src/main.rs"));
     const hunks: DiffHunk[] = [
       { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [{ origin: "Add", content: "fn main() {}" }] },
     ];
@@ -1613,7 +1613,7 @@ describe("DiffPane", () => {
           },
         },
       ]);
-      const getTwoFiles = vi.fn(async () => ["src/main.rs", "logo.png"]);
+      const getTwoFiles = vi.fn(async () => commitFiles("src/main.rs", "logo.png"));
       renderCommit(fakeClient({ getCommitFiles: getTwoFiles, getCommitDiff, getCommitStats }), "abc123");
 
       const totals = (await screen.findByText("Size")).nextElementSibling as HTMLElement;
@@ -1741,7 +1741,7 @@ describe("DiffPane", () => {
     });
 
     it("shows a Retry that re-fetches when a commit's file list fails to load", async () => {
-      const getCommitFilesOnce = vi.fn<RepoClient["getCommitFiles"]>().mockResolvedValue(["src/main.rs"]);
+      const getCommitFilesOnce = vi.fn<RepoClient["getCommitFiles"]>().mockResolvedValue(commitFiles("src/main.rs"));
       getCommitFilesOnce.mockRejectedValueOnce(new Error("something unusual"));
       renderCommit(fakeClient({ getCommitFiles: getCommitFilesOnce, getCommitDiff }), "abc123");
 
@@ -1755,7 +1755,7 @@ describe("DiffPane", () => {
     });
 
     it("Collapse all / Expand all toggles every file's section", async () => {
-      const getTwoCommitFiles = vi.fn(async () => ["src/main.rs", "src/lib.rs"]);
+      const getTwoCommitFiles = vi.fn(async () => commitFiles("src/main.rs", "src/lib.rs"));
       renderCommit(fakeClient({ getCommitFiles: getTwoCommitFiles, getCommitDiff }), "abc123");
 
       await screen.findByRole("button", { name: "Collapse src/main.rs" });
@@ -1777,7 +1777,7 @@ describe("DiffPane", () => {
 
       it("expands every section up to the limit", async () => {
         const getDiff = vi.fn(async () => hunks);
-        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => paths(FILE_EXPAND_LIMIT)), getCommitDiff: getDiff }), "abc123");
+        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => commitFiles(...paths(FILE_EXPAND_LIMIT))), getCommitDiff: getDiff }), "abc123");
 
         expect(await screen.findByText("f0049.txt")).toBeInTheDocument();
         await waitFor(() => expect(getDiff).toHaveBeenCalledTimes(FILE_EXPAND_LIMIT));
@@ -1787,7 +1787,7 @@ describe("DiffPane", () => {
       it("starts every section collapsed above the limit, and fetches a diff only when one is expanded", async () => {
         const getDiff = vi.fn(async () => hunks);
         renderCommit(
-          fakeClient({ getCommitFiles: vi.fn(async () => paths(FILE_EXPAND_LIMIT + 1)), getCommitDiff: getDiff }),
+          fakeClient({ getCommitFiles: vi.fn(async () => commitFiles(...paths(FILE_EXPAND_LIMIT + 1))), getCommitDiff: getDiff }),
           "abc123",
         );
 
@@ -1803,7 +1803,7 @@ describe("DiffPane", () => {
       it("renders the sections in steps, with buttons for more", async () => {
         const total = FILE_SECTION_STEP * 2 + 50;
         const getDiff = vi.fn(async () => hunks);
-        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => paths(total)), getCommitDiff: getDiff }), "abc123");
+        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => commitFiles(...paths(total))), getCommitDiff: getDiff }), "abc123");
 
         expect(await screen.findByText(`${total - FILE_SECTION_STEP} more files not shown.`)).toBeInTheDocument();
         expect(expandButtons()).toHaveLength(FILE_SECTION_STEP);
@@ -1823,7 +1823,7 @@ describe("DiffPane", () => {
 
       it("Show all renders every section", async () => {
         const total = FILE_SECTION_STEP * 3;
-        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => paths(total)), getCommitDiff }), "abc123");
+        renderCommit(fakeClient({ getCommitFiles: vi.fn(async () => commitFiles(...paths(total))), getCommitDiff }), "abc123");
 
         fireEvent.click(await screen.findByRole("button", { name: "Show all" }));
         expect(expandButtons()).toHaveLength(total);
@@ -1831,7 +1831,7 @@ describe("DiffPane", () => {
 
       it("says one more file in the singular", async () => {
         renderCommit(
-          fakeClient({ getCommitFiles: vi.fn(async () => paths(FILE_SECTION_STEP + 1)), getCommitDiff }),
+          fakeClient({ getCommitFiles: vi.fn(async () => commitFiles(...paths(FILE_SECTION_STEP + 1))), getCommitDiff }),
           "abc123",
         );
 
@@ -1987,7 +1987,7 @@ describe("DiffPane line staging", () => {
       <TestDiffSettings ignoreWhitespace>
         <DiffPane
           repoPath={TEST_REPO_PATH}
-          client={fakeClient({ getCommitFiles: async () => ["f.txt"], getCommitDiff: async () => [lineHunk], getCommitMessage: async () => "" })}
+          client={fakeClient({ getCommitFiles: async () => commitFiles("f.txt"), getCommitDiff: async () => [lineHunk], getCommitMessage: async () => "" })}
           selectedRow={{ commitId: "abc123" }}
           status={[]}
           mergeMessage={null}
@@ -2016,7 +2016,7 @@ describe("DiffPane patch actions (#448)", () => {
   it("reverts a commit's hunk and file, and saves the file as a patch", async () => {
     const patchActions = { blockedReason: null, onApplyCommitChange: vi.fn(), onSavePatch: vi.fn() };
     const client = fakeClient({
-      getCommitFiles: async () => ["src/f.txt"],
+      getCommitFiles: async () => commitFiles("src/f.txt"),
       getCommitDiff: async () => [hunk],
       getCommitMessage: async () => "",
     });
@@ -2318,7 +2318,7 @@ describe("DiffPane diff options contract", () => {
     it("offers History on commit files", async () => {
       const onOpenFileHistory = vi.fn();
       renderCommit(
-        fakeClient({ getCommitFiles: async () => ["f.txt"], getCommitMessage: async () => "" }),
+        fakeClient({ getCommitFiles: async () => commitFiles("f.txt"), getCommitMessage: async () => "" }),
         "abc123",
         { onOpenFileHistory },
       );
@@ -2329,7 +2329,7 @@ describe("DiffPane diff options contract", () => {
 
     it("shows only the history file in focus mode, with a way to show all files", async () => {
       renderCommit(
-        fakeClient({ getCommitFiles: async () => ["f.txt", "g.txt", "h.txt"], getCommitMessage: async () => "" }),
+        fakeClient({ getCommitFiles: async () => commitFiles("f.txt", "g.txt", "h.txt"), getCommitMessage: async () => "" }),
         "abc123",
         { fileHistoryFocus: { path: "g.txt", oldPath: null } },
       );
@@ -2342,7 +2342,7 @@ describe("DiffPane diff options contract", () => {
 
     it("offers no History button on the focused file, since its history is already open", async () => {
       renderCommit(
-        fakeClient({ getCommitFiles: async () => ["f.txt", "g.txt"], getCommitMessage: async () => "" }),
+        fakeClient({ getCommitFiles: async () => commitFiles("f.txt", "g.txt"), getCommitMessage: async () => "" }),
         "abc123",
         { fileHistoryFocus: { path: "g.txt", oldPath: null }, onOpenFileHistory: vi.fn() },
       );
@@ -2353,7 +2353,7 @@ describe("DiffPane diff options contract", () => {
 
     it("collapses only the focused file from its toggle, without revealing other files", async () => {
       renderCommit(
-        fakeClient({ getCommitFiles: async () => ["f.txt", "g.txt"], getCommitMessage: async () => "" }),
+        fakeClient({ getCommitFiles: async () => commitFiles("f.txt", "g.txt"), getCommitMessage: async () => "" }),
         "abc123",
         { fileHistoryFocus: { path: "g.txt", oldPath: null } },
       );
@@ -2369,7 +2369,7 @@ describe("DiffPane diff options contract", () => {
       const getCommitDiff = vi.fn(async () => []);
       renderCommit(
         fakeClient({
-          getCommitFiles: async () => ["old.txt", "new.txt"],
+          getCommitFiles: async () => commitFiles("old.txt", "new.txt"),
           getCommitMessage: async () => "",
           getCommitRenameDiff,
           getCommitDiff,
@@ -2390,7 +2390,7 @@ describe("DiffPane diff options contract", () => {
       const sig = (status: "good" | "bad") => ({ status, format: "ssh" as const, signer: null, key: null, detail: null });
       let resolveA: (value: ReturnType<typeof sig>) => void = () => {};
       const client = fakeClient({
-        getCommitFiles: async () => [],
+        getCommitFiles: async () => commitFiles(),
         getCommitMessage: async () => "",
         getCommitSignature: (_repo: string, id: string) =>
           id === "aaa111" ? new Promise((resolve) => (resolveA = resolve)) : id === "bbb222" ? Promise.resolve(sig("good")) : new Promise(() => {}),
@@ -2831,7 +2831,7 @@ describe("DiffPane external tools", () => {
 
   it("commit file sections have an actions menu with a commit diff source", async () => {
     const externalTools = tools();
-    renderCommit(fakeClient({ getCommitFiles: async () => ["b.ts"], getCommitDiff: async () => [] }), "abc123", {
+    renderCommit(fakeClient({ getCommitFiles: async () => commitFiles("b.ts"), getCommitDiff: async () => [] }), "abc123", {
       externalTools,
     });
     await screen.findByText("b.ts");
@@ -2850,7 +2850,7 @@ describe("DiffPane external tools", () => {
     renderUncommitted(conflictClient(), [{ path: "c.txt", oldPath: null, staged: false, kind: "Conflicted" }]);
     expect(screen.queryByRole("button", { name: "Actions for c.txt" })).toBeNull();
     cleanup();
-    renderCommit(fakeClient({ getCommitFiles: async () => ["b.ts"], getCommitDiff: async () => [] }), "abc123");
+    renderCommit(fakeClient({ getCommitFiles: async () => commitFiles("b.ts"), getCommitDiff: async () => [] }), "abc123");
     await screen.findByText("b.ts");
     expect(screen.queryByRole("button", { name: "Actions for b.ts" })).toBeNull();
   });
@@ -2944,7 +2944,7 @@ describe("DiffPane image preview", () => {
       fakeClient({
         getFileSides,
         getCommitDiff,
-        getCommitFiles: vi.fn(async () => ["logo.png"]),
+        getCommitFiles: vi.fn(async () => commitFiles("logo.png")),
         getCommitMessage: async () => "m",
         getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
       }),
