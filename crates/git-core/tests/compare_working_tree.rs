@@ -249,3 +249,23 @@ fn ignored_files_count_only_while_tracked() {
         vec![(DiffLineOrigin::Add, "f".into())]
     );
 }
+
+/// A tracked ignored file goes through the same direct compare as any other: a staged edit
+/// undone on disk is unchanged.
+#[test]
+fn a_tracked_ignored_file_with_a_staged_edit_undone_on_disk_is_unchanged() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), ".gitignore", "*.ign\n");
+    write_file(dir.path(), "tracked.ign", "t\n");
+    git_ok(dir.path(), &["add", "-f", ".gitignore", "tracked.ign"]);
+    git_ok(dir.path(), &["commit", "-q", "-m", "base"]);
+    let base = head_id(&repo).to_string();
+    write_file(dir.path(), "tracked.ign", "staged\n");
+    git_ok(dir.path(), &["add", "-f", "tracked.ign"]);
+    write_file(dir.path(), "tracked.ign", "t\n");
+
+    assert_eq!(files_like_git(dir.path(), &repo, &base), vec![]);
+}

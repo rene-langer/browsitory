@@ -341,6 +341,46 @@ fn the_default_rename_limit_is_gits() {
     assert_eq!(listed.files.len(), 2002);
 }
 
+/// `count` files each moved unchanged to a new name, in one commit.
+fn exact_moves(repo: &git2::Repository, count: usize) -> Oid {
+    let mut old = repo.treebuilder(None).unwrap();
+    let mut new = repo.treebuilder(None).unwrap();
+    for n in 0..count {
+        let blob = repo.blob(format!("{n}\n").as_bytes()).unwrap();
+        old.insert(format!("old{n}.txt"), blob, BLOB as i32)
+            .unwrap();
+        new.insert(format!("new{n}.txt"), blob, BLOB as i32)
+            .unwrap();
+    }
+    let sig = repo.signature().unwrap();
+    let old_tree = repo.find_tree(old.write().unwrap()).unwrap();
+    let base = repo
+        .commit(None, &sig, &sig, "base", &old_tree, &[])
+        .unwrap();
+    let new_tree = repo.find_tree(new.write().unwrap()).unwrap();
+    let parent = repo.find_commit(base).unwrap();
+    repo.commit(None, &sig, &sig, "move", &new_tree, &[&parent])
+        .unwrap()
+}
+
+/// Files moved unchanged pair whatever `diff.renameLimit` says, as in git, up to exactly
+/// 5000 × 5000 removed and added files.
+#[test]
+fn up_to_five_thousand_files_moved_unchanged_all_pair() {
+    let (_dir, repo) = init_repo();
+    repo.config()
+        .unwrap()
+        .set_i32("diff.renameLimit", 2)
+        .unwrap();
+    for count in [150, 5000] {
+        let listed = files_of(&repo, exact_moves(&repo, count));
+
+        assert!(!listed.renames_skipped, "{count}");
+        assert_eq!(listed.files.len(), count);
+        assert!(listed.files.iter().all(|file| file.old_path.is_some()));
+    }
+}
+
 /// libgit2 pairs files moved unchanged by comparing every removed with every added file, so a
 /// commit with more than 5000 × 5000 of them pairs none (git hashes them and would): its list
 /// says rename detection was skipped.
