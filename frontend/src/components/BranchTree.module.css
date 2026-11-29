@@ -85,8 +85,23 @@
 
 .folderRow:hover > .iconButton,
 .folderRow:focus-within > .iconButton,
+:focus > .folderRow > .iconButton,
 .folderRow > .iconButton[aria-expanded="true"] {
   opacity: 1;
+}
+
+/* The tree's rows are its focus stops (#143). A folder's row holds its group of rows, so its
+   focus ring goes around its own line only. */
+.tree [role="treeitem"]:focus-visible {
+  outline: none;
+}
+
+.tree [role="treeitem"]:focus-visible > .folderHeader,
+.tree [role="treeitem"]:focus-visible > .folderRow,
+.tree li.treeRow[role="treeitem"]:focus-visible,
+.tree li.statusRow[role="treeitem"]:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .chevron {
