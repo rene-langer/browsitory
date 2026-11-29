@@ -292,15 +292,9 @@ where
                 branch,
                 start_point,
                 reply,
-            } => worktree::create(
-                &self.repo_path,
-                &mut self.repo,
-                name,
-                path,
-                branch,
-                start_point,
-                reply,
-            ),
+            } => {
+                self.unlocked = worktree::begin(&self.repo, name, path, branch, start_point, reply);
+            }
             Command::RemoveWorktree { name, reply } => {
                 worktree::remove(&self.repo_path, &mut self.repo, name, reply)
             }

@@ -1116,7 +1116,6 @@ enum PausePoint {
     LockWait,
     /// After a command released the state lock, before the work it does without it
     /// (`Worker::spawn_with_pause_unlocked`, #198).
-    #[cfg_attr(not(test), allow(dead_code))]
     Unlocked,
 }
 
