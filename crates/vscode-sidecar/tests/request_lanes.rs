@@ -103,6 +103,7 @@ impl Sidecar {
         assert!(answer.get("error").is_none(), "{answer}");
     }
 
+    #[cfg(target_os = "linux")]
     fn thread_count(&self) -> usize {
         std::fs::read_dir(format!("/proc/{}/task", self.child.id()))
             .expect("the sidecar's thread list")
