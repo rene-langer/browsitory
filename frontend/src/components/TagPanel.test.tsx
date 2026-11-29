@@ -58,9 +58,12 @@ function renderPanel(overrides: Partial<Props> = {}) {
   return { ...result, props: all };
 }
 
-/** The row of tag `name` (a `role="button"` `<li>`, see `ListRow`). */
+/** The row of tag `name`: an `<li>` holding the checkbox, the row's button and the "…" (#355). */
 const tagRow = (name: string) =>
   screen.getByRole("button", { name: `Actions for ${name}` }).closest("li") as HTMLElement;
+
+/** The row's own button, its Tab stop (see `ListRow`'s `leading` and `actions`). */
+const tagRowButton = (name: string) => within(tagRow(name)).getByRole("button", { name: new RegExp(`^${name}`) });
 
 const openMenu = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
 
@@ -107,12 +110,12 @@ describe("TagPanel", () => {
     const rows = Array.from(screen.getByRole("list", { name: "Tags" }).children) as HTMLElement[];
     expect(rows).toHaveLength(2);
     // A focusable row: a click or Enter goes to the tag's commit (#441).
-    expect(rows[0]).toHaveAttribute("role", "button");
+    expect(within(rows[0]).getByRole("button", { name: /^v1\.0\.0/ })).toHaveAttribute("tabindex", "0");
     expect(within(rows[0]).getByText("v1.0.0").tagName).toBe("SPAN");
     expect(within(rows[0]).getByText("Lightweight")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Annotated")).toBeInTheDocument();
-    // No inline action buttons besides the menu button.
-    expect(within(rows[0]).getAllByRole("button")).toHaveLength(1);
+    // No inline action buttons besides the row's own button and the menu button.
+    expect(within(rows[0]).getAllByRole("button")).toHaveLength(2);
     expect(within(rows[0]).getByRole("button", { name: "Actions for v1.0.0" })).toHaveAttribute("aria-haspopup", "menu");
   });
 
@@ -217,11 +220,12 @@ describe("TagPanel", () => {
   it("selects the tag's commit when its row is clicked or activated by key (#441)", () => {
     const { props: given } = renderPanel();
     const row = tagRow("v1.0.0");
+    const rowButton = tagRowButton("v1.0.0");
 
-    expect(row).toHaveAttribute("tabindex", "0");
+    expect(rowButton).toHaveAttribute("tabindex", "0");
     fireEvent.click(row);
-    fireEvent.keyDown(row, { key: "Enter" });
-    fireEvent.keyDown(row, { key: " " });
+    fireEvent.keyDown(rowButton, { key: "Enter" });
+    fireEvent.keyDown(rowButton, { key: " " });
     expect(given.onGoToTag).toHaveBeenCalledTimes(3);
     expect(given.onGoToTag).toHaveBeenCalledWith(tag);
 
@@ -233,7 +237,7 @@ describe("TagPanel", () => {
 
   it("opens the row menu from the focused row with Shift+F10 or the Menu key", () => {
     renderPanel();
-    const row = tagRow("v1.0.0");
+    const row = tagRowButton("v1.0.0");
 
     expect(row).toHaveAttribute("aria-keyshortcuts", "Shift+F10 ContextMenu");
     fireEvent.keyDown(row, { key: "F10", shiftKey: true });
