@@ -52,14 +52,11 @@ pub(super) struct WorkerLoop<S: CredentialStore, A: ForgeApi> {
     stash_counts: git_core::stash::StashCountCache,
     // Undo bookkeeping is shared with other processes on this repository (#172).
     state_lock: state_lock::StateLock,
-    logged_busy: bool,
     logged_unavailable: bool,
     // After a command waited `LOCK_WAIT` in vain, later ones wait only `CONTENDED_WAIT`
-    // until the lock is taken again, and while it keeps being found busy a run of them
-    // waits that once, not once each; those that would refuse still wait (`Contention`).
-    // A long holder in the other window (a pull, a hook, a pinentry dialog) costs one
-    // long wait, not one per click (the queue, reads included, is behind it), while a
-    // brief hold is still waited out (#175, #197).
+    // until the lock is taken again (`Contention`): a long holder in the other window (a
+    // pull, a hook, a pinentry dialog) costs one long wait, not one per click (the queue,
+    // reads included, is behind it), while a brief hold is still waited out (#175).
     contention: state_lock::Contention,
     pause: Option<PauseHook>,
     // The repository's operation log (#887).
@@ -109,9 +106,8 @@ enum LockOutcome {
     Held(StateGuard),
     /// The command doesn't lock, or the lock is unavailable: it runs as usual.
     Unlocked,
-    /// Another holder keeps the lock: the command runs without recording an entry.
-    Unrecorded,
-    /// Another holder keeps the lock and the command refuses to run without it.
+    /// Another holder keeps the lock: the command is refused, as nothing that locks runs
+    /// without the lock (#233).
     Refused(BusyReply),
 }
 
@@ -167,7 +163,6 @@ where
             recent_authors: git_core::commit::RecentAuthorsCache::default(),
             stash_counts: git_core::stash::StashCountCache::default(),
             state_lock,
-            logged_busy: false,
             logged_unavailable: false,
             contention: state_lock::Contention::default(),
             pause,
@@ -244,18 +239,17 @@ where
         // A command that can record an entry or end a paused operation holds the lock
         // from before `settle` until its `finish`, so no other holder ever sees "the
         // operation ended, but its entry isn't recorded yet". Reads never wait.
-        let (guard, unrecorded) = match self.acquire(&policy) {
-            LockOutcome::Held(guard) => (Some(guard), false),
-            LockOutcome::Unlocked => (None, false),
-            LockOutcome::Unrecorded => (None, true),
+        let guard = match self.acquire(&policy) {
+            LockOutcome::Held(guard) => Some(guard),
+            LockOutcome::Unlocked => None,
             LockOutcome::Refused(busy) => {
                 undo::reply_busy(&mut command, busy);
                 return;
             }
         };
-        let (command, turn) = self.before(command, policy, guard.as_ref(), unrecorded);
+        let (command, turn) = self.before(command, policy, guard.as_ref());
         self.dispatch(command, guard.as_ref());
-        self.after(turn, guard, unrecorded);
+        self.after(turn, guard);
         if let Some(checkout) = self.unlocked.take() {
             if let Some(pause) = &self.pause {
                 pause.pause_here(PausePoint::Unlocked);
@@ -264,15 +258,13 @@ where
         }
     }
 
-    /// Takes the state lock for a command that locks state, logging the first busy and
-    /// unavailable lock and tracking contention.
+    /// Takes the state lock for a command that locks state, logging the first unavailable lock
+    /// and tracking contention.
     fn acquire(&mut self, policy: &CommandPolicy) -> LockOutcome {
         if !policy.locks_state {
             return LockOutcome::Unlocked;
         }
-        let wait = self
-            .contention
-            .wait(std::time::Instant::now(), policy.busy.is_some());
+        let wait = self.contention.wait();
         if let Some(pause) = &self.pause {
             pause.record_lock_wait(wait);
         }
@@ -286,18 +278,8 @@ where
                 LockOutcome::Held(guard)
             }
             state_lock::Acquire::Busy => {
-                self.contention.busy(std::time::Instant::now());
-                if let Some(busy) = policy.busy {
-                    return LockOutcome::Refused(busy);
-                }
-                if !self.logged_busy {
-                    self.logged_busy = true;
-                    eprintln!(
-                        "browsitory: undo history is locked by another window; \
-                         running the command without recording it for undo"
-                    );
-                }
-                LockOutcome::Unrecorded
+                self.contention.busy();
+                LockOutcome::Refused(policy.busy.unwrap_or(BusyReply::Repository))
             }
             state_lock::Acquire::Unavailable(error) => {
                 if !self.logged_unavailable {
@@ -316,7 +298,6 @@ where
         mut command: Command,
         policy: CommandPolicy,
         guard: Option<&StateGuard>,
-        unrecorded: bool,
     ) -> (Command, UndoTurn) {
         // libgit2 keeps the index in memory and writes that copy out whole; git commands read
         // the file first. Re-read here (a stat call when nothing changed), so no command writes
@@ -327,7 +308,7 @@ where
         }
         self.undo_recorder
             .settle(&self.repo, guard, || self.operations.marker(&self.repo));
-        let plan = policy.undo.filter(|_| !unrecorded);
+        let plan = policy.undo;
         let track = plan.is_some() || self.undo_recorder.has_pending();
         let aborts = policy.aborts;
         let mut held = undo::HeldReplies::default();
@@ -362,7 +343,7 @@ where
     }
 
     /// Finishes the command's undo entry, then releases the lock and the held reply.
-    fn after(&mut self, turn: UndoTurn, guard: Option<StateGuard>, unrecorded: bool) {
+    fn after(&mut self, turn: UndoTurn, guard: Option<StateGuard>) {
         if let Some(pause) = &self.pause {
             pause.pause_here(PausePoint::BeforeFinish);
         }
@@ -376,8 +357,5 @@ where
         }
         drop(guard);
         turn.held.release();
-        if unrecorded {
-            self.contention.finished(std::time::Instant::now());
-        }
     }
 }

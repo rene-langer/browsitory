@@ -18,7 +18,7 @@ use git_core::undo::SnapshotScope::{self, Full, FullUncapped, RefsAndIndex};
 use super::undo::{
     amend_label, count_label, fit, fold_staged_label, merge_label, quoted, reset_label,
     reword_label, several, short, start_rebase_label, with_path, DiscardPlan, HeldReplies,
-    UndoPlan, DISCARD_BUSY, UNDO_BUSY,
+    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY,
 };
 use super::Command;
 
@@ -32,13 +32,16 @@ pub(super) struct CommandPolicy {
     /// a pending entry).
     pub undo: Option<UndoPlan>,
     /// Holds the state lock (#172) from before `settle` until its `finish`: everything recorded,
-    /// everything that ends a paused operation, Undo/Redo, and the gated commands that start no
+    /// everything that ends a paused operation, Undo/Redo, the gated commands that start no
     /// operation (stash save, worktree add, #174), whose gate check and change then can't
-    /// interleave with the other window starting a rebase or sequence. Reads never wait.
+    /// interleave with the other window starting a rebase or sequence, and the other local
+    /// writers (#233): conflict resolution, stash apply/pop/drop (their stash check runs under
+    /// it), a new root file, worktree remove/prune, submodule init/update. Reads, transfers and
+    /// configuration changes never wait.
     pub locks_state: bool,
-    /// Refused with this reply, instead of running unrecorded, while another holder keeps the
-    /// state lock past `LOCK_WAIT` (#225); such a command waits for the lock even inside a burst
-    /// (#197).
+    /// Refused with this reply while another holder keeps the state lock past its wait: every
+    /// command that takes the lock (#225, #233). Run without it, it would land inside the other
+    /// window's operation, in that operation's undo entry, and race its writes.
     pub busy: Option<BusyReply>,
     /// Its reply is held until the recorder has taken its "after" snapshot (when the recorder
     /// tracks the command at all): everything that can change what the recorder snapshots.
@@ -68,8 +71,10 @@ pub(super) enum BusyReply {
     /// `UNDO_BUSY`: Undo and Redo (D7-A).
     Undo,
     /// `DISCARD_BUSY`: commands that destroy work-tree content with no other way back (M4,
-    /// option C). They would run unrecorded, so nothing could bring the content back.
+    /// option C).
     Discard,
+    /// `REPO_BUSY`: every other command that takes the lock (#233).
+    Repository,
 }
 
 impl BusyReply {
@@ -77,6 +82,7 @@ impl BusyReply {
         match self {
             BusyReply::Undo => UNDO_BUSY,
             BusyReply::Discard => DISCARD_BUSY,
+            BusyReply::Repository => REPO_BUSY,
         }
     }
 }
@@ -129,14 +135,13 @@ impl CommandPolicy {
                 scope,
                 discard: None,
             }),
-            locks_state: true,
             holds_reply: true,
-            ..Self::free()
+            ..Self::locked()
         }
     }
 
-    /// Records a command that destroys work-tree content with no other way back, and refuses it
-    /// rather than run it unrecorded (#225): a `FullUncapped` snapshot that stores `whole` (the
+    /// Records a command that destroys work-tree content with no other way back, refused with
+    /// its own reply while the lock stays busy (#225): a `FullUncapped` snapshot that stores `whole` (the
     /// paths it can change; `None`: every file) whatever their size or number (#1104). It changes
     /// only the work tree unless [`Self::beyond_worktree`] says otherwise (#1147).
     fn discarding(label: String, whole: Option<Vec<String>>) -> Self {
@@ -159,10 +164,13 @@ impl CommandPolicy {
         self
     }
 
-    /// Records nothing and ends nothing, but holds the state lock.
+    /// Records nothing and ends nothing, but holds the state lock, and is refused with
+    /// `REPO_BUSY` while another holder keeps it past the wait (#233). Every locking constructor
+    /// starts here.
     fn locked() -> Self {
         CommandPolicy {
             locks_state: true,
+            busy: Some(BusyReply::Repository),
             ..Self::free()
         }
     }
@@ -170,9 +178,8 @@ impl CommandPolicy {
     /// Continues a paused operation, which may end it and so record its pending entry.
     fn continuing() -> Self {
         CommandPolicy {
-            locks_state: true,
             holds_reply: true,
-            ..Self::free()
+            ..Self::locked()
         }
     }
 
@@ -279,15 +286,27 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // A read on the main lane: the credential store is the worker loop's, not the read lane's.
         Command::HasHttpsCredential { .. } => P::free(),
 
-        // Changes the undo stack doesn't cover: worktrees and submodules, remotes and their
-        // settings, credentials, stashes other than save/apply/pop, conflict resolution (the
-        // paused operation's entry covers it), transfers and forge calls. Branch, tag and reflog
-        // changes are recorded below.
+        // Local changes the undo stack doesn't cover, under the state lock so they run one at a
+        // time with the other window's commands and never inside one of its operations (#233):
+        // worktrees and submodules, dropping a stash (its check of which stash sits at the index
+        // runs under the lock), conflict resolution (the paused operation's entry covers it), and
+        // an empty new file the user then edits, with nothing in it to undo (#624).
         Command::RemoveWorktree { .. }
         | Command::PruneWorktrees { .. }
         | Command::InitSubmodule { .. }
         | Command::UpdateSubmodule { .. }
-        | Command::SaveHttpsCredential { .. }
+        | Command::DropStash { .. }
+        | Command::ResolveConflict { .. }
+        | Command::ResolveAddDeleteConflict { .. }
+        | Command::MarkResolved { .. }
+        | Command::ResolveWholeFile { .. }
+        | Command::CreateRootFile { .. } => P::locked(),
+
+        // Changes the undo stack doesn't cover that write no index, work tree or local ref
+        // (#233): remotes and their settings, credentials, transfers and forge calls. Git's own
+        // lock files keep their writes whole; one that meets the other window's lock fails as a
+        // held lock (`LockHeld`). Branch, tag and reflog changes are recorded below.
+        Command::SaveHttpsCredential { .. }
         | Command::ForgetHttpsCredential { .. }
         | Command::SetRemoteAuthMode { .. }
         // Git config, like the remotes' settings (#689).
@@ -298,11 +317,6 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::RemoveRemote { .. }
         | Command::SetCurrentUpstream { .. }
         | Command::ClearCurrentUpstream { .. }
-        | Command::DropStash { .. }
-        | Command::ResolveConflict { .. }
-        | Command::ResolveAddDeleteConflict { .. }
-        | Command::MarkResolved { .. }
-        | Command::ResolveWholeFile { .. }
         | Command::FetchRemote { .. }
         | Command::FetchAllRemotes { .. }
         | Command::ForcePushCurrentBranch { .. }
@@ -313,9 +327,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::DeleteRemoteTag { .. }
         | Command::SaveForgeToken { .. }
         | Command::ForgetForgeToken { .. }
-        | Command::CreatePullRequest { .. }
-        // An empty new file the user then edits; there is nothing in it to undo (#624).
-        | Command::CreateRootFile { .. } => P::free(),
+        | Command::CreatePullRequest { .. } => P::free(),
 
         // Staging: recorded, and allowed during a paused operation.
         Command::StageFile { path, .. } => P::recorded(with_path("Stage ", path, ""), RefsAndIndex),
@@ -346,10 +358,10 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
             P::recorded(several("Ignore ", patterns, "patterns"), Full)
         }
 
-        // Discards: recorded, and refused rather than run unrecorded. They and the other
-        // `busy=Discard` commands snapshot the files they name whatever their size or number
-        // (`FullUncapped`, #1065, #1104): the snapshot is the only way back to what they
-        // overwrite.
+        // Discards: recorded, and refused with their own reply while the lock stays busy. They
+        // and the other `busy=Discard` commands snapshot the files they name whatever their size
+        // or number (`FullUncapped`, #1065, #1104): the snapshot is the only way back to what
+        // they overwrite.
         Command::DiscardHunk { path, .. } => {
             P::discarding(with_path("Discard hunk in ", path, ""), Some(vec![path.clone()]))
         }
@@ -373,7 +385,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         ),
 
         // A commit's file or hunk, or a patch file, applied to the working tree (#448): recorded,
-        // and like a discard refused rather than run unrecorded (it may merge into local edits).
+        // and refused like a discard while the lock stays busy (it may merge into local edits).
         Command::ApplyCommitChange { change, .. } => {
             let paths = std::iter::once(&change.path).chain(&change.old_path);
             let policy = P::discarding(commit_change_label(change), Some(paths.cloned().collect()));
@@ -467,7 +479,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
                 ResetMode::Hard => P::discarding(label, None)
                     .beyond_worktree()
                     .gated(Refused),
-                // A reset that keeps the work tree runs unrecorded instead.
+                // A reset that keeps the work tree gets the repository's busy reply instead.
                 ResetMode::Soft | ResetMode::Mixed => P::recorded(label, Full).gated(Refused),
             }
         }
@@ -480,9 +492,11 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         .gated(Refused),
         Command::PullCurrentUpstream { .. } => P::recorded("Pull".to_string(), Full).gated(Refused),
 
-        // Stashes. Save records nothing but takes the lock for its gate check.
+        // Stashes. They record nothing but take the lock, so the gate check, apply/pop's check of
+        // which stash sits at the index, and the change can't interleave with the other window
+        // (#174, #233).
         Command::SaveStash { .. } => P::locked().gated(StashSave),
-        Command::ApplyStash { .. } | Command::PopStash { .. } => P::free().gated(Refused),
+        Command::ApplyStash { .. } | Command::PopStash { .. } => P::locked().gated(Refused),
 
         // Operations that can pause.
         Command::StartMerge {

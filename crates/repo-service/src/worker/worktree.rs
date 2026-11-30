@@ -40,7 +40,7 @@ pub(super) struct Checkout {
 
 /// Writes the new worktree's files without the state lock: they are outside this worktree and
 /// its index, so no other window's command reads or writes them meanwhile, and a large checkout
-/// no longer makes that window's locked commands wait, then run unrecorded (#198).
+/// no longer makes that window's locked commands wait, then refuse (#198, #233).
 pub(super) fn check_out(repo_path: &Path, repo: &mut git2::Repository, checkout: Checkout) {
     let Checkout { begun, reply } = checkout;
     let mut result = begun.check_out(repo).map_err(ErrorDto::from_error);

@@ -81,14 +81,33 @@ before the failure keep their restored content. Fix the problem and run Undo or 
 finishes the restore. If you changed a file in the meantime, it refuses as usual. On Windows, a file another program keeps open can't be swapped: Undo and
 Redo then say "'f.txt' is open in another program. Close it, then try again."
 
-With the desktop app and the VSCode extension open on the same repository, they share one undo
-history. If the other window keeps it busy for more than about 10 seconds (a pull, a commit
-hook, a signing prompt, a stash of many files; adding a worktree writes the new worktree's files
-only after it lets go of the history), Undo, Redo, discards, restoring a file and **Reset hard** say "Another Browsitory window
-is changing this repository's undo history. Try again in a moment…" and change nothing; other
-operations still run, but can't be undone. After that, while the other window stays busy, each
-action waits about a second for it instead of 10; a quick run of actions waits only once.
-Undo, Redo, discards and **Reset hard** still wait about a second each before they say so.
+With one repository open in two places (the desktop app and a VSCode window, or two VSCode
+windows), they share one undo history, and a change you make in one waits while the other runs
+one of its own, so the two never mix. If the other window stays busy for more than about 10
+seconds (a pull, a commit hook, a signing prompt, a stash of many files; adding a worktree
+writes the new worktree's files only after it lets go), your change is refused and changes
+nothing:
+
+- Undo and Redo say "Another Browsitory window is changing this repository's undo history. Try
+  again in a moment."
+- Discards, restoring a file and **Reset hard** say "…Try again in a moment, so this change can
+  be undone."
+- Everything else that changes the repository (staging, committing, branches and tags, merges,
+  rebases, conflict resolution, stashes, worktrees and submodules) says "Another Browsitory
+  window (VSCode or the desktop app) is busy with this repository. Try again when it finishes."
+
+After that, while the other window stays busy, each change waits about a second for it instead
+of 10 before it says so. Reading (the file list, history, diffs) never waits, and neither do
+fetch, push and remote settings.
+
+??? note "Details"
+    Before Browsitory 0.21, a change that waited the full 10 seconds ran anyway, without an undo
+    step. It then ran in the middle of the other window's operation and became part of that
+    operation's undo step: undoing a commit made in the other window during a long commit hook
+    also took away the commit made here meanwhile. Conflict resolution and stash apply, pop and
+    drop didn't wait at all, so a resolution could be lost, or a pop in both windows at once
+    could pop the next stash. A fetch that meets the other window's fetch fails with "Another
+    Git program held a lock file"; fetch again.
 
 Typing in a text field keeps that field's own undo. With the focus in the merge editor, the same
 keys undo and redo the merge editor's own changes, not a Git operation (see
