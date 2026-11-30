@@ -643,6 +643,7 @@ impl<'r> StashBase<'r> {
 }
 
 /// The changed paths a path-limited stash takes, from status limited to the selected paths.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Selection {
     /// Staged or unstaged changes to tracked paths.
     tracked: Vec<String>,
@@ -1601,6 +1602,12 @@ impl WorktreeScan {
             })
             .collect();
         Ok(Self { entries })
+    }
+
+    /// `collect_paths(repo, paths, include_untracked)`, read from this scan (#1243).
+    #[allow(dead_code)]
+    fn selection(&self, _paths: &[String], _include_untracked: bool) -> Selection {
+        todo!()
     }
 
     /// Every changed file path, as `save_path_limited_stash` selects them: staged and unstaged
@@ -2800,14 +2807,10 @@ mod tests {
             .unwrap();
     }
 
-    /// Every kind of entry status reports: modified, staged (new, edit), deleted, removed from
-    /// the index but still there (plain and ignored), untracked (top level and in a new
-    /// folder), ignored files and folders, a new folder of ignored files only, and an untracked
-    /// nested repository.
-    #[test]
-    fn changed_paths_from_the_shared_scan_equal_their_own_status_pass() {
-        let (dir, repo) = repo_with_a_commit();
-        let root = dir.path();
+    /// Modified, staged (new, edit), deleted, removed from the index but still there (plain and
+    /// ignored), untracked (top level and in a new folder), ignored files and folders, a new
+    /// folder of ignored files only, and an untracked nested repository, in `repo_with_a_commit`.
+    fn every_kind_of_entry(repo: &Repository, root: &std::path::Path) {
         for path in ["d/b.txt", "gone.txt", "kept.txt", "x.log", "d/e/f.txt"] {
             write(root, path, "1\n");
         }
@@ -2831,6 +2834,16 @@ mod tests {
         }
         Repository::init(root.join("nested")).unwrap();
         write(root, "nested/n.txt", "n\n");
+    }
+
+    /// Every kind of entry status reports: modified, staged (new, edit), deleted, removed from
+    /// the index but still there (plain and ignored), untracked (top level and in a new
+    /// folder), ignored files and folders, a new folder of ignored files only, and an untracked
+    /// nested repository.
+    #[test]
+    fn changed_paths_from_the_shared_scan_equal_their_own_status_pass() {
+        let (dir, repo) = repo_with_a_commit();
+        every_kind_of_entry(&repo, dir.path());
 
         let scan = WorktreeScan::new(&repo).unwrap();
         for include_untracked in [false, true] {
@@ -2841,6 +2854,37 @@ mod tests {
                 expected,
                 "include_untracked: {include_untracked}"
             );
+        }
+    }
+
+    /// Stash all takes its selection from the scan it already made (#1243): the same as
+    /// `collect_paths`' own status pass, for every change and for a part of them, with and
+    /// without untracked files. A skip-worktree file (missing, as outside a sparse checkout)
+    /// is among them.
+    #[test]
+    fn a_selection_from_the_shared_scan_equals_its_own_status_pass() {
+        let (dir, repo) = repo_with_a_commit();
+        let root = dir.path();
+        write(root, "sparse.txt", "s\n");
+        commit_everything(&repo, &["sparse.txt"]);
+        let mut index = repo.index().unwrap();
+        crate::index_marks::mark_skip_worktree(&mut index, &[b"sparse.txt".to_vec()]).unwrap();
+        index.write().unwrap();
+        std::fs::remove_file(root.join("sparse.txt")).unwrap();
+        every_kind_of_entry(&repo, root);
+
+        let scan = WorktreeScan::new(&repo).unwrap();
+        for include_untracked in [false, true] {
+            let every = scan.changed_paths(include_untracked);
+            assert!(every.contains(&"kept.txt".to_string()), "{every:?}");
+            let some: Vec<String> = every.iter().step_by(2).cloned().collect();
+            for paths in [every.clone(), some, vec!["x.log".to_string()]] {
+                assert_eq!(
+                    scan.selection(&paths, include_untracked),
+                    collect_paths(&repo, &paths, include_untracked).unwrap(),
+                    "include_untracked: {include_untracked}, {paths:?}"
+                );
+            }
         }
     }
 

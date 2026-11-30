@@ -4910,3 +4910,76 @@ fn apply_and_pop_refuse_an_invalid_core_ignorecase_and_write_nothing() {
     git_core::stash::drop_stash(&mut repo, 0, None).unwrap();
     assert!(git_core::stash::list_stashes(&mut repo).unwrap().is_empty());
 }
+
+/// HEAD has `a.txt` and `sealed.txt`; `a.txt` is edited, `u.txt` untracked, and `sealed.txt`,
+/// unchanged, can't be read (mode 000). Its index entry is up to date, so a status pass never
+/// opens it: its time stamp is an hour old (not racily clean) and `core.trustctime` is off (the
+/// `chmod` changed its ctime).
+#[cfg(unix)]
+fn unreadable_unchanged_file() -> (tempfile::TempDir, git2::Repository) {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, repo) = init_repo();
+    repo.config()
+        .unwrap()
+        .set_bool("core.trustctime", false)
+        .unwrap();
+    write_file(dir.path(), "a.txt", "a\n");
+    write_file(dir.path(), "sealed.txt", "sealed\n");
+    let sealed = dir.path().join("sealed.txt");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&sealed)
+        .unwrap()
+        .set_modified(hour_ago)
+        .unwrap();
+    commit_all(&repo, "base");
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    write_file(dir.path(), "a.txt", "edited\n");
+    write_file(dir.path(), "u.txt", "untracked\n");
+    (dir, repo)
+}
+
+/// The trees of `stash@{0}` (worktree, index, untracked files) in `dir`, as git reads them.
+#[cfg(unix)]
+fn stash_trees(dir: &std::path::Path) -> String {
+    let output = git(
+        dir,
+        &[
+            "rev-parse",
+            "stash^{tree}",
+            "stash^2^{tree}",
+            "stash^3^{tree}",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// #1243: Stash all with untracked files reads only the files it stashes, as git does. libgit2's
+/// stash built its untracked-files tree from a diff of the index's tree against the worktree
+/// that ignores the index's stat data, so it read and hashed every tracked file, changed or
+/// not: seconds on a large repository, all of it while holding the state lock. An unchanged
+/// file nobody may read shows it: git stashes around it, and Browsitory makes the same stash.
+#[cfg(unix)]
+#[test]
+fn stash_all_with_untracked_files_never_reads_an_unchanged_file() {
+    use std::os::unix::fs::PermissionsExt;
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, mut repo) = unreadable_unchanged_file();
+    let (twin, _twin_repo) = unreadable_unchanged_file();
+    assert_eq!(git_status(dir.path()), " M a.txt\n?? u.txt\n");
+    assert!(git_stash_push(twin.path(), true));
+
+    git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+    assert_eq!(stash_trees(dir.path()), stash_trees(twin.path()));
+    assert_eq!(git_status(dir.path()), git_status(twin.path()));
+    assert_eq!(git_status(dir.path()), "");
+    assert_eq!(read(dir.path(), "a.txt"), "a\n");
+    assert!(!dir.path().join("u.txt").exists());
+    let sealed = std::fs::symlink_metadata(dir.path().join("sealed.txt")).unwrap();
+    assert_eq!(sealed.permissions().mode() & 0o777, 0);
+}
