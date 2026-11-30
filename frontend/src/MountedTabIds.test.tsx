@@ -19,7 +19,7 @@ function twoTabClient(overrides: Partial<RepoClient> = {}): RepoClient {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [change],
       getCommitGraph: async () => graphPage([]),

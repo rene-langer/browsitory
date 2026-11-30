@@ -20,7 +20,7 @@ function repoClient(overrides: Partial<RepoClient> = {}): RepoClient {
   return fakeRepoClient(
     {
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -294,6 +294,7 @@ describe("opening a folder that isn't a repository (#973)", () => {
   it("says so and lists the repositories in its direct subfolders, each with Open", async () => {
     const openRepo = vi.fn(async (path: string) => {
       if (path === "/work") throw notARepository;
+      return path;
     });
     const scanReposInRoot = vi.fn(async () => ["/work/.config", "/work/api", "/work/node_modules", "/work/web"]);
     render(<App client={startPageClient("/work", { openRepo, scanReposInRoot })} />);
@@ -382,6 +383,7 @@ describe("a failed open's description that arrives late (A7)", () => {
       if (path === "/work") {
         throw new RepoError("Other", "failed to open repository: could not find repository at '/work'");
       }
+      return path;
     });
     let finishScan: (repos: string[]) => void = () => {};
     // The parent's scan ("/") answers at once (no .git in /work); the subfolder scan waits.

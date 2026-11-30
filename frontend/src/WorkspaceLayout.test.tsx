@@ -228,7 +228,7 @@ describe("dropping files on the window (#649)", () => {
   });
 
   it("opens a dropped folder as a tab and applies a dropped patch to the active repository", async () => {
-    const openRepo = vi.fn(async () => {});
+    const openRepo = vi.fn(async (path: string) => path);
     const content = { base64: "ZGlmZg==" };
     const readPatchFile = vi.fn(async () => content);
     const applyPatch = vi.fn(async () => ({ kind: "Applied" as const }));
@@ -245,7 +245,7 @@ describe("dropping files on the window (#649)", () => {
 
   // The VSCode webview gets files from the file manager as content, without a path (#818).
   it("applies a patch dropped without a path and says why a folder dropped that way doesn't open", async () => {
-    const openRepo = vi.fn(async () => {});
+    const openRepo = vi.fn(async (path: string) => path);
     const content = { base64: "ZGlmZg==" };
     const readPatchFile = vi.fn(async () => content);
     const applyPatch = vi.fn(async () => ({ kind: "Applied" as const }));

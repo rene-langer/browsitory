@@ -9,7 +9,9 @@ clone or create a repository, the key for the [command palette](command-palette.
 **User guide** button that opens this guide in your browser. **Dismiss** closes the welcome; it
 also goes away once you open a repository, and doesn't come back.
 
-**Recent repositories.** Up to ten repositories you opened, newest first. The pin button at the
+**Recent repositories.** Up to ten repositories you opened, newest first, each listed once by its
+folder on disk, whatever path you opened it by (see
+[One tab per repository](tabs.md#one-tab-per-repository)). The pin button at the
 end of a row pins the repository: pinned repositories come first, in the order you pinned them,
 stay there however many others you open, and don't count against the ten. Click the pin again
 to unpin it; it then goes back on top of the recent ones. The **×** takes a repository off the

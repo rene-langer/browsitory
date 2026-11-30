@@ -15,7 +15,7 @@ describe("useHostRequests (#677, #678, #679)", () => {
     takeCommitRequest("/repos/app");
   });
 
-  function setup(ready: boolean) {
+  function setup(ready: boolean, openedAs: (path: string) => string | null = (path) => path) {
     let emit: (request: HostRequest) => void = () => {};
     const subscribe = vi.fn((listener: (request: HostRequest) => void) => {
       emit = listener;
@@ -23,8 +23,9 @@ describe("useHostRequests (#677, #678, #679)", () => {
     });
     const client = fakeRepoClient({ subscribeHostRequests: subscribe });
     const opened: string[] = [];
-    const openRepoTab = vi.fn(async (path: string) => {
+    const openRepoTab = vi.fn(async (path: string): Promise<string | null> => {
       opened.push(path);
+      return openedAs(path);
     });
     const hook = renderHook(({ isReady }) => useHostRequests(client, isReady, openRepoTab), { initialProps: { isReady: ready } });
     return { emit: (request: HostRequest) => emit(request), subscribe, opened, hook };
@@ -63,6 +64,27 @@ describe("useHostRequests (#677, #678, #679)", () => {
     expect(takeCommitRequest("/repos/lib")).toBeNull();
     expect(takeCommitRequest("/repos/app")).toEqual({ repoPath: "/repos/app", commitId: "abc1234" });
     expect(takeCommitRequest("/repos/app")).toBeNull();
+  });
+
+  // VSCode names the repository by its own spelling of the folder (a lower-case drive letter on
+  // Windows); its tab is named by the path the open answers (#230).
+  it("leaves the history and commit requests for the tab of the path the open answers (#230)", async () => {
+    const { emit, opened } = setup(true, () => "/repos/app");
+    act(() => emit({ kind: "showHistory", repoPath: "/link/app/", path: "src/a.ts" }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/"]));
+    act(() => emit({ kind: "showCommit", repoPath: "/link/app/", commitId: "abc1234" }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/", "/link/app/"]));
+    await waitFor(() => expect(takeCommitRequest("/repos/app")).toEqual({ repoPath: "/repos/app", commitId: "abc1234" }));
+    expect(takeHistoryRequest("/link/app/")).toBeNull();
+    expect(takeHistoryRequest("/repos/app")).toEqual({ repoPath: "/repos/app", path: "src/a.ts" });
+  });
+
+  it("leaves no history request when the repository doesn't open (#230)", async () => {
+    const { emit, opened } = setup(true, () => null);
+    act(() => emit({ kind: "showHistory", repoPath: "/repos/app", path: "src/a.ts" }));
+    await waitFor(() => expect(opened).toEqual(["/repos/app"]));
+    await act(async () => {});
+    expect(takeHistoryRequest("/repos/app")).toBeNull();
   });
 
   it("hands a shortcut to the active workspace", async () => {

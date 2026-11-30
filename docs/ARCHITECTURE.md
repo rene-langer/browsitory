@@ -1267,18 +1267,50 @@ spelling won't do (a subfolder may be gone by then), and neither will the work t
 spawned from the git folder (`.git`, `.git/worktrees/<name>`, `.git/modules/<name>`, or a bare
 repository itself), then the root, whichever discovers the same key; the spelling is the last
 resort.
-Two tabs of one repository share its worker, so they share one undo history, and a new search
-in one cancels a search still running in the other (one search generation per worker).
-Everything else keeps the caller's spelling: hook and transfer events, recent repositories, open
-tabs and per-repository settings (also a tab's custom name, `config`'s `repo_aliases`, #625), so
-two spellings still make two tabs. A repository renamed
-while open keeps its alias until it is closed. The registry is per process: two VSCode windows
-run two sidecars, so one repository still gets one worker per window, and the desktop app one
-more. What keeps their commands apart is the undo-state lock, which every command that writes
-the index, the work tree or a local ref takes (see "State lock" under "Undo stack", #233). One
-shared sidecar for all VSCode windows was considered and left (#233): it would still leave the
-desktop app as a second process, and would need a socket transport, its own lifecycle and a way
-through extension version skew.
+Two spellings of one repository share its worker, so they share one undo history, and a new
+search through one cancels a search still running through the other (one search generation per
+worker). Hook and transfer events keep the caller's spelling. A repository renamed while open
+keeps its alias until it is closed. The registry is per process: two VSCode windows run two
+sidecars, so one repository still gets one worker per window, and the desktop app one more. What
+keeps their commands apart is the undo-state lock, which every command that writes the index,
+the work tree or a local ref takes (see "State lock" under "Undo stack", #233). One shared
+sidecar for all VSCode windows was considered and left (#233): it would still leave the desktop
+app as a second process, and would need a socket transport, its own lifecycle and a way through
+extension version skew.
+
+**One identity per repository in the frontend (#230).** `open_repo` (both transports) answers
+the repository's display path (`worker::display_path`): the root `repo_key` canonicalizes, but
+without the `\\?\` prefix `canonicalize` adds on Windows (`\\?\C:\…` → `C:\…`,
+`\\?\UNC\server\share\…` → `\\server\share\…`; a volume GUID path keeps it). Where the root
+doesn't reopen the repository (`core.worktree`), it is the folder holding the `.git`, else the
+git folder, so the path a tab is named by always opens the same repository again. The frontend
+names the repository by it from then on: `useOpenRepos` keys tabs by it (another spelling
+focuses the existing tab; a restore or workspace with two spellings gives one tab), and every
+command, the recent repositories, the tab names and the per-repository settings use it. The
+registry records each repository's display path next to its aliases (`displays`): `get`
+resolves it whatever spelling opened the repository, and `close_repository_with` (what
+`close_repo` calls in both transports) closes the repository with every spelling when given it,
+so a tab opened through a subfolder doesn't leave its worker behind when closed; another
+spelling is forgotten alone, as `close_with` does. `open_repo` also moves what `config` saved
+under the opened spelling to the display path (`config::rename_repo_path`) before adding the
+recent entry.
+
+Paths saved by earlier versions move once (`config::canonicalize_repo_paths`, run at startup by
+the app's `setup` and the sidecar's `main`, before the frontend reads them; the file then holds
+`repo_paths_canonical = true`): recent, pinned and open repositories, the active one, graph
+branch selections, merge and pull choices, tab names, Collapse merges and repository user
+commands. Duplicates merge: list entries keep the first place (an open tab without a workspace
+takes its duplicate's); per-repository settings keep the last entry, the newest (every setter
+moves its entry to the end); user commands are the newest list plus the older lists' other
+commands (a taken id gets a new one); Collapse merges is on if any spelling had it. A path that
+doesn't resolve stays. Workspace members stay as a scan of their root lists them (the workspace
+editor matches them against that scan). The frontend's web storage (`repoWebStorage.ts`) moves
+the same way, once per webview (`canonicalizeRepoWebStorage` asks `canonical_repo_paths` for
+every stored path before the restored tabs show, since the picker then forgets the storage of
+repositories that aren't recent), and again from a spelling to the path its open answers
+(`moveRepoWebStorage`): the repository's own choice or draft wins, a history gets the other's
+entries after its own up to its limit. The VSCode window's saved tabs (`workspaceState`) are
+rewritten with display paths the next time the tabs change.
 
 ### Forge HTTP client
 

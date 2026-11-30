@@ -15,7 +15,7 @@ function shortcutClient(overrides: Partial<RepoClient> = {}): RepoClient {
   return fakeRepoClient(
     {
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [change],
       getCommitGraph: async () => graphPage([]),

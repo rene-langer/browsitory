@@ -1,5 +1,5 @@
 import { execFileSync, spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -139,7 +139,8 @@ describe.skipIf(sidecarMissing)("SidecarBridge with the real vscode-sidecar", ()
       await expect(request(1, "open_repo", { path: repoPath })).resolves.toEqual({
         jsonrpc: "2.0",
         id: 1,
-        result: null,
+        // #230: the path the frontend names the repository by from then on.
+        result: realpathSync.native(repoPath),
       });
       await expect(
         request(2, "persist_open_repos", {

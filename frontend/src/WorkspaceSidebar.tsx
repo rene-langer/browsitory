@@ -45,7 +45,7 @@ export function WorkspaceSidebar({
   onSelectRow: (row: SelectedRow) => void;
   onDropStash: (index: number) => Promise<void>;
   stashBlockers: StashBlockers;
-  onOpenRepoTab: (path: string) => Promise<void>;
+  onOpenRepoTab: (path: string) => Promise<unknown>;
   // The palette's sidebar reveal request (`useSidebarReveal`, #494), `null` when none.
   revealRequest: SidebarRevealRequest | null;
   // The graph's lanes, for the branch swatches' colours (#673).

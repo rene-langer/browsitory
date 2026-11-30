@@ -15,6 +15,16 @@ describe("Browsitory multi-repo tabs", () => {
 
     const secondRepoRow = await $(`button*=${E2E_SECOND_REPO_PATH}`);
     await secondRepoRow.waitForExist();
+    // #230: config.toml lists the second repo under a symbolic link too (wdio.conf.ts), as an
+    // earlier version saved it. The app moved that entry to the repository's path at startup, so
+    // the picker lists the repository once.
+    const recentPaths = await browser.execute(() =>
+      Array.from(document.querySelectorAll("button span"))
+        .map((span) => span.textContent ?? "")
+        .filter((text) => text.includes("browsitory-e2e-link-to-second") || text.includes("browsitory-e2e-second-repo"))
+        .filter((text) => text.startsWith("/") || /^[A-Za-z]:\\/.test(text)),
+    );
+    expect(recentPaths).toEqual([E2E_SECOND_REPO_PATH]);
     await browser.execute((el) => (el as HTMLElement).click(), secondRepoRow);
 
     await browser.waitUntil(

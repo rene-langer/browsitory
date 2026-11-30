@@ -1465,7 +1465,16 @@ export interface RepoClient {
   getAppVersion(): Promise<string>;
   getLastSeenVersion(): Promise<string | null>;
   setLastSeenVersion(version: string): Promise<void>;
-  openRepo(path: string): Promise<void>;
+  /**
+   * Opens the repository at or above `path` and resolves to its path (#230): canonical, the same
+   * whatever spelling opened it (a symbolic link, a subfolder, a trailing separator, another
+   * letter case). The app names the repository by it from then on: its tab, its recent entry,
+   * its settings and every call.
+   */
+  openRepo(path: string): Promise<string>;
+  /** `openRepo`'s path for the repository at or above each of `paths`; `null` for one in none. */
+  canonicalRepoPaths(paths: string[]): Promise<(string | null)[]>;
+  /** Closes the repository `openRepo` answered `repoPath` for, whatever spelling opened it. */
   closeRepo(repoPath: string): Promise<void>;
   listOpenRepos(): Promise<OpenRepos>;
   persistOpenRepos(entries: OpenRepoEntry[], activePath: string | null): Promise<void>;

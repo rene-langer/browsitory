@@ -28,8 +28,10 @@ pub enum ConfigError {
 
 mod compat;
 mod replace;
+mod repo_identity;
 mod user_commands;
 mod write_lock;
+pub use repo_identity::*;
 pub use user_commands::*;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -416,6 +418,9 @@ pub(crate) struct ConfigFile {
     // `key = [...]` line that must stay ahead of the tables below.
     #[serde(default)]
     graph_collapse_merges: Vec<PathBuf>,
+    // Set once `canonicalize_repo_paths` has moved the repository paths to canonical ones (#230).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    repo_paths_canonical: bool,
     // `diff`, `tools`, `commit_message`, `fetch`, `appearance`, `updates` and `keybindings`
     // serialize as TOML tables (`[diff]`, `[tools]`, `[commit_message]`, `[fetch]`,
     // `[appearance]`, `[updates]`, `[keybindings]`).

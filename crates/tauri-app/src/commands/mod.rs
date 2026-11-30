@@ -182,14 +182,44 @@ struct RepoGates {
     read: Arc<RepoGate>,
 }
 
+/// Opens the repository at (or above) `path` and answers its display path (#230), which the
+/// frontend names it by from then on: its tab, recent entry and settings.
 #[tauri::command]
-pub async fn open_repo(path: String, state: State<'_, AppState>) -> Result<(), ErrorDto> {
-    remember_repo(&state, &path)?;
+pub async fn open_repo(path: String, state: State<'_, AppState>) -> Result<String, ErrorDto> {
+    let display = remember_repo(&state, &path)?;
     // Best-effort: a repo that opened successfully should count as "recent" even if we can't
     // persist that fact (e.g. an unwritable config dir) — don't fail the whole open_repo call
-    // over it.
-    let _ = config::add_recent_repo(Path::new(&path));
-    Ok(())
+    // over it. What an earlier version saved under the spelling `path` moves to the display
+    // path first, so a pinned spelling stays pinned.
+    let _ = config::rename_repo_path(Path::new(&path), Path::new(&display));
+    let _ = config::add_recent_repo(Path::new(&display));
+    Ok(display)
+}
+
+/// Moves the repository paths saved by an earlier version to display paths, once (#230). At
+/// startup, before the frontend reads them.
+pub fn canonicalize_saved_repo_paths() {
+    let canonical = |path: &Path| {
+        repo_service::worker::display_path(path)
+            .ok()
+            .map(std::path::PathBuf::from)
+    };
+    match config::canonicalize_repo_paths(canonical) {
+        Ok(true) => log::info!("moved the saved repository paths to canonical ones"),
+        Ok(false) => {}
+        Err(error) => log::warn!("couldn't move the saved repository paths: {error}"),
+    }
+}
+
+/// The display path (#230) of the repository at (or above) each of `paths`; `None` for one that
+/// isn't in a repository. The frontend moves what it keeps by path to them once. Off the main
+/// thread: it opens each repository.
+#[tauri::command(async)]
+pub fn canonical_repo_paths(paths: Vec<String>) -> Vec<Option<String>> {
+    paths
+        .iter()
+        .map(|path| repo_service::worker::display_path(Path::new(path)).ok())
+        .collect()
 }
 
 #[tauri::command]
@@ -203,14 +233,15 @@ pub async fn close_repo(
     Ok(())
 }
 
-/// Forgets the spelling `repo_path`. When no other spelling of the repository is open, drops its
-/// worker and gate. Calls already holding a clone of either finish as usual.
+/// Closes a tab: the repository's display path closes the repository, whatever spellings opened
+/// it (#230); another spelling is forgotten alone. When no spelling of the repository is left
+/// open, drops its worker and gate. Calls already holding a clone of either finish as usual.
 fn forget_repo(state: &AppState, repo_path: &str) {
     // Same lock order as `repo_worker` (registry, then gates), so a lookup racing a close can't
     // leave a gate behind for a repository that is no longer open.
     state
         .registry
-        .close_with(repo_path, |key| drop_gate(state, key));
+        .close_repository_with(repo_path, |key| drop_gate(state, key));
 }
 
 /// Opens `path`'s worker. `open_with` evicts a dead worker (its thread having exited, e.g. from
@@ -218,12 +249,13 @@ fn forget_repo(state: &AppState, repo_path: &str) {
 /// `contains_key` fast path would keep handing back a dead entry forever. See
 /// AUD-2026-09-05-CONC-001. A second spelling of an open repository shares its worker. A gate
 /// whose repository this leaves without a worker (`path` now names another repository, or a
-/// respawn failed) is dropped, under the registry's lock like `forget_repo`'s.
-fn remember_repo(state: &AppState, path: &str) -> Result<(), String> {
+/// respawn failed) is dropped, under the registry's lock like `forget_repo`'s. Answers the
+/// repository's display path.
+fn remember_repo(state: &AppState, path: &str) -> Result<String, String> {
     state
         .registry
-        .open_with(path, |key| drop_gate(state, key))
-        .map(|_| ())
+        .open_repository_with(path, |key| drop_gate(state, key))
+        .map(|opened| opened.display)
 }
 
 fn drop_gate(state: &AppState, key: &str) {

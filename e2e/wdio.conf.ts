@@ -37,6 +37,9 @@ const tauriAppBinary = path.resolve(__dirname, "../target/debug/tauri-app");
 // `frontend/dist` (see the CI `e2e` job, and this file's `onPrepare` below).
 const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
 const E2E_SECOND_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-second-repo");
+// A symbolic link to the second repo (#230), saved as a recent repository next to it, as an
+// earlier version kept the spelling the user opened: the app lists the repository once.
+const E2E_SECOND_REPO_LINK = path.join(os.tmpdir(), "browsitory-e2e-link-to-second");
 const E2E_WORKSPACE_ROOT = path.join(os.tmpdir(), "browsitory-e2e-workspace-root");
 const E2E_WORKSPACE_REPO_A = path.join(E2E_WORKSPACE_ROOT, "repo-a");
 const E2E_WORKSPACE_REPO_B = path.join(E2E_WORKSPACE_ROOT, "repo-b");
@@ -492,9 +495,11 @@ export const config: WebdriverIO.Config = {
     // spec (including this suite's very first launch) starts from the same known state.
     fs.rmSync(E2E_CONFIG_DIR, { recursive: true, force: true });
     fs.mkdirSync(E2E_CONFIG_DIR, { recursive: true });
+    fs.rmSync(E2E_SECOND_REPO_LINK, { force: true });
+    fs.symlinkSync(E2E_SECOND_REPO_PATH, E2E_SECOND_REPO_LINK, "junction");
     fs.writeFileSync(
       path.join(E2E_CONFIG_DIR, "config.toml"),
-      `recent_repos = ["${E2E_SECOND_REPO_PATH.replace(/\\/g, "\\\\")}"]\n\n` +
+      `recent_repos = ["${E2E_SECOND_REPO_LINK.replace(/\\/g, "\\\\")}", "${E2E_SECOND_REPO_PATH.replace(/\\/g, "\\\\")}"]\n\n` +
         `[[workspaces]]\n` +
         `id = "e2e-workspace-1"\n` +
         `name = "E2E Workspace"\n` +

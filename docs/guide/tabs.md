@@ -85,8 +85,28 @@ From anywhere in the window, **Ctrl+Tab** and **Ctrl+Shift+Tab** (**⌃⇥** and
 macOS) switch to the next and previous tab, and **Ctrl+1** … **Ctrl+8** (**⌘1** … **⌘8**) to
 the first eight tabs, **Ctrl+9** (**⌘9**) to the last, where the host doesn't take those keys
 (see [Keyboard shortcuts](command-palette.md#keyboard-shortcuts)).
-If two tabs show the same repository through different paths (for example a
-subfolder, a symbolic link, or the **Open** button of a worktree), they share its
-actions: one runs after the other, never both at once. They also share one
-undo history, and starting a search in one stops a search still running in
-the other.
+
+## One tab per repository
+
+A repository has one tab, whatever path you open it by: a subfolder of it, a symbolic link to
+it, its path with a trailing `/` or `\`, a different letter case (on Windows and macOS), or a
+worktree's **Open** button for the main folder. Opening it again by another path switches to
+its tab. The tab, its entry in the recent repositories, its tab name and its settings (the
+branches the graph shows, the merge and pull choices, **Collapse merges**, its user commands,
+its recent searches, messages and branches, its commit message being written) all belong to
+the repository's folder as it is on disk, with links resolved; hovering the tab shows that
+path. Each worktree is a repository of its own and keeps its own tab.
+
+??? note "Details"
+    Up to version 0.20, Browsitory kept the path you opened as it was, so one repository could
+    have two tabs, two recent entries and two sets of settings. The first start of 0.21 moves
+    them to the repository's folder, once (the VSCode extension's web storage the first time
+    its panel opens): of two recent or open entries the first keeps its place; of two saved
+    settings the one saved last is kept; user commands of both are kept; **Collapse merges**
+    stays on if either had it. A path that can't be opened at that moment (a removed folder, an
+    unplugged drive) stays as it was, and moves when you open it again. Workspaces keep their
+    members' paths, as a scan of their root folder finds them.
+
+    A repository whose work tree is set elsewhere with `core.worktree` (such as a dotfiles
+    repository whose work tree is the home folder) is named by the folder holding its `.git`,
+    or by its git folder when that isn't a `.git`, since opening the work tree doesn't find it.

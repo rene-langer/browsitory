@@ -93,6 +93,59 @@ fn closing_one_spelling_keeps_the_other_open() {
     assert!(repos.is_empty());
 }
 
+/// #230: `open_repo` answers the path the frontend names the repository by from then on.
+#[test]
+fn opening_a_spelling_answers_the_display_path() {
+    let repos: Repos = Arc::default();
+    let dir = tempfile::TempDir::new().unwrap();
+    git2::Repository::init(dir.path()).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let sub = dir.path().join("sub").to_str().unwrap().to_string();
+
+    let opened = open_repo(params!({ "path": sub }), &repos).unwrap();
+
+    let display = repo_service::worker::display_path(dir.path()).unwrap();
+    assert_eq!(opened, Value::String(display.clone()));
+    assert!(get_status(params!({ "repoPath": display }), &repos).is_ok());
+}
+
+/// #230: the frontend closes a tab by its display path, also when it opened another spelling.
+#[test]
+fn closing_the_display_path_closes_a_repository_opened_through_another_spelling() {
+    let repos: Repos = Arc::default();
+    let dir = repo_opened_as(&repos, |path| {
+        path.join("sub").to_str().unwrap().to_string()
+    });
+    let display = repo_service::worker::display_path(dir.path()).unwrap();
+
+    close_repo(params!({ "repoPath": display }), &repos).unwrap();
+
+    assert!(repos.is_empty());
+    let sub = dir.path().join("sub").to_str().unwrap().to_string();
+    assert_eq!(
+        get_status(params!({ "repoPath": sub }), &repos)
+            .unwrap_err()
+            .message,
+        format!("repo not open: {sub}")
+    );
+}
+
+/// #230: the display path of each path, `null` for one that isn't in a repository.
+#[test]
+fn canonical_repo_paths_answers_each_display_path() {
+    let dir = tempfile::TempDir::new().unwrap();
+    git2::Repository::init(dir.path()).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let elsewhere = tempfile::TempDir::new().unwrap();
+    let sub = dir.path().join("sub").to_str().unwrap().to_string();
+    let plain = elsewhere.path().to_str().unwrap().to_string();
+
+    let answer = canonical_repo_paths(params!({ "paths": [sub, plain] })).unwrap();
+
+    let display = repo_service::worker::display_path(dir.path()).unwrap();
+    assert_eq!(answer, serde_json::json!([display, null]));
+}
+
 fn lines_of(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<Value> {
     let written = buffer.lock().expect("buffer lock").clone();
     String::from_utf8(written)

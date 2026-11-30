@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RepoAlias, RepoClient, Workspace } from "../ipc/RepoClient";
 import { repoNameOf } from "../lib/repoName";
+import { canonicalizeRepoWebStorage, moveRepoWebStorage } from "../lib/repoWebStorage";
 
 export interface OpenRepo {
   path: string;
@@ -22,7 +23,11 @@ export interface UseOpenReposResult {
   // Clears `restoreError` without waiting for anything else to happen — its dismiss control
   // (issue #30/UX-002).
   dismissRestoreError(): void;
-  openRepo(path: string): Promise<void>;
+  /**
+   * Opens `path` and resolves to the repository's path (#230), which names its tab: a second
+   * spelling of an open repository focuses its tab.
+   */
+  openRepo(path: string): Promise<string>;
   openWorkspace(workspace: Workspace): Promise<void>;
   closeRepo(path: string): void;
   switchTo(path: string): void;
@@ -86,6 +91,26 @@ function aliasMap(aliases: RepoAlias[]): Map<string, string> {
   return new Map(aliases.map((entry) => [entry.repoPath, entry.alias] as const));
 }
 
+// One entry per path (#230): two spellings of one repository open as one tab, in the first one's
+// place; a tab without a workspace takes its duplicate's.
+function onePerPath(entries: TabEntry[]): TabEntry[] {
+  const kept: TabEntry[] = [];
+  for (const entry of entries) {
+    const index = kept.findIndex((other) => other.path === entry.path);
+    if (index === -1) kept.push(entry);
+    else if (kept[index].workspaceId === null) kept[index] = { ...kept[index], workspaceId: entry.workspaceId };
+  }
+  return kept;
+}
+
+// `client.openRepo`, moving what web storage keeps under the spelling `path` to the path it
+// answers (#230).
+async function openAs(client: RepoClient, path: string): Promise<string> {
+  const opened = await client.openRepo(path);
+  moveRepoWebStorage(path, opened);
+  return opened;
+}
+
 export function useOpenRepos(client: RepoClient): UseOpenReposResult {
   const [openRepos, setOpenRepos] = useState<TabEntry[]>([]);
   const [aliases, setAliases] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -102,6 +127,12 @@ export function useOpenRepos(client: RepoClient): UseOpenReposResult {
     const restoredAliases = Promise.resolve()
       .then(() => client.listRepoAliases())
       .then(aliasMap, () => new Map<string, string>());
+    // Before anything shows (#230): the picker forgets the web storage of repositories that
+    // aren't recent, and the recent ones are named by their canonical paths now. Without an
+    // answer, nothing moves and it is tried again next time.
+    const storageMoved = Promise.resolve()
+      .then(() => canonicalizeRepoWebStorage(client))
+      .catch(() => {});
     client.listOpenRepos().then(async ({ entries, activePath: restoredActive }) => {
       if (ignore) return;
       // `listOpenRepos` only reports what *was* open — the backend's worker registry starts
@@ -110,32 +141,41 @@ export function useOpenRepos(client: RepoClient): UseOpenReposResult {
       // with a live tab bound to a worker that was never spawned (every fetch permanently
       // failing with "repo not open"). A path that fails to reopen (removed/renamed/permissions
       // changed since last launch) is dropped rather than kept as a tab stuck in that state.
+      // Each tab is named by the path its open answers (#230); two spellings of one repository
+      // (saved by an earlier version) become one tab.
       const [reopened, names] = await Promise.all([
-        Promise.all(entries.map((entry) => client.openRepo(entry.path).then(() => entry, () => null))),
+        Promise.all(
+          entries.map((entry) =>
+            openAs(client, entry.path).then(
+              (path) => ({ saved: entry.path, path, workspaceId: entry.workspaceId }),
+              () => null,
+            ),
+          ),
+        ),
         restoredAliases,
+        storageMoved,
       ]);
       if (ignore) return;
-      const restored = reopened.filter((entry): entry is TabEntry => entry !== null);
+      const opened = reopened.filter((entry) => entry !== null);
+      const restored = onePerPath(opened.map((entry) => ({ path: entry.path, workspaceId: entry.workspaceId })));
+      const active = opened.find((entry) => entry.saved === restoredActive)?.path;
       setAliases(names);
-      setOpenRepos(restored.map((entry) => ({ path: entry.path, workspaceId: entry.workspaceId })));
-      setActivePath(
-        restoredActive !== null && restored.some((entry) => entry.path === restoredActive)
-          ? restoredActive
-          : restored[0]?.path ?? null,
-      );
+      setOpenRepos(restored);
+      setActivePath(active ?? restored[0]?.path ?? null);
       setLoading(false);
     }).catch((error: unknown) => {
       if (ignore) return;
-      void restoredAliases.then((names) => {
-        if (!ignore) setAliases(names);
+      void Promise.all([restoredAliases, storageMoved]).then(([names]) => {
+        if (ignore) return;
+        setAliases(names);
+        // Without this, a rejected `listOpenRepos` (unreadable/corrupt config, IPC failure) would
+        // leave `loading` stuck at `true` forever — and `App` renders nothing at all while
+        // loading, i.e. a permanently blank window with no error and no way back short of editing
+        // config.toml by hand. Clearing `loading` instead falls through to the empty-state
+        // `RepoPicker` (no tabs were restored), with the error surfaced next to it.
+        setRestoreError(String(error));
+        setLoading(false);
       });
-      // Without this, a rejected `listOpenRepos` (unreadable/corrupt config, IPC failure) would
-      // leave `loading` stuck at `true` forever — and `App` renders nothing at all while loading,
-      // i.e. a permanently blank window with no error and no way back short of editing
-      // config.toml by hand. Clearing `loading` instead falls through to the empty-state
-      // `RepoPicker` (no tabs were restored), with the error surfaced next to it.
-      setRestoreError(String(error));
-      setLoading(false);
     });
     return () => {
       ignore = true;
@@ -154,15 +194,16 @@ export function useOpenRepos(client: RepoClient): UseOpenReposResult {
     async (path: string) => {
       // Let a rejection from client.openRepo propagate to the caller: don't touch
       // openRepos/activePath/persist if the repo failed to open (e.g. not a git repo).
-      await client.openRepo(path);
+      const opened = await openAs(client, path);
       setOpenRepos((prev) => {
-        const next = prev.some((r) => r.path === path)
+        const next = prev.some((r) => r.path === opened)
           ? prev
-          : [...prev, { path, workspaceId: null }];
-        persist(next, path);
+          : [...prev, { path: opened, workspaceId: null }];
+        persist(next, opened);
         return next;
       });
-      setActivePath(path);
+      setActivePath(opened);
+      return opened;
     },
     [client, persist],
   );
@@ -172,8 +213,9 @@ export function useOpenRepos(client: RepoClient): UseOpenReposResult {
       const opened: string[] = [];
       for (const path of workspace.memberPaths) {
         try {
-          await client.openRepo(path);
-          opened.push(path);
+          const repo = await openAs(client, path);
+          // Two members may name one repository (#230): it gets one tab.
+          if (!opened.includes(repo)) opened.push(repo);
         } catch {
           // Skipped, same silent-drop rule the mount-time restore uses for a path that fails
           // to (re-)open — moved, deleted, or permissions changed since the workspace was saved.
@@ -242,13 +284,15 @@ export function useOpenRepos(client: RepoClient): UseOpenReposResult {
   const reopenClosedRepo = useCallback(async () => {
     const failures: ReopenFailure[] = [];
     for (let closed = closedRepos.current.pop(); closed !== undefined; closed = closedRepos.current.pop()) {
-      const reopening = closed;
+      let path: string;
       try {
-        await client.openRepo(reopening.path);
+        // The repository's path, should the folder have moved behind a link since (#230).
+        path = await openAs(client, closed.path);
       } catch (error) {
-        failures.push({ path: reopening.path, message: String(error) });
+        failures.push({ path: closed.path, message: String(error) });
         continue;
       }
+      const reopening = { ...closed, path };
       setOpenRepos((prev) => {
         if (prev.some((repo) => repo.path === reopening.path)) {
           persist(prev, reopening.path);

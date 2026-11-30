@@ -8,9 +8,14 @@ import { requestCommit, requestHistory, requestWorkspace } from "../lib/workspac
  * as tabs, a file's or lines' history or a commit in a repository's tab, global shortcuts
  * VSCode took first, and the keys VSCode runs them with (#900).
  * Subscribes once `ready` (the restored tabs are open), so a request's tab isn't replaced by the
- * restore; the host holds its requests until then.
+ * restore; the host holds its requests until then. `openRepoTab` resolves to the repository's
+ * path, which names its tab (#230), or `null` when it didn't open.
  */
-export function useHostRequests(client: RepoClient, ready: boolean, openRepoTab: (path: string) => Promise<unknown>): void {
+export function useHostRequests(
+  client: RepoClient,
+  ready: boolean,
+  openRepoTab: (path: string) => Promise<string | null>,
+): void {
   const openRef = useRef(openRepoTab);
   useEffect(() => {
     openRef.current = openRepoTab;
@@ -27,14 +32,18 @@ export function useHostRequests(client: RepoClient, ready: boolean, openRepoTab:
           // The first one ends up active.
           for (const path of [...request.paths].reverse()) await open(path);
           return;
-        case "showHistory":
-          requestHistory({ repoPath: request.repoPath, path: request.path, lines: request.lines });
-          await open(request.repoPath);
+        // VSCode spells the folder its own way (a lower-case drive letter on Windows): the
+        // request is for the tab of the path the open answers (#230).
+        case "showHistory": {
+          const repoPath = await open(request.repoPath);
+          if (repoPath !== null) requestHistory({ repoPath, path: request.path, lines: request.lines });
           return;
-        case "showCommit":
-          requestCommit({ repoPath: request.repoPath, commitId: request.commitId });
-          await open(request.repoPath);
+        }
+        case "showCommit": {
+          const repoPath = await open(request.repoPath);
+          if (repoPath !== null) requestCommit({ repoPath, commitId: request.commitId });
           return;
+        }
         case "shortcut":
           requestWorkspace({ kind: "shortcut", id: request.id, index: request.index });
           return;

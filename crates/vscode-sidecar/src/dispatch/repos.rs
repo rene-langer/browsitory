@@ -16,16 +16,50 @@ pub(super) fn open_repo(params: OpenRepoParams, repos: &Repos) -> Result<Value, 
     // worker (its thread having exited, e.g. from a panic inside a `Command` match arm) before
     // deciding whether to reuse or respawn — a plain `contains_key`/`Entry::Vacant` fast path
     // would keep handing back a dead entry forever. See AUD-2026-09-05-CONC-001. A second
-    // spelling of an open repository shares its worker (#223).
-    repos.open(&params.path)?;
-    let _ = config::add_recent_repo(Path::new(&params.path));
-    Ok(Value::Null)
+    // spelling of an open repository shares its worker (#223). Answers the display path the
+    // frontend names the repository by from then on (#230); what an earlier version saved under
+    // the spelling moves to it first, so a pinned spelling stays pinned.
+    let display = repos.open_repository_with(&params.path, |_| {})?.display;
+    let _ = config::rename_repo_path(Path::new(&params.path), Path::new(&display));
+    let _ = config::add_recent_repo(Path::new(&display));
+    Ok(Value::String(display))
+}
+
+#[derive(Deserialize)]
+pub(super) struct CanonicalRepoPathsParams {
+    paths: Vec<String>,
+}
+
+/// The display path (#230) of the repository at (or above) each path; `null` for one that isn't
+/// in a repository.
+pub(super) fn canonical_repo_paths(params: CanonicalRepoPathsParams) -> Result<Value, ErrorDto> {
+    let displays: Vec<Option<String>> = params
+        .paths
+        .iter()
+        .map(|path| repo_service::worker::display_path(Path::new(path)).ok())
+        .collect();
+    serde_json::to_value(displays).map_err(ErrorDto::from_error)
+}
+
+/// Moves the repository paths saved by an earlier version to display paths, once (#230). At
+/// startup, before the first request reads them.
+pub fn canonicalize_saved_repo_paths() {
+    let canonical = |path: &Path| {
+        repo_service::worker::display_path(path)
+            .ok()
+            .map(PathBuf::from)
+    };
+    if let Err(error) = config::canonicalize_repo_paths(canonical) {
+        eprintln!("vscode-sidecar: couldn't move the saved repository paths: {error}");
+    }
 }
 
 pub(super) fn close_repo(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {
     super::stop_watching(&params.repo_path);
-    // Drops the worker only when no other spelling of the repository is still open.
-    repos.close(&params.repo_path);
+    // The frontend closes a tab by the repository's display path, which closes it whatever
+    // spellings opened it (#230); another spelling is forgotten alone, and the worker goes only
+    // when no spelling is left open.
+    repos.close_repository_with(&params.repo_path, |_| {});
     Ok(Value::Null)
 }
 

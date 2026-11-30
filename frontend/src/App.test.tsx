@@ -61,7 +61,7 @@ describe("App", () => {
       emit = listener;
       return () => {};
     });
-    const openRepo = vi.fn(async () => {});
+    const openRepo = vi.fn(async (path: string) => path);
     const getFileHistory = vi.fn(async () => ({ entries: [], complete: true }));
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
@@ -101,7 +101,7 @@ describe("App", () => {
     const locateCommit = vi.fn(async () => null);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getCommitGraph: async () => graphPage([graphCommit("head111", "Tip of main", ["base222"]), graphCommit("base222", "Base", [])]),
       getHeadInfo: async () => ({
@@ -194,7 +194,7 @@ describe("App", () => {
   it("renders a single Notifications region with a repository open", async () => {
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -211,7 +211,7 @@ describe("App", () => {
     const cancelTransfer = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -258,7 +258,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       closeRepo,
       persistOpenRepos: async () => {},
       // RepoWorkspace's mount-time refresh() fans out to these; fakeClient has no empty answer
@@ -290,7 +290,7 @@ describe("App", () => {
   });
 
   it("reopens a closed tab at its old position on Ctrl/Cmd+Shift+T (#613)", async () => {
-    const openRepo = vi.fn().mockResolvedValue(undefined);
+    const openRepo = vi.fn(async (path: string) => path);
     const client = fakeClient({
       listOpenRepos: async () => ({
         entries: [
@@ -333,7 +333,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus,
       getCommitGraph: async () => graphPage([]),
@@ -350,7 +350,7 @@ describe("App", () => {
     const openExternalUrl = vi.fn().mockResolvedValue(undefined);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -379,7 +379,7 @@ describe("App", () => {
     const listRemoteBranches = vi.fn().mockResolvedValue(["develop"]);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -415,7 +415,7 @@ describe("App", () => {
     let undoState: { undo: string | null; redo: string | null } = { undo: "Discard changes to a.txt", redo: null };
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -460,7 +460,7 @@ describe("App", () => {
     const listRemoteBranches = vi.fn().mockResolvedValue(["develop"]);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus,
       getChangeStamp: async () => ({ ...stamp }),
@@ -505,7 +505,7 @@ describe("App", () => {
   function guideClient(openExternalUrl: RepoClient["openExternalUrl"]) {
     return fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -591,7 +591,7 @@ describe("App", () => {
       const listOperations = vi.fn(async () => ({ repo: "/repos/a", entries: [], hasMore: false }));
       const client = fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
@@ -637,7 +637,7 @@ describe("App", () => {
     const pushCurrentBranch = vi.fn(async () => "push-2");
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -710,7 +710,7 @@ describe("App", () => {
     }));
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -741,7 +741,7 @@ describe("App", () => {
     function discardClient(overrides: Partial<RepoClient> = {}) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }],
         getCommitGraph: async () => graphPage([]),
@@ -823,7 +823,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       closeRepo: vi.fn().mockResolvedValue(undefined),
       persistOpenRepos: async () => {},
       getStatus: async () => [],
@@ -852,7 +852,7 @@ describe("App", () => {
         ],
         activePath: "/repos/b",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       // RepoWorkspace's mount-time refresh() fans out to these for whichever tab actually mounts.
       getStatus: async () => [],
@@ -881,7 +881,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -912,7 +912,7 @@ describe("App", () => {
     const client = () =>
       fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
@@ -937,7 +937,7 @@ describe("App", () => {
         entries: paths.map((name) => ({ path: `/repos/${name}`, workspaceId: null })),
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "x.txt", oldPath: null, staged: false, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -984,7 +984,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph,
@@ -1017,7 +1017,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "x.txt", oldPath: null, staged: false, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1051,7 +1051,7 @@ describe("App", () => {
         entries: [{ path: "/repos/a", workspaceId: null }],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1075,7 +1075,7 @@ describe("App", () => {
         entries: [{ path: "/repos/a", workspaceId: null }],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1101,7 +1101,7 @@ describe("App", () => {
         entries: [{ path: "/repos/a", workspaceId: null }],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1155,7 +1155,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c1" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1205,7 +1205,7 @@ describe("App", () => {
     const getCommitMessage = vi.fn(async (_repo: string, id: string) => `${id} full message\n\nBody`);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([graphCommit("head111", "Tip of main", ["base222"]), graphCommit("base222", "Base", [])]),
@@ -1271,7 +1271,7 @@ describe("App", () => {
     const sequence = { kind: "CherryPick" as const, currentStep: 2, totalSteps: 3, currentCommit: "c2" };
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1321,7 +1321,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c1" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1374,7 +1374,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c1" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged, kind: "Modified" as const }],
       getMergeMessage: async () => mergeMessage,
@@ -1418,7 +1418,7 @@ describe("App", () => {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async (repoPath: string) => (repoPath === "/repos/a" ? [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" as const }] : []),
       getCommitGraph: async () => graphPage([]),
@@ -1452,7 +1452,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c1" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1486,7 +1486,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c1" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1522,7 +1522,7 @@ describe("App", () => {
       .mockResolvedValueOnce({ kind: "Committed", commitId: "c2" });
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1577,7 +1577,7 @@ describe("App", () => {
     const pushBranch = vi.fn(async () => "push-1");
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1611,7 +1611,7 @@ describe("App", () => {
     const upstream = { localBranch: "main", remoteName: "origin", remoteBranch: "main", ahead: 2, behind: 0 };
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1660,7 +1660,7 @@ describe("App", () => {
     const pullCurrentUpstream = vi.fn(async () => ({ kind: "UpToDate" as const }));
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1696,7 +1696,7 @@ describe("App", () => {
     const gate = new Promise<void>((resolve) => (answer = resolve));
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => {
         await gate;
@@ -1720,7 +1720,7 @@ describe("App", () => {
     const renameBranch = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1757,7 +1757,7 @@ describe("App", () => {
     const clearGraphRemoteBranchSelection = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -1790,7 +1790,7 @@ describe("App", () => {
     const createTag = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([
@@ -1837,7 +1837,7 @@ describe("App", () => {
     const createWorktree = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1871,7 +1871,7 @@ describe("App", () => {
     const addRemote = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1903,7 +1903,7 @@ describe("App", () => {
     const deleteRemoteBranch = vi.fn(async () => "delete-remote-1");
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -1932,7 +1932,7 @@ describe("App", () => {
     function confirmClient(overrides: Partial<RepoClient> = {}) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
@@ -1978,7 +1978,7 @@ describe("App", () => {
     function mergeClient(overrides: Partial<RepoClient>) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
@@ -2040,7 +2040,7 @@ describe("App", () => {
     function pickClient(overrides: Partial<RepoClient>) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage(graph),
@@ -3211,7 +3211,7 @@ describe("App", () => {
     function stashClient(overrides: Partial<RepoClient>) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }],
         getWorkingDiff: async () => [],
@@ -3353,7 +3353,7 @@ describe("App", () => {
     const getFileHistory = vi.fn(async () => ({ entries: [{ commit: graphCommit, path: "a.txt", oldPath: null }], complete: true }));
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }],
       getCommitGraph: async () => graphPage([]),
@@ -3392,7 +3392,7 @@ describe("App", () => {
     const cancelSearch = vi.fn(async () => {});
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([hit]),
@@ -3441,7 +3441,7 @@ describe("App", () => {
     const getRangeFiles = vi.fn(async () => [{ path: "a.txt", oldPath: null }]);
     const client = fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([newer, older]),
@@ -3477,7 +3477,7 @@ describe("App", () => {
     function compareClient() {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([newer, older]),
@@ -3532,7 +3532,7 @@ describe("App", () => {
     function undoClient(overrides: Partial<RepoClient> = {}) {
       return fakeClient({
         listOpenRepos: async () => ({ entries: [{ path: "/repo", workspaceId: null }], activePath: "/repo" }),
-        openRepo: async () => {},
+        openRepo: async (path: string) => path,
         persistOpenRepos: async () => {},
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
@@ -3754,7 +3754,7 @@ describe("App external tools", () => {
   function toolsClient(overrides: Partial<RepoClient> = {}) {
     return fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage([]),
@@ -3800,7 +3800,7 @@ describe("App external tools", () => {
       <App
         client={fakeClient({
           listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-          openRepo: async () => {},
+          openRepo: async (path: string) => path,
           persistOpenRepos: async () => {},
           getStatus,
           getCommitGraph: async () => graphPage([]),
@@ -3839,7 +3839,7 @@ describe("App external tools", () => {
         <App
           client={fakeClient({
             listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-            openRepo: async () => {},
+            openRepo: async (path: string) => path,
             persistOpenRepos: async () => {},
             getStatus: async () => [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" as const }],
             getCommitGraph: async () => graphPage([]),
@@ -4357,7 +4357,7 @@ describe("App release notes on a new version", () => {
           getLastSeenVersion: async () => null,
           setLastSeenVersion,
           listRecentRepos: async () => ["/repos/a"],
-          openRepo: async () => {},
+          openRepo: async (path: string) => path,
           persistOpenRepos: async () => {},
         })}
       />,
@@ -4459,7 +4459,7 @@ describe("App back and forward through the selected commits (#618)", () => {
   function navClient() {
     return fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [],
       getCommitGraph: async () => graphPage(graph),
@@ -4557,7 +4557,7 @@ describe("commit flow (#651)", () => {
   function flowClient(overrides: Partial<RepoClient> = {}) {
     return fakeClient({
       listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       persistOpenRepos: async () => {},
       getStatus: async () => [
         { path: "a.txt", oldPath: null, staged: true, kind: "Modified" },

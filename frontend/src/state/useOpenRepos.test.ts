@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { RepoClient } from "../ipc/RepoClient";
 import { useOpenRepos } from "./useOpenRepos";
 import { fakeRepoClient } from "../test/fakeRepoClient";
+import { NOTHING, SOMETHING, rememberRepo, remembered } from "../test/rememberRepo";
 
 function fakeClient(overrides: Partial<RepoClient> = {}): RepoClient {
   return fakeRepoClient({
-    openRepo: vi.fn().mockResolvedValue(undefined),
+    openRepo: vi.fn(async (path: string) => path),
     closeRepo: vi.fn().mockResolvedValue(undefined),
     listOpenRepos: vi.fn().mockResolvedValue({ entries: [], activePath: null }),
     persistOpenRepos: vi.fn().mockResolvedValue(undefined),
@@ -50,7 +51,7 @@ describe("useOpenRepos", () => {
     const client = fakeClient({
       listOpenRepos: vi.fn().mockResolvedValue({ entries: ["/repos/a", "/repos/gone"].map((path) => entry(path)), activePath: "/repos/gone" }),
       openRepo: vi.fn().mockImplementation((path: string) =>
-        path === "/repos/gone" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(undefined),
+        path === "/repos/gone" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(path),
       ),
     });
     const { result } = renderHook(() => useOpenRepos(client));
@@ -234,7 +235,7 @@ describe("useOpenRepos", () => {
       // `openRepo` now (each persisted path is re-opened for real against the fresh backend
       // worker registry) and must succeed so this test can isolate the *later* failed open.
       openRepo: vi.fn().mockImplementation((path: string) =>
-        path === "/repos/broken" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(undefined),
+        path === "/repos/broken" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(path),
       ),
     });
     const { result } = renderHook(() => useOpenRepos(client));
@@ -333,7 +334,7 @@ describe("useOpenRepos", () => {
   it("openWorkspace skips a member that fails to open, rather than failing the whole open", async () => {
     const client = fakeClient({
       openRepo: vi.fn().mockImplementation((path: string) =>
-        path === "/projects/gone" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(undefined),
+        path === "/projects/gone" ? Promise.reject(new Error("not a git repository")) : Promise.resolve(path),
       ),
     });
     const { result } = renderHook(() => useOpenRepos(client));
@@ -495,7 +496,7 @@ describe("useOpenRepos", () => {
       act(() => result.current.closeRepo("/repos/b"));
       act(() => result.current.closeRepo("/repos/c"));
       vi.mocked(client.openRepo).mockImplementation((path: string) =>
-        path === "/repos/c" ? Promise.reject(new Error("not a repository")) : Promise.resolve(undefined),
+        path === "/repos/c" ? Promise.reject(new Error("not a repository")) : Promise.resolve(path),
       );
 
       let failures: unknown;
@@ -525,6 +526,140 @@ describe("useOpenRepos", () => {
       }
 
       expect(result.current.openRepos.map((r) => r.path)).toEqual(paths.slice(2));
+    });
+  });
+
+  // A repository reached through a symbolic link, a subfolder or a trailing separator is one
+  // repository: its tab is named by the path `openRepo` answers.
+  describe("one tab per repository (#230)", () => {
+    const canonical: Record<string, string> = {
+      "/link/app": "/repos/app",
+      "/repos/app/": "/repos/app",
+      "/repos/app/src": "/repos/app",
+      "/repos/app": "/repos/app",
+      "/repos/b": "/repos/b",
+    };
+    const openedAs = (path: string) => Promise.resolve(canonical[path] ?? path);
+
+    beforeEach(() => localStorage.clear());
+
+    it("names the tab by the path the open answers, and focuses it when another spelling opens", async () => {
+      const client = fakeClient({ openRepo: vi.fn(openedAs) });
+      const { result } = renderHook(() => useOpenRepos(client));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      let opened: unknown;
+      await act(async () => {
+        await result.current.openRepo("/repos/b");
+        opened = await result.current.openRepo("/link/app");
+      });
+
+      expect(opened).toBe("/repos/app");
+      expect(result.current.openRepos.map((r) => r.path)).toEqual(["/repos/b", "/repos/app"]);
+      expect(result.current.activePath).toBe("/repos/app");
+      expect(client.persistOpenRepos).toHaveBeenLastCalledWith([entry("/repos/b"), entry("/repos/app")], "/repos/app");
+
+      act(() => result.current.switchTo("/repos/b"));
+      await act(async () => {
+        await result.current.openRepo("/repos/app/src");
+      });
+
+      expect(result.current.openRepos.map((r) => r.path)).toEqual(["/repos/b", "/repos/app"]);
+      expect(result.current.activePath).toBe("/repos/app");
+    });
+
+    it("restores two spellings of one repository as one tab, in the first one's place", async () => {
+      const client = fakeClient({
+        openRepo: vi.fn(openedAs),
+        listOpenRepos: vi.fn().mockResolvedValue({
+          entries: [entry("/link/app"), entry("/repos/b", "w2"), entry("/repos/app/", "w1")],
+          activePath: "/link/app",
+        }),
+      });
+      const { result } = renderHook(() => useOpenRepos(client));
+
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      // The first entry has no workspace, so it takes its duplicate's.
+      expect(result.current.openRepos.map((r) => [r.path, r.workspaceId])).toEqual([
+        ["/repos/app", "w1"],
+        ["/repos/b", "w2"],
+      ]);
+      expect(result.current.activePath).toBe("/repos/app");
+    });
+
+    it("opens two spellings of one workspace member as one tab", async () => {
+      const client = fakeClient({ openRepo: vi.fn(openedAs) });
+      const { result } = renderHook(() => useOpenRepos(client));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      await act(async () => {
+        await result.current.openWorkspace({
+          id: "w1",
+          name: "ws",
+          rootPath: "/link",
+          memberPaths: ["/link/app", "/repos/app/", "/repos/b"],
+        });
+      });
+
+      expect(result.current.openRepos.map((r) => [r.path, r.workspaceId])).toEqual([
+        ["/repos/app", "w1"],
+        ["/repos/b", "w1"],
+      ]);
+      expect(result.current.activePath).toBe("/repos/b");
+    });
+
+    it("moves what web storage keeps under the opened spelling to the tab's path", async () => {
+      rememberRepo("/link/app");
+      const client = fakeClient({ openRepo: vi.fn(openedAs) });
+      const { result } = renderHook(() => useOpenRepos(client));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      await act(async () => {
+        await result.current.openRepo("/link/app");
+      });
+
+      expect(remembered("/repos/app")).toEqual(SOMETHING);
+      expect(remembered("/link/app")).toEqual(NOTHING);
+    });
+
+    it("moves web storage saved under other spellings to their repository's path before the tabs show", async () => {
+      rememberRepo("/link/app");
+      rememberRepo("/gone");
+      let answer: (paths: (string | null)[]) => void = () => {};
+      const canonicalRepoPaths = vi.fn(
+        (paths: string[]) =>
+          new Promise<(string | null)[]>((resolve) => {
+            answer = () => resolve(paths.map((path) => (path === "/gone" ? null : canonical[path] ?? path)));
+          }),
+      );
+      const client = fakeClient({ openRepo: vi.fn(openedAs), canonicalRepoPaths });
+      const { result } = renderHook(() => useOpenRepos(client));
+
+      await waitFor(() => expect(canonicalRepoPaths).toHaveBeenCalledOnce());
+      expect(result.current.loading).toBe(true);
+      expect([...canonicalRepoPaths.mock.calls[0][0]].sort()).toEqual(["/gone", "/link/app"]);
+      act(() => answer([]));
+
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(remembered("/repos/app")).toEqual(SOMETHING);
+      expect(remembered("/link/app")).toEqual(NOTHING);
+      expect(remembered("/gone")).toEqual(SOMETHING);
+    });
+
+    it("shows the tabs when the saved paths can't be resolved, and asks again next time", async () => {
+      rememberRepo("/link/app");
+      const canonicalRepoPaths = vi.fn().mockRejectedValue(new Error("sidecar stopped"));
+      const client = fakeClient({ openRepo: vi.fn(openedAs), canonicalRepoPaths });
+      const first = renderHook(() => useOpenRepos(client));
+      await waitFor(() => expect(first.result.current.loading).toBe(false));
+      first.unmount();
+
+      const second = renderHook(() => useOpenRepos(client));
+      await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+      expect(canonicalRepoPaths).toHaveBeenCalledTimes(2);
+      expect(remembered("/link/app")).toEqual(SOMETHING);
     });
   });
 });
