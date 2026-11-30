@@ -580,7 +580,9 @@ fn opening_a_repo_adds_it_to_recent_repos() {
     let recent = sidecar.call(2, "list_recent_repos", serde_json::json!({}));
 
     let paths = recent["result"].as_array().expect("recent repos array");
-    assert!(paths.iter().any(|p| p == &repo_path));
+    // #230: under the repository's display path (`/private/var/…` for macOS's `/var/…`).
+    let display = repo_service::worker::display_path(dir.path()).unwrap();
+    assert!(paths.iter().any(|p| p == &display), "{paths:?}");
 }
 
 /// #1128: `config.toml`'s open tabs belong to the desktop app. The VSCode extension host keeps
