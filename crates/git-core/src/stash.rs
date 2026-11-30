@@ -3049,6 +3049,14 @@ mod tests {
     /// also has `pair`, entries written while the setting was off (#1243).
     fn folding_repo(pair: &[&str]) -> (tempfile::TempDir, Repository) {
         let (dir, repo) = repo_with_a_commit();
+        // Off while the pair is written (`git init` turns it on on Windows and macOS), so the
+        // index takes both names; an open repository keeps its index's case mode.
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", false)
+            .unwrap();
+        drop(repo);
+        let repo = Repository::open(dir.path()).unwrap();
         let id = repo.blob(b"x\n").unwrap();
         let mut index = repo.index().unwrap();
         for path in pair {
