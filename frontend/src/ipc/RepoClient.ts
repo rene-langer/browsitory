@@ -148,6 +148,13 @@ export type DateFormat = "Iso" | "System";
 export const DATE_FORMAT_VALUES: readonly DateFormat[] = ["Iso", "System"];
 
 /**
+ * 12- or 24-hour times (#1255). `System` follows the date format: the locale's clock with the
+ * system date format, 24 hours with ISO dates.
+ */
+export type TimeFormat = "System" | "H12" | "H24";
+export const TIME_FORMAT_VALUES: readonly TimeFormat[] = ["System", "H12", "H24"];
+
+/**
  * Appearance settings (`[appearance]`, #615): `codeFont` and `codeFontSize` are `null` for the
  * built-in look; sizes are clamped to `CODE_FONT_SIZES` and `TAB_SIZES`. Applied by
  * `lib/appearance.ts`.
@@ -158,6 +165,8 @@ export interface AppearanceSettings {
   uiSize: UiSize;
   tabSize: number;
   dateFormat: DateFormat;
+  /** Always sent by the backend; absent reads as `System`. */
+  timeFormat?: TimeFormat;
 }
 
 /** An installed font family (#858): the name CSS knows it by, and whether it's monospaced. */
@@ -783,6 +792,11 @@ export interface StashEntry {
   index: number;
   message: string;
   commitId: string;
+  /**
+   * The commit it was made on (#1254), where the graph draws it; `null` for a stash commit without
+   * parents. Always sent by the backend.
+   */
+  baseId?: string | null;
   /** The branch it was made on, from git's message; `null` for a message in another form. */
   branch: string | null;
   /** When it was made, seconds since the epoch. */
@@ -799,7 +813,10 @@ export interface GraphCommit {
   summary: string;
   authorName: string;
   authorEmail: string;
+  /** The commit date, seconds since the epoch. */
   timestamp: number;
+  /** The author date (#1255). Always sent by the backend. */
+  authorTimestamp?: number;
   parentIds: string[];
   branchRefs: string[];
   remoteBranchRefs: string[];
@@ -876,7 +893,16 @@ export interface GraphSelection {
    * selected tip. `searchCommits` ignores it. Absent is `false`.
    */
   firstParent?: boolean;
+  /** The order of the rows (#1255). Absent is `"Default"`. */
+  order?: GraphOrder;
 }
+
+/**
+ * The graph's order (#1255): `Default` is the order it always had (libgit2's topological walk by
+ * commit date); `CommitDate` and `AuthorDate` list it as `git log --date-order` and
+ * `--author-date-order` do.
+ */
+export type GraphOrder = "Default" | "CommitDate" | "AuthorDate";
 
 /** The collapsed merge that holds a "Go to" target (#617). */
 export interface CollapsedMerge {

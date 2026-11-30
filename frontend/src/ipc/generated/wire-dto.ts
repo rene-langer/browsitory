@@ -1,7 +1,7 @@
 // Generated from the shared wire DTOs (crates/repo-service/src/wire.rs) by ts-rs.
 // Do not edit. Regenerate: UPDATE_TRANSPORT_METHODS=1 cargo test -p repo-service wire_bindings_are_current
 
-export type AppearanceSettings = { codeFont: string | null, codeFontSize: number | null, uiSize: UiSize, tabSize: number, dateFormat: DateFormat, };
+export type AppearanceSettings = { codeFont: string | null, codeFontSize: number | null, uiSize: UiSize, tabSize: number, dateFormat: DateFormat, timeFormat: TimeFormat, };
 
 export type BisectInfo = { 
 /**
@@ -152,12 +152,22 @@ export type GitToolInfo = { name: string, command: string | null, source: GitCon
 
 export type GitTools = { diffTool: GitToolInfo | null, mergeTool: GitToolInfo | null, };
 
-export type GraphCommit = { id: string, shortId: string, summary: string, authorName: string, authorEmail: string, timestamp: number, parentIds: Array<string>, branchRefs: Array<string>, remoteBranchRefs: Array<string>, tags: Array<string>, 
+export type GraphCommit = { id: string, shortId: string, summary: string, authorName: string, authorEmail: string, 
+/**
+ * The commit date.
+ */
+timestamp: number, 
+/**
+ * The author date (#1255).
+ */
+authorTimestamp: number, parentIds: Array<string>, branchRefs: Array<string>, remoteBranchRefs: Array<string>, tags: Array<string>, 
 /**
  * Only on a merge row of a first-parent graph (#617): the commits its other parents brought
  * in, which `getMergedCommits` lists. Left out everywhere else.
  */
 mergedCount?: number, };
+
+export type GraphOrder = "Default" | "CommitDate" | "AuthorDate";
 
 export type GraphPage = { commits: Array<GraphCommit>, 
 /**
@@ -196,7 +206,12 @@ remote: Array<string>,
  * "Collapse merges" (#617): the graph and `locateCommit` follow first parents from every
  * selected tip; `searchCommits` ignores it. Absent is `false`.
  */
-firstParent?: boolean, };
+firstParent?: boolean, 
+/**
+ * The order of the graph, `locateCommit` and `searchCommits` (#1255). Absent is
+ * `"Default"`.
+ */
+order?: GraphOrder, };
 
 export type HeadInfo = { headId: string | null, detachedAt: string | null, headPushed: boolean, operation: OperationKind | null, 
 /**
@@ -428,7 +443,11 @@ export type SignatureStatus = "unsigned" | "good" | "goodUntrusted" | "bad" | "u
 
 export type StashApplyOutcome = { "kind": "Applied" } | { "kind": "Conflicted", files: Array<string>, };
 
-export type StashEntry = { index: number, message: string, commitId: string, branch: string | null, timestamp: number, fileCount: number, hasStagedChanges: boolean, };
+export type StashEntry = { index: number, message: string, commitId: string, 
+/**
+ * The commit it was made on (#1254); `null` for a stash commit without parents.
+ */
+baseId: string | null, branch: string | null, timestamp: number, fileCount: number, hasStagedChanges: boolean, };
 
 export type StashFiles = { tracked: Array<string>, untracked: Array<string>, untrackedCommitId: string | null, };
 
@@ -487,6 +506,8 @@ export type TerminalRebase = { kind: TerminalRebaseKind, branch: string, onto: s
 export type TerminalRebaseKind = "Rebase" | "Am";
 
 export type TerminalSequence = { kind: SequenceKind, pausedOnConflict: boolean, startedAt: string, startedAtSummary: string, rewinds: boolean, commitsToRemove: number, };
+
+export type TimeFormat = "System" | "H12" | "H24";
 
 export type Trailer = { key: string, value: string, };
 
