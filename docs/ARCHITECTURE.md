@@ -1627,7 +1627,14 @@ certificate.
   invalid query is `ErrorKind::InvalidSearchQuery`, which the search field shows. `branch:`
   sets the start points, so it must be a single top-level AND term; `line:` is a set computed
   once per page and tested per commit, so it composes under `not`/`or`; `contents:` stays
-  scoped to the top-level AND `path:` terms. A page ends at 100 matches, after 20,000 scanned commits, or after a
+  scoped to the top-level AND `path:` and `file:` terms (`file:` paths through a second diff
+  with `disable_pathspec_match`, its lines kept only for deltas at exactly those paths).
+  `file:` (#1257) is a plain path compared by tree entries on both sides (added, removed, a
+  different blob or normalized mode; a folder counts as no file), as `git diff-tree -r` lists
+  it; `tree:` (#1257) tests the commit's own tree: a plain path by `Tree::get_path`, any other
+  pattern by walking the tree with `git2::Pathspec::matches_path` on each file, remembering
+  per page whether each folder (tree id and path) holds a match, so the next commit reads only
+  the folders it changed. A page ends at 100 matches, after 20,000 scanned commits, or after a
   250 ms time budget (`PageLimits::time`, checked after each commit so a page always makes
   progress; it starts once the walk stands at the cursor, so sorting the history and skipping
   to the cursor, paid again on every page, don't use it up, #834) — so a commit/stage queued on the single in-order repo worker never waits behind

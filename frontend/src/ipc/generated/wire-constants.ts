@@ -23,4 +23,4 @@ export const TAB_SIZES = { min: 1, max: 16 } as const;
 /** `config::UpdateSettings::default()`. */
 export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {"checkAutomatically":true};
 /** `git_core::search::KEYS`: the keys a commit search `key:value` term can use. */
-export const SEARCH_KEYS = ["author","committer","message","commit","path","contents","after","before","branch","line","merges"] as const;
+export const SEARCH_KEYS = ["author","committer","message","commit","path","file","tree","contents","after","before","branch","line","merges"] as const;
