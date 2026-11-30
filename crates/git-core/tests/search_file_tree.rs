@@ -310,8 +310,12 @@ fn contents_looks_only_at_the_files_of_top_level_file_terms() {
     assert_eq!(summaries(&repo, "file:a1.txt contents:needle"), ["both"]);
     assert_eq!(
         summaries(&repo, "file:src/lib.rs file:notes.txt contents:needle"),
-        Vec::<String>::new(),
-        "both file: terms must match"
+        ["both"],
+        "the scope is the files of every top-level file: term"
+    );
+    assert!(
+        summaries(&repo, "file:src/lib.rs file:a[1].txt contents:needle").is_empty(),
+        "neither file says needle; a1.txt, which does, is not in the scope"
     );
     assert_eq!(
         summaries(&repo, "file:notes.txt path:src contents:needle"),
@@ -323,7 +327,11 @@ fn contents_looks_only_at_the_files_of_top_level_file_terms() {
         Vec::<String>::new(),
         "a file: term under or does not scope contents:"
     );
-    assert_eq!(summaries(&repo, "file:src/lib.rs contents:l3"), ["both"]);
+    assert_eq!(
+        summaries(&repo, "file:src/lib.rs contents:l3"),
+        ["remove lib", "both"],
+        "added in both, removed with the file"
+    );
 }
 
 #[test]
@@ -466,7 +474,7 @@ fn file_judges_a_merge_against_its_first_parent_like_git() {
     let (dir, repo) = init_repo();
     merged_side_branch(&repo);
 
-    assert_eq!(summaries(&repo, "file:b.txt"), ["merge", "side"]);
+    assert_eq!(summaries(&repo, "file:b.txt"), ["merge", "side", "base"]);
     assert_eq!(summaries(&repo, "file:a.txt"), ["after", "direct", "base"]);
     assert_eq!(summaries(&repo, "tree:c.txt"), ["after", "merge", "side"]);
     for path in ["a.txt", "b.txt", "c.txt"] {
