@@ -230,23 +230,23 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (
             cmd!(StageFile { path: s("a.txt") }),
-            "undo(RefsAndIndex, Stage a.txt) lock hold",
+            "undo(RefsAndIndex, Stage a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(UnstageFile { path: s("a.txt") }),
-            "undo(RefsAndIndex, Unstage a.txt) lock hold",
+            "undo(RefsAndIndex, Unstage a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(StagePaths {
                 paths: vec![s("a.txt"), s("b.txt"), s("c.txt")]
             }),
-            "undo(RefsAndIndex, Stage 3 files) lock hold",
+            "undo(RefsAndIndex, Stage 3 files) lock busy=Repository hold",
         ),
         (
             cmd!(UnstagePaths {
                 paths: vec![s("a.txt")]
             }),
-            "undo(RefsAndIndex, Unstage a.txt) lock hold",
+            "undo(RefsAndIndex, Unstage a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(StageHunk {
@@ -255,7 +255,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 new_start: 1,
                 hunk: HUNK
             }),
-            "undo(RefsAndIndex, Stage hunk in a.txt) lock hold",
+            "undo(RefsAndIndex, Stage hunk in a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(UnstageHunk {
@@ -264,7 +264,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 new_start: 1,
                 hunk: HUNK
             }),
-            "undo(RefsAndIndex, Unstage hunk in a.txt) lock hold",
+            "undo(RefsAndIndex, Unstage hunk in a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(DiscardHunk {
@@ -284,7 +284,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 line_indices: vec![],
                 expected_lines: vec![]
             }),
-            "undo(RefsAndIndex, Stage lines in a.txt) lock hold",
+            "undo(RefsAndIndex, Stage lines in a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(UnstageLines {
@@ -295,7 +295,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 line_indices: vec![],
                 expected_lines: vec![]
             }),
-            "undo(RefsAndIndex, Unstage lines in a.txt) lock hold",
+            "undo(RefsAndIndex, Unstage lines in a.txt) lock busy=Repository hold",
         ),
         (
             cmd!(DiscardLines {
@@ -384,19 +384,19 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(IgnorePath {
                 pattern: s("*.log")
             }),
-            "undo(Full, Ignore *.log) lock hold",
+            "undo(Full, Ignore *.log) lock busy=Repository hold",
         ),
         (
             cmd!(IgnorePaths {
                 patterns: vec![s("*.log"), s("/out/")]
             }),
-            "undo(Full, Ignore 2 patterns) lock hold",
+            "undo(Full, Ignore 2 patterns) lock busy=Repository hold",
         ),
         (
             cmd!(CreateRootFile {
                 name: s(".gitignore")
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (
             cmd!(Commit {
@@ -406,7 +406,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(RefsAndIndex, Commit “Fix it”) lock hold gate",
+            "undo(RefsAndIndex, Commit “Fix it”) lock busy=Repository hold gate",
         ),
         (cmd!(ListBranches), "read"),
         (
@@ -415,7 +415,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 start_point: s("HEAD"),
                 checkout: true
             }),
-            "undo(Full, Create branch topic) lock hold gate",
+            "undo(Full, Create branch topic) lock busy=Repository hold gate",
         ),
         (
             cmd!(CreateBranch {
@@ -423,7 +423,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 start_point: s("HEAD"),
                 checkout: false
             }),
-            "undo(RefsAndIndex, Create branch topic) lock hold gate",
+            "undo(RefsAndIndex, Create branch topic) lock busy=Repository hold gate",
         ),
         (cmd!(GetSwitchConflicts { name: s("topic") }), "read"),
         (cmd!(CountCommitsOnlyOnBranch { name: s("topic") }), "read"),
@@ -434,7 +434,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Switch to topic with local changes) lock hold gate",
+            "undo(Full, Switch to topic with local changes) lock busy=Repository hold gate",
         ),
         (
             cmd!(SetIdentity {
@@ -451,21 +451,21 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Switch to topic) lock hold gate",
+            "undo(Full, Switch to topic) lock busy=Repository hold gate",
         ),
         (
             cmd!(DeleteBranch {
                 name: s("topic"),
                 force: false
             }),
-            "undo(RefsAndIndex, Delete branch topic) lock hold gate=branch topic",
+            "undo(RefsAndIndex, Delete branch topic) lock busy=Repository hold gate=branch topic",
         ),
         (
             cmd!(RenameBranch {
                 old_name: s("topic"),
                 new_name: s("renamed")
             }),
-            "undo(RefsAndIndex, Rename branch topic to renamed) lock hold gate=branch topic",
+            "undo(RefsAndIndex, Rename branch topic to renamed) lock busy=Repository hold gate=branch topic",
         ),
         (cmd!(ListWorktrees), "read"),
         (
@@ -475,18 +475,18 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 branch: s("topic"),
                 start_point: None
             }),
-            "lock gate=branch topic",
+            "lock busy=Repository gate=branch topic",
         ),
-        (cmd!(RemoveWorktree { name: s("wt") }), "-"),
-        (cmd!(PruneWorktrees), "-"),
+        (cmd!(RemoveWorktree { name: s("wt") }), "lock busy=Repository"),
+        (cmd!(PruneWorktrees), "lock busy=Repository"),
         (cmd!(ListSubmodules), "read"),
-        (cmd!(InitSubmodule { path: s("sub") }), "-"),
+        (cmd!(InitSubmodule { path: s("sub") }), "lock busy=Repository"),
         (
             cmd!(UpdateSubmodule {
                 path: s("sub"),
                 recursive: false
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (cmd!(ListReflogRefs), "read"),
         (
@@ -501,7 +501,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 reference: s("refs/heads/main"),
                 new_id: s(ONTO)
             }),
-            "undo(Full, Restore refs/heads/main to 707e824) lock hold gate",
+            "undo(Full, Restore refs/heads/main to 707e824) lock busy=Repository hold gate",
         ),
         (cmd!(ListRemotes), "read"),
         (
@@ -585,18 +585,18 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 message: None,
                 target: None
             }),
-            "undo(RefsAndIndex, Create tag v1) lock hold",
+            "undo(RefsAndIndex, Create tag v1) lock busy=Repository hold",
         ),
         (
             cmd!(DeleteTag { name: s("v1") }),
-            "undo(RefsAndIndex, Delete tag v1) lock hold",
+            "undo(RefsAndIndex, Delete tag v1) lock busy=Repository hold",
         ),
         (cmd!(ListStashes), "read"),
         (
             cmd!(SaveStash {
                 options: git_core::stash::StashOptions::default()
             }),
-            "lock gate=stash-save",
+            "lock busy=Repository gate=stash-save",
         ),
         (
             cmd!(ApplyStash {
@@ -604,7 +604,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 commit_id: s(ONTO),
                 restore_index: false
             }),
-            "gate",
+            "lock busy=Repository gate",
         ),
         (
             cmd!(PopStash {
@@ -612,7 +612,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 commit_id: s(ONTO),
                 restore_index: false
             }),
-            "gate",
+            "lock busy=Repository gate",
         ),
         (cmd!(GetStashFiles { commit_id: s(ONTO) }), "read"),
         (
@@ -620,7 +620,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 index: 0,
                 commit_id: s(ONTO)
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (
             cmd!(StartMerge {
@@ -629,7 +629,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Merge topic) lock hold gate",
+            "undo(Full, Merge topic) lock busy=Repository hold gate",
         ),
         (
             cmd!(StartMerge {
@@ -641,7 +641,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Squash merge origin/topic) lock hold gate",
+            "undo(Full, Squash merge origin/topic) lock busy=Repository hold gate",
         ),
         (cmd!(GetMergeDefaults), "read"),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
@@ -650,30 +650,30 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 resolved_content: s("a\n")
             }),
-            "-",
+            "lock busy=Repository",
         ),
-        (cmd!(AbortMerge), "lock hold abort"),
+        (cmd!(AbortMerge), "lock busy=Repository hold abort"),
         (cmd!(GetMergeMessage), "read"),
         (
             cmd!(ResolveAddDeleteConflict {
                 path: s("a.txt"),
                 choice: git_core::merge::FileConflictChoice::Ours
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (
             cmd!(MarkResolved {
                 path: s("a.txt"),
                 force: false
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (
             cmd!(ResolveWholeFile {
                 path: s("a.txt"),
                 side: git_core::merge::ConflictSide::Ours
             }),
-            "-",
+            "lock busy=Repository",
         ),
         (
             cmd!(PrepareDiffTool {
@@ -745,7 +745,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Rebase onto 707e824) lock hold gate",
+            "undo(Full, Rebase onto 707e824) lock busy=Repository hold gate",
         ),
         (
             cmd!(StartRebase {
@@ -758,7 +758,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Squash 1a2b3c4 into its parent) lock hold gate",
+            "undo(Full, Squash 1a2b3c4 into its parent) lock busy=Repository hold gate",
         ),
         (
             cmd!(FoldStaged {
@@ -766,7 +766,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Fold staged changes into 1a2b3c4) lock hold gate",
+            "undo(Full, Fold staged changes into 1a2b3c4) lock busy=Repository hold gate",
         ),
         (
             cmd!(RebaseContinue {
@@ -775,7 +775,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "lock hold",
+            "lock busy=Repository hold",
         ),
         // Split a commit (#884): a part is part of the paused rebase's one Undo step, like
         // Continue; the rest is read from the stored rebase on the main lane.
@@ -785,10 +785,10 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "lock hold",
+            "lock busy=Repository hold",
         ),
         (cmd!(GetEditRest), "-"),
-        (cmd!(AbortRebase), "lock hold abort"),
+        (cmd!(AbortRebase), "lock busy=Repository hold abort"),
         (
             cmd!(FetchRemote {
                 remote_name: s("origin"),
@@ -803,7 +803,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Pull) lock hold gate",
+            "undo(Full, Pull) lock busy=Repository hold gate",
         ),
         (cmd!(GetHeadInfo), "read"),
         (
@@ -816,7 +816,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(RefsAndIndex, Amend last commit) lock hold gate",
+            "undo(RefsAndIndex, Amend last commit) lock busy=Repository hold gate",
         ),
         (
             cmd!(CherryPick {
@@ -825,7 +825,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Cherry-pick 707e824) lock hold gate",
+            "undo(Full, Cherry-pick 707e824) lock busy=Repository hold gate",
         ),
         (
             cmd!(RevertCommit {
@@ -834,7 +834,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Revert 707e824) lock hold gate",
+            "undo(Full, Revert 707e824) lock busy=Repository hold gate",
         ),
         (
             cmd!(CherryPickMany {
@@ -842,7 +842,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Cherry-pick 2 commits) lock hold gate",
+            "undo(Full, Cherry-pick 2 commits) lock busy=Repository hold gate",
         ),
         (
             cmd!(RevertMany {
@@ -850,7 +850,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Revert 1 commit) lock hold gate",
+            "undo(Full, Revert 1 commit) lock busy=Repository hold gate",
         ),
         (
             cmd!(ContinueSequence {
@@ -858,9 +858,9 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "lock hold",
+            "lock busy=Repository hold",
         ),
-        (cmd!(AbortSequence { confirmed: None }), "lock hold abort"),
+        (cmd!(AbortSequence { confirmed: None }), "lock busy=Repository hold abort"),
         (
             cmd!(ResetToCommit {
                 commit_id: s(ONTO),
@@ -873,14 +873,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 commit_id: s(ONTO),
                 mode: ResetMode::Mixed
             }),
-            "undo(Full, Reset to 707e824 (mixed)) lock hold gate",
+            "undo(Full, Reset to 707e824 (mixed)) lock busy=Repository hold gate",
         ),
         (
             cmd!(ResetToCommit {
                 commit_id: s(ONTO),
                 mode: ResetMode::Soft
             }),
-            "undo(Full, Reset to 707e824 (soft)) lock hold gate",
+            "undo(Full, Reset to 707e824 (soft)) lock busy=Repository hold gate",
         ),
         (
             cmd!(CheckoutCommit {
@@ -888,7 +888,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 operation_id: op(),
                 events: channel().0
             }),
-            "undo(Full, Check out 707e824) lock hold gate",
+            "undo(Full, Check out 707e824) lock busy=Repository hold gate",
         ),
         (
             cmd!(ForcePushCurrentBranch {
@@ -1021,7 +1021,8 @@ fn every_command_has_the_expected_policy() {
 
 /// The pairings the worker relies on: a recorded or aborting command holds its reply (so the
 /// recorder's "after" snapshot comes first), whatever holds its reply or refuses while busy holds
-/// the state lock, and every command that can be held or refused has a reply to do it with.
+/// the state lock and whatever holds the lock refuses while busy, and every command that can be
+/// held or refused has a reply to do it with.
 #[test]
 fn policies_pair_up() {
     for ((name, mut command), _) in table() {
@@ -1031,6 +1032,10 @@ fn policies_pair_up() {
         }
         if policy.holds_reply || policy.busy.is_some() {
             assert!(policy.locks_state, "{name} doesn't take the state lock");
+        }
+        // #233: nothing that takes the lock runs without it once the other window keeps it.
+        if policy.locks_state {
+            assert!(policy.busy.is_some(), "{name} runs without the lock");
         }
         let can_fail = policy.holds_reply || policy.busy.is_some() || policy.gate != Gate::Open;
         if can_fail {

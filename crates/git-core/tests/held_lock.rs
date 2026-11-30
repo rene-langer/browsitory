@@ -108,6 +108,41 @@ fn a_held_lock_whose_code_a_ref_update_dropped_is_a_held_lock() {
     assert!(is_lock_held(&flattened));
 }
 
+/// #1248: the same flattened ref update, when another program created the lock file between
+/// libgit2's check for it and its own create (two fetches of one remote at once): libgit2's
+/// `git_futils_creat_locked` message, with the system's text for `EEXIST`.
+#[test]
+fn a_ref_lock_created_meanwhile_is_a_held_lock() {
+    for exists in ["File exists", "The file exists.\r\n"] {
+        let flattened = git2::Error::new(
+            git2::ErrorCode::GenericError,
+            git2::ErrorClass::Os,
+            format!(
+                "failed to create locked file '/work/.git/refs/remotes/origin/main.lock': {exists}"
+            ),
+        );
+        assert!(is_lock_held(&flattened), "{exists:?}");
+    }
+}
+
+/// #1248: the system's text can be in another language (Windows' messages, or a locale the
+/// process set); a lock file that is there is someone else's lock whatever the text says.
+#[test]
+fn a_ref_lock_created_meanwhile_is_a_held_lock_in_any_language() {
+    let (_dir, repo) = repo_with_a_commit();
+    hold(&repo, "refs/heads/main");
+    let lock = repo.path().join("refs/heads/main.lock");
+    let flattened = git2::Error::new(
+        git2::ErrorCode::GenericError,
+        git2::ErrorClass::Os,
+        format!(
+            "failed to create locked file '{}': Die Datei ist bereits vorhanden.",
+            lock.display()
+        ),
+    );
+    assert!(is_lock_held(&flattened));
+}
+
 /// A lock file libgit2 couldn't create for another reason (no permission, a full disk) is held
 /// by no other program.
 #[test]
