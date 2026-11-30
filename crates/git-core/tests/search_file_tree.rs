@@ -295,6 +295,37 @@ fn file_agrees_with_git_diff_tree() {
     }
 }
 
+/// A `file:` term's `contents:` scope is that file alone: not a folder of the same name the
+/// commit puts in its place, and a `path:` term next to it still adds its own files.
+#[test]
+fn contents_of_a_file_term_skips_a_folder_of_the_same_name() {
+    let (_dir, repo) = init_repo();
+    let file = commit_at(&repo, &[("x", "plain\n", FILE)], &[], "file", T0);
+    let folder = commit_at(
+        &repo,
+        &[("x/y", "needle\n", FILE), ("z", "needle\n", FILE)],
+        &[file],
+        "folder",
+        T0 + 10,
+    );
+    repo.reference("refs/heads/main", folder, true, "test")
+        .unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+
+    assert_eq!(summaries(&repo, "file:x"), ["folder", "file"]);
+    assert!(summaries(&repo, "file:x contents:needle").is_empty());
+    assert_eq!(
+        summaries(&repo, "file:x contents:plain"),
+        ["folder", "file"]
+    );
+    assert_eq!(summaries(&repo, "path:x contents:needle"), ["folder"]);
+    assert_eq!(
+        summaries(&repo, "path:z file:x contents:needle"),
+        ["folder"],
+        "z, a path: term's file, says needle"
+    );
+}
+
 #[test]
 fn contents_looks_only_at_the_files_of_top_level_file_terms() {
     let (_dir, repo) = init_repo();
