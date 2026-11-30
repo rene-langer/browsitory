@@ -353,3 +353,51 @@ describe("layoutLanes (#837)", () => {
     expect(layouts[40].passThroughLanes).toBe(layouts[2].passThroughLanes);
   });
 });
+
+// #1254: a stash row sits beside the commit it was made from, never on that commit's line.
+describe("assignLanes with stash rows", () => {
+  it("keeps the commit's line on its lane and puts its stash next to it", () => {
+    const commits = [commit("S", ["C"]), commit("C", ["B"]), commit("B", [])];
+
+    const layouts = assignLanes(commits, undefined, new Set(["S"]));
+
+    expect(layouts.map((l) => l.lane)).toEqual([1, 0, 0]);
+    expect(layouts[0].parentConnections).toEqual([{ parentId: "C", lane: 0, segmentId: layouts[1].laneSegmentId }]);
+    // Above the first commit, the commit's lane runs through the stash's row, so the Uncommitted
+    // changes row above links down to it.
+    expect(layouts[0].passThroughLanes.map((entry) => entry.lane)).toEqual([0]);
+    expect(graphLaneCount(layouts)).toBe(2);
+  });
+
+  it("puts a stash of a commit further down beside the lane that leads to it", () => {
+    const commits = [commit("D", ["C"]), commit("S", ["C"]), commit("C", ["B"]), commit("B", [])];
+
+    const layouts = assignLanes(commits, undefined, new Set(["S"]));
+
+    expect(layouts.map((l) => l.lane)).toEqual([0, 1, 0, 0]);
+    expect(layouts[1].parentConnections).toEqual([{ parentId: "C", lane: 0, segmentId: layouts[0].laneSegmentId }]);
+    expect(layouts[1].passThroughLanes.map((entry) => entry.lane)).toEqual([0]);
+    expect(layouts[2].laneSegmentId).toBe(layouts[0].laneSegmentId);
+  });
+
+  it("gives two stashes of one commit the same side lane, one after the other", () => {
+    const commits = [commit("S0", ["C"]), commit("S1", ["C"]), commit("C", [])];
+
+    const layouts = assignLanes(commits, undefined, new Set(["S0", "S1"]));
+
+    expect(layouts.map((l) => l.lane)).toEqual([1, 1, 0]);
+    expect(layouts[1].parentConnections.map((c) => c.lane)).toEqual([0]);
+    expect(layouts[1].laneSegmentId).not.toBe(layouts[0].laneSegmentId);
+  });
+
+  it("lays out a list with stash rows as it would from scratch when a page is appended", () => {
+    const stashes = new Set(["S"]);
+    const first = [commit("S", ["C"]), commit("C", ["B"]), commit("B", ["A"])];
+    const all = [...first, commit("A", [])];
+
+    const previous = layoutLanes(first, undefined, null, stashes);
+    const continued = layoutLanes(all, undefined, previous, stashes);
+
+    expect(continued.layouts).toEqual(assignLanes(all, undefined, stashes));
+  });
+});

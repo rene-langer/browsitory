@@ -642,6 +642,10 @@ export function AppearanceSection({
   );
 }
 
+export function GraphSection() {
+  return <PreferencesSection title="Graph">{null}</PreferencesSection>;
+}
+
 function updateCheckText(check: UpdateCheckOutcome | "checking"): string {
   if (check === "checking") return "Checking for updates…";
   switch (check.kind) {

@@ -21,7 +21,8 @@ import { DiffSettingsProvider } from "../state/DiffSettingsProvider";
 import { within } from "@testing-library/react";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { AppearanceSettingsProvider } from "../state/AppearanceSettingsProvider";
-import { AppearanceSection } from "./PreferencesDialog";
+import { AppearanceSection, GraphSection } from "./PreferencesDialog";
+import { readGraphDateColumn, readGraphOrder, readShowGraphStashes } from "../lib/graphPreferences";
 
 function renderTools(client: Partial<RepoClient>, toolHost: "desktop" | "vscode" = "desktop", repoPath: string | null = "/r") {
   const onClose = vi.fn();
@@ -596,6 +597,22 @@ describe("AppearanceSection (#615)", () => {
     await waitFor(() => expect(setAppearanceSettings).toHaveBeenLastCalledWith({ ...defaults, dateFormat: "System" }));
   });
 
+  // #1255: the system's clock by default (24 hours with ISO dates), or 12 or 24 hours.
+  it("saves the time format, with an example of each", async () => {
+    const setAppearanceSettings = vi.fn(async () => {});
+    const group = renderAppearance({ getAppearanceSettings: async () => defaults, setAppearanceSettings });
+    const select = within(group).getByRole("combobox", { name: "Time" });
+    expect(select).toHaveValue("System");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "System (2026-11-11 14:05)",
+      "12-hour (2026-11-11 2:05 PM)",
+      "24-hour (2026-11-11 14:05)",
+    ]);
+    fireEvent.change(select, { target: { value: "H12" } });
+    await waitFor(() => expect(setAppearanceSettings).toHaveBeenLastCalledWith({ ...defaults, timeFormat: "H12" }));
+    expect(select).toHaveValue("H12");
+  });
+
   it("saves and applies the tab size, clamped, and ignores an empty one", async () => {
     const setAppearanceSettings = vi.fn(async () => {});
     const group = renderAppearance({ getAppearanceSettings: async () => defaults, setAppearanceSettings });
@@ -1121,5 +1138,55 @@ describe("Preference groups (#784)", () => {
     expect(filter).toHaveValue("");
     expect(screen.getAllByRole("tab")).toHaveLength(4);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// #1255, #1254: the graph's order, its date column and its stashes, kept on this computer.
+describe("GraphSection", () => {
+  afterEach(() => localStorage.clear());
+
+  function renderGraph() {
+    render(
+      <PreferencesDialog onClose={() => {}} groups={[{ id: "graph", label: "Graph", content: <GraphSection /> }]} />,
+    );
+    return screen.getByRole("group", { name: "Graph" });
+  }
+
+  it("orders the graph as it always did by default, or by commit or author date", () => {
+    const group = renderGraph();
+    const order = within(group).getByRole("combobox", { name: "Commit order" });
+    expect(order).toHaveValue("Default");
+    expect(within(order).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Default",
+      "Commit date",
+      "Author date",
+    ]);
+
+    fireEvent.change(order, { target: { value: "AuthorDate" } });
+
+    expect(readGraphOrder()).toBe("AuthorDate");
+    expect(order).toHaveValue("AuthorDate");
+  });
+
+  it("shows the commit date in the date column by default, or the author date", () => {
+    const group = renderGraph();
+    const column = within(group).getByRole("combobox", { name: "Date column" });
+    expect(column).toHaveValue("Commit");
+    expect(within(column).getAllByRole("option").map((o) => o.textContent)).toEqual(["Commit date", "Author date"]);
+
+    fireEvent.change(column, { target: { value: "Author" } });
+
+    expect(readGraphDateColumn()).toBe("Author");
+  });
+
+  it("draws the stashes by default, and hides them when unticked", () => {
+    const group = renderGraph();
+    const stashes = within(group).getByRole("checkbox", { name: "Show stashes in the graph" });
+    expect(stashes).toBeChecked();
+
+    fireEvent.click(stashes);
+
+    expect(readShowGraphStashes()).toBe(false);
+    expect(stashes).not.toBeChecked();
   });
 });
