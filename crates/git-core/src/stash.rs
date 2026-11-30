@@ -511,12 +511,13 @@ fn statuses<'r>(
 /// Whether the index's submodule entries differ from HEAD's: a submodule's new commit staged, or
 /// a submodule removed from the index. libgit2's stash records that in its index commit and
 /// resets it, as git's does; the path-limited stash leaves submodules out, so it would stay
-/// staged. (A submodule HEAD doesn't have is refused before, `refuse_staged_repository`.)
+/// staged. (A submodule HEAD doesn't have is refused before, `refuse_staged_repository`, and so is
+/// an index with conflicts, `ConflictsBeforeStash`: every entry here is at stage 0.)
 fn staged_gitlink_change(repo: &Repository, index: &git2::Index) -> Result<bool, StashError> {
     const GITLINK: u32 = 0o160000;
     let head = repo.head().and_then(|head| head.peel_to_tree()).ok();
     for entry in index.iter() {
-        if entry.mode != GITLINK || (entry.flags >> 12) & 0x3 != 0 {
+        if entry.mode != GITLINK {
             continue;
         }
         let path = crate::worktree_guard::path_from_bytes(&entry.path);
@@ -558,7 +559,8 @@ fn staged_gitlink_change(repo: &Repository, index: &git2::Index) -> Result<bool,
 /// (the file `D` deleted and the untracked `d/x` in its place, #234). libgit2's stash handles
 /// both as git does; the path-limited stash refuses the first (`CasePair`) and fails on the
 /// second, its status naming `D/x` where status has `d/x`. Costs one pass over the index and
-/// the changes, only where names fold.
+/// the changes, only where names fold. (The index has no conflicts here: every entry is at
+/// stage 0.)
 fn names_fold_together(
     repo: &Repository,
     index: &git2::Index,
@@ -569,7 +571,7 @@ fn names_fold_together(
     }
     let mut entries = std::collections::HashSet::new();
     for entry in index.iter() {
-        if (entry.flags >> 12) & 0x3 == 0 && !entries.insert(stash_fold(&entry.path)) {
+        if !entries.insert(stash_fold(&entry.path)) {
             return Ok(true);
         }
     }
