@@ -79,6 +79,8 @@ use commands::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse
 use commands::read_patch_file;
 // Watch the shown repositories for changes made outside the app (#756).
 use commands::{unwatch_repo, watch_repo, WatchState};
+// One identity per repository: the display path of saved paths (#230).
+use commands::canonical_repo_paths;
 
 /// Declares the desktop app's Tauri commands once: `invoke_handler` registers them, and
 /// `COMMAND_NAMES` lists the same names for the transport parity check (#306), which compares it
@@ -96,6 +98,7 @@ macro_rules! commands {
 
 commands![
     open_repo,
+    canonical_repo_paths,
     clone_repo,
     cancel_clone,
     init_repo,
@@ -348,6 +351,7 @@ fn main() {
         .manage(CloneState::default())
         .setup(|app| {
             identifier_migration::log_report(app.handle());
+            commands::canonicalize_saved_repo_paths();
             app.manage(WatchState::new(app.handle().clone()));
             exit::wait_for_writes_at_exit(app.handle());
             Ok(())

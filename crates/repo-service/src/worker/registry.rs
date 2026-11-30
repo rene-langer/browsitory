@@ -10,6 +10,11 @@
 //! remembers which spellings were opened (`aliases`). Lookups (`get`) only consult the aliases,
 //! never the file system, so a command is as cheap as before. Closing a spelling drops the
 //! worker only when no other spelling still refers to it.
+//!
+//! The frontend names each repository by its display path (`display_path`, #230), which
+//! `open_repository_with` answers: once open through any spelling, a repository is reached
+//! through its display path too, and closing that path (`close_repository_with`) closes the
+//! repository, whatever spellings opened it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -74,36 +79,74 @@ fn spawn_path(found: Discovered, opened: &Path) -> PathBuf {
         .unwrap_or_else(|| opened.to_path_buf())
 }
 
-pub fn display_path(_path: &Path) -> Result<String, String> {
-    unimplemented!("#230")
+/// The path the app names the repository at (or above) `path` by (#230): the frontend keys its
+/// tab, its recent repositories and its per-repository settings by it, so every spelling of one
+/// repository is one repository there. It is the work tree root (the git folder when bare),
+/// canonicalized as `repo_key` does, but without the `\\?\` prefix `canonicalize` adds on
+/// Windows. A `core.worktree` work tree has no `.git` and doesn't reopen the repository, so such
+/// a repository is named by the folder holding its git folder when that is a `.git`, else by the
+/// git folder itself.
+///
+/// Errors as `repo_key` does.
+pub fn display_path(path: &Path) -> Result<String, String> {
+    discover(path).map(|found| display_of(&found))
 }
 
-fn strip_verbatim(_path: &str) -> String {
-    unimplemented!("#230")
+fn display_of(found: &Discovered) -> String {
+    let holder = found
+        .git_dir
+        .parent()
+        .filter(|_| found.git_dir.file_name() == Some(".git".as_ref()));
+    [
+        Some(found.root.as_path()),
+        holder,
+        Some(found.git_dir.as_path()),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|candidate| discover(candidate).is_ok_and(|again| again.key == found.key))
+    .map(|candidate| match std::fs::canonicalize(candidate) {
+        Ok(canonical) => display_string(&canonical),
+        Err(_) => display_string(&trim_trailing_separators(candidate)),
+    })
+    .unwrap_or_else(|| display_string(Path::new(&found.key)))
 }
 
+fn display_string(path: &Path) -> String {
+    let shown = path.to_string_lossy();
+    if cfg!(windows) {
+        strip_verbatim(&shown)
+    } else {
+        shown.into_owned()
+    }
+}
+
+/// `path` without a verbatim prefix that has a plain spelling: `\\?\C:\..` is `C:\..`, and
+/// `\\?\UNC\server\share\..` is `\\server\share\..`. Other verbatim paths (a volume GUID) have
+/// none and are kept.
+fn strip_verbatim(path: &str) -> String {
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if is_drive(rest) => rest.to_string(),
+        _ => path.to_string(),
+    }
+}
+
+/// Whether `path` starts with a drive letter and its colon.
+fn is_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// A repository `WorkerRegistry::open_repository_with` opened.
 pub struct OpenedRepository {
+    /// See `repo_key`.
     pub key: String,
+    /// See `display_path`.
     pub display: String,
     pub handle: WorkerHandle,
-}
-
-impl WorkerRegistry {
-    pub fn open_repository_with(
-        &self,
-        _path: &str,
-        _on_drop: impl FnMut(&str),
-    ) -> Result<OpenedRepository, String> {
-        unimplemented!("#230")
-    }
-
-    pub fn close_repository_with(
-        &self,
-        _path: &str,
-        _on_drop: impl FnOnce(&str),
-    ) -> Option<String> {
-        unimplemented!("#230")
-    }
 }
 
 fn trim_trailing_separators(path: &Path) -> PathBuf {
@@ -120,6 +163,9 @@ struct Inner {
     workers: HashMap<String, Worker>,
     /// Each opened spelling and the key of the repository it names.
     aliases: HashMap<String, String>,
+    /// The display path (`display_path`) of each open repository and its key: lookups and
+    /// closes through it reach the repository whatever spelling opened it (#230).
+    displays: HashMap<String, String>,
     /// Set by `stop_all`: no repository is opened any more.
     stopped: bool,
 }
@@ -132,7 +178,14 @@ impl Inner {
             return false;
         }
         self.workers.remove(key);
+        self.displays.retain(|_, k| k != key);
         true
+    }
+
+    /// Forgets the spelling `path`; returns its key when no spelling refers to it any more.
+    fn forget_spelling(&mut self, path: &str) -> Option<String> {
+        let key = self.aliases.remove(path)?;
+        self.drop_if_unreferenced(&key).then_some(key)
     }
 }
 
@@ -176,10 +229,27 @@ impl WorkerRegistry {
     pub fn open_with(
         &self,
         path: &str,
-        mut on_drop: impl FnMut(&str),
+        on_drop: impl FnMut(&str),
     ) -> Result<(String, WorkerHandle), String> {
+        self.open_repository_with(path, on_drop)
+            .map(|opened| (opened.key, opened.handle))
+    }
+
+    /// Like `open_with`, and answers the repository's display path too (`display_path`), which
+    /// reaches it from then on as the spelling `path` does, until its worker is dropped.
+    pub fn open_repository_with(
+        &self,
+        path: &str,
+        mut on_drop: impl FnMut(&str),
+    ) -> Result<OpenedRepository, String> {
         let found = discover(Path::new(path))?;
         let key = found.key.clone();
+        let display = display_of(&found);
+        let opened = |handle| OpenedRepository {
+            key: key.clone(),
+            display: display.clone(),
+            handle,
+        };
         {
             let mut inner = self.lock();
             if inner.stopped {
@@ -189,7 +259,8 @@ impl WorkerRegistry {
                 let handle = worker.handle();
                 if handle.is_alive() {
                     Self::record_alias(&mut inner, path, &key, &mut on_drop);
-                    return Ok((key, handle));
+                    inner.displays.insert(display.clone(), key.clone());
+                    return Ok(opened(handle));
                 }
                 inner.workers.remove(&key);
             }
@@ -216,7 +287,8 @@ impl WorkerRegistry {
         // and its idle thread exits.
         let handle = inner.workers.entry(key.clone()).or_insert(worker).handle();
         Self::record_alias(&mut inner, path, &key, &mut on_drop);
-        Ok((key, handle))
+        inner.displays.insert(display.clone(), key.clone());
+        Ok(opened(handle))
     }
 
     fn record_alias(inner: &mut Inner, path: &str, key: &str, on_drop: &mut dyn FnMut(&str)) {
@@ -227,9 +299,9 @@ impl WorkerRegistry {
         }
     }
 
-    /// The repository key and worker handle for an opened spelling. Doesn't touch the file
-    /// system: a spelling that was never opened (or was closed) is `None`, even when it names
-    /// an open repository.
+    /// The repository key and worker handle for an opened spelling, or for an open repository's
+    /// display path. Doesn't touch the file system: any other spelling (never opened, or closed)
+    /// is `None`, even when it names an open repository.
     pub fn get(&self, path: &str) -> Option<(String, WorkerHandle)> {
         self.get_with(path, |key, handle| (key.to_string(), handle))
     }
@@ -240,7 +312,10 @@ impl WorkerRegistry {
     /// registry.
     pub fn get_with<R>(&self, path: &str, f: impl FnOnce(&str, WorkerHandle) -> R) -> Option<R> {
         let inner = self.lock();
-        let key = inner.aliases.get(path)?;
+        let key = inner
+            .aliases
+            .get(path)
+            .or_else(|| inner.displays.get(path))?;
         let handle = inner.workers.get(key)?.handle();
         Some(f(key, handle))
     }
@@ -256,13 +331,32 @@ impl WorkerRegistry {
     /// no spelling refers to the repository any more, worker or not (see `get_with`).
     pub fn close_with(&self, path: &str, on_drop: impl FnOnce(&str)) -> Option<String> {
         let mut inner = self.lock();
-        let key = inner.aliases.remove(path)?;
-        if inner.drop_if_unreferenced(&key) {
-            on_drop(&key);
-            Some(key)
-        } else {
-            None
+        let dropped = inner.forget_spelling(path);
+        if let Some(key) = &dropped {
+            on_drop(key);
         }
+        dropped
+    }
+
+    /// Closes a tab of the frontend, which names an open repository by its display path
+    /// (#230): that path closes the repository, forgetting every spelling it was opened through
+    /// (the frontend has one tab per repository), and drops its worker. Any other `path` is a
+    /// spelling and is forgotten as `close_with` does. Returns the key of a dropped worker and
+    /// runs `on_drop` with it, as `close_with` does.
+    pub fn close_repository_with(&self, path: &str, on_drop: impl FnOnce(&str)) -> Option<String> {
+        let mut inner = self.lock();
+        let dropped = match inner.displays.get(path).cloned() {
+            Some(key) => {
+                inner.aliases.retain(|_, k| *k != key);
+                inner.drop_if_unreferenced(&key);
+                Some(key)
+            }
+            None => inner.forget_spelling(path),
+        };
+        if let Some(key) = &dropped {
+            on_drop(key);
+        }
+        dropped
     }
 
     /// Stops every worker when the app exits (#965): each finishes the command it is running and

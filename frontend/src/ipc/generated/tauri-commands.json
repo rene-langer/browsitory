@@ -12,6 +12,7 @@
   "cancel_search",
   "cancel_transfer",
   "cancel_user_command",
+  "canonical_repo_paths",
   "check_user_command",
   "checkout_commit",
   "cherry_pick",

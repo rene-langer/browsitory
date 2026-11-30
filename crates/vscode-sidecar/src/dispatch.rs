@@ -47,6 +47,7 @@ use patch::*;
 use rebase::*;
 use reflog::*;
 use remote::*;
+pub use repos::canonicalize_saved_repo_paths;
 use repos::*;
 use search::*;
 use settings::*;
@@ -223,6 +224,7 @@ macro_rules! call_handler {
 
 methods!(|params, repos, stdout, route| {
     "open_repo" => free open_repo(OpenRepoParams, repos),
+    "canonical_repo_paths" => free canonical_repo_paths(CanonicalRepoPathsParams),
     "close_repo" => free close_repo(RepoPathParams, repos),
     "watch_repo" => free watch_repo(RepoPathParams, stdout),
     "unwatch_repo" => free unwatch_repo(RepoPathParams),
