@@ -1041,11 +1041,10 @@ pub fn set_graph_collapse_merges_at(
 }
 
 fn read_config(path: &Path) -> Result<ConfigFile, ConfigError> {
-    if !path.exists() {
-        return Ok(ConfigFile::default());
+    match replace::read(path)? {
+        Some(contents) => Ok(toml::from_str(&contents)?),
+        None => Ok(ConfigFile::default()),
     }
-    let contents = fs::read_to_string(path)?;
-    Ok(toml::from_str(&contents)?)
 }
 
 /// Reads the file, lets `change` edit it and writes it back, as one step against every other
@@ -1056,10 +1055,9 @@ pub(crate) fn update_config<T>(
     change: impl FnOnce(&mut ConfigFile) -> T,
 ) -> Result<T, ConfigError> {
     let _guard = write_lock::lock(path);
-    let original: toml::Table = if path.exists() {
-        toml::from_str(&fs::read_to_string(path)?)?
-    } else {
-        toml::Table::new()
+    let original: toml::Table = match replace::read(path)? {
+        Some(contents) => toml::from_str(&contents)?,
+        None => toml::Table::new(),
     };
     let mut config: ConfigFile = toml::Value::Table(original.clone()).try_into()?;
     let known = as_table(&config)?;
