@@ -22,10 +22,15 @@ pub(super) const UNDO_BUSY: &str =
     "Another Browsitory window is changing this repository's undo history. Try again in a moment.";
 
 /// The reply of a command that destroys work-tree content with no other way back (discards, a
-/// hard reset) while another holder keeps the state lock past `LOCK_WAIT`: it would run
-/// unrecorded, so it is refused instead (M4, option C).
+/// hard reset) while another holder keeps the state lock past `LOCK_WAIT` (M4, option C).
 pub(super) const DISCARD_BUSY: &str = "Another Browsitory window is changing this repository's \
 undo history. Try again in a moment, so this change can be undone.";
+
+/// The reply of every other command that takes the state lock while another holder keeps it
+/// past `LOCK_WAIT` (#233): the other holder is a VSCode window or the desktop app running a
+/// command in this repository.
+pub(super) const REPO_BUSY: &str = "Another Browsitory window (VSCode or the desktop app) is busy \
+with this repository. Try again when it finishes.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct UndoPlan {
@@ -54,13 +59,12 @@ Finish or abort it first, so this change can be undone.";
 pub(super) const DISCARD_CONFLICTED: &str =
     "The index has conflicts. Resolve them first, so this change can be undone.";
 
-/// While another holder keeps the state lock past `LOCK_WAIT`, a command whose policy refuses it
-/// then (`CommandPolicy::busy`) gets `busy`'s text and must not run: Undo/Redo (D7-A), and the
-/// commands that destroy work-tree content with no other way back (discarding a hunk, lines, a
-/// file or all unstaged changes, and a hard reset), which would run unrecorded, so nothing could
-/// bring the content back. Every other command runs unrecorded instead (D6-A): branch, tag and
-/// reflog changes stay recoverable from the reflog; switches, merges, picks and pulls refuse to
-/// overwrite local changes.
+/// While another holder keeps the state lock past `LOCK_WAIT`, a command that takes the lock
+/// gets its policy's `busy` text and doesn't run: Undo/Redo (D7-A), the commands that destroy
+/// work-tree content with no other way back (discarding a hunk, lines, a file or all unstaged
+/// changes, and a hard reset), and every other locked command (#233). Run without the lock it
+/// would land inside the holder's operation: in that operation's undo entry, whose Undo would
+/// take it away too, and between its reads and writes of the index and refs.
 pub(super) fn reply_busy(command: &mut Command, busy: BusyReply) {
     if let Some(reply) = reply_of(command) {
         reply.refuse(busy.text().into());

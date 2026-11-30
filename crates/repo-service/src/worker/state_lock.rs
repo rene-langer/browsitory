@@ -22,7 +22,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// How long a command that must hold the lock waits for it before running without it (D6-A).
+/// How long a command that must hold the lock waits for it before it is refused (#233).
 #[cfg(not(test))]
 pub(super) const LOCK_WAIT: Duration = Duration::from_secs(10);
 #[cfg(test)]
@@ -31,67 +31,34 @@ pub(super) const LOCK_WAIT: Duration = Duration::from_secs(1);
 /// How long a command that must hold the lock waits for it after an earlier one waited the full
 /// `LOCK_WAIT` in vain, until one takes it again (#175, D2-A). A long holder in the other window
 /// (a pull, a hook, a pinentry dialog) then costs one `LOCK_WAIT`, then about this per click,
-/// while a brief hold (the other window staging a file) no longer refuses or goes unrecorded.
+/// while a brief hold (the other window staging a file) is still waited out, not refused.
 #[cfg(not(test))]
 pub(super) const CONTENDED_WAIT: Duration = Duration::from_secs(1);
 #[cfg(test)]
 pub(super) const CONTENDED_WAIT: Duration = Duration::from_millis(300);
 
-/// How long the next locked command waits for the lock, from how recently it was found busy
-/// (#175, #197):
-///
-/// - not contended: `LOCK_WAIT`;
-/// - the first `Busy` (a full `LOCK_WAIT` in vain) marks it contended: the next command waits
-///   `CONTENDED_WAIT`, so a brief hold right after a long one is still waited out;
-/// - every later `Busy` opens a burst window that lasts until `CONTENDED_WAIT` after the last
-///   command that ran without the lock finished (`finished`). Inside it, a command that would run
-///   unrecorded tries once (`ZERO`): a burst of clicks or queued commands behind the other
-///   window's long hold costs about one `CONTENDED_WAIT`, not one each, however long each
-///   command takes. A command that refuses when the lock is busy (Undo, Redo, discards, Reset
-///   hard) still waits `CONTENDED_WAIT`, so it doesn't refuse at once. After a quiet
-///   `CONTENDED_WAIT`, the next command waits `CONTENDED_WAIT` again;
-/// - taking the lock (`held`) resets it.
+/// How long the next locked command waits for the lock (#175): `LOCK_WAIT`, or once a command
+/// waited that long in vain (`busy`), `CONTENDED_WAIT` until a command takes the lock (`held`).
 #[derive(Debug, Default)]
 pub(super) struct Contention {
     contended: bool,
-    quick_until: Option<Instant>,
 }
 
 impl Contention {
-    /// How long a locked command waits at `now`; `refuses`: it refuses when the lock stays busy.
-    pub fn wait(&self, now: Instant, refuses: bool) -> Duration {
-        if !self.contended {
-            LOCK_WAIT
-        } else if !refuses && self.quick_until.is_some_and(|until| now < until) {
-            Duration::ZERO
-        } else {
+    pub fn wait(&self) -> Duration {
+        if self.contended {
             CONTENDED_WAIT
+        } else {
+            LOCK_WAIT
         }
     }
 
     pub fn held(&mut self) {
-        *self = Self::default();
+        self.contended = false;
     }
 
-    pub fn busy(&mut self, now: Instant) {
-        if self.contended {
-            self.extend(now);
-        } else {
-            self.contended = true;
-        }
-    }
-
-    /// A command that found the lock busy finished at `now`: an open window lasts until
-    /// `CONTENDED_WAIT` after it, so a slow command doesn't close it.
-    pub fn finished(&mut self, now: Instant) {
-        if self.quick_until.is_some() {
-            self.extend(now);
-        }
-    }
-
-    fn extend(&mut self, now: Instant) {
-        let until = now + CONTENDED_WAIT;
-        self.quick_until = Some(self.quick_until.map_or(until, |old| old.max(until)));
+    pub fn busy(&mut self) {
+        self.contended = true;
     }
 }
 
