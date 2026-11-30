@@ -4284,6 +4284,36 @@ fn stash_file_refuses_one_of_two_index_names_the_drive_folds() {
     }
 }
 
+/// The same Stash all with untracked files, the default (#1243): it reads only the files it
+/// stashes now, and still handles the two index names of one file, as without them.
+#[test]
+fn stash_all_with_untracked_files_keeps_two_index_names_the_drive_folds() {
+    for rename in UNICODE_RENAMES {
+        if !drive_folds(rename) {
+            continue;
+        }
+        let (old, new, ..) = rename;
+        let (dir, mut repo) = unicode_rename(old, new, true);
+        write_file(dir.path(), "u.txt", "untracked\n");
+        let index_before = index_paths(&repo);
+
+        git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+        assert_eq!(index_paths(&repo), [old, "other"], "{new:?}");
+        assert_eq!(read(dir.path(), old), "content\n");
+        assert_eq!(read(dir.path(), "other"), "x\n");
+        assert!(!dir.path().join("u.txt").exists());
+        assert_eq!(
+            git_core::stash::pop_stash(&mut repo, 0, None, true).unwrap(),
+            StashApplyOutcome::Applied
+        );
+        assert_eq!(index_paths(&repo), index_before);
+        assert_eq!(read(dir.path(), new), "content\n");
+        assert_eq!(read(dir.path(), "other"), "changed\n");
+        assert_eq!(read(dir.path(), "u.txt"), "untracked\n");
+    }
+}
+
 /// Case pairs only a case-sensitive drive holds, as `(first, second)` in the order they are
 /// written (the order a directory lists them in decided which file libgit2 deleted, #392).
 #[cfg(target_os = "linux")]
