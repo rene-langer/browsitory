@@ -403,7 +403,7 @@ fn a_read_during_a_paused_operation_replies_before_the_undo_finish() {
 }
 
 #[test]
-fn a_locked_command_runs_after_the_wait_when_the_lock_stays_held() {
+fn a_locked_command_is_refused_after_the_wait_when_the_lock_stays_held() {
     let (dir, repo) = init_repo();
     write_file(dir.path(), "a.txt", "a\n");
     commit_all(&repo, "a");
@@ -413,18 +413,18 @@ fn a_locked_command_runs_after_the_wait_when_the_lock_stays_held() {
 
     let _guard = hold(&repo);
     let start = Instant::now();
-    handle.stage_file("a.txt".into()).unwrap();
+    assert_eq!(handle.stage_file("a.txt".into()), repo_busy());
     assert!(start.elapsed() >= LOCK_WAIT);
     let status = Repository::open(dir.path())
         .unwrap()
         .status_file(Path::new("a.txt"))
         .unwrap();
-    assert!(status.contains(git2::Status::INDEX_MODIFIED));
+    assert_eq!(status, git2::Status::WT_MODIFIED);
     assert_eq!(handle.get_undo_state().unwrap(), no_undo());
 }
 
 #[test]
-fn only_the_first_locked_command_waits_while_the_lock_stays_held() {
+fn only_the_first_locked_command_waits_long_while_the_lock_stays_held() {
     let (dir, repo) = init_repo();
     write_file(dir.path(), "a.txt", "a\n");
     write_file(dir.path(), "b.txt", "b\n");
@@ -435,18 +435,18 @@ fn only_the_first_locked_command_waits_while_the_lock_stays_held() {
     write_file(dir.path(), "b.txt", "edited\n");
 
     let guard = hold(&repo);
-    handle.stage_file("a.txt".into()).unwrap();
+    assert_eq!(handle.stage_file("a.txt".into()), repo_busy());
     let start = Instant::now();
-    handle.stage_file("b.txt".into()).unwrap();
+    assert_eq!(handle.stage_file("b.txt".into()), repo_busy());
     let elapsed = start.elapsed();
     assert!(elapsed >= CONTENDED_WAIT, "{elapsed:?}");
     assert!(elapsed < LOCK_WAIT, "{elapsed:?}");
     drop(guard);
     // Once the lock is free again, commands wait for it (and record) as usual.
-    handle.unstage_file("b.txt".into()).unwrap();
+    handle.stage_file("b.txt".into()).unwrap();
     assert_eq!(
         handle.get_undo_state().unwrap().undo,
-        Some("Unstage b.txt".into())
+        Some("Stage b.txt".into())
     );
 }
 
@@ -462,7 +462,7 @@ fn after_a_timeout_a_locked_command_waits_briefly_for_the_lock() {
     write_file(dir.path(), "b.txt", "edited\n");
 
     let guard = hold(&repo);
-    handle.stage_file("a.txt".into()).unwrap(); // times out after LOCK_WAIT
+    assert_eq!(handle.stage_file("a.txt".into()), repo_busy()); // after LOCK_WAIT
     let releaser = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(30));
         drop(guard);
@@ -476,7 +476,7 @@ fn after_a_timeout_a_locked_command_waits_briefly_for_the_lock() {
 }
 
 /// `a.txt`…`h.txt` committed and edited, a worker on it, and the lock held by "the other
-/// window"; `a.txt` and `b.txt` already staged, so the first `LOCK_WAIT` and the first
+/// window"; staging `a.txt` and `b.txt` already refused, so the first `LOCK_WAIT` and the first
 /// `CONTENDED_WAIT` are behind.
 fn contended_worker() -> (TempDir, Worker, StateGuard) {
     let (dir, repo) = init_repo();
@@ -491,19 +491,18 @@ fn contended_worker() -> (TempDir, Worker, StateGuard) {
     let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
     let handle = worker.handle();
     let guard = hold(&repo);
-    handle.stage_file("a.txt".into()).unwrap(); // LOCK_WAIT
-    handle.stage_file("b.txt".into()).unwrap(); // CONTENDED_WAIT
+    assert_eq!(handle.stage_file("a.txt".into()), repo_busy()); // LOCK_WAIT
+    assert_eq!(handle.stage_file("b.txt".into()), repo_busy()); // CONTENDED_WAIT
     (dir, worker, guard)
 }
 
-/// #197: while the lock keeps being found busy, a run of locked commands waits about
-/// `CONTENDED_WAIT` once, not once per command, however long each takes (a slow runner).
+/// #197, #233: while the lock keeps being found busy, each queued locked command waits
+/// `CONTENDED_WAIT`, not `LOCK_WAIT`, then is refused: none of them runs without the lock.
 ///
-/// #736: this compares the waits the worker chose, not elapsed time against a baseline: a
-/// loaded runner can make six real stagings slower than any bound. All commands are queued at
-/// once, so no gap on the test thread between two of them can close the burst window either.
+/// #736: this compares the waits the worker chose, not elapsed time against a baseline. All
+/// commands are queued at once.
 #[test]
-fn a_burst_of_locked_commands_waits_once_while_the_lock_stays_held() {
+fn queued_locked_commands_each_wait_briefly_while_the_lock_stays_held() {
     let (dir, repo) = init_repo();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
     for name in names.iter().chain(&["n"]) {
@@ -534,16 +533,15 @@ fn a_burst_of_locked_commands_waits_once_while_the_lock_stays_held() {
         })
         .collect();
     for rx in replies {
-        rx.recv().unwrap().unwrap();
+        assert_eq!(rx.recv().unwrap(), repo_busy());
     }
-    // `a.txt` waits `LOCK_WAIT` in vain, `b.txt` `CONTENDED_WAIT`; the rest each try once.
-    // Waiting once per command would show `CONTENDED_WAIT` six more times.
-    let mut expected = vec![LOCK_WAIT, LOCK_WAIT, CONTENDED_WAIT];
-    expected.extend([Duration::ZERO; 6]);
+    // `a.txt` waits `LOCK_WAIT` in vain, the rest `CONTENDED_WAIT` each.
+    let mut expected = vec![LOCK_WAIT, LOCK_WAIT];
+    expected.extend([CONTENDED_WAIT; 7]);
     assert_eq!(pause.lock_waits(), expected);
     for name in names {
         let status = repo.status_file(Path::new(&format!("{name}.txt"))).unwrap();
-        assert!(status.contains(git2::Status::INDEX_MODIFIED), "{name}");
+        assert_eq!(status, git2::Status::WT_MODIFIED, "{name}");
     }
     assert_eq!(
         handle.get_undo_state().unwrap().undo,
@@ -551,13 +549,12 @@ fn a_burst_of_locked_commands_waits_once_while_the_lock_stays_held() {
     );
 }
 
-/// #197: inside a burst, a command that would refuse (Undo, a discard) still waits
-/// `CONTENDED_WAIT` for the lock before it refuses.
+/// #197: while the lock stays busy, a command that refuses with its own text (Undo, a discard)
+/// still waits `CONTENDED_WAIT` for the lock before it refuses.
 #[test]
-fn inside_a_burst_a_refusing_command_still_waits() {
+fn while_the_lock_stays_held_a_refusing_command_still_waits() {
     let (dir, worker, _guard) = contended_worker();
     let handle = worker.handle();
-    handle.stage_file("c.txt".into()).unwrap(); // in the burst: tries once
     let start = Instant::now();
     assert_eq!(
         handle.discard_file("d.txt".into()),
@@ -578,16 +575,15 @@ fn inside_a_burst_a_refusing_command_still_waits() {
     );
 }
 
-/// #197: after a quiet `CONTENDED_WAIT`, the next locked command waits for the lock again,
-/// so a lone click still waits out a brief hold.
+/// #197: after a quiet moment, the next locked command still waits for the lock (briefly, as
+/// the lock wasn't taken since), so a lone click still waits out a brief hold.
 #[test]
 fn after_a_quiet_moment_a_locked_command_waits_again() {
     let (_dir, worker, _guard) = contended_worker();
     let handle = worker.handle();
-    handle.stage_file("c.txt".into()).unwrap(); // in the burst: tries once
     std::thread::sleep(CONTENDED_WAIT + Duration::from_millis(100));
     let start = Instant::now();
-    handle.stage_file("d.txt".into()).unwrap();
+    assert_eq!(handle.stage_file("d.txt".into()), repo_busy());
     let elapsed = start.elapsed();
     assert!(elapsed >= CONTENDED_WAIT, "{elapsed:?}");
     assert!(elapsed < LOCK_WAIT, "{elapsed:?}");
@@ -599,7 +595,7 @@ fn work_tree_destroying_commands_are_refused_while_the_lock_stays_held() {
     write_file(dir.path(), "a.txt", "a\n");
     let first = commit_all(&repo, "a");
     write_file(dir.path(), "a.txt", "b\n");
-    commit_all(&repo, "b");
+    let second = commit_all(&repo, "b");
     let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
     let handle = worker.handle();
     write_file(dir.path(), "a.txt", "my edit\n");
@@ -614,15 +610,18 @@ fn work_tree_destroying_commands_are_refused_while_the_lock_stays_held() {
         busy
     );
     assert_eq!(edited(), "my edit\n");
-    // A mixed reset keeps the work tree, so it runs (unrecorded, D6-A).
-    handle
-        .reset_to_commit(first.to_string(), git_core::reset::ResetMode::Mixed)
-        .unwrap();
+    // A mixed reset keeps the work tree, but moves HEAD under the other window: refused too
+    // (#233), with the repository's reply.
+    assert_eq!(
+        handle.reset_to_commit(first.to_string(), git_core::reset::ResetMode::Mixed),
+        repo_busy()
+    );
+    assert_eq!(repo.head().unwrap().target(), Some(second));
     assert_eq!(edited(), "my edit\n");
     assert_eq!(handle.get_undo_state().unwrap(), no_undo());
     drop(guard);
     handle.discard_file("a.txt".into()).unwrap();
-    assert_eq!(edited(), "a\n");
+    assert_eq!(edited(), "b\n");
 }
 
 #[test]
