@@ -1273,8 +1273,12 @@ Everything else keeps the caller's spelling: hook and transfer events, recent re
 tabs and per-repository settings (also a tab's custom name, `config`'s `repo_aliases`, #625), so
 two spellings still make two tabs. A repository renamed
 while open keeps its alias until it is closed. The registry is per process: two VSCode windows
-run two sidecars, so one repository still gets one worker per window (only the undo lock works
-across processes).
+run two sidecars, so one repository still gets one worker per window, and the desktop app one
+more. What keeps their commands apart is the undo-state lock, which every command that writes
+the index, the work tree or a local ref takes (see "State lock" under "Undo stack", #233). One
+shared sidecar for all VSCode windows was considered and left (#233): it would still leave the
+desktop app as a second process, and would need a socket transport, its own lifecycle and a way
+through extension version skew.
 
 ### Forge HTTP client
 
@@ -1430,14 +1434,26 @@ certificate.
   advisory lock on `<gitdir>/browsitory/state.lock` (std's `File::try_lock`: `flock` on
   Linux/macOS, `LockFileEx` on Windows), after a forced reload (`UndoStore::reload`, not the
   mtime check, which misses a second write in the same tick), and re-checks its decision there,
-  so two processes (the Tauri app and the VSCode sidecar) or two workers never lose an entry.
-  The worker holds the lock from before `settle` until `finish` for every command
-  whose policy has `locks_state` (everything recorded, `RebaseContinue`, `AbortRebase`,
-  `ContinueSequence`, `AbortSequence`, `AbortMerge`, Undo, Redo), so no other holder ever sees
-  "the operation ended, but its entry isn't recorded yet" and drops it as stale. Stash save and
-  worktree add (#174) take it too, though they record nothing: the gate refuses them while a
-  rebase or sequence is stored, and under the lock that check and the change can't interleave
-  with the other app starting one. Worktree add releases it before its checkout (#198): under
+  so two processes (the Tauri app and the VSCode sidecar, or two VSCode windows' sidecars) or
+  two workers never lose an entry. It is also what makes one repository's commands run one at a
+  time across processes (#233): the registry, the gates and the sidecar's lanes are per
+  process, so the lock is the only thing two windows share. The worker holds it from before
+  `settle` until `finish` for every command whose policy has `locks_state`:
+
+  | Takes the lock | Why |
+  |---|---|
+  | everything recorded, `RebaseContinue`, `RebaseCommitPart`, `AbortRebase`, `ContinueSequence`, `AbortSequence`, `AbortMerge`, Undo, Redo, Clear undo history | no other holder ever sees "the operation ended, but its entry isn't recorded yet" and drops it as stale, and nothing the other window does lands inside the entry |
+  | stash save, worktree add (#174) | they record nothing, but the gate refuses them while a rebase or sequence is stored; under the lock that check and the change can't interleave with the other window starting one |
+  | stash apply and pop (gated too), stash drop (#233) | their check of which stash sits at the index (`ensure_stash_at`) and libgit2's apply and drop by index run under it, so a pop or drop in the other window meanwhile can't make them apply or drop the next stash |
+  | conflict resolution: `ResolveConflict`, `ResolveWholeFile`, `MarkResolved`, `ResolveAddDeleteConflict` (#233) | `before` re-reads the index under the lock and the resolution writes it there, so the other window's resolution written meanwhile stays (libgit2's index write doesn't check that the file is still the one it read) |
+  | a new root file, worktree remove and prune, submodule init and update (#233) | local writes the undo stack doesn't cover, kept out of the other window's operations |
+
+  Reads never take it, and neither do transfers (fetch, push, remote deletes: a fetch holding
+  it would hold the other window's commits for the length of a download), remote, upstream,
+  identity and credential settings (libgit2 re-reads the config file under `config.lock`, so
+  they can't lose another window's change) and forge calls. Two fetches at once meet on git's
+  own ref lock files: one fails as `LockHeld` (#1248), and the refs it didn't update are the
+  other one's to update. Worktree add releases the lock before its checkout (#198): under
   the lock it does what `git worktree add --no-checkout` does (`worktree::begin_worktree`: the
   checks, the new branch, the worktree's entry, folder and HEAD), so the other app already sees
   the branch held; the new folder's files are then written after `finish`, without the lock
@@ -1448,35 +1464,37 @@ certificate.
   in that instant could see the branch come and go. Stash save keeps the lock through its
   checkout: that resets the shared work tree and index, which the other app's recorded commands
   write too, and changes made between its reading the files and its reset would be lost.
-  Other commands (reads, fetch, staging, resolving) never wait:
-  `settle`/`finish` take the lock only when about to write, and skip the write while it's held
-  (a later command repeats it). The guard is
-  dropped before the held replies are released. A locked command that can't get the lock within
-  `LOCK_WAIT` (10 s; a long holder such as a pull, a commit hook or a pinentry dialog in the
-  other app) logs once and runs unrecorded, and the next locked command waits only
-  `CONTENDED_WAIT` (1 s), so the worker's queue waits long once, not once per click, while a
-  brief hold (the other app staging a file) is still waited out (#175). While the lock keeps
-  being found busy, later locked commands that would run unrecorded try once instead: each
-  `Busy` after the first opens a window of single tries that lasts until `CONTENDED_WAIT` after
-  the last unrecorded command finished (`state_lock::Contention`), so a burst of queued commands
-  costs about one `CONTENDED_WAIT`, not one each, however long each takes. Commands that would
-  refuse (policy `busy`: Undo, Redo, discards, Reset hard) still wait
-  `CONTENDED_WAIT` inside the window. After a quiet `CONTENDED_WAIT` the next command waits
-  again, and taking the lock resets it (#197). The commands that destroy work-tree content with
-  no other way back (discard hunk, lines, file or all unstaged, and a hard reset) are refused
-  instead with "Another Browsitory window is changing this repository's undo history. Try again
-  in a moment, so this change can be undone." (`undo::reply_busy`); Undo/Redo instead reply
-  "Another Browsitory window is changing this repository's undo history. Try again in a
-  moment." Both the wait and the reply read the command's policy (`policy::BusyReply`, #225,
-  #485). The lock is an OS lock on a handle, so a process that exits or is
+  Commands that don't take the lock never wait: `settle`/`finish` take it only when about to
+  write, and skip the write while it's held (a later command repeats it). The guard is
+  dropped before the held replies are released.
+
+  A locked command that can't get the lock within `LOCK_WAIT` (10 s; a long holder such as a
+  pull, a commit hook or a pinentry dialog in the other app) is refused with its policy's busy
+  reply and doesn't run (`undo::reply_busy`, `policy::BusyReply`, #225, #485, #233): Undo/Redo
+  reply "Another Browsitory window is changing this repository's undo history. Try again in a
+  moment."; the commands that destroy work-tree content with no other way back (discard hunk,
+  lines, file or all unstaged, restoring a file, applying a commit's change or a patch, a hard
+  reset) "Another Browsitory window is changing this repository's undo history. Try again in a
+  moment, so this change can be undone."; every other locked command "Another Browsitory window
+  (VSCode or the desktop app) is busy with this repository. Try again when it finishes."
+  (`REPO_BUSY`). Until #233 those ran without the lock and unrecorded (D6-A of #172), which put
+  them inside the holder's operation: a commit made in one window while the other's commit
+  waited in its `pre-commit` hook went into that commit's undo entry, so its Undo moved the
+  branch back past both, and the unlocked index and ref writes raced the holder's. After one
+  full `LOCK_WAIT` in vain, later locked commands wait only `CONTENDED_WAIT` (1 s) before they
+  are refused, until one takes the lock again (`state_lock::Contention`), so the worker's queue
+  waits long once, not once per click, while a brief hold (the other app staging a file) is
+  still waited out (#175). (#197's burst window, in which queued commands tried the lock only
+  once, served the commands that ran unrecorded; with none left it went.) The lock is an OS lock
+  on a handle, so a process that exits or is
   killed, or a worker thread that panics, releases it; the file is never deleted (that would
   let the next opener lock a new inode). The guard unlocks explicitly on drop (#175): a child
   that any thread forks (a hook, a signer, git) holds a copy of every descriptor until it
   execs, and a `flock` lock is released only by an explicit unlock or the last close, so closing
   our descriptor alone could leave the lock held for that instant. (Open-file-description locks
   would not help: they are inherited across `fork` the same way.) The lock is held across a
-  commit's signing and a pull's transfer by design: the other app waits (or, after
-  `LOCK_WAIT`, runs unrecorded) rather than interleave with them. Where locks aren't supported
+  commit's signing and a pull's transfer by design: the other app waits (and, after
+  `LOCK_WAIT`, refuses) rather than interleave with them. Where locks aren't supported
   (some network file systems) the worker logs once and runs unlocked, as before. Each linked
   worktree has its own lock, like its own `undo.json`. While `undo.json` was written by a newer
   version (never overwritten) the in-memory stacks are the session's history and aren't
