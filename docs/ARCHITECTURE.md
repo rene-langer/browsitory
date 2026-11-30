@@ -1304,7 +1304,8 @@ takes its duplicate's); per-repository settings keep the last entry, the newest 
 moves its entry to the end); user commands are the newest list plus the older lists' other
 commands (a taken id gets a new one); Collapse merges is on if any spelling had it. A path that
 doesn't resolve stays. Workspace members stay as a scan of their root lists them (the workspace
-editor matches them against that scan). The frontend's web storage (`repoWebStorage.ts`) moves
+editor matches them against that scan, and looks each scanned member's tab name up by the path
+`canonical_repo_paths` answers for it, in one call per scan). The frontend's web storage (`repoWebStorage.ts`) moves
 the same way, once per webview (`canonicalizeRepoWebStorage` asks `canonical_repo_paths` for
 every stored path before the restored tabs show, since the picker then forgets the storage of
 repositories that aren't recent), and again from a spelling to the path its open answers

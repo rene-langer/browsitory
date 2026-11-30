@@ -25,6 +25,68 @@ describe("WorkspaceEditor", () => {
     expect(screen.getByText("api")).toBeInTheDocument();
   });
 
+  describe("a root reached through another spelling (#1251)", () => {
+    const linked: Workspace = {
+      id: "ws-linked",
+      name: "Linked",
+      rootPath: "/link",
+      memberPaths: ["/link/web"],
+    };
+
+    it("lists a member by the tab name kept under its canonical path, resolving all members in one call", async () => {
+      const canonicalRepoPaths = vi.fn().mockResolvedValue(["/real/api", "/real/web"]);
+      const client = fakeClient({
+        scanReposInRoot: vi.fn().mockResolvedValue(["/link/api", "/link/web"]),
+        canonicalRepoPaths,
+      });
+      const aliases = new Map([["/real/web", "storefront"]]);
+      const onSave = vi.fn().mockResolvedValue(undefined);
+      render(<WorkspaceEditor client={client} existing={linked} aliases={aliases} onSave={onSave} onCancel={vi.fn()} />);
+
+      expect(await screen.findByText("storefront")).toHaveAttribute("title", "/link/web");
+      expect(screen.getByText("api")).toHaveAttribute("title", "/link/api");
+      expect(canonicalRepoPaths).toHaveBeenCalledTimes(1);
+      expect(canonicalRepoPaths).toHaveBeenCalledWith(["/link/api", "/link/web"]);
+
+      // The members stay as the scan lists them.
+      expect(screen.getByLabelText("/link/web")).toBeChecked();
+      expect(screen.getByLabelText("/link/api")).not.toBeChecked();
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() => expect(onSave).toHaveBeenCalledWith("Linked", "/link", ["/link/web"]));
+    });
+
+    it("looks a member that resolves to no repository up by its scanned path", async () => {
+      const client = fakeClient({
+        scanReposInRoot: vi.fn().mockResolvedValue(["/link/api", "/link/web"]),
+        canonicalRepoPaths: vi.fn().mockResolvedValue([null, "/real/web"]),
+      });
+      const aliases = new Map([
+        ["/link/api", "backend"],
+        ["/real/web", "storefront"],
+      ]);
+      render(<WorkspaceEditor client={client} existing={linked} aliases={aliases} onSave={vi.fn()} onCancel={vi.fn()} />);
+
+      expect(await screen.findByText("backend")).toHaveAttribute("title", "/link/api");
+      expect(screen.getByText("storefront")).toHaveAttribute("title", "/link/web");
+    });
+
+    it("still lists the members, by their scanned paths, when resolving them fails", async () => {
+      const client = fakeClient({
+        scanReposInRoot: vi.fn().mockResolvedValue(["/link/api", "/link/web"]),
+        canonicalRepoPaths: vi.fn().mockRejectedValue(new Error("sidecar gone")),
+      });
+      const aliases = new Map([["/link/web", "storefront"]]);
+      const onSave = vi.fn().mockResolvedValue(undefined);
+      render(<WorkspaceEditor client={client} existing={linked} aliases={aliases} onSave={onSave} onCancel={vi.fn()} />);
+
+      expect(await screen.findByText("storefront")).toHaveAttribute("title", "/link/web");
+      expect(screen.getByText("api")).toBeInTheDocument();
+      expect(screen.queryByText(/sidecar gone/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() => expect(onSave).toHaveBeenCalledWith("Linked", "/link", ["/link/web"]));
+    });
+  });
+
   describe("create mode", () => {
     it("shows a root-picker button before any root is chosen", () => {
       render(<WorkspaceEditor client={fakeClient()} onSave={vi.fn()} onCancel={vi.fn()} />);

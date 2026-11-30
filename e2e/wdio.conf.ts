@@ -44,6 +44,9 @@ const E2E_WORKSPACE_ROOT = path.join(os.tmpdir(), "browsitory-e2e-workspace-root
 const E2E_WORKSPACE_REPO_A = path.join(E2E_WORKSPACE_ROOT, "repo-a");
 const E2E_WORKSPACE_REPO_B = path.join(E2E_WORKSPACE_ROOT, "repo-b");
 const E2E_WORKSPACE_REPO_C = path.join(E2E_WORKSPACE_ROOT, "repo-c");
+// A symbolic link to the workspace root (#1251): a second workspace is rooted there, and repo-b
+// has a tab name, kept under its real path, that the editor lists the linked member by.
+const E2E_WORKSPACE_LINK = path.join(os.tmpdir(), "browsitory-e2e-workspace-link");
 const E2E_CONFIG_DIR = path.join(os.tmpdir(), "browsitory-e2e-config");
 // Webview data root for the app under test (issue #99). Tauri on Linux keeps the webview's
 // localStorage under `$XDG_DATA_HOME/<identifier>/` — by default the *real* app's
@@ -497,6 +500,8 @@ export const config: WebdriverIO.Config = {
     fs.mkdirSync(E2E_CONFIG_DIR, { recursive: true });
     fs.rmSync(E2E_SECOND_REPO_LINK, { force: true });
     fs.symlinkSync(E2E_SECOND_REPO_PATH, E2E_SECOND_REPO_LINK, "junction");
+    fs.rmSync(E2E_WORKSPACE_LINK, { force: true });
+    fs.symlinkSync(E2E_WORKSPACE_ROOT, E2E_WORKSPACE_LINK, "junction");
     fs.writeFileSync(
       path.join(E2E_CONFIG_DIR, "config.toml"),
       `recent_repos = ["${E2E_SECOND_REPO_LINK.replace(/\\/g, "\\\\")}", "${E2E_SECOND_REPO_PATH.replace(/\\/g, "\\\\")}"]\n\n` +
@@ -504,7 +509,15 @@ export const config: WebdriverIO.Config = {
         `id = "e2e-workspace-1"\n` +
         `name = "E2E Workspace"\n` +
         `root_path = "${E2E_WORKSPACE_ROOT.replace(/\\/g, "\\\\")}"\n` +
-        `member_paths = ["${E2E_WORKSPACE_REPO_A.replace(/\\/g, "\\\\")}", "${E2E_WORKSPACE_REPO_B.replace(/\\/g, "\\\\")}"]\n`,
+        `member_paths = ["${E2E_WORKSPACE_REPO_A.replace(/\\/g, "\\\\")}", "${E2E_WORKSPACE_REPO_B.replace(/\\/g, "\\\\")}"]\n\n` +
+        `[[workspaces]]\n` +
+        `id = "e2e-workspace-linked"\n` +
+        `name = "E2E Linked Root"\n` +
+        `root_path = "${E2E_WORKSPACE_LINK.replace(/\\/g, "\\\\")}"\n` +
+        `member_paths = ["${path.join(E2E_WORKSPACE_LINK, "repo-b").replace(/\\/g, "\\\\")}"]\n\n` +
+        `[[repo_aliases]]\n` +
+        `repo_path = "${E2E_WORKSPACE_REPO_B.replace(/\\/g, "\\\\")}"\n` +
+        `alias = "Member B tab"\n`,
     );
     process.env.BROWSITORY_CONFIG_DIR = E2E_CONFIG_DIR;
     // Inherited by the workers, then by tauri-driver → WebKitWebDriver → the app.

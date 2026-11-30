@@ -10,11 +10,17 @@ const E2E_WORKSPACE_ROOT = path.join(os.tmpdir(), "browsitory-e2e-workspace-root
 const E2E_WORKSPACE_REPO_A = path.join(E2E_WORKSPACE_ROOT, "repo-a");
 const E2E_WORKSPACE_REPO_B = path.join(E2E_WORKSPACE_ROOT, "repo-b");
 const E2E_WORKSPACE_REPO_C = path.join(E2E_WORKSPACE_ROOT, "repo-c");
+const E2E_WORKSPACE_LINK = path.join(os.tmpdir(), "browsitory-e2e-workspace-link");
 const E2E_CONFIG_FILE = path.join(os.tmpdir(), "browsitory-e2e-config", "config.toml");
 const E2E_RESTORE_OPEN_REPOS_ONCE = "browsitory-e2e-restore-open-repos-once";
 // The budget for the waits behind a `listWorkspaces()` round trip after a reload: see the
 // evidence in the comments below.
 const WORKSPACE_IPC_TIMEOUT = 45_000;
+
+// A button in a saved workspace's row of the picker: wdio.conf.ts seeds two workspaces (#1251).
+function workspaceButton(workspace: string, label: string): string {
+  return `//li[.//span[normalize-space(.)="${workspace}"]]//button[normalize-space(.)="${label}"]`;
+}
 
 async function openPickerOverlay(): Promise<void> {
   await waitForAppReady();
@@ -62,7 +68,7 @@ describe("Browsitory multi-repo workspaces", function () {
     this.timeout(150000);
     await openPickerOverlay();
 
-    const openAllButton = await $('button=Open all');
+    const openAllButton = await $(workspaceButton("E2E Workspace", "Open all"));
     await openAllButton.waitForExist();
     await browser.execute((el) => (el as HTMLElement).click(), openAllButton);
 
@@ -129,7 +135,7 @@ describe("Browsitory multi-repo workspaces", function () {
     // same CI-runner contention documented above for `scan_repos_in_root`, that round trip has
     // also been observed to blow past 10s. Match the 45s budget used for that other IPC round
     // trip rather than a shorter one that only held up under low contention.
-    const editButton = await $('button=Edit');
+    const editButton = await $(workspaceButton("E2E Workspace", "Edit"));
     await editButton.waitForExist({ timeout: WORKSPACE_IPC_TIMEOUT });
     await browser.execute((el) => (el as HTMLElement).click(), editButton);
 
@@ -151,12 +157,31 @@ describe("Browsitory multi-repo workspaces", function () {
 
     // Saving waits for the config update and workspace refresh before returning to the picker.
     // Observe that return before reopening Edit so the second edit reads persisted membership.
-    const openAllAfterSave = await $('button=Open all');
+    const openAllAfterSave = await $(workspaceButton("E2E Workspace", "Open all"));
     await openAllAfterSave.waitForExist();
-    await browser.execute((el) => (el as HTMLElement).click(), await $('button=Edit'));
+    await browser.execute((el) => (el as HTMLElement).click(), await $(workspaceButton("E2E Workspace", "Edit")));
     const repoCCheckboxAfterSave = await $(`input[aria-label="${E2E_WORKSPACE_REPO_C}"]`);
     await repoCCheckboxAfterSave.waitForExist({ timeout: WORKSPACE_IPC_TIMEOUT });
     expect(await repoCCheckboxAfterSave.isSelected()).toBe(true);
+    await browser.execute((el) => (el as HTMLElement).click(), await $('button=Cancel'));
+  });
+
+  // #1251: wdio.conf.ts seeds a second workspace rooted at a symbolic link to the workspace root,
+  // and a tab name for repo-b under its real path. The editor lists the member as the scan of
+  // the link finds it, by that tab name.
+  it("Edit lists a member under a linked root by its tab name", async () => {
+    await openPickerOverlay();
+
+    const editButton = await $(workspaceButton("E2E Linked Root", "Edit"));
+    await editButton.waitForExist({ timeout: WORKSPACE_IPC_TIMEOUT });
+    await browser.execute((el) => (el as HTMLElement).click(), editButton);
+
+    const linkedMember = path.join(E2E_WORKSPACE_LINK, "repo-b");
+    const memberCheckbox = await $(`input[aria-label="${linkedMember}"]`);
+    await memberCheckbox.waitForExist({ timeout: WORKSPACE_IPC_TIMEOUT });
+    expect(await memberCheckbox.isSelected()).toBe(true);
+    const memberLabel = await $(`label[title="${linkedMember}"]`);
+    await expect(memberLabel).toHaveText("Member B tab");
     await browser.execute((el) => (el as HTMLElement).click(), await $('button=Cancel'));
   });
 
