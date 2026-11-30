@@ -4470,6 +4470,62 @@ mod update_settings_conversion {
     }
 }
 
+/// #1255: the graph's order and the time format reach git-core and config as sent.
+#[cfg(test)]
+mod graph_order_and_time_format_conversion {
+    use super::{AppearanceSettingsDto, GraphSelectionDto};
+    use git_core::graph::{GraphOrder, GraphSelection};
+
+    fn selection(json: serde_json::Value) -> GraphSelection {
+        GraphSelection::from(serde_json::from_value::<GraphSelectionDto>(json).unwrap())
+    }
+
+    #[test]
+    fn a_selection_keeps_its_branches_collapse_and_order() {
+        for (sent, order) in [
+            ("Default", GraphOrder::Default),
+            ("CommitDate", GraphOrder::CommitDate),
+            ("AuthorDate", GraphOrder::AuthorDate),
+        ] {
+            let got = selection(serde_json::json!({
+                "local": ["main"], "remote": ["origin/main"], "firstParent": true, "order": sent,
+            }));
+            assert_eq!(
+                got,
+                GraphSelection {
+                    local: Some(vec!["main".to_string()]),
+                    remote: vec!["origin/main".to_string()],
+                    first_parent: true,
+                    order,
+                },
+                "{sent}"
+            );
+        }
+        let absent = selection(serde_json::json!({"local": null, "remote": []}));
+        assert_eq!(absent, GraphSelection::default());
+    }
+
+    #[test]
+    fn a_saved_time_format_reaches_config_unchanged() {
+        for (sent, format) in [
+            ("System", config::TimeFormat::System),
+            ("H12", config::TimeFormat::H12),
+            ("H24", config::TimeFormat::H24),
+        ] {
+            let dto: AppearanceSettingsDto = serde_json::from_value(serde_json::json!({
+                "codeFont": "Mono", "codeFontSize": 15, "uiSize": "Large", "tabSize": 2,
+                "dateFormat": "System", "timeFormat": sent,
+            }))
+            .unwrap();
+            let settings = config::AppearanceSettings::from(dto);
+            assert_eq!(settings.time_format, format, "{sent}");
+            assert_eq!(settings.date_format, config::DateFormat::System);
+            assert_eq!(settings.code_font.as_deref(), Some("Mono"));
+            assert_eq!(settings.tab_size, 2);
+        }
+    }
+}
+
 /// #1158: a blame's lines point at their commit by its place in `commits`, each commit once.
 #[cfg(test)]
 mod blame_conversion {
