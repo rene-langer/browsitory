@@ -19,19 +19,25 @@ export interface CommitGraphLayout {
   rowsLaidOut: number;
 }
 
-/** The graph's lanes, computed once for the commit list and the sidebar's swatches (#673). */
+const NO_STASHES: ReadonlySet<string> = new Set();
+
+/**
+ * The graph's lanes, computed once for the commit list and the sidebar's swatches (#673).
+ * `stashes`: the rows that are stashes (#1254), drawn beside their commits.
+ */
 export function useCommitGraphLayout(
   commits: GraphCommit[],
   expandedMerges: Readonly<Record<string, MergeExpansion>>,
+  stashes: ReadonlySet<string> = NO_STASHES,
 ): CommitGraphLayout {
   // The last layout and colours: a page appended to the list lays out only the new rows (#837),
   // and colours that didn't change keep their identity, so the sidebar's swatches don't render.
   const previous = useRef<{ lanes: LaneLayout; branchColors: BranchLaneColors } | null>(null);
   /* eslint-disable react-hooks/refs -- a cache of the last result, read and written only here */
   return useMemo(() => {
-    const mergeOwners = expandedFrom(commits, expandedMerges);
+    const mergeOwners = expandedFrom(commits, expandedMerges, stashes);
     const last = previous.current;
-    const lanes = layoutLanes(commits, new Set(mergeOwners.keys()), last?.lanes ?? null);
+    const lanes = layoutLanes(commits, new Set(mergeOwners.keys()), last?.lanes ?? null, stashes);
     const colors = branchLaneColors(commits, lanes.layouts);
     const branchColors = last !== null && sameColors(last.branchColors, colors) ? last.branchColors : colors;
     previous.current = { lanes, branchColors };
@@ -43,7 +49,7 @@ export function useCommitGraphLayout(
       indexById: lanes.indexById,
       rowsLaidOut: lanes.rowsLaidOut,
     };
-  }, [commits, expandedMerges]);
+  }, [commits, expandedMerges, stashes]);
   /* eslint-enable react-hooks/refs */
 }
 

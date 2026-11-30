@@ -3,6 +3,7 @@ import {
   DATE_FORMAT_VALUES,
   DEFAULT_APPEARANCE_SETTINGS,
   TAB_SIZES,
+  TIME_FORMAT_VALUES,
   UI_SIZE_VALUES,
   type AppearanceSettings,
 } from "../ipc/RepoClient";
@@ -44,6 +45,14 @@ export function clampAppearance(settings: AppearanceSettings): AppearanceSetting
     dateFormat: DATE_FORMAT_VALUES.includes(settings.dateFormat)
       ? settings.dateFormat
       : DEFAULT_APPEARANCE_SETTINGS.dateFormat,
+    // Absent stays absent (it reads as `System`), as in settings from before #1255.
+    ...(settings.timeFormat === undefined
+      ? {}
+      : {
+          timeFormat: TIME_FORMAT_VALUES.includes(settings.timeFormat)
+            ? settings.timeFormat
+            : (DEFAULT_APPEARANCE_SETTINGS.timeFormat ?? "System"),
+        }),
   };
 }
 

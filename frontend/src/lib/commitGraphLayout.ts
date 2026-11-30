@@ -26,8 +26,16 @@ export interface CommitLayout {
 // usually a row of the first-parent line further down, where their lane ends; one that is not in
 // the list (a fork from another merge's side branch, still collapsed) gets a stub like a hidden
 // merge parent, instead of a lane running past every later row.
-export function assignLanes(commits: GraphCommit[], merged: ReadonlySet<string> = NO_COMMITS): CommitLayout[] {
-  return layoutLanes(commits, merged, null).layouts;
+//
+// `stashes`: the rows that are stashes (#1254), each right above the commit it was made from, its
+// only parent. A stash row goes on a lane beside that commit's, which it joins; the commit keeps
+// its own line.
+export function assignLanes(
+  commits: GraphCommit[],
+  merged: ReadonlySet<string> = NO_COMMITS,
+  stashes: ReadonlySet<string> = NO_COMMITS,
+): CommitLayout[] {
+  return layoutLanes(commits, merged, null, stashes).layouts;
 }
 
 /** A laid-out commit list (#837): what `layoutLanes` returns, and continues from. */
@@ -107,6 +115,7 @@ interface Continuation {
   /** The list laid out (the state's array: never changed after). */
   commits: readonly GraphCommit[];
   merged: ReadonlySet<string>;
+  stashes: ReadonlySet<string>;
   state: WalkState;
   checkpoints: Checkpoint[];
   /** Each hidden parent's first row that drew it as a stub. */
@@ -154,6 +163,7 @@ export function layoutLanes(
   commits: GraphCommit[],
   merged: ReadonlySet<string> = NO_COMMITS,
   previous: LaneLayout | null = null,
+  stashes: ReadonlySet<string> = NO_COMMITS,
 ): LaneLayout {
   const before = previous?.continuation;
   const extends_ =
@@ -161,6 +171,7 @@ export function layoutLanes(
     !before.used &&
     commits.length >= before.commits.length &&
     sameSet(before.merged, merged) &&
+    sameSet(before.stashes, stashes) &&
     isPrefix(before.commits, commits);
 
   let continuation: Continuation;
@@ -196,6 +207,7 @@ export function layoutLanes(
     continuation = {
       commits,
       merged,
+      stashes,
       state,
       checkpoints,
       stubRows,
@@ -211,6 +223,7 @@ export function layoutLanes(
     continuation = {
       commits,
       merged,
+      stashes,
       state: {
         lanes: [],
         laneSegments: [],
@@ -227,7 +240,7 @@ export function layoutLanes(
     };
   }
 
-  walk(commits, firstRow, merged, rows, layouts, continuation);
+  walk(commits, firstRow, merged, stashes, rows, layouts, continuation);
   return {
     layouts,
     laneCount: continuation.state.highestLane + 1,
@@ -242,6 +255,7 @@ function walk(
   commits: GraphCommit[],
   firstRow: number,
   merged: ReadonlySet<string>,
+  stashes: ReadonlySet<string>,
   listed: ReadonlyMap<string, number>,
   layouts: CommitLayout[],
   continuation: Continuation,
@@ -290,6 +304,11 @@ function walk(
       state.passThroughStale = false;
     }
     const passThroughLanes = state.passThrough;
+
+    if (stashes.has(commit.id) && commit.parentIds.length === 1) {
+      layouts.push(stashRow(commit, row, passThroughLanes));
+      continue;
+    }
 
     const lane = claimLane(commit.id);
     const laneSegmentId = laneSegments[lane];
@@ -340,6 +359,38 @@ function walk(
       passThroughLanes,
       hiddenParentIds,
     });
+  }
+
+  // A stash's row (#1254): its commit's lane is taken first (the lane already waiting for it, or a
+  // new one), so the stash goes on a free lane beside it and joins it; nothing waits for the stash,
+  // so its own lane is free again after the row. Above the first commit row (the commit is the
+  // first one, usually HEAD) the commit's lane runs through, so the Uncommitted changes row above
+  // links down to it.
+  function stashRow(commit: GraphCommit, row: number, passThroughLanes: PassThrough): CommitLayout {
+    const baseId = commit.parentIds[0];
+    const baseWaited = lanes.indexOf(baseId) !== -1;
+    const baseLane = claimLane(baseId);
+    const lane = claimLane(commit.id);
+    lanes[lane] = null;
+    state.passThroughStale = true;
+    const baseSegmentId = laneSegments[baseLane];
+    let leading = true;
+    for (let above = 0; above < row && leading; above++) leading = stashes.has(layouts[above].commitId);
+    const through = !baseWaited && leading ? [...passThroughLanes, entry(baseLane, baseSegmentId)] : passThroughLanes;
+    state.highestLane = Math.max(
+      state.highestLane,
+      lane,
+      baseLane,
+      ...through.map((passing) => passing.lane),
+    );
+    return {
+      commitId: commit.id,
+      lane,
+      laneSegmentId: laneSegments[lane],
+      parentConnections: [{ parentId: baseId, lane: baseLane, segmentId: baseSegmentId }],
+      passThroughLanes: through,
+      hiddenParentIds: [],
+    };
   }
 }
 

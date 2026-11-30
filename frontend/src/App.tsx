@@ -31,6 +31,7 @@ import {
   DiffSection,
   ExternalToolsSection,
   FetchSection,
+  GraphSection,
   PreferencesDialog,
   UpdatesSection,
 } from "./components/PreferencesDialog";
@@ -581,6 +582,7 @@ function AppContent({
                   />
                 ),
               },
+              { id: "graph", label: "Graph", content: <GraphSection /> },
               { id: "diff", label: "Diff", content: <DiffSection /> },
               { id: "commit-message", label: "Commit message", content: <CommitMessageSection /> },
               { id: "fetch", label: "Fetch", content: <FetchSection repoPath={openRepos.activePath} /> },

@@ -1,26 +1,46 @@
-import type { DateFormat } from "../ipc/RepoClient";
+import type { DateFormat, TimeFormat } from "../ipc/RepoClient";
+
+/** Preferences → Appearance → Date format and Time (#675, #1255). */
+export interface DateStyle {
+  date: DateFormat;
+  time: TimeFormat;
+}
+
+function dateStyleOf(format: DateFormat | DateStyle): DateStyle {
+  return typeof format === "string" ? { date: format, time: "System" } : format;
+}
 
 /**
- * One date formatter for the whole app (#675), following Preferences → Appearance → Date format:
- * `Iso` is `YYYY-MM-DD HH:MM` in local time, `System` the locale's short date and time
+ * One date formatter for the whole app (#675), following Preferences → Appearance → Date format
+ * and Time: `Iso` is `YYYY-MM-DD HH:MM` in local time, `System` the locale's short date and time
  * (`Intl.DateTimeFormat` with the operating system's or webview's locale, or `locale`). Neither
- * shows seconds.
+ * shows seconds. The time is 12-hour (`2:05 PM`) or 24-hour when chosen (#1255); otherwise ISO
+ * dates keep ISO 8601's 24 hours and the locale's date its own clock.
  */
-export function formatAbsoluteDate(timestampSeconds: number, format: DateFormat = "Iso", locale?: string): string {
-  if (format === "System") {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(
-      new Date(timestampSeconds * 1000),
-    );
-  }
+export function formatAbsoluteDate(
+  timestampSeconds: number,
+  format: DateFormat | DateStyle = "Iso",
+  locale?: string,
+): string {
+  const { date: dateFormat, time } = dateStyleOf(format);
   const date = new Date(timestampSeconds * 1000);
+  if (dateFormat === "System") {
+    const clock = time === "System" ? {} : { hour12: time === "H12" };
+    return new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", ...clock }).format(date);
+  }
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${formatShortDate(timestampSeconds)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const day = formatShortDate(timestampSeconds);
+  if (time === "H12") {
+    const hours = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
+    return `${day} ${hours}:${pad(date.getMinutes())} ${date.getHours() < 12 ? "AM" : "PM"}`;
+  }
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** The date alone, for narrow columns: local `YYYY-MM-DD`, or the locale's short date. */
-export function formatShortDate(timestampSeconds: number, format: DateFormat = "Iso", locale?: string): string {
+export function formatShortDate(timestampSeconds: number, format: DateFormat | DateStyle = "Iso", locale?: string): string {
   const date = new Date(timestampSeconds * 1000);
-  if (format === "System") return new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(date);
+  if (dateStyleOf(format).date === "System") return new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(date);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
