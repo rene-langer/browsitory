@@ -47,7 +47,7 @@ function client(overrides: Partial<RepoClient> = {}): RepoClient {
         ],
         activePath: "/repos/a",
       }),
-      openRepo: async () => {},
+      openRepo: async (path: string) => path,
       closeRepo: async () => {},
       persistOpenRepos: async () => {},
       getStatus: async () => [],
