@@ -214,74 +214,20 @@ mod tests {
     }
 
     #[test]
-    fn contention_waits_long_then_briefly_then_once_per_burst() {
-        let t0 = Instant::now();
+    fn contention_waits_long_then_briefly_until_the_lock_is_taken() {
         let mut contention = Contention::default();
-        assert_eq!(contention.wait(t0, false), LOCK_WAIT);
-        assert_eq!(contention.wait(t0, true), LOCK_WAIT);
-        // The first timeout: the next command still waits, briefly.
-        contention.busy(t0);
-        assert_eq!(contention.wait(t0, false), CONTENDED_WAIT);
-        assert_eq!(contention.wait(t0 + LOCK_WAIT, false), CONTENDED_WAIT);
-        // `finished` alone opens no window.
-        contention.finished(t0);
-        assert_eq!(contention.wait(t0, false), CONTENDED_WAIT);
-        // Busy again: commands within `CONTENDED_WAIT` of it try once.
-        let t1 = t0 + CONTENDED_WAIT;
-        contention.busy(t1);
-        let soon = t1 + Duration::from_millis(10);
-        assert_eq!(contention.wait(soon, false), Duration::ZERO);
-        assert_eq!(contention.wait(t1 + CONTENDED_WAIT, false), CONTENDED_WAIT);
-        // Each busy try extends the window.
-        let t2 = t1 + CONTENDED_WAIT / 2;
-        contention.busy(t2);
-        assert_eq!(contention.wait(t1 + CONTENDED_WAIT, false), Duration::ZERO);
-        assert_eq!(contention.wait(t2 + CONTENDED_WAIT, false), CONTENDED_WAIT);
+        assert_eq!(contention.wait(), LOCK_WAIT);
+        // The first timeout: the next command still waits, briefly, and so does every later
+        // one while the lock keeps being found busy.
+        contention.busy();
+        assert_eq!(contention.wait(), CONTENDED_WAIT);
+        contention.busy();
+        assert_eq!(contention.wait(), CONTENDED_WAIT);
         // Taking the lock resets it.
         contention.held();
-        assert_eq!(contention.wait(t2, false), LOCK_WAIT);
-        contention.busy(t2);
-        assert_eq!(contention.wait(t2, false), CONTENDED_WAIT);
-    }
-
-    /// #197 review: inside a window, a command that would refuse still waits briefly.
-    #[test]
-    fn contention_lets_refusing_commands_wait_inside_a_burst() {
-        let t0 = Instant::now();
-        let mut contention = Contention::default();
-        contention.busy(t0);
-        contention.busy(t0);
-        assert_eq!(contention.wait(t0, false), Duration::ZERO);
-        assert_eq!(contention.wait(t0, true), CONTENDED_WAIT);
-    }
-
-    /// #197 review: a slow command doesn't close the window; it lasts until `CONTENDED_WAIT`
-    /// after the command finished.
-    #[test]
-    fn contention_window_runs_from_the_end_of_the_last_command() {
-        let t0 = Instant::now();
-        let mut contention = Contention::default();
-        contention.busy(t0);
-        contention.busy(t0);
-        let done = t0 + 3 * CONTENDED_WAIT;
-        contention.finished(done);
-        assert_eq!(
-            contention.wait(done + CONTENDED_WAIT / 2, false),
-            Duration::ZERO
-        );
-        assert_eq!(
-            contention.wait(done + CONTENDED_WAIT, false),
-            CONTENDED_WAIT
-        );
-        // `finished` never shortens the window.
-        let mut contention = Contention::default();
-        contention.busy(t0);
-        contention.busy(t0 + CONTENDED_WAIT);
-        contention.finished(t0);
-        assert_eq!(
-            contention.wait(t0 + CONTENDED_WAIT + CONTENDED_WAIT / 2, false),
-            Duration::ZERO
-        );
+        assert_eq!(contention.wait(), LOCK_WAIT);
+        contention.busy();
+        assert_eq!(contention.wait(), CONTENDED_WAIT);
     }
 
     #[test]
