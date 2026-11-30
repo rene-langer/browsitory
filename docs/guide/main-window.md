@@ -133,6 +133,9 @@ in the list on the left (above the settings in a narrow window), or move through
 the arrow keys. The groups are:
 
 - **Appearance**: the theme, fonts and sizes (see below).
+- **Graph**: the order of the commit graph, the date its rows show, and whether it shows the
+  stashes (see [Order and dates](history.md#order-and-dates) and
+  [Stashes in the graph](history.md#stashes-in-the-graph)).
 - **Diff**: word wrap, the diff algorithm, **Expand untracked files** (see
   [Diff options](history.md#diff-options)), **Show changed files as a tree** and **Show all
   diffs stacked** (see [Staging and committing](staging-and-committing.md)).
@@ -180,6 +183,9 @@ Each change shows at once, without a restart:
 - **Date format**: **ISO** (2026-11-11 14:05, the default) or **System**, your operating
   system's short date and time. Every date follows it: the history's date tooltips, search
   results, file history, the Reflog, stashes and commit details. "3 days ago" labels stay in English.
+- **Time**: **12-hour** (2:05 PM) or **24-hour** (14:05) for every time shown, with either date
+  format. **System** (the default) uses your operating system's clock with the **System** date
+  format, and 24 hours with **ISO** dates.
 - **Tab size**: how many columns a tab character takes in file content, from 1 to 16 (4 at
   first).
 

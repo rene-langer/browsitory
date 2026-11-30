@@ -1686,6 +1686,35 @@ certificate.
   commits as ordinary rows and never a collapsed one. `assignLanes(commits, merged)` gives a
   spliced commit whose first parent isn't listed a stub instead of a lane to the bottom. "Go to"
   loads the graph through `mergePosition`, then expands the merge to at least `offset + 1`.
+- The graph's order (#1255) is the optional `order` of `GraphSelectionDto` (`"Default"`,
+  `"CommitDate"`, `"AuthorDate"`; absent is `"Default"`, and `toGraphSelection` sends it only
+  when it isn't), so the graph, `locate_commit` and `search_commits` walk the same order. It is a
+  per-machine preference (`lib/graphPreferences.ts`, `localStorage`, Preferences → Graph), not a
+  per-repository setting; `useAppState` puts it in the history key and reads the history again
+  when it changes. `Default` is libgit2's `TOPOLOGICAL | TIME` walk, the order the graph always
+  had. The two date orders are `graph::date_order`, git's `limit_list` plus
+  `sort_in_topological_order` (the path `git log --date-order` / `--author-date-order` takes
+  without a commit-graph file): collect the walk newest commit date first, count each commit's
+  children among it (every parent, also those a first-parent walk didn't follow), then list a
+  commit once its children are, newest first by the order's date. Both priority queues break ties
+  by insertion order as git's `prio_queue` does, which libgit2's sort doesn't, so the date orders
+  match the git CLI also for equal timestamps (`tests/graph_order.rs` compares them). It reads
+  each commit once with `find_commit` (libgit2's sorted revwalk parses less), so only the date
+  orders pay that. The order is part of the `WalkCache` key and of the cursor fingerprint (the
+  default order's fingerprint is unchanged). Each `GraphCommit` carries `authorTimestamp` next to
+  `timestamp` (the commit date) for the date column's choice.
+- Stashes in the graph (#1254) come from the stash list, not from a walk: `StashEntry.baseId`
+  is the stash commit's first parent, and the frontend's `withStashRows`
+  (`lib/graphStashRows.ts`, through `useGraphStashRows` with the Preferences → Graph switch) puts
+  a row for each stash right above that commit when it is among the rows, its only parent that
+  commit. So paging, branch selections, Isolate and Collapse merges decide whether a stash shows
+  (its commit must be a loaded row), and the walk and its caches never see stash commits.
+  `layoutLanes(…, stashes)` claims the commit's lane before the stash's, so the stash sits beside
+  the commit's line and joins it; above the first commit row the commit's lane runs through, so
+  the Uncommitted changes row still links to it. `CommitGraph` takes the rows and the
+  `stashRows` map: a stash row selects like a commit (the stash view shows it) but never joins
+  a multi-selection, history edits and rebase plans see only the commit rows, `]` skips it, and
+  its menu has the Stashes panel's actions (`stashActions`).
 - Going back to the default clears a saved selection (`clear_graph_branch_selection`,
   `clear_graph_remote_branch_selection`, #402) instead of saving today's branch names, which
   would hide branches created later and, with one local branch, walk first parents only. The

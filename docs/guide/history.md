@@ -159,6 +159,39 @@ on and the commits before it, whichever branches you picked, and marks that comm
 badge. Commits you make there are on no branch until you create one (**Branch from here**), but
 they stay in the graph and in commit search while HEAD is on them.
 
+## Stashes in the graph
+
+Each [stash](stashes.md) shows in the graph as a row of its own, right above the commit it was
+made from: a small hollow square beside that commit's line, joined to it by a dashed line, with
+the stash's name in italics and "Stash on main" where a commit shows its author. Click it (or
+move to it with the arrow keys) to see what it holds, as when you click it in the **Stashes**
+panel. Its menu (right-click it, or press Enter, the Menu key or Shift+F10 on it) has **Show
+changes**, **Apply**, **Pop** (and **Apply as unstaged** and **Pop as unstaged** for a stash with
+staged changes) and **Drop…**, which work as in the panel. `[` on a stash goes to its commit.
+
+A stash shows only while its commit does: not for a commit further down than the loaded history
+(it appears once you scroll that far), nor for one on a branch the graph doesn't show. A stash
+is never part of a selection of several commits. To hide the stashes, untick **Show stashes in
+the graph** in **Preferences → Graph**.
+
+## Order and dates
+
+**Preferences → Graph → Commit order** sets the order of the graph's rows:
+
+- **Default**, the order the graph always had: like **Commit date**, except that commits made in
+  the same second can come in another order than git's.
+- **Commit date**: newest commit date first, as `git log --date-order` lists them.
+- **Author date**: newest author date first, as `git log --author-date-order`.
+
+In each a commit comes after all its children. A rebased or cherry-picked commit keeps its
+author date, so **Author date** puts it where it was first written. **Go to commit…** and commit
+search use the same order.
+
+**Date column** in the same group chooses the date each row shows: the **Commit date** (the
+default) or the **Author date**. Hover it for the full date. These three settings apply to every
+tab and are kept on this computer. Whether times read 2:05 PM or 14:05 is **Time** in
+**Preferences → Appearance** (see [The main window](main-window.md)).
+
 ## Image previews
 
 A changed PNG, JPEG, GIF, WebP or SVG file shows the old and new image side by side (**Before**
