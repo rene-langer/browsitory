@@ -79,6 +79,22 @@ describe("useDiffSettings", () => {
     );
   });
 
+  it("loads a missing autoSplitWidth (an older backend) as 1000 and clamps it to 400..4000 (#1256)", async () => {
+    const client = clientWith({
+      getDiffSettings: vi.fn(async () => ({ ignoreWhitespace: false, contextLines: 4, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true }) as never),
+    });
+    const { result } = renderHook(() => useDiffSettings(client));
+    await waitFor(() => expect(result.current.settings.contextLines).toBe(4));
+    expect(result.current.settings.autoSplitWidth).toBe(1000);
+    act(() => result.current.update({ autoSplitWidth: 99_999 }));
+    expect(result.current.settings.autoSplitWidth).toBe(4000);
+    act(() => result.current.update({ autoSplitWidth: 10 }));
+    expect(result.current.settings.autoSplitWidth).toBe(400);
+    act(() => result.current.update({ autoSplitWidth: 1234.4 }));
+    expect(result.current.settings.autoSplitWidth).toBe(1234);
+    await waitFor(() => expect(client.setDiffSettings).toHaveBeenLastCalledWith(expect.objectContaining({ autoSplitWidth: 1234 })));
+  });
+
   it("reverts and reports when persisting fails", async () => {
     const client = clientWith({ setDiffSettings: vi.fn(async () => { throw new Error("disk full"); }) });
     const { result } = renderHook(() => useDiffSettings(client));
