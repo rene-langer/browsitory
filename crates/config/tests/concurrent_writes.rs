@@ -147,7 +147,8 @@ fn a_symlinked_config_file_stays_a_link() {
 
 /// #1219: getters read without the write lock, so another window can have `config.toml` open
 /// while a save replaces it. Windows refused to replace an open file ("Access is denied"), and
-/// that save failed.
+/// that save failed. A read that opened the file while a save replaced it failed the same way
+/// (#1268).
 #[test]
 fn saves_go_through_while_other_threads_read_the_file() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -217,5 +218,54 @@ fn a_saved_file_is_not_marked_temporary() {
         attributes & FILE_ATTRIBUTE_TEMPORARY,
         0,
         "attributes {attributes:#x}"
+    );
+}
+
+/// Runs `run` while another program (a virus scanner, a backup tool) has `file` open without
+/// sharing it, for 300 ms (#1268).
+#[cfg(windows)]
+fn while_another_program_holds<T>(file: &Path, run: impl FnOnce() -> T) -> T {
+    use std::os::windows::fs::OpenOptionsExt;
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(file)
+        .unwrap();
+    let holder = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(held);
+    });
+    let result = run();
+    holder.join().unwrap();
+    result
+}
+
+/// A read waits for the file instead of failing with a sharing violation (#1268).
+#[cfg(windows)]
+#[test]
+fn a_read_waits_while_another_program_holds_the_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    set_last_seen_version_at(&file, "0.18.0").unwrap();
+
+    let read = while_another_program_holds(&file, || get_last_seen_version_at(&file));
+
+    assert_eq!(read.unwrap().as_deref(), Some("0.18.0"));
+}
+
+/// A save reads the file first: it waits too (#1268).
+#[cfg(windows)]
+#[test]
+fn a_save_waits_while_another_program_holds_the_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    set_last_seen_version_at(&file, "0.18.0").unwrap();
+
+    let saved = while_another_program_holds(&file, || set_last_seen_version_at(&file, "0.19.0"));
+
+    saved.unwrap();
+    assert_eq!(
+        get_last_seen_version_at(&file).unwrap().as_deref(),
+        Some("0.19.0")
     );
 }
