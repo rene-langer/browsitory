@@ -157,9 +157,11 @@ fn answers_on_a_repository_are_the_snapshot_bytes() {
     let dir = repo();
     let path = dir.path().to_str().expect("utf-8 temp path").to_string();
     let mut sidecar = Sidecar::spawn();
+    // #230: the path the frontend names the repository by from then on.
+    let display = repo_service::worker::display_path(dir.path()).unwrap();
     assert_eq!(
         sidecar.call("open_repo", Some(serde_json::json!({ "path": path }))),
-        ok_line("null")
+        ok_line(&serde_json::to_string(&display).unwrap())
     );
 
     assert_eq!(
