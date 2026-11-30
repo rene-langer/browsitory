@@ -145,7 +145,11 @@ fn open_status_close_round_trip_through_the_sidecar() {
     let mut sidecar = Sidecar::spawn_with_config_dir(&config_dir);
 
     let open = sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
-    assert_eq!(open["result"], serde_json::Value::Null);
+    // #230: the path the frontend names the repository by from then on.
+    assert_eq!(
+        open["result"],
+        serde_json::Value::String(repo_service::worker::display_path(dir.path()).unwrap())
+    );
 
     let status = sidecar.call(2, "get_status", serde_json::json!({"repoPath": repo_path}));
     let entries = status["result"].as_array().expect("status result array");
