@@ -41,6 +41,7 @@ fn local(names: &[&str]) -> GraphSelection {
         local: Some(names.iter().map(|n| n.to_string()).collect()),
         remote: Vec::new(),
         first_parent: false,
+        order: Default::default(),
     }
 }
 
@@ -176,6 +177,7 @@ fn a_commit_only_on_a_remote_branch_names_that_remote_branch() {
         local: None,
         remote: vec!["origin/trunk".to_string()],
         first_parent: false,
+        order: Default::default(),
     };
     let walked = locate_commit(&repo, &remote_only.to_string(), &shown)
         .unwrap()
@@ -229,6 +231,7 @@ fn collapsed(local: Option<&[&str]>) -> GraphSelection {
         local: local.map(|names| names.iter().map(|n| n.to_string()).collect()),
         remote: Vec::new(),
         first_parent: true,
+        order: Default::default(),
     }
 }
 

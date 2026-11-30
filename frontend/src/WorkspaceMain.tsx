@@ -2,6 +2,8 @@ import { SearchMatchBar } from "./components/SearchMatchBar";
 import { useSearchView, writeSearchView } from "./lib/searchViewPreference";
 import { useSearchMatches } from "./state/useSearchMatches";
 import type { CommitGraphLayout } from "./lib/useCommitGraphLayout";
+import type { GraphStashRows } from "./lib/graphStashRows";
+import type { StashBlockers } from "./lib/actions/stashActions";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { CommitDraft } from "./components/CommitBox";
 import { CommitGraph } from "./components/CommitGraph";
@@ -66,6 +68,9 @@ export function WorkspaceMain({
   discardBlockedReason: discardDropBlockedReason,
   focusCommitMessage,
   graphLayout,
+  graphRows,
+  stashBlockers,
+  onDropStash,
 }: {
   repoPath: string;
   client: RepoClient;
@@ -106,6 +111,10 @@ export function WorkspaceMain({
   focusCommitMessage: boolean;
   // The graph's lanes, shared with the sidebar's swatches (#673).
   graphLayout: CommitGraphLayout;
+  /** The graph's rows with the stashes drawn in (#1254), which `graphLayout` lays out. */
+  graphRows: GraphStashRows;
+  stashBlockers: StashBlockers;
+  onDropStash: (index: number) => Promise<void>;
 }) {
   const searchResultsRef = useRef<HTMLUListElement>(null);
   // A conflicted file is open in the merge editor (#980): the history column narrows meanwhile.
@@ -234,7 +243,12 @@ export function WorkspaceMain({
                 loadingMore={appState.state.loadingMoreHistory}
                 onLoadMore={() => void appState.loadMoreHistory()}
                 status={appState.state.status}
-                commits={appState.state.commits}
+                commits={graphRows.commits}
+                stashRows={graphRows.stashes}
+                stashBlockers={stashBlockers}
+                onApplyStash={(index, restoreIndex) => void appState.applyStash(index, restoreIndex)}
+                onPopStash={(index, restoreIndex) => void appState.popStash(index, restoreIndex)}
+                onDropStash={onDropStash}
                 selectedRow={appState.state.selectedRow}
                 operationsBlocked={repositoryOperationDisabled}
                 operationsBlockedReason={operationDisabledReason}

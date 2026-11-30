@@ -2,6 +2,7 @@ import { stableMemo } from "../lib/stableMemo";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -9,7 +10,8 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
-import type { CommitStats, GraphCommit, HeadInfo, RemoteInfo, StatusEntry } from "../ipc/RepoClient";
+import { Archive } from "lucide-react";
+import type { CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry } from "../ipc/RepoClient";
 import { type CommitGraphLayout, useCommitGraphLayout } from "../lib/useCommitGraphLayout";
 import { laneColor } from "../lib/laneColors";
 import {
@@ -37,6 +39,10 @@ import { CommitLaneGraphic, WorkingTreeLaneGraphic } from "./CommitLaneGraphic";
 import { createLaneHover } from "../lib/laneHover";
 import { formatAbsoluteDate, formatCompactAge, formatRelativeDate } from "../lib/formatDate";
 import { useDateFormat } from "../state/useDateFormat";
+import { useGraphDateColumn } from "../lib/graphPreferences";
+import { menuItem as actionMenuItem } from "../lib/actions/action";
+import { stashActions, stashTitle, type StashBlockers } from "../lib/actions/stashActions";
+import { DropStashMessage } from "./DropStashMessage";
 import { ListRow } from "./primitives/ListRow";
 import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
 import { isMenuKey, menuAnchor } from "../lib/menuKeys";
@@ -58,6 +64,8 @@ const PAGE_SIZE = 10;
 export const LOAD_AHEAD_ROWS = 50;
 const NO_EXPANSIONS: Readonly<Record<string, MergeExpansion>> = {};
 const NO_COMMITS: GraphCommit[] = [];
+const NO_STASH_ROWS: ReadonlyMap<string, StashEntry> = new Map();
+const NOT_BLOCKED: StashBlockers = { apply: null, drop: null };
 
 function CommitGraphContent({
   status,
@@ -110,6 +118,11 @@ function CommitGraphContent({
   searchMatches = null,
   onStepMatch,
   listRef: outerListRef,
+  stashRows = NO_STASH_ROWS,
+  stashBlockers = NOT_BLOCKED,
+  onApplyStash,
+  onPopStash,
+  onDropStash,
 }: {
   status: StatusEntry[];
   commits: GraphCommit[];
@@ -237,8 +250,33 @@ function CommitGraphContent({
   onStepMatch?: (direction: -1 | 1) => void;
   /** Also set to the list, so the search field's ↓ can move into it (#687). */
   listRef?: RefObject<HTMLUListElement | null>;
+  /**
+   * The rows of `commits` that are stashes (#1254), each right above the commit it was made from
+   * (`withStashRows`): drawn beside that commit's line, selected like a commit (which shows the
+   * stash's changes) but never part of a multi-selection, with the stash's actions in their menu.
+   */
+  stashRows?: ReadonlyMap<string, StashEntry>;
+  /** Why a stash's Apply/Pop and Drop can't run now (`stashBlockers`), the menu's reasons. */
+  stashBlockers?: StashBlockers;
+  /** `restoreIndex`: false for "Apply/Pop as unstaged". */
+  onApplyStash?: (index: number, restoreIndex: boolean) => void;
+  onPopStash?: (index: number, restoreIndex: boolean) => void;
+  onDropStash?: (index: number) => void | Promise<unknown>;
 }) {
   const dateFormat = useDateFormat();
+  const dateColumn = useGraphDateColumn();
+  const shownDate = (commit: GraphCommit) =>
+    dateColumn === "Author" ? (commit.authorTimestamp ?? commit.timestamp) : commit.timestamp;
+  // The commit rows alone, without the stash rows (#1254): what selections, history edits and
+  // rebase plans work on.
+  const plainCommits = useMemo(
+    () => (stashRows.size === 0 ? commits : commits.filter((commit) => !stashRows.has(commit.id))),
+    [commits, stashRows],
+  );
+  const stashIds = useMemo(() => new Set(stashRows.keys()), [stashRows]);
+  // The stash whose Drop… asks for confirmation.
+  const [stashToDrop, setStashToDrop] = useState<StashEntry | null>(null);
+  if (stashToDrop !== null && !stashRows.has(stashToDrop.commitId)) setStashToDrop(null);
   const [contextMenu, setContextMenu] = useState<{
     commitId: string;
     x: number;
@@ -252,7 +290,7 @@ function CommitGraphContent({
     null,
   );
   // The commit of an expanded merge each listed commit belongs to (#617), and the lanes.
-  const ownLayout = useCommitGraphLayout(sharedLayout === undefined ? commits : NO_COMMITS, expandedMerges);
+  const ownLayout = useCommitGraphLayout(sharedLayout === undefined ? commits : NO_COMMITS, expandedMerges, stashIds);
   const { mergeOwners, layouts: commitLayouts, laneCount, indexById } = sharedLayout ?? ownLayout;
   // The hovered row's lane segment (#837): kept out of the graph's state, so a hover renders only
   // the lane graphics it dims or undims, not the graph.
@@ -277,7 +315,7 @@ function CommitGraphContent({
   const primaryId = typeof selectedRow === "object" ? selectedRow.commitId : null;
   const effectiveSelection: CommitSelection = (() => {
     if (primaryId === null) return EMPTY_SELECTION;
-    if (primaryId !== focusId) return selectOnly(primaryId);
+    if (primaryId !== focusId || stashRows.has(primaryId)) return selectOnly(primaryId);
     const ids = new Set([...selection.ids].filter((id) => indexById.has(id)));
     if (!ids.has(primaryId)) return selectOnly(primaryId);
     if (ids.size === selection.ids.size) return selection;
@@ -315,7 +353,13 @@ function CommitGraphContent({
     end: virtual.end,
     label: (index) => {
       const commit = commits[index - 1];
-      const row = commit === undefined ? "Uncommitted changes" : `${commit.shortId} ${commit.summary}`;
+      const stash = commit === undefined ? undefined : stashRows.get(commit.id);
+      const row =
+        commit === undefined
+          ? "Uncommitted changes"
+          : stash !== undefined
+            ? `Stash: ${stashTitle(stash)}`
+            : `${commit.shortId} ${commit.summary}`;
       return `${row}, ${index + 1} of ${rowCount}`;
     },
   });
@@ -433,7 +477,7 @@ function CommitGraphContent({
       group: "edit",
     };
     if (onEditHistory === undefined) return isHead ? [headReword] : [];
-    const checks = historyEditChecks({ commits, headInfo, currentBranch, status }, commitId);
+    const checks = historyEditChecks({ commits: plainCommits, headInfo, currentBranch, status }, commitId);
     const item = (label: string, check: HistoryEditCheck, run: (onto: string) => void): ContextMenuItem => ({
       label,
       onSelect: () => {
@@ -462,7 +506,7 @@ function CommitGraphContent({
   // Fold staged changes (#883): only while something is staged.
   function foldItem(commitId: string): ContextMenuItem[] {
     if (onFoldStaged === undefined || !status.some((entry) => entry.staged)) return [];
-    const check = foldStagedCheck({ commits, headInfo, currentBranch, status }, commitId);
+    const check = foldStagedCheck({ commits: plainCommits, headInfo, currentBranch, status }, commitId);
     return [
       {
         label: "Fold staged changes into this commit",
@@ -473,6 +517,29 @@ function CommitGraphContent({
         title: check.ok ? busyTitle : check.reason,
         group: "edit",
       },
+    ];
+  }
+
+  // A stash row's menu (#1254): its changes, then the Stashes panel's actions.
+  function stashItems(stash: StashEntry): ContextMenuItem[] {
+    const actions = stashActions(stashBlockers, stash);
+    const item = (action: Parameters<typeof actionMenuItem>[0], run: () => void, group: string): ContextMenuItem => ({
+      ...actionMenuItem(action, run),
+      group,
+    });
+    return [
+      {
+        label: "Show changes",
+        onSelect: () => setSelection(selectOnly(stash.commitId), { commitId: stash.commitId }),
+        group: "show",
+      },
+      item(actions.apply, () => onApplyStash?.(stash.index, true), "apply"),
+      ...(actions.applyUnstaged === null
+        ? []
+        : [item(actions.applyUnstaged, () => onApplyStash?.(stash.index, false), "apply")]),
+      item(actions.pop, () => onPopStash?.(stash.index, true), "apply"),
+      ...(actions.popUnstaged === null ? [] : [item(actions.popUnstaged, () => onPopStash?.(stash.index, false), "apply")]),
+      { ...item(actions.drop, () => setStashToDrop(stash), "drop"), destructive: true },
     ];
   }
 
@@ -511,8 +578,8 @@ function CommitGraphContent({
   const observesVisibility = typeof IntersectionObserver !== "undefined";
   useEffect(() => {
     if (!reportsVisibility || observesVisibility) return;
-    onCommitsVisible?.(commits.map((commit) => commit.id));
-  }, [commits, onCommitsVisible, reportsVisibility, observesVisibility]);
+    onCommitsVisible?.(plainCommits.map((commit) => commit.id));
+  }, [plainCommits, onCommitsVisible, reportsVisibility, observesVisibility]);
   useEffect(() => {
     if (!reportsVisibility || !observesVisibility || listElement === null) return;
     const visible = new Set<string>();
@@ -573,9 +640,10 @@ function CommitGraphContent({
     const next = Math.max(0, Math.min(nextIndex, rowCount - 1));
     if (next < 1) {
       setSelection(EMPTY_SELECTION, rowAt(next), "step");
-    } else if (extendRange) {
-      // Row 0 is "Uncommitted changes"; commit rows are offset by one.
-      setSelection(extendSelection(effectiveSelection, commits, commits[next - 1].id), rowAt(next), "step");
+    } else if (extendRange && !stashRows.has(commits[next - 1].id)) {
+      // Row 0 is "Uncommitted changes"; commit rows are offset by one. A stash row is never part
+      // of a range, and a range from a stash starts at the commit.
+      setSelection(extendSelection(effectiveSelection, plainCommits, commits[next - 1].id), rowAt(next), "step");
     } else {
       setSelection(selectOnly(commits[next - 1].id), rowAt(next), "step");
     }
@@ -617,7 +685,10 @@ function CommitGraphContent({
     if (selectedIndex < 1) return;
     const commitId = commits[selectedIndex - 1].id;
     const lane = commitLayouts[selectedIndex - 1].lane;
-    const children = commits.flatMap((commit, index) => (commit.parentIds.includes(commitId) ? [index] : []));
+    // A stash row is no child to go to: the stash is not part of the history (#1254).
+    const children = commits.flatMap((commit, index) =>
+      commit.parentIds.includes(commitId) && !stashRows.has(commit.id) ? [index] : [],
+    );
     if (children.length === 0) return;
     const sameLane = children.filter((index) => commitLayouts[index].lane === lane);
     const only = children.length === 1 ? children[0] : sameLane.length === 1 ? sameLane[0] : null;
@@ -747,6 +818,11 @@ function CommitGraphContent({
   };
 
   const handleCommitClick = (event: MouseEvent | undefined, commitId: string) => {
+    // A stash row selects itself alone, and a stash is never the start of a multi-selection.
+    if (stashRows.has(commitId) || (primaryId !== null && stashRows.has(primaryId))) {
+      setSelection(selectOnly(commitId), { commitId });
+      return;
+    }
     if (event?.ctrlKey || event?.metaKey) {
       const next = toggleCommit(effectiveSelection, commitId);
       if (next.ids.size === 0) return; // the only selected commit can't be toggled off
@@ -760,7 +836,7 @@ function CommitGraphContent({
       return;
     }
     setSelection(
-      event?.shiftKey ? extendSelection(effectiveSelection, commits, commitId) : selectOnly(commitId),
+      event?.shiftKey ? extendSelection(effectiveSelection, plainCommits, commitId) : selectOnly(commitId),
       { commitId },
     );
   };
@@ -786,7 +862,7 @@ function CommitGraphContent({
     ? null
     : currentBranch === null
       ? { ok: false, reason: NO_BRANCH }
-      : planRebaseSelection(commits, effectiveSelection.ids);
+      : planRebaseSelection(plainCommits, effectiveSelection.ids);
 
   // The same actions back the context menu and the toolbar under the list.
   const rebaseItems: ContextMenuItem[] = (() => {
@@ -919,6 +995,15 @@ function CommitGraphContent({
   // `null` means "show every remote badge" — skip building the membership set entirely in that
   // case rather than deriving one from `commits` just to have every `.includes()` check pass.
   const shownRemoteBranches = graphRemoteBranchSelection === null ? null : new Set(graphRemoteBranchSelection);
+  // The first commit's lane, which the Uncommitted changes row links down to: past a stash drawn
+  // above it, the lane the stash joins.
+  const firstLayout = commitLayouts[0];
+  const headLane =
+    firstLayout === undefined
+      ? 0
+      : stashRows.has(firstLayout.commitId)
+        ? (firstLayout.parentConnections[0]?.lane ?? firstLayout.lane)
+        : firstLayout.lane;
 
   return (
     <>
@@ -949,7 +1034,7 @@ function CommitGraphContent({
         }}
       >
         <div className={styles.graphCell}>
-          <WorkingTreeLaneGraphic lane={commitLayouts[0]?.lane ?? 0} totalLanes={laneCount} />
+          <WorkingTreeLaneGraphic lane={headLane} totalLanes={laneCount} />
         </div>
         {currentBranchShown || currentBranch === null ? (
           <span className={styles.commitSummary}>
@@ -968,6 +1053,43 @@ function CommitGraphContent({
       )}
       {commits.slice(Math.max(virtual.start - 1, 0), Math.max(virtual.end - 1, 0)).map((commit, offset) => {
         const index = Math.max(virtual.start - 1, 0) + offset;
+        const stash = stashRows.get(commit.id);
+        if (stash !== undefined) {
+          return (
+            <ListRow
+              key={commit.id}
+              id={rowId(index + 1)}
+              rowIndex={index + 1}
+              setSize={rowCount}
+              className={["stash-row", styles.stashRow, searchMatches === null ? null : styles.searchDimmed]
+                .filter((name) => name !== null)
+                .join(" ")}
+              selected={effectiveSelection.ids.has(commit.id)}
+              onClick={(event) => handleCommitClick(event, commit.id)}
+              onContextMenu={(event) => handleContextMenu(event, commit.id)}
+              onMouseEnter={() => hover.set(commitLayouts[index].laneSegmentId)}
+              onMouseLeave={() => hover.set(null)}
+            >
+              <div className={styles.graphCell}>
+                <CommitLaneGraphic layout={commitLayouts[index]} totalLanes={laneCount} hover={hover} stash />
+              </div>
+              <span className={styles.commitSummary} title={stash.message}>
+                <Archive size={12} aria-hidden="true" className={styles.stashIcon} />
+                <span className={styles.srOnly}>Stash:</span> {stashTitle(stash)}
+              </span>
+              <span className={styles.author}>{stash.branch === null ? "Stash" : `Stash on ${stash.branch}`}</span>
+              <span
+                className={styles.date}
+                data-testid="commit-date"
+                aria-hidden="true"
+                title={formatAbsoluteDate(stash.timestamp, dateFormat)}
+              >
+                {formatCompactAge(stash.timestamp)}
+              </span>
+              <span className={styles.srOnly}>{formatRelativeDate(stash.timestamp)}</span>
+            </ListRow>
+          );
+        }
         return (
         <ListRow
           key={commit.id}
@@ -1031,11 +1153,11 @@ function CommitGraphContent({
             className={styles.date}
             data-testid="commit-date"
             aria-hidden="true"
-            title={formatAbsoluteDate(commit.timestamp, dateFormat)}
+            title={formatAbsoluteDate(shownDate(commit), dateFormat)}
           >
-            {formatCompactAge(commit.timestamp)}
+            {formatCompactAge(shownDate(commit))}
           </span>
-          <span className={styles.srOnly}>{formatRelativeDate(commit.timestamp)}</span>
+          <span className={styles.srOnly}>{formatRelativeDate(shownDate(commit))}</span>
         </ListRow>
         );
       })}
@@ -1051,11 +1173,13 @@ function CommitGraphContent({
           setContextMenu(null);
           listRef.current?.focus();
         }}
-        items={
-          multiSelected && effectiveSelection.ids.has(contextMenu.commitId)
+        items={(() => {
+          const stash = stashRows.get(contextMenu.commitId);
+          if (stash !== undefined) return stashItems(stash);
+          return multiSelected && effectiveSelection.ids.has(contextMenu.commitId)
             ? multiSelectItems
-            : singleCommitItems(contextMenu.commitId)
-        }
+            : singleCommitItems(contextMenu.commitId);
+        })()}
       />
     )}
     {tagMenu !== null && (
@@ -1098,6 +1222,24 @@ function CommitGraphContent({
         onCancel={() => setTagToDelete(null)}
       />
     )}
+    {stashToDrop !== null && (
+      <ConfirmDialog
+        title={`Drop stash ${stashTitle(stashToDrop)}`}
+        message={<DropStashMessage />}
+        confirmLabel="Drop stash"
+        tone="danger"
+        // The repository can become busy while the confirmation is open (#521).
+        confirmReason={stashBlockers.drop}
+        onConfirm={() => {
+          if (stashBlockers.drop !== null) return;
+          // A refresh while it was open can have moved the stash to another index, or dropped it.
+          const current = stashRows.get(stashToDrop.commitId);
+          setStashToDrop(null);
+          if (current !== undefined) void onDropStash?.(current.index);
+        }}
+        onCancel={() => setStashToDrop(null)}
+      />
+    )}
     {multiSelected && (
       <div className={styles.selectionBar} role="toolbar" aria-label="Selected commits">
         <span>{effectiveSelection.ids.size} commits selected</span>
@@ -1116,7 +1258,7 @@ function CommitGraphContent({
     )}
     {hasMore && (
       <p className={styles.loadMore} role="status">
-        {loadingMore ? "Loading older commits…" : `Showing the latest ${commits.length} commits; scroll for older ones.`}
+        {loadingMore ? "Loading older commits…" : `Showing the latest ${plainCommits.length} commits; scroll for older ones.`}
       </p>
     )}
     </>

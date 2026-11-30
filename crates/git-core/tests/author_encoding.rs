@@ -110,6 +110,7 @@ fn all_local() -> git_core::graph::GraphSelection {
         local: None,
         remote: Vec::new(),
         first_parent: false,
+        order: Default::default(),
     }
 }
 

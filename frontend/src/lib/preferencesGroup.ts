@@ -4,6 +4,7 @@
  */
 export const PREFERENCES_GROUP_IDS = [
   "appearance",
+  "graph",
   "diff",
   "commit-message",
   "fetch",

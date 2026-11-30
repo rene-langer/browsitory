@@ -118,6 +118,21 @@ li.mergedRow .commitSummary {
   color: var(--color-text-muted);
 }
 
+/* A stash drawn beside the commit it was made from (#1254): set apart like the Uncommitted row. */
+li.stashRow .commitSummary {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
+li.stashRow[aria-selected="true"] .commitSummary {
+  color: var(--color-text);
+}
+
+.stashIcon {
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+
 /* Match the commit rows' size and face; the selected tint comes from ListRow's shared token. */
 li.uncommittedRow {
   font-size: var(--text-sm);

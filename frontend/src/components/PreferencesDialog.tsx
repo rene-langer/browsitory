@@ -5,9 +5,12 @@ import {
   DATE_FORMAT_VALUES,
   DIFF_ALGORITHM_VALUES,
   TAB_SIZES,
+  TIME_FORMAT_VALUES,
   UI_SIZE_VALUES,
   WORD_WRAP_VALUES,
   type DateFormat,
+  type GraphOrder,
+  type TimeFormat,
   type DiffAlgorithm,
   type GitConfigSource,
   type GitToolInfo,
@@ -17,6 +20,17 @@ import {
   type WordWrap,
 } from "../ipc/RepoClient";
 import { formatAbsoluteDate } from "../lib/formatDate";
+import {
+  GRAPH_DATE_COLUMNS,
+  GRAPH_ORDERS,
+  useGraphDateColumn,
+  useGraphOrder,
+  useShowGraphStashes,
+  writeGraphDateColumn,
+  writeGraphOrder,
+  writeShowGraphStashes,
+  type GraphDateColumn,
+} from "../lib/graphPreferences";
 import { useAppearanceSettingsContext } from "../state/useAppearanceSettings";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
@@ -530,10 +544,19 @@ function CommitOnBlurField({
 
 const UI_SIZE_LABEL: Record<UiSize, string> = { Small: "Small", Normal: "Normal", Large: "Large" };
 
-/** Each date format with an example, 2026-11-11 14:05 local time (#675). */
-function dateFormatLabel(format: DateFormat): string {
-  const example = new Date(2026, 10, 11, 14, 5).getTime() / 1000;
-  return `${format === "Iso" ? "ISO" : "System"} (${formatAbsoluteDate(example, format)})`;
+/** The examples' time, 2026-11-11 14:05 local time (#675). */
+const EXAMPLE_TIME = new Date(2026, 10, 11, 14, 5).getTime() / 1000;
+
+/** Each date format with an example in the chosen clock. */
+function dateFormatLabel(format: DateFormat, time: TimeFormat): string {
+  return `${format === "Iso" ? "ISO" : "System"} (${formatAbsoluteDate(EXAMPLE_TIME, { date: format, time })})`;
+}
+
+const TIME_FORMAT_NAME: Record<TimeFormat, string> = { System: "System", H12: "12-hour", H24: "24-hour" };
+
+/** Each time format with an example in the chosen date format (#1255). */
+function timeFormatLabel(time: TimeFormat, date: DateFormat): string {
+  return `${TIME_FORMAT_NAME[time]} (${formatAbsoluteDate(EXAMPLE_TIME, { date, time })})`;
 }
 
 const THEME_LABEL: Record<ThemePreference, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -550,6 +573,7 @@ export function AppearanceSection({
   theme?: { preference: ThemePreference; onChange: (preference: ThemePreference) => void };
 } = {}) {
   const { settings, update, error, dismissError, listFontFamilies } = useAppearanceSettingsContext();
+  const timeFormat = settings.timeFormat ?? "System";
   return (
     <PreferencesSection title="Appearance">
       {theme !== undefined && (
@@ -612,7 +636,22 @@ export function AppearanceSection({
           >
             {DATE_FORMAT_VALUES.map((value) => (
               <option key={value} value={value}>
-                {dateFormatLabel(value)}
+                {dateFormatLabel(value, timeFormat)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Time" hint="12 or 24 hours. System uses your operating system's clock, and 24 hours with ISO dates.">
+        {(props) => (
+          <select
+            {...props}
+            value={timeFormat}
+            onChange={(event) => update({ timeFormat: event.target.value as TimeFormat })}
+          >
+            {TIME_FORMAT_VALUES.map((value) => (
+              <option key={value} value={value}>
+                {timeFormatLabel(value, settings.dateFormat)}
               </option>
             ))}
           </select>
@@ -638,6 +677,65 @@ export function AppearanceSection({
           </button>
         </p>
       )}
+    </PreferencesSection>
+  );
+}
+
+const GRAPH_ORDER_LABEL: Record<GraphOrder, string> = {
+  Default: "Default",
+  CommitDate: "Commit date",
+  AuthorDate: "Author date",
+};
+
+const GRAPH_DATE_COLUMN_LABEL: Record<GraphDateColumn, string> = { Commit: "Commit date", Author: "Author date" };
+
+/**
+ * "Graph" (#1254, #1255): the order of the commit graph's rows, the date its date column shows,
+ * and whether it draws the stashes. Kept on this computer (`graphPreferences.ts`).
+ */
+export function GraphSection() {
+  const order = useGraphOrder();
+  const dateColumn = useGraphDateColumn();
+  const showStashes = useShowGraphStashes();
+  return (
+    <PreferencesSection title="Graph">
+      <Field
+        label="Commit order"
+        hint="Default is the order the graph always had. Commit date and Author date list the commits as git log --date-order and --author-date-order do: never a commit before its children, otherwise newest first by that date."
+      >
+        {(props) => (
+          <select {...props} value={order} onChange={(event) => writeGraphOrder(event.target.value as GraphOrder)}>
+            {GRAPH_ORDERS.map((value) => (
+              <option key={value} value={value}>
+                {GRAPH_ORDER_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Date column" hint="The date each commit row shows: when it was committed, or when it was authored.">
+        {(props) => (
+          <select
+            {...props}
+            value={dateColumn}
+            onChange={(event) => writeGraphDateColumn(event.target.value as GraphDateColumn)}
+          >
+            {GRAPH_DATE_COLUMNS.map((value) => (
+              <option key={value} value={value}>
+                {GRAPH_DATE_COLUMN_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <label className={styles.checkbox}>
+        <input type="checkbox" checked={showStashes} onChange={(event) => writeShowGraphStashes(event.target.checked)} />
+        Show stashes in the graph
+      </label>
+      <p className={styles.hint}>
+        Draws each stash beside the commit it was made from, with Apply, Pop and Drop in its menu. These three
+        settings are kept on this computer.
+      </p>
     </PreferencesSection>
   );
 }

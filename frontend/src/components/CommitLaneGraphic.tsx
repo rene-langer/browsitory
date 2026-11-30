@@ -56,9 +56,12 @@ export function CommitLaneGraphic({
   totalLanes,
   hoveredSegmentId: hoveredProp,
   hover = NO_HOVER,
+  stash = false,
 }: {
   layout: CommitLayout;
   totalLanes: number;
+  /** A stash's row (#1254): a hollow square, joined to its commit by a dashed line. */
+  stash?: boolean;
   hoveredSegmentId?: number | null;
   /**
    * The graph's hovered segment (#837), read here: a hover changes only the rows whose look it
@@ -126,6 +129,7 @@ export function CommitLaneGraphic({
       stroke={laneColor(conn.lane)}
       strokeWidth={2}
       opacity={opacityFor(conn.segmentId, hoveredSegmentId)}
+      strokeDasharray={stash ? "3 2" : undefined}
     />
   ));
 
@@ -162,13 +166,28 @@ export function CommitLaneGraphic({
       {ownUpperLine}
       {connectionLines}
       {hiddenParentStub}
-      <circle
-        cx={laneCenterX(layout.lane)}
-        cy={midY}
-        r={4}
-        fill={laneColor(layout.lane)}
-        opacity={opacityFor(layout.laneSegmentId, hoveredSegmentId)}
-      />
+      {stash ? (
+        <rect
+          data-testid="stash-node"
+          x={laneCenterX(layout.lane) - 3.5}
+          y={midY - 3.5}
+          width={7}
+          height={7}
+          rx={1}
+          fill="var(--color-bg)"
+          stroke={laneColor(layout.lane)}
+          strokeWidth={2}
+          opacity={opacityFor(layout.laneSegmentId, hoveredSegmentId)}
+        />
+      ) : (
+        <circle
+          cx={laneCenterX(layout.lane)}
+          cy={midY}
+          r={4}
+          fill={laneColor(layout.lane)}
+          opacity={opacityFor(layout.laneSegmentId, hoveredSegmentId)}
+        />
+      )}
     </svg>
   );
 }

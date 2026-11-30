@@ -62,3 +62,38 @@ describe("formatCompactAge (#1004)", () => {
     expect(ago(-3600)).toBe("now");
   });
 });
+
+// #1255: 12- or 24-hour times. "System" follows the date format: the locale's clock for System
+// dates, 24 hours for ISO dates (ISO 8601's own), so nothing changes until a clock is chosen.
+describe("formatAbsoluteDate with a time format", () => {
+  const afternoon = new Date(2026, 10, 11, 14, 5, 30).getTime() / 1000;
+  const night = new Date(2026, 10, 11, 0, 5).getTime() / 1000;
+  const intl = (locale: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", ...options }).format(
+      new Date(afternoon * 1000),
+    );
+
+  it("writes ISO dates with a 12-hour clock when asked", () => {
+    expect(formatAbsoluteDate(afternoon, { date: "Iso", time: "H12" })).toBe("2026-11-11 2:05 PM");
+    expect(formatAbsoluteDate(night, { date: "Iso", time: "H12" })).toBe("2026-11-11 12:05 AM");
+  });
+
+  it("keeps ISO dates on 24 hours for the 24-hour clock and the system's", () => {
+    expect(formatAbsoluteDate(afternoon, { date: "Iso", time: "H24" })).toBe("2026-11-11 14:05");
+    expect(formatAbsoluteDate(afternoon, { date: "Iso", time: "System" })).toBe("2026-11-11 14:05");
+    expect(formatAbsoluteDate(night, { date: "Iso", time: "H24" })).toBe("2026-11-11 00:05");
+  });
+
+  it("gives the system's date the chosen clock", () => {
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "H12" }, "en-GB")).toBe(intl("en-GB", { hour12: true }));
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "H12" }, "en-GB")).toMatch(/pm/i);
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "H24" }, "en-US")).toBe(intl("en-US", { hour12: false }));
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "H24" }, "en-US")).not.toMatch(/pm/i);
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "System" }, "en-US")).toBe(intl("en-US", {}));
+  });
+
+  it("formats the date alone the same whatever the clock", () => {
+    expect(formatShortDate(afternoon, { date: "Iso", time: "H12" })).toBe("2026-11-11");
+    expect(formatShortDate(afternoon, { date: "System", time: "H12" }, "en-GB")).toBe("11/11/2026");
+  });
+});

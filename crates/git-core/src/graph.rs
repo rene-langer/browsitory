@@ -17,7 +17,10 @@ pub struct GraphCommit {
     pub summary: String,
     pub author_name: String,
     pub author_email: String,
+    /// The committer date, seconds since the epoch.
     pub timestamp: i64,
+    /// The author date, seconds since the epoch (#1255).
+    pub author_timestamp: i64,
     pub parent_ids: Vec<String>,
     pub branch_refs: Vec<String>,
     pub remote_branch_refs: Vec<String>,
@@ -109,6 +112,7 @@ impl RefDecorations {
             author_name: crate::message_text::name(commit, &commit.author()),
             author_email: crate::message_text::email(commit, &commit.author()),
             timestamp: commit.time().seconds(),
+            author_timestamp: commit.author().when().seconds(),
             parent_ids: commit.parent_ids().map(|p| p.to_string()).collect(),
             branch_refs: self.local.get(&oid).cloned().unwrap_or_default(),
             remote_branch_refs: self.remote.get(&oid).cloned().unwrap_or_default(),
@@ -154,18 +158,29 @@ pub(crate) struct WalkKey {
     repository: std::path::PathBuf,
     starts: Vec<Oid>,
     first_parent: bool,
+    order: GraphOrder,
     /// The shallow and the graft file (`None`: no such file), which change parents.
     grafts: [Option<Vec<u8>>; 2],
 }
 
 impl WalkKey {
     pub(crate) fn new(repo: &Repository, starts: &[Oid], first_parent: bool) -> Self {
+        Self::ordered(repo, starts, first_parent, GraphOrder::Default)
+    }
+
+    pub(crate) fn ordered(
+        repo: &Repository,
+        starts: &[Oid],
+        first_parent: bool,
+        order: GraphOrder,
+    ) -> Self {
         let common = repo.commondir();
         let read = |path: std::path::PathBuf| std::fs::read(path).ok();
         Self {
             repository: common.to_path_buf(),
             starts: starts.to_vec(),
             first_parent,
+            order,
             grafts: [
                 read(common.join("shallow")),
                 read(common.join("info").join("grafts")),
@@ -193,31 +208,33 @@ impl WalkCache {
         self.stats
     }
 
-    /// Every commit of the walk from `starts` (`TOPOLOGICAL | TIME`, first parents only with
-    /// `first_parent`), in order; `None` when `cancel` returned `true`. `cancel` is polled
-    /// once every [`CANCEL_INTERVAL`] commits while a walk that isn't cached is sorted.
-    pub(crate) fn order(
+    /// Every commit of the walk from `starts` (first parents only with `first_parent`) in
+    /// `order` (#1255; [`GraphOrder::Default`] is `TOPOLOGICAL | TIME`); `None` when `cancel`
+    /// returned `true`. `cancel` is polled once every [`CANCEL_INTERVAL`] commits while a walk
+    /// that isn't cached is sorted.
+    pub(crate) fn sorted(
         &mut self,
         repo: &Repository,
         starts: &[Oid],
         first_parent: bool,
+        order: GraphOrder,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Option<Arc<[Oid]>>, git2::Error> {
-        let key = WalkKey::new(repo, starts, first_parent);
+        let key = WalkKey::ordered(repo, starts, first_parent, order);
         if let Some(index) = self.walks.iter().position(|(cached, _, _)| *cached == key) {
             let entry = self.walks.remove(index);
-            let order = Arc::clone(&entry.2);
+            let rows = Arc::clone(&entry.2);
             self.walks.insert(0, entry);
-            return Ok(Some(order));
+            return Ok(Some(rows));
         }
         self.stats.walks += 1;
-        let Some(order) = walk_order(repo, starts, first_parent, cancel)? else {
+        let Some(rows) = sorted_walk_order(repo, starts, first_parent, order, cancel)? else {
             return Ok(None);
         };
-        let fingerprint = walk_fingerprint(starts, first_parent)?;
-        self.walks.insert(0, (key, fingerprint, Arc::clone(&order)));
+        let fingerprint = walk_fingerprint(starts, first_parent, order)?;
+        self.walks.insert(0, (key, fingerprint, Arc::clone(&rows)));
         self.walks.truncate(WALKS_KEPT);
-        Ok(Some(order))
+        Ok(Some(rows))
     }
 
     /// The order of the walk `key` when a graph or history walk already sorted it, without
@@ -239,8 +256,8 @@ impl WalkCache {
         Ok(self.versioned_decorations(repo)?.1)
     }
 
-    /// The cached walk whose cursor fingerprint is `fingerprint`, with whether it follows first
-    /// parents only.
+    /// The cached walk whose cursor fingerprint is `fingerprint` (which names its order too),
+    /// with whether it follows first parents only.
     fn walk_of(&self, fingerprint: &str) -> Option<(bool, Arc<[Oid]>)> {
         self.walks
             .iter()
@@ -328,6 +345,157 @@ fn refs_key(repo: &Repository) -> Result<RefsKey, git2::Error> {
 /// commits.
 pub(crate) const CANCEL_INTERVAL: usize = 1024;
 
+/// The whole walk from `starts` in `order`: [`walk_order`] for [`GraphOrder::Default`], else
+/// [`date_order`].
+fn sorted_walk_order(
+    repo: &Repository,
+    starts: &[Oid],
+    first_parent: bool,
+    order: GraphOrder,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Option<Arc<[Oid]>>, git2::Error> {
+    match order {
+        GraphOrder::Default => walk_order(repo, starts, first_parent, cancel),
+        GraphOrder::CommitDate => date_order(repo, starts, first_parent, false, cancel),
+        GraphOrder::AuthorDate => date_order(repo, starts, first_parent, true, cancel),
+    }
+}
+
+/// A commit of [`date_order`]'s walk: its parents and the date it is sorted by.
+struct DatedCommit {
+    id: Oid,
+    parents: Vec<Oid>,
+    sort_date: i64,
+}
+
+/// A max-heap entry of [`date_order`]: the newest date first, then the earliest queued, as
+/// git's `prio_queue` breaks ties.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Queued {
+    date: i64,
+    queued: std::cmp::Reverse<usize>,
+    index: usize,
+}
+
+/// A priority queue of commits as git's `prio_queue` with a date comparison.
+#[derive(Default)]
+struct DateQueue {
+    heap: std::collections::BinaryHeap<Queued>,
+    queued: usize,
+}
+
+impl DateQueue {
+    fn put(&mut self, date: i64, index: usize) {
+        self.heap.push(Queued {
+            date,
+            queued: std::cmp::Reverse(self.queued),
+            index,
+        });
+        self.queued += 1;
+    }
+
+    fn get(&mut self) -> Option<usize> {
+        self.heap.pop().map(|queued| queued.index)
+    }
+}
+
+/// The whole walk from `starts` as `git log --date-order` (`by_author`: `--author-date-order`)
+/// lists it (#1255), with `--first-parent` for `first_parent`; `None` when `cancel` returned
+/// `true`. Follows git's `limit_list` and `sort_in_topological_order` (revision.c, commit.c),
+/// the path git takes without a commit-graph file: the commits are collected newest commit
+/// date first (ties in the order they were reached), each one's children among them counted,
+/// and a commit is listed once all its children are, newest first by the order's date, ties in
+/// the order they became ready. libgit2's `TOPOLOGICAL | TIME` breaks ties another way. Each
+/// commit is read once.
+fn date_order(
+    repo: &Repository,
+    starts: &[Oid],
+    first_parent: bool,
+    by_author: bool,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Option<Arc<[Oid]>>, git2::Error> {
+    let mut commits: Vec<DatedCommit> = Vec::new();
+    let mut index_of: HashMap<Oid, usize> = HashMap::new();
+    // git's `limit_list`: every commit of the walk, taken newest commit date first.
+    let mut walk = DateQueue::default();
+    let mut reached: Vec<Oid> = starts.to_vec();
+    let mut collected: Vec<usize> = Vec::new();
+    loop {
+        for oid in reached.drain(..) {
+            if index_of.contains_key(&oid) {
+                continue;
+            }
+            let commit = repo.find_commit(oid)?;
+            let sort_date = if by_author {
+                commit.author().when().seconds()
+            } else {
+                commit.time().seconds()
+            };
+            index_of.insert(oid, commits.len());
+            walk.put(commit.time().seconds(), commits.len());
+            commits.push(DatedCommit {
+                id: oid,
+                parents: commit.parent_ids().collect(),
+                sort_date,
+            });
+        }
+        // Each commit is queued once, so it is taken once: the walk holds no more than it read,
+        // however the queue misbehaves.
+        if collected.len() == commits.len() {
+            break;
+        }
+        let Some(index) = walk.get() else {
+            break;
+        };
+        if collected.len().is_multiple_of(CANCEL_INTERVAL) && cancel() {
+            return Ok(None);
+        }
+        collected.push(index);
+        let followed = if first_parent { 1 } else { usize::MAX };
+        reached.extend(commits[index].parents.iter().take(followed));
+    }
+
+    // git's `sort_in_topological_order`: 1 + the children not listed yet; 0 once listed. Every
+    // parent counts, also one a first-parent walk didn't follow, when the walk has it.
+    let mut waiting = vec![1usize; commits.len()];
+    for commit in &commits {
+        for parent in &commit.parents {
+            if let Some(&parent_index) = index_of.get(parent) {
+                waiting[parent_index] += 1;
+            }
+        }
+    }
+    // The tips go in in the order `limit_list` took them.
+    let mut ready = DateQueue::default();
+    for &index in &collected {
+        if waiting[index] == 1 {
+            ready.put(commits[index].sort_date, index);
+        }
+    }
+    let mut order = Vec::with_capacity(collected.len());
+    // Each commit is listed once: the order is never longer than the walk.
+    for _ in 0..collected.len() {
+        let Some(index) = ready.get() else {
+            break;
+        };
+        for parent in &commits[index].parents {
+            let Some(&parent_index) = index_of.get(parent) else {
+                continue;
+            };
+            if waiting[parent_index] == 0 {
+                continue;
+            }
+            waiting[parent_index] -= 1;
+            if waiting[parent_index] == 1 {
+                ready.put(commits[parent_index].sort_date, parent_index);
+            }
+        }
+        waiting[index] = 0;
+        order.push(commits[index].id);
+    }
+    Ok(Some(order.into()))
+}
+
 /// The whole walk from `starts`, as [`WalkCache::order`] describes it.
 pub(crate) fn walk_order(
     repo: &Repository,
@@ -366,6 +534,20 @@ pub struct GraphSelection {
     /// "Collapse merges" (#617): the graph and "Go to" follow first parents from every selected
     /// tip, whatever the selection. Commit search ignores it (see [`Self::isolates_one_branch`]).
     pub first_parent: bool,
+    /// The order of the rows (#1255).
+    pub order: GraphOrder,
+}
+
+/// The order the graph lists its commits in (#1255).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum GraphOrder {
+    /// libgit2's `TOPOLOGICAL | TIME`, the graph's order before #1255.
+    #[default]
+    Default,
+    /// As `git log --date-order`.
+    CommitDate,
+    /// As `git log --author-date-order`.
+    AuthorDate,
 }
 
 impl GraphSelection {
@@ -536,7 +718,7 @@ pub fn graph_page_cached(
 ) -> Result<GraphPage, GraphError> {
     let starts = selection.start_oids(repo)?;
     let first_parent = selection.walks_first_parent();
-    let fingerprint = walk_fingerprint(&starts, first_parent)?;
+    let fingerprint = walk_fingerprint(&starts, first_parent, selection.order)?;
     let offset = match cursor {
         None => 0,
         Some(cursor) => match parse_cursor(cursor, &fingerprint) {
@@ -555,7 +737,7 @@ pub fn graph_page_cached(
     };
     let (badges, decorations) = cache.versioned_decorations(repo)?;
     let order = cache
-        .order(repo, &starts, first_parent, &|| false)?
+        .sorted(repo, &starts, first_parent, selection.order, &|| false)?
         .expect("a walk that is never cancelled");
 
     let page = order.get(offset..).unwrap_or_default();
@@ -617,10 +799,10 @@ pub fn graph_refresh_cached(
         // The kept rows' merge counts would be another walk's.
         return graph_page_cached(repo, cache, selection, None, limit.max(loaded.rows));
     }
-    let fingerprint = walk_fingerprint(&starts, first_parent)?;
+    let fingerprint = walk_fingerprint(&starts, first_parent, selection.order)?;
     let (badges, decorations) = cache.versioned_decorations(repo)?;
     let order = cache
-        .order(repo, &starts, first_parent, &|| false)?
+        .sorted(repo, &starts, first_parent, selection.order, &|| false)?
         .expect("a walk that is never cancelled");
 
     let loaded_rows = &old[..loaded.rows.min(old.len())];
@@ -693,12 +875,17 @@ fn parse_cursor(cursor: &str, fingerprint: &str) -> Option<usize> {
 }
 
 /// First 16 hex chars of the blob hash of the sorted, comma-joined start oids.
-/// Identifies a walk: its start oids and whether it follows first parents only, so a cursor from
-/// one walk never resumes the other (one selected branch and two branches at the same commit
-/// share their start oids but not their walk). Start oids and first-parent mode determine the
+/// Identifies a walk: its start oids, whether it follows first parents only and its order
+/// (#1255), so a cursor from one walk never resumes another (one selected branch and two
+/// branches at the same commit share their start oids but not their walk). These determine the
 /// walk, so a remote branch added to or dropped from the selection (#385) changes the
-/// fingerprint exactly when it changes the walk. Graph and search cursors both use it.
-pub(crate) fn walk_fingerprint(starts: &[Oid], first_parent: bool) -> Result<String, git2::Error> {
+/// fingerprint exactly when it changes the walk. Graph and search cursors both use it. The
+/// default order adds nothing, so its fingerprints are those from before there were others.
+pub(crate) fn walk_fingerprint(
+    starts: &[Oid],
+    first_parent: bool,
+    order: GraphOrder,
+) -> Result<String, git2::Error> {
     let mut joined = starts
         .iter()
         .map(|o| o.to_string())
@@ -706,6 +893,11 @@ pub(crate) fn walk_fingerprint(starts: &[Oid], first_parent: bool) -> Result<Str
         .join(",");
     if first_parent {
         joined.push_str(";first-parent");
+    }
+    match order {
+        GraphOrder::Default => {}
+        GraphOrder::CommitDate => joined.push_str(";date-order"),
+        GraphOrder::AuthorDate => joined.push_str(";author-date-order"),
     }
     let hash = Oid::hash_object(ObjectType::Blob, joined.as_bytes())?;
     Ok(hash.to_string()[..16].to_string())

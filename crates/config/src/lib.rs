@@ -310,7 +310,8 @@ where
 /// Appearance preferences, persisted as the `[appearance]` TOML table (#615). `code_font` is a
 /// font family tried before the default monospace stack, and `code_font_size` the pixel size of
 /// file content; `None` keeps the built-in look for both. `tab_size` is the width of a tab in
-/// columns. `date_format` is how dates are shown (#675). Out-of-range values are clamped both on
+/// columns. `date_format` is how dates are shown (#675), `time_format` with 12 or 24 hours
+/// (#1255). Out-of-range values are clamped both on
 /// read and on write
 /// (`AppearanceSettings::clamped`), so a hand-edited file can't break the views.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,6 +324,21 @@ pub struct AppearanceSettings {
     pub tab_size: u32,
     #[serde(deserialize_with = "compat::or_default")]
     pub date_format: DateFormat,
+    #[serde(deserialize_with = "compat::or_default")]
+    pub time_format: TimeFormat,
+}
+
+/// 12- or 24-hour times (#1255): `system` follows the date format, the locale's clock for the
+/// system date format and 24 hours for ISO dates. Stored as `"system"`, `"12h"` or `"24h"`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeFormat {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "12h")]
+    H12,
+    #[serde(rename = "24h")]
+    H24,
 }
 
 /// How dates are shown (#675): `iso` is `2026-11-11 14:05`, `system` the operating system's
@@ -354,6 +370,7 @@ impl Default for AppearanceSettings {
             ui_size: UiSize::Normal,
             tab_size: 4,
             date_format: DateFormat::Iso,
+            time_format: TimeFormat::System,
         }
     }
 }
@@ -380,6 +397,7 @@ impl AppearanceSettings {
             ui_size: self.ui_size,
             tab_size: clamp(self.tab_size, &TAB_SIZES),
             date_format: self.date_format,
+            time_format: self.time_format,
         }
     }
 }

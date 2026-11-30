@@ -71,3 +71,13 @@ describe("clampAppearance — date format", () => {
     expect(clampAppearance(withoutDateFormat as never).dateFormat).toBe("Iso");
   });
 });
+
+// #1255
+describe("clampAppearance — time format", () => {
+  it("keeps System, H12 and H24, and reads an unknown one as System", () => {
+    expect(clampAppearance({ ...defaults, timeFormat: "H12" }).timeFormat).toBe("H12");
+    expect(clampAppearance({ ...defaults, timeFormat: "H24" }).timeFormat).toBe("H24");
+    expect(clampAppearance({ ...defaults, timeFormat: "System" }).timeFormat).toBe("System");
+    expect(clampAppearance({ ...defaults, timeFormat: "H36" } as never).timeFormat).toBe("System");
+  });
+});

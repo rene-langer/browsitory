@@ -66,6 +66,16 @@ describe("expandedFrom", () => {
 
     expect([...expandedFrom(shown, expansions).keys()]).toEqual(["F3", "F2", "F1"]);
   });
+
+  // #1254: a stash row the graph put above one of the merge's commits doesn't end the run.
+  it("reads past a stash row inside the merge's run", () => {
+    const expansions = { M: { commits: side, limit: 100 } };
+    const shown = withExpandedMerges(rows, expansions);
+    const f2 = shown.findIndex((row) => row.id === "F2");
+    const withStash = [...shown.slice(0, f2), commit("S", ["F2"]), ...shown.slice(f2)];
+
+    expect([...expandedFrom(withStash, expansions, new Set(["S"])).keys()]).toEqual(["F3", "F2", "F1"]);
+  });
 });
 
 describe("expansionHasMore", () => {

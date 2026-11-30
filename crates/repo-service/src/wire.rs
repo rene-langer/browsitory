@@ -534,6 +534,8 @@ pub struct StashEntryDto {
     pub index: usize,
     pub message: String,
     pub commit_id: String,
+    /// The commit it was made on (#1254); `null` for a stash commit without parents.
+    pub base_id: Option<String>,
     pub branch: Option<String>,
     pub timestamp: i64,
     pub file_count: usize,
@@ -546,6 +548,7 @@ impl From<git_core::stash::StashEntry> for StashEntryDto {
             index: s.index,
             message: s.message,
             commit_id: s.commit_id,
+            base_id: s.base_id,
             branch: s.branch,
             timestamp: s.timestamp,
             file_count: s.file_count,
@@ -622,7 +625,10 @@ pub struct GraphCommitDto {
     pub summary: String,
     pub author_name: String,
     pub author_email: String,
+    /// The commit date.
     pub timestamp: i64,
+    /// The author date (#1255).
+    pub author_timestamp: i64,
     pub parent_ids: Vec<String>,
     pub branch_refs: Vec<String>,
     pub remote_branch_refs: Vec<String>,
@@ -643,6 +649,7 @@ impl From<git_core::graph::GraphCommit> for GraphCommitDto {
             author_name: c.author_name,
             author_email: c.author_email,
             timestamp: c.timestamp,
+            author_timestamp: c.author_timestamp,
             parent_ids: c.parent_ids,
             branch_refs: c.branch_refs,
             remote_branch_refs: c.remote_branch_refs,
@@ -976,6 +983,31 @@ pub struct GraphSelectionDto {
     #[serde(default, rename = "firstParent")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub first_parent: Option<bool>,
+    /// The order of the graph, `locateCommit` and `searchCommits` (#1255). Absent is
+    /// `"Default"`.
+    #[serde(default)]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub order: Option<GraphOrderDto>,
+}
+
+/// `git_core::graph::GraphOrder` (#1255).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "GraphOrder"))]
+pub enum GraphOrderDto {
+    Default,
+    CommitDate,
+    AuthorDate,
+}
+
+impl From<GraphOrderDto> for git_core::graph::GraphOrder {
+    fn from(order: GraphOrderDto) -> Self {
+        match order {
+            GraphOrderDto::Default => git_core::graph::GraphOrder::Default,
+            GraphOrderDto::CommitDate => git_core::graph::GraphOrder::CommitDate,
+            GraphOrderDto::AuthorDate => git_core::graph::GraphOrder::AuthorDate,
+        }
+    }
 }
 
 impl From<GraphSelectionDto> for git_core::graph::GraphSelection {
@@ -984,6 +1016,7 @@ impl From<GraphSelectionDto> for git_core::graph::GraphSelection {
             local: dto.local,
             remote: dto.remote,
             first_parent: dto.first_parent.unwrap_or(false),
+            order: dto.order.map(Into::into).unwrap_or_default(),
         }
     }
 }
@@ -3686,6 +3719,37 @@ pub struct AppearanceSettingsDto {
     pub ui_size: UiSizeDto,
     pub tab_size: u32,
     pub date_format: DateFormatDto,
+    pub time_format: TimeFormatDto,
+}
+
+/// `config::TimeFormat` (#1255).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "TimeFormat"))]
+pub enum TimeFormatDto {
+    System,
+    H12,
+    H24,
+}
+
+impl From<config::TimeFormat> for TimeFormatDto {
+    fn from(f: config::TimeFormat) -> Self {
+        match f {
+            config::TimeFormat::System => TimeFormatDto::System,
+            config::TimeFormat::H12 => TimeFormatDto::H12,
+            config::TimeFormat::H24 => TimeFormatDto::H24,
+        }
+    }
+}
+
+impl From<TimeFormatDto> for config::TimeFormat {
+    fn from(f: TimeFormatDto) -> Self {
+        match f {
+            TimeFormatDto::System => config::TimeFormat::System,
+            TimeFormatDto::H12 => config::TimeFormat::H12,
+            TimeFormatDto::H24 => config::TimeFormat::H24,
+        }
+    }
 }
 
 /// `config::DateFormat` (#675).
@@ -3752,6 +3816,7 @@ impl From<config::AppearanceSettings> for AppearanceSettingsDto {
             ui_size: s.ui_size.into(),
             tab_size: s.tab_size,
             date_format: s.date_format.into(),
+            time_format: s.time_format.into(),
         }
     }
 }
@@ -3764,6 +3829,7 @@ impl From<AppearanceSettingsDto> for config::AppearanceSettings {
             ui_size: d.ui_size.into(),
             tab_size: d.tab_size,
             date_format: d.date_format.into(),
+            time_format: d.time_format.into(),
         }
     }
 }
@@ -4264,6 +4330,7 @@ mod ts_bindings {
             CreatePullRequestDto,
             DiffOptionsDto,
             GraphSelectionDto,
+            GraphOrderDto,
             LoadedGraphDto,
             DiffAlgorithmDto,
             CommitHunkDto,
@@ -4286,6 +4353,7 @@ mod ts_bindings {
             FontFamilyDto,
             UiSizeDto,
             DateFormatDto,
+            TimeFormatDto,
             UpdateSettingsDto,
         );
         test_support::assert_generated_file(
@@ -4398,6 +4466,62 @@ mod update_settings_conversion {
                 UpdateSettingsDto::from(settings).check_automatically,
                 check_automatically
             );
+        }
+    }
+}
+
+/// #1255: the graph's order and the time format reach git-core and config as sent.
+#[cfg(test)]
+mod graph_order_and_time_format_conversion {
+    use super::{AppearanceSettingsDto, GraphSelectionDto};
+    use git_core::graph::{GraphOrder, GraphSelection};
+
+    fn selection(json: serde_json::Value) -> GraphSelection {
+        GraphSelection::from(serde_json::from_value::<GraphSelectionDto>(json).unwrap())
+    }
+
+    #[test]
+    fn a_selection_keeps_its_branches_collapse_and_order() {
+        for (sent, order) in [
+            ("Default", GraphOrder::Default),
+            ("CommitDate", GraphOrder::CommitDate),
+            ("AuthorDate", GraphOrder::AuthorDate),
+        ] {
+            let got = selection(serde_json::json!({
+                "local": ["main"], "remote": ["origin/main"], "firstParent": true, "order": sent,
+            }));
+            assert_eq!(
+                got,
+                GraphSelection {
+                    local: Some(vec!["main".to_string()]),
+                    remote: vec!["origin/main".to_string()],
+                    first_parent: true,
+                    order,
+                },
+                "{sent}"
+            );
+        }
+        let absent = selection(serde_json::json!({"local": null, "remote": []}));
+        assert_eq!(absent, GraphSelection::default());
+    }
+
+    #[test]
+    fn a_saved_time_format_reaches_config_unchanged() {
+        for (sent, format) in [
+            ("System", config::TimeFormat::System),
+            ("H12", config::TimeFormat::H12),
+            ("H24", config::TimeFormat::H24),
+        ] {
+            let dto: AppearanceSettingsDto = serde_json::from_value(serde_json::json!({
+                "codeFont": "Mono", "codeFontSize": 15, "uiSize": "Large", "tabSize": 2,
+                "dateFormat": "System", "timeFormat": sent,
+            }))
+            .unwrap();
+            let settings = config::AppearanceSettings::from(dto);
+            assert_eq!(settings.time_format, format, "{sent}");
+            assert_eq!(settings.date_format, config::DateFormat::System);
+            assert_eq!(settings.code_font.as_deref(), Some("Mono"));
+            assert_eq!(settings.tab_size, 2);
         }
     }
 }
