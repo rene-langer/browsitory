@@ -1875,7 +1875,7 @@ pub fn list_stashes_cached(
             branch: stash_branch(&message),
             message,
             commit_id: id.to_string(),
-            base_id: None,
+            base_id: commit.parent_id(0).ok().map(|base| base.to_string()),
             timestamp: commit.time().seconds(),
             file_count,
             has_staged_changes,
