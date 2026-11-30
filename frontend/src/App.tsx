@@ -199,15 +199,23 @@ function AppContent({
   const openRepoTab = useCallback(
     // Both branches settle asynchronously on purpose: the E2E auto-open effect (`useE2eAutoOpen`)
     // calls this directly, and a synchronous `setOpenError` in the body would be a setState-in-effect.
-    (path: string) => {
+    // Resolves to the repository's path (#230), or `null` when it didn't open.
+    (path: string): Promise<string | null> => {
       const isLatest = startOpenRequest();
       const settle = (failure: OpenFailure | null) => {
         if (isLatest()) setOpenError(failure);
       };
       return openRepo(path).then(
-        () => settle(null),
+        (opened) => {
+          settle(null);
+          return opened;
+        },
         // Why it failed decides what the banner offers (#973, #998).
-        (error: unknown) => describeOpenFailure(client, path, error).then(settle),
+        (error: unknown) =>
+          describeOpenFailure(client, path, error).then((failure) => {
+            settle(failure);
+            return null;
+          }),
       );
     },
     [client, openRepo, startOpenRequest],

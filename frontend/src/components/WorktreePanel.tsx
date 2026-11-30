@@ -42,7 +42,7 @@ function WorktreePanelContent({
 }: {
   worktrees: WorktreeInfo[];
   branches: BranchInfo[];
-  onOpenWorktree: (path: string) => Promise<void>;
+  onOpenWorktree: (path: string) => Promise<unknown>;
   // `null` = created; a string = the failure message to show in the dialog. See
   // `useAppState.ts`'s `createWorktree` (issue #30/UX-002).
   onCreateWorktree: (

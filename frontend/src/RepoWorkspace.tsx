@@ -117,10 +117,10 @@ export function RepoWorkspace({
   repoPath: string;
   client: RepoClient;
   active: boolean;
-  // `Promise<void>` rather than the plan's `void`: `WorktreePanel`'s `onOpenWorktree` is typed
-  // `(path: string) => Promise<void>`, and this is the only value passed to it. It stays
-  // assignable to `TabCommands.onOpenRepoTab`'s `(path: string) => void` (Task 8).
-  onOpenRepoTab: (path: string) => Promise<void>;
+  // A promise rather than the plan's `void`: `WorktreePanel`'s `onOpenWorktree` returns one, and
+  // this is the only value passed to it. It stays assignable to `TabCommands.onOpenRepoTab`'s
+  // `(path: string) => void` (Task 8).
+  onOpenRepoTab: (path: string) => Promise<unknown>;
   onBusyChange: (repoPath: string, busy: boolean) => void;
   openRepos: OpenRepo[];
   onSwitchRepoTab: (path: string) => void;

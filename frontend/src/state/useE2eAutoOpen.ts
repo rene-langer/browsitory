@@ -4,7 +4,7 @@ import type { UseOpenReposResult } from "./useOpenRepos";
 /**
  * E2E builds only (`VITE_E2E_REPO_PATH`): starts the session with exactly the fixture repo open.
  */
-export function useE2eAutoOpen(openRepos: UseOpenReposResult, openRepoTab: (path: string) => Promise<void>) {
+export function useE2eAutoOpen(openRepos: UseOpenReposResult, openRepoTab: (path: string) => Promise<string | null>) {
   // E2E-only auto-open: `RepoPicker`'s native folder dialog can't be driven through WebDriver,
   // so the E2E build points at a fixture repo via this Vite env var instead — opened as this
   // session's first tab. Statically absent from a normal production build unless
@@ -16,6 +16,7 @@ export function useE2eAutoOpen(openRepos: UseOpenReposResult, openRepoTab: (path
   // that one launch can prove persisted workspace grouping is restored. Normal E2E launches
   // still reconcile to the single fixture repo, preserving cross-test isolation.
   const e2eReconciledRef = useRef(false);
+  const e2eOpeningRef = useRef(false);
   useEffect(() => {
     if (
       typeof import.meta.env.VITE_E2E_REPO_PATH === "string" &&
@@ -43,13 +44,21 @@ export function useE2eAutoOpen(openRepos: UseOpenReposResult, openRepoTab: (path
     // re-runs once that settles, since `openRepos.openRepos` is a dependency), then open the
     // fixture if it isn't already the sole tab. Once exactly the fixture is open, mark
     // reconciliation done so this stops touching tabs — the spec itself opens more afterward.
+    // The fixture's tab is named by the path its open answers (#230), which differs from
+    // `autoOpenPath` where the temp folder is behind a symbolic link (macOS's /tmp): reconciled
+    // once that open settles, so the tab it adds isn't taken for a stale one.
+    if (e2eOpeningRef.current) return;
     const stale = openRepos.openRepos.filter((repo) => repo.path !== autoOpenPath);
     if (stale.length > 0) {
       stale.forEach((repo) => openRepos.closeRepo(repo.path));
       return;
     }
     if (openRepos.openRepos.length === 0) {
-      void openRepoTab(autoOpenPath);
+      e2eOpeningRef.current = true;
+      void openRepoTab(autoOpenPath).then((opened) => {
+        e2eOpeningRef.current = false;
+        if (opened !== null) e2eReconciledRef.current = true;
+      });
       return;
     }
     e2eReconciledRef.current = true;

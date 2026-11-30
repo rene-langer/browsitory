@@ -153,7 +153,8 @@ export type SharedRepoClient = Omit<RepoClient, TransportSpecific>;
  */
 export function createRepoClient(call: BackendCall): SharedRepoClient {
   return {
-    openRepo: (path: string) => call<void>("open_repo", { path }),
+    openRepo: (path: string) => call<string>("open_repo", { path }),
+    canonicalRepoPaths: (paths: string[]) => call<(string | null)[]>("canonical_repo_paths", { paths }),
     closeRepo: (repoPath: string) => call<void>("close_repo", { repoPath }),
     getStatus: (repoPath: string) => call<StatusEntry[]>("get_status", { repoPath }),
     getChangeStamp: (repoPath: string) => call<ChangeStamp>("get_change_stamp", { repoPath }),
