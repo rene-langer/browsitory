@@ -17,6 +17,7 @@ fn defaults_when_never_set() {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         }
     );
 }
@@ -34,6 +35,7 @@ fn round_trips_and_coexists_with_other_keys() {
         algorithm: DiffAlgorithm::Patience,
         show_whitespace: true,
         expand_untracked: false,
+        auto_split_width: 1600,
     };
     set_diff_settings_at(&file, &wanted).unwrap();
     assert_eq!(get_diff_settings_at(&file).unwrap(), wanted);
@@ -57,6 +59,7 @@ fn clamps_context_lines_on_write() {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         },
     )
     .unwrap();

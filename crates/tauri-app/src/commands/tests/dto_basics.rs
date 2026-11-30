@@ -293,11 +293,12 @@ fn diff_settings_dto_round_trips_camel_case() {
         algorithm: config::DiffAlgorithm::Minimal,
         show_whitespace: true,
         expand_untracked: false,
+        auto_split_width: 1600,
     });
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({"ignoreWhitespace": false, "contextLines": 3, "syntaxHighlight": true, "wordWrap": "Off", "algorithm": "Minimal", "showWhitespace": true, "expandUntracked": false})
+        serde_json::json!({"ignoreWhitespace": false, "contextLines": 3, "syntaxHighlight": true, "wordWrap": "Off", "algorithm": "Minimal", "showWhitespace": true, "expandUntracked": false, "autoSplitWidth": 1600})
     );
     let back: DiffSettingsDto = serde_json::from_value(json).unwrap();
     let back = config::DiffSettings::from(back);
@@ -306,6 +307,7 @@ fn diff_settings_dto_round_trips_camel_case() {
     assert_eq!(back.algorithm, config::DiffAlgorithm::Minimal);
     assert!(back.show_whitespace);
     assert!(!back.expand_untracked);
+    assert_eq!(back.auto_split_width, 1600);
 }
 
 #[test]

@@ -747,7 +747,7 @@ describe("App", () => {
         getCommitGraph: async () => graphPage([]),
         listBranches: async () => [],
         listStashes: async () => [],
-        getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true }),
+        getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
         discardFile: vi.fn().mockResolvedValue(undefined),
         discardAllUnstaged: vi.fn().mockResolvedValue(undefined),
         ...overrides,
@@ -3947,7 +3947,7 @@ describe("App external tools", () => {
       <App
         client={toolsClient({
           getStatus: async () => [{ path: "new.txt", oldPath: null, staged: false, kind: "New" }],
-          getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: false }),
+          getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: false, autoSplitWidth: 1000 }),
         })}
       />,
     );

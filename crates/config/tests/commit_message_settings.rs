@@ -55,6 +55,7 @@ fn commit_message_settings_coexist_with_other_tables_and_lists() {
             algorithm: config::DiffAlgorithm::Default,
             show_whitespace: true,
             expand_untracked: false,
+            auto_split_width: 1000,
         },
     )
     .unwrap();

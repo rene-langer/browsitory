@@ -262,7 +262,7 @@ describe("DiffSection", () => {
   it("loads and saves the word wrap setting with the other diff settings", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -287,6 +287,7 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
@@ -294,7 +295,7 @@ describe("DiffSection", () => {
   it("loads and saves the diff algorithm (#469)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -322,13 +323,14 @@ describe("DiffSection", () => {
         algorithm: "Minimal",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
   it("loads and saves Expand untracked files (#623)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -351,6 +353,7 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: false,
+        autoSplitWidth: 1000,
       }),
     );
     expect(expand).not.toBeChecked();

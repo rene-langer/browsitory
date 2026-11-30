@@ -556,7 +556,7 @@ describe("DiffView options toolbar", () => {
   it("toggles ignore whitespace and steps context lines through the settings context", () => {
     const update = vi.fn();
     render(
-      <TestDiffSettings value={{ settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true }, update }}>
+      <TestDiffSettings value={{ settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }, update }}>
         <DiffView hunks={[lineHunk]} />
       </TestDiffSettings>,
     );
@@ -577,7 +577,7 @@ describe("DiffView show whitespace (#616)", () => {
     ],
   };
   const settingsWith = (showWhitespace: boolean, syntaxHighlight = false) => ({
-    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace, expandUntracked: true },
+    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace, expandUntracked: true, autoSplitWidth: 1000 },
     update: vi.fn(),
   });
   const contents = (container: HTMLElement) =>
@@ -660,7 +660,7 @@ describe("DiffView syntax highlighting", () => {
 
 describe("DiffView word wrap", () => {
   const settingsWith = (wordWrap: "Auto" | "On" | "Off") => ({
-    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true },
+    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
     update: vi.fn(),
   });
   const lines = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-wrap]")!;

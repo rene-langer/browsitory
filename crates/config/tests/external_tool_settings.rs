@@ -24,6 +24,7 @@ fn round_trips_next_to_the_diff_table() {
         algorithm: config::DiffAlgorithm::Patience,
         show_whitespace: false,
         expand_untracked: true,
+        auto_split_width: 1000,
     };
     set_diff_settings_at(&file, &diff).unwrap();
     let wanted = ExternalToolSettings {
