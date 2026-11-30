@@ -1,6 +1,6 @@
 use config::{
     get_appearance_settings_at, set_appearance_settings_at, set_last_seen_version_at,
-    AppearanceSettings, DateFormat, UiSize,
+    AppearanceSettings, DateFormat, TimeFormat, UiSize,
 };
 
 #[test]
@@ -16,6 +16,7 @@ fn keeps_the_built_in_look_when_never_set() {
             ui_size: UiSize::Normal,
             tab_size: 4,
             date_format: DateFormat::Iso,
+            time_format: TimeFormat::System,
         }
     );
     assert_eq!(settings, AppearanceSettings::default());
@@ -40,6 +41,7 @@ fn round_trips_and_coexists_with_other_keys_and_tables() {
         ui_size: UiSize::Large,
         tab_size: 8,
         date_format: DateFormat::System,
+        time_format: TimeFormat::System,
     };
 
     set_appearance_settings_at(&file, &wanted).unwrap();
@@ -81,6 +83,7 @@ fn clamps_out_of_range_sizes_and_drops_a_blank_font_on_write() {
                 ui_size: UiSize::Small,
                 tab_size,
                 date_format: DateFormat::Iso,
+                time_format: TimeFormat::System,
             },
         )
         .unwrap();
@@ -125,6 +128,7 @@ fn clamps_a_hand_edited_file_on_read() {
             ui_size: UiSize::Normal,
             tab_size: 1,
             date_format: DateFormat::Iso,
+            time_format: TimeFormat::System,
         }
     );
 }
@@ -157,4 +161,43 @@ fn keeps_the_date_format_and_writes_iso_by_default() {
     set_appearance_settings_at(&written, &AppearanceSettings::default()).unwrap();
     let text = std::fs::read_to_string(&written).unwrap();
     assert!(text.contains("date_format = \"iso\"\n"), "{text}");
+}
+
+// #1255: 12- or 24-hour times, stored as `time_format = "system"`, `"12h"` or `"24h"`; the
+// system's by default, and a value it doesn't know reads as the default.
+#[test]
+fn keeps_the_time_format_and_writes_the_systems_by_default() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let written = dir.path().join("written.toml");
+    for (stored, format) in [
+        ("12h", TimeFormat::H12),
+        ("24h", TimeFormat::H24),
+        ("system", TimeFormat::System),
+    ] {
+        let read = dir.path().join(format!("{stored}.toml"));
+        std::fs::write(&read, format!("[appearance]\ntime_format = \"{stored}\"\n")).unwrap();
+
+        let settings = get_appearance_settings_at(&read).unwrap();
+        assert_eq!(settings.time_format, format, "{stored}");
+        set_appearance_settings_at(&written, &settings).unwrap();
+        let text = std::fs::read_to_string(&written).unwrap();
+        assert!(
+            text.contains(&format!("time_format = \"{stored}\"\n")),
+            "{text}"
+        );
+    }
+
+    assert_eq!(
+        AppearanceSettings::default().time_format,
+        TimeFormat::System
+    );
+    let unknown = dir.path().join("unknown.toml");
+    std::fs::write(
+        &unknown,
+        "[appearance]\ntime_format = \"36h\"\ntab_size = 2\n",
+    )
+    .unwrap();
+    let settings = get_appearance_settings_at(&unknown).unwrap();
+    assert_eq!(settings.time_format, TimeFormat::System);
+    assert_eq!(settings.tab_size, 2);
 }

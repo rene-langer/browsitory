@@ -3765,6 +3765,7 @@ impl From<AppearanceSettingsDto> for config::AppearanceSettings {
             ui_size: d.ui_size.into(),
             tab_size: d.tab_size,
             date_format: d.date_format.into(),
+            time_format: Default::default(),
         }
     }
 }

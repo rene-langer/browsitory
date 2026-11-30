@@ -323,6 +323,17 @@ pub struct AppearanceSettings {
     pub tab_size: u32,
     #[serde(deserialize_with = "compat::or_default")]
     pub date_format: DateFormat,
+    #[serde(skip)]
+    pub time_format: TimeFormat,
+}
+
+/// 12- or 24-hour times (#1255).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeFormat {
+    #[default]
+    System,
+    H12,
+    H24,
 }
 
 /// How dates are shown (#675): `iso` is `2026-11-11 14:05`, `system` the operating system's
@@ -354,6 +365,7 @@ impl Default for AppearanceSettings {
             ui_size: UiSize::Normal,
             tab_size: 4,
             date_format: DateFormat::Iso,
+            time_format: TimeFormat::System,
         }
     }
 }
@@ -380,6 +392,7 @@ impl AppearanceSettings {
             ui_size: self.ui_size,
             tab_size: clamp(self.tab_size, &TAB_SIZES),
             date_format: self.date_format,
+            time_format: self.time_format,
         }
     }
 }
