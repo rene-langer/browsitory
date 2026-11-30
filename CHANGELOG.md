@@ -6,6 +6,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-30
+
+0.21.0 gives each repository one identity, whatever path opens it, and keeps two windows on one
+repository (two VSCode windows, or VSCode and the desktop app) from running changes into each
+other. Changes in behaviour to know about:
+
+- Opening a repository by another path (a subfolder, a symbolic link, another letter case)
+  switches to its existing tab. The first start after the update merges tabs, recent entries,
+  tab names and settings saved under different paths of one repository.
+- While the other window runs an operation on the same repository (a pull, a commit hook, a
+  passphrase prompt), a change in this window waits for it and, if it takes too long, is refused
+  with "Another Browsitory window (VSCode or the desktop app) is busy with this repository. Try
+  again when it finishes." Before, it ran anyway after 10 seconds, without an undo step.
+
+### One tab per repository
+
+- Changed: a repository has one tab, one recent entry, one tab name and one set of settings,
+  whatever path you open it by: a subfolder, a symbolic link, a trailing separator, another
+  letter case on Windows and macOS, or VSCode's own spelling of a workspace folder. Opening it
+  by another path switches to its tab. The first start moves what earlier versions saved under
+  each path to the repository's folder, merging duplicates; a path that can't be opened then
+  stays as it was (#230).
+- Fixed: the workspace editor listed a member by its folder name instead of its tab name when
+  the workspace's root folder was reached through a symbolic link or another spelling of its
+  path, since tab names belong to the repository's folder as it is on disk (#1251).
+
+### One repository in two windows
+
+- Fixed: after waiting 10 seconds for the other window, a change ran anyway, without an undo
+  step, inside the other window's operation. Undoing a commit made in the other window during
+  a long commit hook then also took away the commit made meanwhile. Such a change is now
+  refused with "Another Browsitory window (VSCode or the desktop app) is busy with this
+  repository. Try again when it finishes." (#233)
+- Fixed: conflict resolution, stash apply, pop and drop, creating `.gitignore` or
+  `.gitattributes`, removing or pruning worktrees and initializing or updating submodules didn't
+  wait for the other window at all. A resolution made in both windows at once could be lost,
+  and popping one stash in both windows at once could pop the next stash too (#233).
+- Fixed: a fetch that met a fetch in the other window sometimes failed with a general error
+  instead of "Another Git program held a lock file" (#1248).
+
+### Internal
+
+- Internal: `open_repo` answers the repository's display path (canonical, without Windows'
+  `\\?\` prefix); new `canonical_repo_paths`; `config::canonicalize_repo_paths` runs once at
+  startup of the app and the sidecar (#230).
+
 ## [0.20.0] - 2026-11-29
 
 0.20.0 makes the Branches section and a commit's file tree real trees for keyboards and screen
