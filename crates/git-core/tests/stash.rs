@@ -5057,3 +5057,34 @@ fn stash_all_with_untracked_files_never_reads_an_unchanged_file() {
     let sealed = std::fs::symlink_metadata(dir.path().join("sealed.txt")).unwrap();
     assert_eq!(sealed.permissions().mode() & 0o777, 0);
 }
+
+/// An unchanged committed submodule (here not checked out) doesn't send Stash all with
+/// untracked files back to libgit2's stash, which would read the unreadable `sealed.txt`: only a
+/// staged submodule change does (`staged_gitlink_change`, #1243).
+#[cfg(unix)]
+#[test]
+fn an_unchanged_submodule_keeps_stash_all_on_its_own_stash() {
+    let (dir, mut repo) = unreadable_unchanged_file();
+    {
+        let mut index = repo.index().unwrap();
+        let mut lib = index.get_path(std::path::Path::new("a.txt"), 0).unwrap();
+        lib.path = b"lib".to_vec();
+        lib.mode = 0o160000;
+        lib.id = repo.head().unwrap().peel_to_commit().unwrap().id();
+        lib.flags = 3;
+        index.add(&lib).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let signature = repo.signature().unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "lib", &tree, &[&head])
+            .unwrap();
+    }
+    std::fs::create_dir(dir.path().join("lib")).unwrap();
+    assert_eq!(git_status(dir.path()), " M a.txt\n?? u.txt\n");
+
+    git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+    assert_eq!(git_status(dir.path()), "");
+    assert_eq!(read(dir.path(), "a.txt"), "a\n");
+}
