@@ -26,6 +26,9 @@ export function WorkspaceEditor({
 }) {
   const [root, setRoot] = useState<string | null>(existing?.rootPath ?? null);
   const [candidates, setCandidates] = useState<string[] | null>(null);
+  // Each found member's canonical path: tab names are kept by it (#230), while the members stay
+  // as the scan finds them, which differs under a root reached through a link (#1251).
+  const [canonicalPaths, setCanonicalPaths] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [selected, setSelected] = useState<Set<string>>(new Set(existing?.memberPaths ?? []));
   const [name, setName] = useState(existing?.name ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +37,15 @@ export function WorkspaceEditor({
     if (root === null) return;
     client
       .scanReposInRoot(root)
-      .then((found) => {
+      .then(async (found) => {
+        // Without them the members are still listed, by folder name.
+        const canonical = await client.canonicalRepoPaths(found).catch(() => []);
+        const byPath = new Map<string, string>();
+        found.forEach((path, index) => {
+          const resolved = canonical[index];
+          if (resolved) byPath.set(path, resolved);
+        });
+        setCanonicalPaths(byPath);
         setCandidates(found);
         if (existing === undefined) {
           setSelected(new Set(found));
@@ -101,7 +112,7 @@ export function WorkspaceEditor({
                     onChange={() => toggle(path)}
                   />
                   <label htmlFor={`member-${path}`} title={path}>
-                    {aliases?.get(path) ?? basename(path)}
+                    {aliases?.get(canonicalPaths.get(path) ?? path) ?? basename(path)}
                   </label>
                 </li>
               ))}

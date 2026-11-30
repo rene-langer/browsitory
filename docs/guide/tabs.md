@@ -105,7 +105,8 @@ path. Each worktree is a repository of its own and keeps its own tab.
     settings the one saved last is kept; user commands of both are kept; **Collapse merges**
     stays on if either had it. A path that can't be opened at that moment (a removed folder, an
     unplugged drive) stays as it was, and moves when you open it again. Workspaces keep their
-    members' paths, as a scan of their root folder finds them.
+    members' paths, as a scan of their root folder finds them; the workspace editor still lists
+    each member by its repository's tab name, also when the root folder is a symbolic link.
 
     A repository whose work tree is set elsewhere with `core.worktree` (such as a dotfiles
     repository whose work tree is the home folder) is named by the folder holding its `.git`,
