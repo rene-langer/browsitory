@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
 import { waitForAppReady } from "../support/app";
+import { chooseFromCommitMenu } from "../support/commitMenu";
 import { gitIn } from "../support/git";
 
 // User-defined commands (#893–#896): a command defined in the app's settings, set for the commit
@@ -24,31 +25,6 @@ targets = ["commit"]
 show_output = false
 refresh = false
 `;
-
-/** Opens the commit's menu (a synthetic `contextmenu`, as history-rewrite.spec.ts does) until `label` can be picked. */
-async function chooseFromCommitMenu(commitId: string, label: string) {
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (id: string, wanted: string) => {
-          const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find(
-            (button) => !button.disabled && (button.textContent ?? "").trim() === wanted,
-          );
-          if (item !== undefined) {
-            item.click();
-            return true;
-          }
-          document
-            .querySelector(`li[data-commit-id="${id}"]`)
-            ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
-          return false;
-        },
-        commitId,
-        label,
-      ),
-    { timeoutMsg: `could not pick "${label}" from the menu of commit ${commitId}` },
-  );
-}
 
 describe("Browsitory user commands", () => {
   let original = "";
