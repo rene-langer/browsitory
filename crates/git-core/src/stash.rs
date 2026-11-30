@@ -3028,7 +3028,12 @@ mod tests {
             let every = scan.changed_paths(include_untracked);
             assert!(every.contains(&"kept.txt".to_string()), "{every:?}");
             let some: Vec<String> = every.iter().step_by(2).cloned().collect();
-            for paths in [every.clone(), some, vec!["x.log".to_string()]] {
+            for paths in [
+                every.clone(),
+                some,
+                vec!["x.log".to_string()],
+                vec!["u.txt".to_string()],
+            ] {
                 assert_eq!(
                     scan.selection(&paths, include_untracked),
                     collect_paths(&repo, &paths, include_untracked).unwrap(),
@@ -3036,6 +3041,75 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `repo_with_a_commit` with `core.ignorecase` on (names fold on every OS then), whose index
+    /// also has `pair`, entries written while the setting was off (#1243).
+    fn folding_repo(pair: &[&str]) -> (tempfile::TempDir, Repository) {
+        let (dir, repo) = repo_with_a_commit();
+        let id = repo.blob(b"x\n").unwrap();
+        let mut index = repo.index().unwrap();
+        for path in pair {
+            index
+                .add(&crate::undo::index_entry(path, id, 0o100644))
+                .unwrap();
+        }
+        index.write().unwrap();
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", true)
+            .unwrap();
+        drop(repo);
+        let repo = Repository::open(dir.path()).unwrap();
+        (dir, repo)
+    }
+
+    /// Where names fold, Stash all with untracked files stays on libgit2's stash for two index
+    /// entries that fold together, two changes that do, or a change and another change's
+    /// folder (#1243); anything else takes the path-limited stash.
+    #[test]
+    fn names_fold_together_finds_index_pairs_changes_and_folders() {
+        let owned = |paths: &[&str]| {
+            paths
+                .iter()
+                .map(|path| path.to_string())
+                .collect::<Vec<_>>()
+        };
+        let (_dir, repo) = folding_repo(&["A", "a"]);
+        let index = repo.index().unwrap();
+        assert_eq!(index.len(), 4, "the index keeps both names");
+        assert!(names_fold_together(&repo, &index, &[]).unwrap());
+
+        let (_dir, repo) = folding_repo(&["b"]);
+        let index = repo.index().unwrap();
+        for (changed, expected) in [
+            (owned(&[]), false),
+            (owned(&["a.txt", "b"]), false),
+            (owned(&["D", "e/x"]), false),
+            (owned(&["C", "c"]), true),
+            (owned(&["D", "d/x"]), true),
+            (owned(&["e/D", "e/d/f/x"]), true),
+        ] {
+            assert_eq!(
+                names_fold_together(&repo, &index, &changed).unwrap(),
+                expected,
+                "{changed:?}"
+            );
+        }
+    }
+
+    /// Where names don't fold (Linux without `core.ignorecase`), nothing counts as folding.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_fold_together_needs_names_that_fold() {
+        let (_dir, repo) = folding_repo(&["A", "a"]);
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", false)
+            .unwrap();
+        let index = repo.index().unwrap();
+        let changed = vec!["D".to_string(), "d/x".to_string()];
+        assert!(!names_fold_together(&repo, &index, &changed).unwrap());
     }
 
     /// Stash all reads the worktree's status once, with untracked files (Browsitory's own stash,
