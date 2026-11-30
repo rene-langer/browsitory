@@ -5,18 +5,39 @@
 //! that is open with `FILE_SHARE_DELETE`, as std opens every file it reads. A handle opened
 //! without that share mode (another program, a virus scanner) or a file system without POSIX
 //! renames still refuses: such a replace is tried again until the wait runs out.
+//!
+//! Reading the file is refused the same ways while a save replaces it or another program has it
+//! open without sharing (#1268), and is tried again the same way.
 
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// How long a refused replace is retried. A reader keeps the file open for a millisecond or
-/// two; a virus scanner for longer.
+/// How long a refused replace or read is retried. A reader keeps the file open for a
+/// millisecond or two; a virus scanner for longer.
 const WAIT: Duration = Duration::from_secs(2);
 
 /// Renames `from` onto `to`, replacing it.
 pub(crate) fn replace(from: &Path, to: &Path) -> io::Result<()> {
     retrying(|| std::fs::rename(from, to), is_sharing_conflict, WAIT)
+}
+
+/// The contents of `path`, or `None` when there is no such file.
+pub(crate) fn read(path: &Path) -> io::Result<Option<String>> {
+    let mut contents = None;
+    retrying(
+        || match std::fs::read_to_string(path) {
+            Ok(read) => {
+                contents = Some(read);
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        },
+        is_sharing_conflict,
+        WAIT,
+    )?;
+    Ok(contents)
 }
 
 fn retrying(
@@ -37,8 +58,8 @@ fn retrying(
     }
 }
 
-/// ERROR_ACCESS_DENIED (5): the destination is open; ERROR_SHARING_VIOLATION (32): it is open
-/// without sharing.
+/// ERROR_ACCESS_DENIED (5): the destination is open, or the file read is being replaced;
+/// ERROR_SHARING_VIOLATION (32): it is open without sharing.
 #[cfg(windows)]
 fn is_sharing_conflict(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(5 | 32))

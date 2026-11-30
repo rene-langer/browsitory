@@ -2,45 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { chooseFromCommitMenu } from "../support/commitMenu";
 import { clickInPage, setValueInPage, waitUntilGoneInPage, waitUntilInPage } from "../support/dom";
 import { gitIn } from "../support/git";
 import { SLOW_UI_TIMEOUT } from "../support/timeouts";
 
 const E2E_REPO_PATH = path.join(os.tmpdir(), "browsitory-e2e-repo");
 const git = gitIn(E2E_REPO_PATH);
-
-/**
- * Picks `label` from the context menu of `commitId`'s row in the commit graph.
- *
- * A command run from the app lands before the graph refreshes, and a refresh closes an open
- * menu. A click on an item of a menu that a refresh already closed does nothing (#182). Seeing
- * the new commit's row doesn't prove the graph has settled either. So each poll, inside the
- * page: if the menu shows `label`, click it (found and clicked in one step, so nothing can close
- * the menu in between); otherwise open the menu on the row (again, if a refresh closed it).
- */
-async function chooseFromCommitMenu(commitId: string, label: string) {
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (id: string, wanted: string) => {
-          const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find(
-            (button) => !button.disabled && (button.textContent ?? "").trim() === wanted,
-          );
-          if (item !== undefined) {
-            item.click();
-            return true;
-          }
-          document
-            .querySelector(`li[data-commit-id="${id}"]`)
-            ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
-          return false;
-        },
-        commitId,
-        label,
-      ),
-    { timeoutMsg: `could not pick "${label}" from the menu of commit ${commitId}` },
-  );
-}
 
 async function clickButton(label: string) {
   const item = await $(`button*=${label}`);
