@@ -289,7 +289,7 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
             paths,
             ..opts.clone()
         };
-        return save_path_limited_stash(repo, &picked, message, true);
+        return save_path_limited_stash(repo, &picked, message, true, None);
     }
     // Before `entry_in_the_way`, which on macOS and Windows takes the deleted `Old` of a
     // case-only rename for an ignored file removed from the index (#370).
@@ -342,7 +342,17 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
     // records its missing file as deleted, and its reset writes the file and drops the mark.
     // And a link kept as a file (`changes_link_kept_as_file`, #802), or a file libgit2's CRLF
     // filter cleans otherwise than git (`cleans_a_file_otherwise`, #1229).
+    // And every stash with untracked files (#1243): libgit2 builds its untracked-files tree from
+    // a diff of the index's tree against the worktree that ignores the index's stat data, so it
+    // reads and hashes every tracked file, changed or not. On a large repository that takes
+    // seconds, all of them under the worker's state lock; the path-limited stash reads only the
+    // files it stashes and reverts only those. Not with a staged submodule change, which it
+    // leaves out (`staged_gitlink_change`), nor with names that fold together where the drive or
+    // the index folds them (`names_fold_together`), which its checks refuse or trip over.
     if leaves_out
+        || (opts.include_untracked
+            && !staged_gitlink_change(repo, &index)?
+            && !names_fold_together(repo, &index, &kept)?)
         || crate::worktree_guard::has_hazard(repo)?
         || index
             .iter()
@@ -359,7 +369,10 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
             paths: kept,
             ..opts.clone()
         };
-        return save_path_limited_stash(repo, &routed, message, false);
+        // With nothing left out, `kept` is every change the scan found, so it also gives the
+        // selection (#1243).
+        let scan = (!leaves_out).then_some(&scan);
+        return save_path_limited_stash(repo, &routed, message, false, scan);
     }
     let signature = repo.signature()?;
     let mut flags = StashFlags::empty();
@@ -497,6 +510,92 @@ fn statuses<'r>(
     repo.statuses(Some(options))
 }
 
+/// Whether the index's submodule entries differ from HEAD's: a submodule's new commit staged, or
+/// a submodule removed from the index. libgit2's stash records that in its index commit and
+/// resets it, as git's does; the path-limited stash leaves submodules out, so it would stay
+/// staged. (A submodule HEAD doesn't have is refused before, `refuse_staged_repository`, and so is
+/// an index with conflicts, `ConflictsBeforeStash`: every entry here is at stage 0.)
+fn staged_gitlink_change(repo: &Repository, index: &git2::Index) -> Result<bool, StashError> {
+    const GITLINK: u32 = 0o160000;
+    let head = repo.head().and_then(|head| head.peel_to_tree()).ok();
+    for entry in index.iter() {
+        if entry.mode != GITLINK {
+            continue;
+        }
+        let path = crate::worktree_guard::path_from_bytes(&entry.path);
+        let same = head.as_ref().is_some_and(|head| {
+            head.get_path(&path).is_ok_and(|committed| {
+                committed.filemode() as u32 == GITLINK && committed.id() == entry.id
+            })
+        });
+        if !same {
+            return Ok(true);
+        }
+    }
+    let Some(head) = head else {
+        return Ok(false);
+    };
+    let mut removed = false;
+    head.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+        if entry.filemode() as u32 != GITLINK {
+            return git2::TreeWalkResult::Ok;
+        }
+        let path = [root.as_bytes(), entry.name_bytes()].concat();
+        let staged = index
+            .get_path(&crate::worktree_guard::path_from_bytes(&path), 0)
+            .is_some_and(|staged| staged.mode == GITLINK);
+        if staged {
+            git2::TreeWalkResult::Ok
+        } else {
+            removed = true;
+            git2::TreeWalkResult::Abort
+        }
+    })
+    .or_else(|error| if removed { Ok(()) } else { Err(error) })?;
+    Ok(removed)
+}
+
+/// Where names fold (`try_folds_case`), whether two names the stash would touch are one to the
+/// drive or to libgit2's index (`stash_fold`): two index entries (`git add -A` after an `mv`
+/// only the drive folds, `Café` -> `CAFÉ`, #389), or a changed path and a changed path's folder
+/// (the file `D` deleted and the untracked `d/x` in its place, #234). libgit2's stash handles
+/// both as git does; the path-limited stash refuses the first (`CasePair`) and fails on the
+/// second, its status naming `D/x` where status has `d/x`. Costs one pass over the index and
+/// the changes, only where names fold. (The index has no conflicts here: every entry is at
+/// stage 0.)
+fn names_fold_together(
+    repo: &Repository,
+    index: &git2::Index,
+    changed: &[String],
+) -> Result<bool, StashError> {
+    if !crate::worktree_guard::try_folds_case(repo)? {
+        return Ok(false);
+    }
+    let mut entries = std::collections::HashSet::new();
+    for entry in index.iter() {
+        if !entries.insert(stash_fold(&entry.path)) {
+            return Ok(true);
+        }
+    }
+    let files: std::collections::HashSet<Vec<u8>> = changed
+        .iter()
+        .map(|path| stash_fold(path.as_bytes()))
+        .collect();
+    if files.len() < changed.len() {
+        return Ok(true);
+    }
+    for path in changed {
+        let mut folder = path.as_str();
+        while let Some((parent, _)) = folder.rsplit_once('/') {
+            if files.contains(&stash_fold(parent.as_bytes())) {
+                return Ok(true);
+            }
+            folder = parent;
+        }
+    }
+    Ok(false)
+}
+
 /// Every file path in HEAD's tree (folders left out), as Stash all's checks compare them with
 /// the worktree. Empty on an unborn branch.
 fn head_files(repo: &Repository) -> Result<Vec<String>, StashError> {
@@ -529,12 +628,15 @@ fn head_files(repo: &Repository) -> Result<Vec<String>, StashError> {
 /// (to the index version in the worktree with `keep_index`), untracked ones are deleted.
 ///
 /// `picked`: the user chose `opts.paths` (Stash file…), rather than Stash all routing every
-/// change here; see `with_rename_partners`.
+/// change here; see `with_rename_partners`. `scan`: Stash all's scan, when `opts.paths` holds
+/// every change it found (nothing left out): the selection then comes from it, and no staged
+/// rename's other side can be missing, so neither needs a status pass of its own (#1243).
 fn save_path_limited_stash(
     repo: &Repository,
     opts: &StashOptions,
     message: Option<&str>,
     picked: bool,
+    scan: Option<&WorktreeScan>,
 ) -> Result<(), StashError> {
     let workdir = repo
         .workdir()
@@ -542,12 +644,26 @@ fn save_path_limited_stash(
         .to_path_buf();
     let base = StashBase::of(repo)?;
 
-    let paths = with_rename_partners(repo, &opts.paths, picked)?;
+    let paths = match scan {
+        Some(_) => opts.paths.clone(),
+        None => with_rename_partners(repo, &opts.paths, picked)?,
+    };
     // The other side of a staged rename comes along, stashed raw and reset too (#1063); the
     // caller checked only `opts.paths`.
     crate::external_filter::refuse_paths::<StashError, _>(repo, &paths[opts.paths.len()..])?;
-    let mut selection = collect_paths(repo, &paths, opts.include_untracked)?;
-    check_selection(repo, opts, &workdir, &base.commit, &paths, &mut selection)?;
+    let mut selection = match scan {
+        Some(scan) => scan.selection(&paths, opts.include_untracked),
+        None => collect_paths(repo, &paths, opts.include_untracked)?,
+    };
+    check_selection(
+        repo,
+        opts,
+        &workdir,
+        &base.commit,
+        &paths,
+        &mut selection,
+        scan,
+    )?;
     let Selection {
         tracked, untracked, ..
     } = selection;
@@ -645,6 +761,7 @@ impl<'r> StashBase<'r> {
 }
 
 /// The changed paths a path-limited stash takes, from status limited to the selected paths.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Selection {
     /// Staged or unstaged changes to tracked paths.
     tracked: Vec<String>,
@@ -700,7 +817,7 @@ fn collect_paths(
 
 /// Refuses a selection the stash couldn't take or revert safely, before anything is written.
 /// A folder that replaced a file and holds only untracked files is added to
-/// `selection.untracked` instead (#207).
+/// `selection.untracked` instead (#207). `scan`: Stash all's, when it has one.
 fn check_selection(
     repo: &Repository,
     opts: &StashOptions,
@@ -708,6 +825,7 @@ fn check_selection(
     base: &git2::Commit<'_>,
     paths: &[String],
     selection: &mut Selection,
+    scan: Option<&WorktreeScan>,
 ) -> Result<(), StashError> {
     let Selection {
         tracked,
@@ -721,7 +839,14 @@ fn check_selection(
     // A selected file removed from the index and then ignored: refused by the same rule as
     // Stash all (#259).
     if !deleted.is_empty() {
-        let scan = WorktreeScan::new(repo)?;
+        let own;
+        let scan = match scan {
+            Some(scan) => scan,
+            None => {
+                own = WorktreeScan::new(repo)?;
+                &own
+            }
+        };
         for (status, raw) in &scan.entries {
             if !deleted.contains(raw) || has_symlinked_ancestor(workdir, raw) {
                 continue;
@@ -1603,6 +1728,40 @@ impl WorktreeScan {
             })
             .collect();
         Ok(Self { entries })
+    }
+
+    /// `collect_paths(repo, paths, include_untracked)`, read from this scan (#1243). That status
+    /// pass leaves ignored entries out (and untracked ones, unless `include_untracked`), so an
+    /// entry counts here by its other flags, as in `changed_paths`.
+    fn selection(&self, paths: &[String], include_untracked: bool) -> Selection {
+        let picked: std::collections::HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let mut left_out = git2::Status::IGNORED;
+        if !include_untracked {
+            left_out |= git2::Status::WT_NEW;
+        }
+        let mut selection = Selection {
+            tracked: Vec::new(),
+            untracked: Vec::new(),
+            deleted: std::collections::HashSet::new(),
+        };
+        for (status, raw) in &self.entries {
+            let status = status.difference(left_out);
+            if status.is_empty() || !picked.contains(raw.as_str()) {
+                continue;
+            }
+            if status.contains(git2::Status::INDEX_DELETED) {
+                selection.deleted.insert(raw.clone());
+            }
+            if raw.ends_with('/') {
+                continue;
+            }
+            if status == git2::Status::WT_NEW {
+                selection.untracked.push(raw.clone());
+            } else {
+                selection.tracked.push(raw.clone());
+            }
+        }
+        selection
     }
 
     /// Every changed file path, as `save_path_limited_stash` selects them: staged and unstaged
@@ -2803,21 +2962,17 @@ mod tests {
             .unwrap();
     }
 
-    /// Every kind of entry status reports: modified, staged (new, edit), deleted, removed from
-    /// the index but still there (plain and ignored), untracked (top level and in a new
-    /// folder), ignored files and folders, a new folder of ignored files only, and an untracked
-    /// nested repository.
-    #[test]
-    fn changed_paths_from_the_shared_scan_equal_their_own_status_pass() {
-        let (dir, repo) = repo_with_a_commit();
-        let root = dir.path();
+    /// Modified, staged (new, edit), deleted, removed from the index but still there (plain and
+    /// ignored), untracked (top level and in a new folder), ignored files and folders, a new
+    /// folder of ignored files only, and an untracked nested repository, in `repo_with_a_commit`.
+    fn every_kind_of_entry(repo: &Repository, root: &std::path::Path) {
         for path in ["d/b.txt", "gone.txt", "kept.txt", "x.log", "d/e/f.txt"] {
             write(root, path, "1\n");
         }
         let mut index = repo.index().unwrap();
         index.add_path(std::path::Path::new("x.log")).unwrap();
         index.write().unwrap();
-        commit_everything(&repo, &["d/b.txt", "gone.txt", "kept.txt", "d/e/f.txt"]);
+        commit_everything(repo, &["d/b.txt", "gone.txt", "kept.txt", "d/e/f.txt"]);
         write(root, "a.txt", "edited\n");
         write(root, "d/b.txt", "staged\n");
         write(root, "new.txt", "staged new\n");
@@ -2834,6 +2989,16 @@ mod tests {
         }
         Repository::init(root.join("nested")).unwrap();
         write(root, "nested/n.txt", "n\n");
+    }
+
+    /// Every kind of entry status reports: modified, staged (new, edit), deleted, removed from
+    /// the index but still there (plain and ignored), untracked (top level and in a new
+    /// folder), ignored files and folders, a new folder of ignored files only, and an untracked
+    /// nested repository.
+    #[test]
+    fn changed_paths_from_the_shared_scan_equal_their_own_status_pass() {
+        let (dir, repo) = repo_with_a_commit();
+        every_kind_of_entry(&repo, dir.path());
 
         let scan = WorktreeScan::new(&repo).unwrap();
         for include_untracked in [false, true] {
@@ -2847,8 +3012,122 @@ mod tests {
         }
     }
 
-    /// Stash all reads the worktree's status once, with or without untracked files, when it
-    /// takes libgit2's route (not counting libgit2's own passes inside `stash_save2`).
+    /// Stash all takes its selection from the scan it already made (#1243): the same as
+    /// `collect_paths`' own status pass, for every change and for a part of them, with and
+    /// without untracked files. A skip-worktree file (missing, as outside a sparse checkout)
+    /// is among them.
+    #[test]
+    fn a_selection_from_the_shared_scan_equals_its_own_status_pass() {
+        let (dir, repo) = repo_with_a_commit();
+        let root = dir.path();
+        write(root, "sparse.txt", "s\n");
+        commit_everything(&repo, &["sparse.txt"]);
+        let mut index = repo.index().unwrap();
+        crate::index_marks::mark_skip_worktree(&mut index, &[b"sparse.txt".to_vec()]).unwrap();
+        index.write().unwrap();
+        std::fs::remove_file(root.join("sparse.txt")).unwrap();
+        every_kind_of_entry(&repo, root);
+
+        let scan = WorktreeScan::new(&repo).unwrap();
+        for include_untracked in [false, true] {
+            let every = scan.changed_paths(include_untracked);
+            assert!(every.contains(&"kept.txt".to_string()), "{every:?}");
+            let some: Vec<String> = every.iter().step_by(2).cloned().collect();
+            for paths in [
+                every.clone(),
+                some,
+                vec!["x.log".to_string()],
+                vec!["u.txt".to_string()],
+            ] {
+                assert_eq!(
+                    scan.selection(&paths, include_untracked),
+                    collect_paths(&repo, &paths, include_untracked).unwrap(),
+                    "include_untracked: {include_untracked}, {paths:?}"
+                );
+            }
+        }
+    }
+
+    /// `repo_with_a_commit` with `core.ignorecase` on (names fold on every OS then), whose index
+    /// also has `pair`, entries written while the setting was off (#1243).
+    fn folding_repo(pair: &[&str]) -> (tempfile::TempDir, Repository) {
+        let (dir, repo) = repo_with_a_commit();
+        // Off while the pair is written (`git init` turns it on on Windows and macOS), so the
+        // index takes both names; an open repository keeps its index's case mode.
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", false)
+            .unwrap();
+        drop(repo);
+        let repo = Repository::open(dir.path()).unwrap();
+        let id = repo.blob(b"x\n").unwrap();
+        let mut index = repo.index().unwrap();
+        for path in pair {
+            index
+                .add(&crate::undo::index_entry(path, id, 0o100644))
+                .unwrap();
+        }
+        index.write().unwrap();
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", true)
+            .unwrap();
+        drop(repo);
+        let repo = Repository::open(dir.path()).unwrap();
+        (dir, repo)
+    }
+
+    /// Where names fold, Stash all with untracked files stays on libgit2's stash for two index
+    /// entries that fold together, two changes that do, or a change and another change's
+    /// folder (#1243); anything else takes the path-limited stash.
+    #[test]
+    fn names_fold_together_finds_index_pairs_changes_and_folders() {
+        let owned = |paths: &[&str]| {
+            paths
+                .iter()
+                .map(|path| path.to_string())
+                .collect::<Vec<_>>()
+        };
+        let (_dir, repo) = folding_repo(&["A", "a"]);
+        let index = repo.index().unwrap();
+        assert_eq!(index.len(), 4, "the index keeps both names");
+        assert!(names_fold_together(&repo, &index, &[]).unwrap());
+
+        let (_dir, repo) = folding_repo(&["b"]);
+        let index = repo.index().unwrap();
+        for (changed, expected) in [
+            (owned(&[]), false),
+            (owned(&["a.txt", "b"]), false),
+            (owned(&["D", "e/x"]), false),
+            (owned(&["C", "c"]), true),
+            (owned(&["D", "d/x"]), true),
+            (owned(&["e/D", "e/d/f/x"]), true),
+        ] {
+            assert_eq!(
+                names_fold_together(&repo, &index, &changed).unwrap(),
+                expected,
+                "{changed:?}"
+            );
+        }
+    }
+
+    /// Where names don't fold (Linux without `core.ignorecase`), nothing counts as folding.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_fold_together_needs_names_that_fold() {
+        let (_dir, repo) = folding_repo(&["A", "a"]);
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", false)
+            .unwrap();
+        let index = repo.index().unwrap();
+        let changed = vec!["D".to_string(), "d/x".to_string()];
+        assert!(!names_fold_together(&repo, &index, &changed).unwrap());
+    }
+
+    /// Stash all reads the worktree's status once, with untracked files (Browsitory's own stash,
+    /// #1243) or without them (libgit2's route; not counting libgit2's own passes inside
+    /// `stash_save2`).
     #[test]
     fn a_whole_stash_runs_one_status_pass() {
         for include_untracked in [false, true] {
@@ -2884,7 +3163,8 @@ mod tests {
     }
 
     /// With `core.symlinks` off, only a changed link kept as a file sends Stash all through the
-    /// path-limited stash (#802); a changed regular file still takes libgit2's route.
+    /// path-limited stash (#802); a changed regular file still takes libgit2's route (without
+    /// untracked files: with them, every Stash all takes Browsitory's own stash, #1243).
     #[test]
     fn without_symlinks_a_whole_stash_of_a_regular_file_takes_libgit2s_route() {
         let (dir, mut repo) = repo_with_a_commit();
@@ -2895,7 +3175,14 @@ mod tests {
         write(dir.path(), "a.txt", "edited\n");
         let before = status_passes();
 
-        save_stash(&mut repo, &StashOptions::default()).unwrap();
+        save_stash(
+            &mut repo,
+            &StashOptions {
+                include_untracked: false,
+                ..StashOptions::default()
+            },
+        )
+        .unwrap();
 
         assert_eq!(status_passes() - before, 1);
         assert_eq!(
@@ -2905,7 +3192,8 @@ mod tests {
     }
 
     /// The routed stash (an ignored file in an untracked folder, kept by the path-limited
-    /// route) reads the worktree's status once before it routes.
+    /// route) reads the worktree's status once in all: the scan it routes by also gives its
+    /// selection (#1243). Asked for by its paths, the same stash reads status itself.
     #[test]
     fn a_routed_whole_stash_scans_once_before_routing() {
         let (dir, mut repo) = repo_with_a_commit();
@@ -2933,7 +3221,8 @@ mod tests {
         let picked = status_passes() - before;
 
         assert!(dir.path().join("new/keep.log").exists());
-        assert_eq!(whole, picked + 1);
+        assert_eq!(whole, 1);
+        assert!(picked > whole, "{picked}");
     }
 
     /// Only libgit2's checkout conflict ("1 conflict prevents checkout") is a file in the way;
