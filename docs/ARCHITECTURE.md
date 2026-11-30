@@ -662,9 +662,12 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `git_diff_tree_to_workdir` against the index's tree, which ignores the index's stat data, so
   it reads and hashes every tracked file, changed or not, while the worker holds the state lock
   (on 150,000 files with 10 changed: 4.5 s, of which its reset was 0.26 s; the path-limited
-  stash takes 0.5 s, `git stash push -u` 1 s). Only a staged submodule change keeps such a
-  stash on `stash_save2` (`staged_gitlink_change`): it records and resets the gitlink as git
-  does, where the path-limited stash leaves submodules out. Stash all without untracked files
+  stash takes 0.5 s, `git stash push -u` 1 s). Two cases keep such a stash on `stash_save2`,
+  which handles them as git does: a staged submodule change (`staged_gitlink_change`; the
+  path-limited stash leaves submodules out), and, where names fold, two names the drive or the
+  index takes for one (`names_fold_together`: two index entries such as `Café`/`CAFÉ` after
+  `git add -A`, which the path-limited stash refuses as `CasePair`, or a deleted file `D` with
+  the untracked `d/x` in its place, whose status it can't read). Stash all without untracked files
   still uses `stash_save2` (its diffs use the index), except where a route check in
   `save_stash` sends it through the path-limited stash (a hazard, a kept entry in an untracked
   folder, an edit removed from the index, a skip-worktree entry, a changed link kept as a file

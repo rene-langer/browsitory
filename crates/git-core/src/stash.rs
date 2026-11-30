@@ -345,9 +345,12 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
     // reads and hashes every tracked file, changed or not. On a large repository that takes
     // seconds, all of them under the worker's state lock; the path-limited stash reads only the
     // files it stashes and reverts only those. Not with a staged submodule change, which it
-    // leaves out (`staged_gitlink_change`).
+    // leaves out (`staged_gitlink_change`), nor with names that fold together where the drive or
+    // the index folds them (`names_fold_together`), which its checks refuse or trip over.
     if leaves_out
-        || (opts.include_untracked && !staged_gitlink_change(repo, &index)?)
+        || (opts.include_untracked
+            && !staged_gitlink_change(repo, &index)?
+            && !names_fold_together(repo, &index, &kept)?)
         || crate::worktree_guard::has_hazard(repo)?
         || index
             .iter()
@@ -547,6 +550,46 @@ fn staged_gitlink_change(repo: &Repository, index: &git2::Index) -> Result<bool,
     })
     .or_else(|error| if removed { Ok(()) } else { Err(error) })?;
     Ok(removed)
+}
+
+/// Where names fold (`try_folds_case`), whether two names the stash would touch are one to the
+/// drive or to libgit2's index (`stash_fold`): two index entries (`git add -A` after an `mv`
+/// only the drive folds, `Café` -> `CAFÉ`, #389), or a changed path and a changed path's folder
+/// (the file `D` deleted and the untracked `d/x` in its place, #234). libgit2's stash handles
+/// both as git does; the path-limited stash refuses the first (`CasePair`) and fails on the
+/// second, its status naming `D/x` where status has `d/x`. Costs one pass over the index and
+/// the changes, only where names fold.
+fn names_fold_together(
+    repo: &Repository,
+    index: &git2::Index,
+    changed: &[String],
+) -> Result<bool, StashError> {
+    if !crate::worktree_guard::try_folds_case(repo)? {
+        return Ok(false);
+    }
+    let mut entries = std::collections::HashSet::new();
+    for entry in index.iter() {
+        if (entry.flags >> 12) & 0x3 == 0 && !entries.insert(stash_fold(&entry.path)) {
+            return Ok(true);
+        }
+    }
+    let files: std::collections::HashSet<Vec<u8>> = changed
+        .iter()
+        .map(|path| stash_fold(path.as_bytes()))
+        .collect();
+    if files.len() < changed.len() {
+        return Ok(true);
+    }
+    for path in changed {
+        let mut folder = path.as_str();
+        while let Some((parent, _)) = folder.rsplit_once('/') {
+            if files.contains(&stash_fold(parent.as_bytes())) {
+                return Ok(true);
+            }
+            folder = parent;
+        }
+    }
+    Ok(false)
 }
 
 /// Every file path in HEAD's tree (folders left out), as Stash all's checks compare them with
