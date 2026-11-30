@@ -2,12 +2,20 @@ import { browser } from "@wdio/globals";
 
 /**
  * One poll of `chooseFromCommitMenu`, run inside the page (it uses nothing from this module): if
- * an open menu shows `label`, clicks it and returns `true`; otherwise opens the menu on the row
- * of `commitId` (again, if a refresh closed it) and returns `false`.
+ * an open menu shows `label` available, clicks it and returns `true`; otherwise opens the menu
+ * on the row of `commitId` (again, if a refresh closed it) and returns `false`.
+ *
+ * The menu marks an unavailable item `aria-disabled` (#355), and a click on it does nothing.
+ * Right after an action, its items stay unavailable until the action and its refresh are done
+ * ("Another action is in progress."): a poll that clicked one then would wait for an action
+ * that never started (#1269).
  */
 export function pickFromCommitMenuInPage(commitId: string, label: string): boolean {
   const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find(
-    (button) => !button.disabled && (button.textContent ?? "").trim() === label,
+    (button) =>
+      !button.disabled &&
+      button.getAttribute("aria-disabled") !== "true" &&
+      (button.textContent ?? "").trim() === label,
   );
   if (item !== undefined) {
     item.click();
