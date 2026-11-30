@@ -439,6 +439,11 @@ fn date_order(
                 sort_date,
             });
         }
+        // Each commit is queued once, so it is taken once: the walk holds no more than it read,
+        // however the queue misbehaves.
+        if collected.len() == commits.len() {
+            break;
+        }
         let Some(index) = walk.get() else {
             break;
         };
@@ -468,7 +473,11 @@ fn date_order(
         }
     }
     let mut order = Vec::with_capacity(collected.len());
-    while let Some(index) = ready.get() {
+    // Each commit is listed once: the order is never longer than the walk.
+    for _ in 0..collected.len() {
+        let Some(index) = ready.get() else {
+            break;
+        };
         for parent in &commits[index].parents {
             let Some(&parent_index) = index_of.get(parent) else {
                 continue;
