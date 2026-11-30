@@ -100,7 +100,12 @@ export type DiffOptions = { ignoreWhitespace: boolean, contextLines: number, alg
  */
 noSizeLimit?: boolean, };
 
-export type DiffSettings = { ignoreWhitespace: boolean, contextLines: number, syntaxHighlight: boolean, wordWrap: WordWrap, algorithm: DiffAlgorithm, showWhitespace: boolean, expandUntracked: boolean, };
+export type DiffSettings = { ignoreWhitespace: boolean, contextLines: number, syntaxHighlight: boolean, wordWrap: WordWrap, algorithm: DiffAlgorithm, showWhitespace: boolean, expandUntracked: boolean, 
+/**
+ * The width from which the diff view's Auto layout shows split (#1256), in pixels; clamped
+ * to `AUTO_SPLIT_WIDTHS`.
+ */
+autoSplitWidth: number, };
 
 export type DiffSource = { "kind": "Unstaged" } | { "kind": "Staged", oldPath: string | null, } | { "kind": "Commit", commitId: string, oldPath: string | null, } | { "kind": "Range", fromId: string, toId: string | null, oldPath: string | null, };
 

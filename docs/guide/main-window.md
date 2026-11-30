@@ -133,7 +133,7 @@ in the list on the left (above the settings in a narrow window), or move through
 the arrow keys. The groups are:
 
 - **Appearance**: the theme, fonts and sizes (see below).
-- **Diff**: word wrap, the diff algorithm, **Expand untracked files** (see
+- **Diff**: word wrap, the diff algorithm, **Expand untracked files**, **Auto split width** (see
   [Diff options](history.md#diff-options)), **Show changed files as a tree** and **Show all
   diffs stacked** (see [Staging and committing](staging-and-committing.md)).
 - **Commit message**: the summary length limit and the ruler (see

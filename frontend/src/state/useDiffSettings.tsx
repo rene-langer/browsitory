@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  AUTO_SPLIT_WIDTHS,
   DEFAULT_DIFF_SETTINGS,
   DIFF_ALGORITHM_VALUES,
   MAX_CONTEXT_LINES,
@@ -26,7 +27,11 @@ function clamp(settings: DiffSettings): DiffSettings {
   const showWhitespace = settings.showWhitespace === true;
   // ...and `expandUntracked` (#623): on, the behaviour before the setting existed.
   const expandUntracked = settings.expandUntracked !== false;
-  return { ...settings, contextLines, wordWrap, algorithm, showWhitespace, expandUntracked };
+  // ...and `autoSplitWidth` (#1256): the default width.
+  const autoSplitWidth = Number.isFinite(settings.autoSplitWidth)
+    ? Math.min(Math.max(Math.round(settings.autoSplitWidth), AUTO_SPLIT_WIDTHS.min), AUTO_SPLIT_WIDTHS.max)
+    : DEFAULT_DIFF_SETTINGS.autoSplitWidth;
+  return { ...settings, contextLines, wordWrap, algorithm, showWhitespace, expandUntracked, autoSplitWidth };
 }
 
 export function useDiffSettings(client: RepoClient): DiffSettingsApi {

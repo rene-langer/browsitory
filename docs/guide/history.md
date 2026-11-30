@@ -174,13 +174,19 @@ image**). A conflicted image opens the conflict pane, like any conflict.
 ## Diff options
 
 Each pane has one diff toolbar, above its files: the working tree, a commit, a stash and a
-compare. It shows **Unified** / **Split** and the context lines; the options you change less
+compare. It shows **Unified** / **Split** / **Auto** and the context lines; the options you change less
 often are in its **View** menu, each with a check mark when it is on: **Wrap lines**, **Show
 whole file**, **Ignore whitespace**, **Show whitespace** and **Show syntax highlighting**. The
 menu stays open when you turn one on or off, so you can set several; Esc or a click outside
 closes it. Everything on it applies to every diff in the pane and is remembered across sessions. **Unified
 view** shows old and new lines in one column; **Split view** shows the old and new version side
-by side. **Ignore whitespace**, **Context lines** (− and +, 0 to 20) and **Show syntax
+by side. **Auto** picks for you from the width of each diff: split while it is at least
+**Preferences → Diff → Auto split width** wide (1000 px unless you change it, 400 to 4000), unified
+when it is narrower, and it switches as you resize the window or a pane, in every pane and in the
+stacked working tree view too. Once split, a diff turns unified only when it is clearly narrower
+than that width (64 px less), so a width right at it doesn't make the layout jump back and forth.
+Picking **Unified** or **Split** again keeps that layout whatever the width; the choice of the
+three is remembered on this computer. **Ignore whitespace**, **Context lines** (− and +, 0 to 20) and **Show syntax
 highlighting** are kept in your settings. While whitespace is ignored, partial staging (lines and hunks) is unavailable in
 the working tree and a hint says so; staging and unstaging whole files still works. Right after
 you change an option, hunk and line actions return once the diff has reloaded with it.
@@ -204,8 +210,8 @@ AsciiDoc and the like) and any diff with a line longer than 300 characters, such
 generated files; code in the unified view scrolls sideways so its indentation stays readable.
 
 **Show whole file** shows every line of each file, with the changes highlighted where they are,
-in the unified and the split view; choose it again for the changes with context. Like **Split
-view**, it is remembered on this computer. It works in the
+in the unified and the split view; choose it again for the changes with context. Like the
+layout, it is remembered on this computer. It works in the
 working tree, commits, stashes and compares. In the working tree the whole file is one hunk:
 **Stage hunk** then stages every change in the file, and selected lines stage just those lines.
 A file longer than 10,000 lines is too long to show whole: a note says so and the diff keeps the
