@@ -3703,6 +3703,50 @@ fn a_committed_gitlink_stashes_and_leaves_the_nested_repository_alone() {
     }
 }
 
+/// A committed gitlink removed from the index (`git rm --cached lib`, its folder then deleted)
+/// is stashed and put back like any staged deletion, with and without untracked files, as `git
+/// stash push` does (#1243: Stash all with untracked files reads only what it stashes now, and
+/// the path-limited stash leaves submodules out). With the nested repository still there, Stash
+/// all refuses (`RepositoryInTheWay`).
+#[test]
+fn a_gitlink_removed_from_the_index_stashes_like_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let removed = || {
+        let (dir, repo) = staged_repository(false);
+        assert!(git(dir.path(), &["commit", "-qm", "lib"]).status.success());
+        assert!(git(dir.path(), &["rm", "-q", "--cached", "lib"])
+            .status
+            .success());
+        std::fs::remove_dir_all(dir.path().join("lib")).unwrap();
+        (dir, repo)
+    };
+    for include_untracked in [false, true] {
+        let (dir, mut repo) = removed();
+        let (twin, _twin_repo) = removed();
+        let before = git_status(dir.path());
+        assert_eq!(before, " M a.txt\nD  lib\n");
+        assert!(git_stash_push(twin.path(), include_untracked));
+
+        git_core::stash::save_stash(
+            &mut repo,
+            &with(|o| o.include_untracked = include_untracked),
+        )
+        .unwrap();
+
+        let label = format!("include_untracked={include_untracked}");
+        assert_eq!(git_status(dir.path()), git_status(twin.path()), "{label}");
+        assert_eq!(git_status(dir.path()), "", "{label}");
+        assert_eq!(
+            git_core::stash::pop_stash(&mut repo, 0, None, true).unwrap(),
+            StashApplyOutcome::Applied,
+            "{label}"
+        );
+        assert_eq!(git_status(dir.path()), before, "{label}");
+    }
+}
+
 /// HEAD has `a` and `committed` ("head\n" each); `removed` were removed from the index and
 /// `edited` changed to "local\n"; `.git/info/exclude` holds `exclude`.
 fn removed_with_ignore_rules(
