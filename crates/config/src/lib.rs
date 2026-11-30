@@ -28,8 +28,10 @@ pub enum ConfigError {
 
 mod compat;
 mod replace;
+mod repo_identity;
 mod user_commands;
 mod write_lock;
+pub use repo_identity::*;
 pub use user_commands::*;
 
 use std::sync::atomic::{AtomicU64, Ordering};

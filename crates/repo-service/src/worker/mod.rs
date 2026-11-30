@@ -67,7 +67,7 @@ mod worktree;
 pub use hooks::{HookEvent, HookSource};
 pub use patch::{CommitChange, PatchSource};
 pub use rebase::{HistoryEdit, HistoryEditKind};
-pub use registry::{repo_key, WorkerRegistry};
+pub use registry::{display_path, repo_key, OpenedRepository, WorkerRegistry};
 pub(crate) use transfer_thread::STALLED_CANCEL_GRACE;
 pub use undo::{UndoOutcome, UndoState};
 

@@ -441,6 +441,55 @@ fn closing_one_spelling_keeps_the_gate() {
     assert!(tauri::async_runtime::block_on(again.call(|w| w.get_status())).is_ok());
 }
 
+/// #230: opening answers the path the frontend names the repository by from then on; calls and
+/// the close through it reach the repository opened through another spelling.
+#[test]
+fn a_repository_opened_through_another_spelling_is_used_and_closed_by_its_display_path() {
+    let dir = tempfile::TempDir::new().unwrap();
+    git2::Repository::init(dir.path()).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let state = super::super::AppState::default();
+    let sub = dir.path().join("sub").to_string_lossy().into_owned();
+
+    let display = super::super::remember_repo(&state, &sub).unwrap();
+
+    assert_eq!(
+        display,
+        repo_service::worker::display_path(dir.path()).unwrap()
+    );
+    let worker = super::super::repo_worker(&state, &display).unwrap();
+    assert!(tauri::async_runtime::block_on(worker.call(|w| w.get_status())).is_ok());
+    assert_eq!(state.gates.lock().unwrap().len(), 1);
+
+    super::super::forget_repo(&state, &display);
+
+    assert!(state.gates.lock().unwrap().is_empty());
+    assert!(state.registry.is_empty());
+    assert!(super::super::repo_worker(&state, &sub).is_err());
+}
+
+/// #230: the display path of each path, `None` for one that isn't in a repository.
+#[test]
+fn canonical_repo_paths_answers_each_display_path() {
+    let dir = tempfile::TempDir::new().unwrap();
+    git2::Repository::init(dir.path()).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let elsewhere = tempfile::TempDir::new().unwrap();
+
+    let answer = super::super::canonical_repo_paths(vec![
+        dir.path().join("sub").to_string_lossy().into_owned(),
+        elsewhere.path().to_string_lossy().into_owned(),
+    ]);
+
+    assert_eq!(
+        answer,
+        [
+            Some(repo_service::worker::display_path(dir.path()).unwrap()),
+            None
+        ]
+    );
+}
+
 #[test]
 fn two_open_repos_have_independent_worker_state() {
     use repo_service::worker::Worker;

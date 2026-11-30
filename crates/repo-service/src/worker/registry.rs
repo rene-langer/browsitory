@@ -74,6 +74,38 @@ fn spawn_path(found: Discovered, opened: &Path) -> PathBuf {
         .unwrap_or_else(|| opened.to_path_buf())
 }
 
+pub fn display_path(_path: &Path) -> Result<String, String> {
+    unimplemented!("#230")
+}
+
+fn strip_verbatim(_path: &str) -> String {
+    unimplemented!("#230")
+}
+
+pub struct OpenedRepository {
+    pub key: String,
+    pub display: String,
+    pub handle: WorkerHandle,
+}
+
+impl WorkerRegistry {
+    pub fn open_repository_with(
+        &self,
+        _path: &str,
+        _on_drop: impl FnMut(&str),
+    ) -> Result<OpenedRepository, String> {
+        unimplemented!("#230")
+    }
+
+    pub fn close_repository_with(
+        &self,
+        _path: &str,
+        _on_drop: impl FnOnce(&str),
+    ) -> Option<String> {
+        unimplemented!("#230")
+    }
+}
+
 fn trim_trailing_separators(path: &Path) -> PathBuf {
     // `components()` drops trailing separators (and `.` segments) but keeps a root as is.
     path.components().collect()
@@ -276,7 +308,7 @@ mod tests {
     use git2::Repository;
     use tempfile::TempDir;
 
-    use super::{repo_key, WorkerRegistry};
+    use super::{display_path, repo_key, strip_verbatim, WorkerRegistry};
 
     /// A repository with one commit (so a linked worktree can be added) and a subfolder `sub`.
     fn repo_with_commit() -> (TempDir, Repository) {
@@ -616,5 +648,283 @@ mod tests {
 
         assert_eq!(key, spelling(&std::fs::canonicalize(dir.path()).unwrap()));
         assert!(handle.workdir().is_err());
+    }
+
+    /// What the app shows for `path` (#230): canonical, without Windows' `\\?\` prefix.
+    fn shown(path: &Path) -> String {
+        strip_verbatim(&spelling(&std::fs::canonicalize(path).unwrap()))
+    }
+
+    #[test]
+    fn the_display_path_of_any_spelling_is_the_canonical_root() {
+        let (dir, _repo) = repo_with_commit();
+        let plain = spelling(dir.path());
+        let spellings = [
+            plain.clone(),
+            format!("{plain}{}", std::path::MAIN_SEPARATOR),
+            spelling(&dir.path().join("sub").join("..")),
+            spelling(&dir.path().join("sub")),
+        ];
+
+        let displays: Vec<String> = spellings
+            .iter()
+            .map(|path| display_path(Path::new(path)).unwrap())
+            .collect();
+
+        for display in &displays {
+            assert_eq!(*display, shown(dir.path()), "{spellings:?}");
+            assert!(!display.starts_with(r"\\?\"), "{display}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_display_path_of_a_symlink_is_its_target() {
+        let (dir, _repo) = repo_with_commit();
+        let links = TempDir::new().unwrap();
+        let link = links.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+
+        let display = display_path(&link).unwrap();
+
+        assert_eq!(display, shown(dir.path()));
+        assert_ne!(display, spelling(&link));
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn the_display_path_of_a_case_variant_has_the_case_on_disk() {
+        let parent = TempDir::new().unwrap();
+        let root = parent.path().join("CaseRepo");
+        Repository::init(&root).unwrap();
+
+        let display = display_path(&parent.path().join("caserepo")).unwrap();
+
+        assert_eq!(display, shown(&root));
+        assert!(display.ends_with("CaseRepo"), "{display}");
+        assert!(!display.starts_with(r"\\?\"), "{display}");
+    }
+
+    #[test]
+    fn the_display_path_of_a_linked_worktree_is_its_own_root() {
+        let (dir, repo) = repo_with_commit();
+        let parent = TempDir::new().unwrap();
+        let linked = parent.path().join("wt");
+        repo.worktree("wt", &linked, None).unwrap();
+
+        assert_eq!(display_path(&linked).unwrap(), shown(&linked));
+        assert_eq!(display_path(dir.path()).unwrap(), shown(dir.path()));
+    }
+
+    #[test]
+    fn the_display_path_of_a_bare_repository_is_its_folder() {
+        let dir = TempDir::new().unwrap();
+        Repository::init_bare(dir.path()).unwrap();
+
+        assert_eq!(display_path(dir.path()).unwrap(), shown(dir.path()));
+    }
+
+    /// The work tree of a `core.worktree` repository has no `.git`: opening the work tree finds
+    /// no repository, so the app names the repository by the folder holding its `.git`, which
+    /// does reopen it.
+    #[test]
+    fn the_display_path_of_a_core_worktree_repository_is_the_folder_of_its_git_folder() {
+        let dir = TempDir::new().unwrap();
+        let git_home = dir.path().join("repo");
+        let work_tree = dir.path().join("home");
+        std::fs::create_dir(&work_tree).unwrap();
+        let repo = Repository::init(&git_home).unwrap();
+        repo.config()
+            .unwrap()
+            .set_str("core.worktree", work_tree.to_str().unwrap())
+            .unwrap();
+
+        let display = display_path(&git_home.join(".git")).unwrap();
+
+        assert_eq!(display, shown(&git_home));
+        assert_eq!(
+            repo_key(Path::new(&display)).unwrap(),
+            repo_key(&git_home).unwrap()
+        );
+    }
+
+    /// A dotfiles repository (`git init --bare ~/.dotfiles`, then `core.worktree` set to the home
+    /// folder): its git folder isn't a `.git`, so it is the name.
+    #[test]
+    fn the_display_path_of_a_core_worktree_repository_with_a_git_folder_of_its_own_is_that_folder()
+    {
+        let dir = TempDir::new().unwrap();
+        let git_folder = dir.path().join("dotfiles");
+        let work_tree = dir.path().join("home");
+        std::fs::create_dir(&work_tree).unwrap();
+        let repo = Repository::init_bare(&git_folder).unwrap();
+        {
+            let mut config = repo.config().unwrap();
+            config.set_bool("core.bare", false).unwrap();
+            config
+                .set_str("core.worktree", work_tree.to_str().unwrap())
+                .unwrap();
+        }
+
+        let display = display_path(&git_folder).unwrap();
+
+        assert_eq!(display, shown(&git_folder));
+        assert_eq!(
+            repo_key(Path::new(&display)).unwrap(),
+            spelling(&std::fs::canonicalize(&work_tree).unwrap())
+        );
+    }
+
+    #[test]
+    fn the_display_path_of_a_folder_that_is_no_repository_fails_as_opening_does() {
+        let dir = TempDir::new().unwrap();
+
+        let error = display_path(dir.path()).unwrap_err();
+
+        assert_eq!(error, repo_key(dir.path()).unwrap_err());
+    }
+
+    #[test]
+    fn strip_verbatim_drops_only_a_drive_or_unc_verbatim_prefix() {
+        assert_eq!(strip_verbatim(r"\\?\C:\work\app"), r"C:\work\app");
+        assert_eq!(strip_verbatim(r"\\?\d:\x"), r"d:\x");
+        assert_eq!(
+            strip_verbatim(r"\\?\UNC\server\share\app"),
+            r"\\server\share\app"
+        );
+        // Kept: a volume GUID path has no other spelling, and the rest isn't verbatim.
+        let volume = r"\\?\Volume{0b1c2d3e-0000-0000-0000-100000000000}\app";
+        assert_eq!(strip_verbatim(volume), volume);
+        assert_eq!(strip_verbatim(r"\\?\C:"), r"C:");
+        assert_eq!(strip_verbatim(r"\\?\1:\x"), r"\\?\1:\x");
+        assert_eq!(strip_verbatim(r"\\?\CC:\x"), r"\\?\CC:\x");
+        assert_eq!(strip_verbatim(r"C:\work\app"), r"C:\work\app");
+        assert_eq!(strip_verbatim("/home/me/app"), "/home/me/app");
+        assert_eq!(strip_verbatim(r"\\server\share"), r"\\server\share");
+    }
+
+    #[test]
+    fn opening_a_repository_answers_its_display_path_which_reaches_the_worker() {
+        let (dir, _repo) = repo_with_commit();
+        let registry = WorkerRegistry::new();
+        let sub = spelling(&dir.path().join("sub"));
+
+        let opened = registry.open_repository_with(&sub, |_| {}).unwrap();
+
+        assert_eq!(opened.display, shown(dir.path()));
+        assert_eq!(opened.key, repo_key(dir.path()).unwrap());
+        let (key, handle) = registry.get(&opened.display).unwrap();
+        assert_eq!(key, opened.key);
+        assert!(handle.get_status().is_ok());
+        assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
+    fn closing_the_display_path_closes_every_spelling() {
+        let (dir, _repo) = repo_with_commit();
+        let registry = WorkerRegistry::new();
+        let sub = spelling(&dir.path().join("sub"));
+        let slashed = format!("{}{}", spelling(dir.path()), std::path::MAIN_SEPARATOR);
+        let display = registry.open_repository_with(&sub, |_| {}).unwrap().display;
+        registry.open_repository_with(&slashed, |_| {}).unwrap();
+        let mut dropped = Vec::new();
+
+        let closed = registry.close_repository_with(&display, |key| dropped.push(key.to_string()));
+
+        let key = repo_key(dir.path()).unwrap();
+        assert_eq!(closed, Some(key.clone()));
+        assert_eq!(dropped, [key]);
+        assert!(registry.is_empty());
+        assert!(registry.get(&sub).is_none());
+        assert!(registry.get(&slashed).is_none());
+        assert!(registry.get(&display).is_none());
+    }
+
+    #[test]
+    fn closing_another_spelling_as_a_repository_forgets_only_that_spelling() {
+        let (dir, _repo) = repo_with_commit();
+        let registry = WorkerRegistry::new();
+        let sub = spelling(&dir.path().join("sub"));
+        let slashed = format!("{}{}", spelling(dir.path()), std::path::MAIN_SEPARATOR);
+        let display = registry.open_repository_with(&sub, |_| {}).unwrap().display;
+        registry.open_repository_with(&slashed, |_| {}).unwrap();
+        let mut dropped = Vec::new();
+
+        let closed = registry.close_repository_with(&sub, |key| dropped.push(key.to_string()));
+
+        assert_eq!(closed, None);
+        assert!(dropped.is_empty());
+        assert_eq!(registry.len(), 1);
+        assert!(registry.get(&sub).is_none());
+        assert!(registry.get(&slashed).unwrap().1.get_status().is_ok());
+        assert!(registry.get(&display).unwrap().1.get_status().is_ok());
+
+        assert_eq!(
+            registry.close_repository_with(&slashed, |_| {}),
+            Some(repo_key(dir.path()).unwrap())
+        );
+        assert!(registry.is_empty());
+        assert!(registry.get(&display).is_none());
+    }
+
+    #[test]
+    fn closing_the_display_path_of_a_repository_never_opened_is_a_no_op() {
+        let (dir, _repo) = repo_with_commit();
+        let (other, _other_repo) = repo_with_commit();
+        let registry = WorkerRegistry::new();
+        registry
+            .open_repository_with(&spelling(other.path()), |_| {})
+            .unwrap();
+        let mut dropped = Vec::new();
+
+        let closed =
+            registry.close_repository_with(&shown(dir.path()), |key| dropped.push(key.to_string()));
+
+        assert_eq!(closed, None);
+        assert!(dropped.is_empty());
+        assert_eq!(registry.len(), 1);
+    }
+
+    /// The registry forgets a repository's display path with its worker, so a later lookup
+    /// through it fails as for any spelling that isn't open.
+    #[test]
+    fn closing_the_last_spelling_forgets_the_display_path() {
+        let (dir, _repo) = repo_with_commit();
+        let registry = WorkerRegistry::new();
+        let sub = spelling(&dir.path().join("sub"));
+        let display = registry.open_repository_with(&sub, |_| {}).unwrap().display;
+
+        assert_eq!(registry.close(&sub), Some(repo_key(dir.path()).unwrap()));
+
+        assert!(registry.get(&display).is_none());
+        assert_eq!(registry.close_repository_with(&display, |_| {}), None);
+    }
+
+    /// A spelling that now names another repository takes the old one's display path with it
+    /// when no other spelling still opens the old one.
+    #[cfg(unix)]
+    #[test]
+    fn a_spelling_that_moves_to_another_repository_takes_the_old_display_path_along() {
+        let (first, _a) = repo_with_commit();
+        let (second, _b) = repo_with_commit();
+        let links = TempDir::new().unwrap();
+        let link = links.path().join("link");
+        std::os::unix::fs::symlink(first.path(), &link).unwrap();
+        let registry = WorkerRegistry::new();
+        let first_display = registry
+            .open_repository_with(&spelling(&link), |_| {})
+            .unwrap()
+            .display;
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(second.path(), &link).unwrap();
+
+        let second_display = registry
+            .open_repository_with(&spelling(&link), |_| {})
+            .unwrap()
+            .display;
+
+        assert_eq!(second_display, shown(second.path()));
+        assert!(registry.get(&first_display).is_none());
+        assert!(registry.get(&second_display).is_some());
     }
 }

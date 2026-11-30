@@ -22,6 +22,16 @@ pub(super) fn open_repo(params: OpenRepoParams, repos: &Repos) -> Result<Value, 
     Ok(Value::Null)
 }
 
+#[derive(Deserialize)]
+pub(super) struct CanonicalRepoPathsParams {
+    #[allow(dead_code)]
+    paths: Vec<String>,
+}
+
+pub(super) fn canonical_repo_paths(_params: CanonicalRepoPathsParams) -> Result<Value, ErrorDto> {
+    unimplemented!("#230")
+}
+
 pub(super) fn close_repo(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {
     super::stop_watching(&params.repo_path);
     // Drops the worker only when no other spelling of the repository is still open.

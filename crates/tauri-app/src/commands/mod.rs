@@ -219,11 +219,15 @@ fn forget_repo(state: &AppState, repo_path: &str) {
 /// AUD-2026-09-05-CONC-001. A second spelling of an open repository shares its worker. A gate
 /// whose repository this leaves without a worker (`path` now names another repository, or a
 /// respawn failed) is dropped, under the registry's lock like `forget_repo`'s.
-fn remember_repo(state: &AppState, path: &str) -> Result<(), String> {
+fn remember_repo(state: &AppState, path: &str) -> Result<String, String> {
     state
         .registry
         .open_with(path, |key| drop_gate(state, key))
-        .map(|_| ())
+        .map(|_| path.to_string())
+}
+
+pub fn canonical_repo_paths(_paths: Vec<String>) -> Vec<Option<String>> {
+    unimplemented!("#230")
 }
 
 fn drop_gate(state: &AppState, key: &str) {
