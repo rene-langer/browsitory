@@ -17,7 +17,10 @@ pub struct GraphCommit {
     pub summary: String,
     pub author_name: String,
     pub author_email: String,
+    /// The committer date, seconds since the epoch.
     pub timestamp: i64,
+    /// The author date, seconds since the epoch (#1255).
+    pub author_timestamp: i64,
     pub parent_ids: Vec<String>,
     pub branch_refs: Vec<String>,
     pub remote_branch_refs: Vec<String>,
@@ -109,6 +112,7 @@ impl RefDecorations {
             author_name: crate::message_text::name(commit, &commit.author()),
             author_email: crate::message_text::email(commit, &commit.author()),
             timestamp: commit.time().seconds(),
+            author_timestamp: commit.time().seconds(),
             parent_ids: commit.parent_ids().map(|p| p.to_string()).collect(),
             branch_refs: self.local.get(&oid).cloned().unwrap_or_default(),
             remote_branch_refs: self.remote.get(&oid).cloned().unwrap_or_default(),
@@ -366,6 +370,20 @@ pub struct GraphSelection {
     /// "Collapse merges" (#617): the graph and "Go to" follow first parents from every selected
     /// tip, whatever the selection. Commit search ignores it (see [`Self::isolates_one_branch`]).
     pub first_parent: bool,
+    /// The order of the rows (#1255).
+    pub order: GraphOrder,
+}
+
+/// The order the graph lists its commits in (#1255).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum GraphOrder {
+    /// libgit2's `TOPOLOGICAL | TIME`, the graph's order before #1255.
+    #[default]
+    Default,
+    /// As `git log --date-order`.
+    CommitDate,
+    /// As `git log --author-date-order`.
+    AuthorDate,
 }
 
 impl GraphSelection {

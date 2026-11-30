@@ -984,6 +984,7 @@ impl From<GraphSelectionDto> for git_core::graph::GraphSelection {
             local: dto.local,
             remote: dto.remote,
             first_parent: dto.first_parent.unwrap_or(false),
+            order: Default::default(),
         }
     }
 }

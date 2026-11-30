@@ -220,6 +220,8 @@ pub struct StashEntry {
     pub index: usize,
     pub message: String,
     pub commit_id: String,
+    /// The commit the stash was made on: its commit's first parent (#1254).
+    pub base_id: Option<String>,
     /// The branch the stash was made on, from git's message (`WIP on <branch>: …`, `On
     /// <branch>: …`); `None` for a message in another form. A detached HEAD is `(no branch)`.
     pub branch: Option<String>,
@@ -1873,6 +1875,7 @@ pub fn list_stashes_cached(
             branch: stash_branch(&message),
             message,
             commit_id: id.to_string(),
+            base_id: None,
             timestamp: commit.time().seconds(),
             file_count,
             has_staged_changes,
