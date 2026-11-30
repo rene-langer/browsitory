@@ -3557,7 +3557,12 @@ its marketplace, the desktop app through its own updater.
   a file that a getter in another window has open, and std then renames with POSIX semantics
   (`FileRenameInfoEx`), which replaces a file opened with `FILE_SHARE_DELETE`, as std opens every
   file. A refusal that still comes (a handle without that share mode, from another program, or a
-  file system without POSIX renames) is retried for up to 2 s.
+  file system without POSIX renames) is retried for up to 2 s. Reads (getters, and the read
+  `update_config` starts with) go through the same retry (`replace::read`, #1268): on Windows an
+  open of the file while a save replaces it fails with "Access is denied", and one while another
+  program holds it without sharing with a sharing violation. A missing file is the read's
+  `NotFound`, not an `exists()` check, which on Windows also says "no" for a file it can't open
+  and so gave the defaults.
 - **What this version doesn't know stays (#1137).** `update_config` also reads the file as a
   plain TOML table, and `compat::merge` writes that table back with only the change from the
   struct as read to the struct after the setter: a key the setter dropped is removed, a changed
