@@ -30,7 +30,9 @@ pub fn is_lock_held(error: &(dyn Error + 'static)) -> bool {
 /// index says so in its own class, every other lock names the `.lock` file it found.
 ///
 /// A fetch's ref updates (`git_remote_update_tips`) answer any failure with code -1, so there a
-/// held lock keeps only libgit2's message for it (`git_filebuf`'s `lock_file`), class `Os`.
+/// held lock keeps only libgit2's message for it, class `Os`: `git_filebuf`'s `lock_file` when
+/// the lock file was there before, `git_futils_creat_locked` when another program created it
+/// between that check and libgit2's own create (#1248).
 fn names_a_lock_file(error: &git2::Error) -> bool {
     match error.code() {
         git2::ErrorCode::Locked => {
@@ -38,8 +40,25 @@ fn names_a_lock_file(error: &git2::Error) -> bool {
         }
         git2::ErrorCode::GenericError => {
             error.class() == git2::ErrorClass::Os
-                && error.message().starts_with("failed to lock file '")
+                && (error.message().starts_with("failed to lock file '")
+                    || created_meanwhile(error.message()))
         }
         _ => false,
     }
+}
+
+/// `failed to create locked file '<path>.lock': <the system's text>` for a lock file that
+/// already existed (`EEXIST`), not for one the system refused to create (no permission, a full
+/// disk). The system's text is English on Unix unless the process set a locale, and in the
+/// user's language on Windows, so a lock file that is there still counts whatever the text.
+fn created_meanwhile(message: &str) -> bool {
+    let Some(rest) = message.strip_prefix("failed to create locked file '") else {
+        return false;
+    };
+    let Some((path, text)) = rest.split_once("': ") else {
+        return false;
+    };
+    path.ends_with(".lock")
+        && (text.to_ascii_lowercase().contains("file exists")
+            || std::path::Path::new(path).exists())
 }
