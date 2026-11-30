@@ -485,7 +485,14 @@ describe("Fetch preferences", () => {
 });
 
 describe("AppearanceSection (#615)", () => {
-  const defaults = { codeFont: null, codeFontSize: null, uiSize: "Normal" as const, tabSize: 4, dateFormat: "Iso" as const };
+  const defaults = {
+    codeFont: null,
+    codeFontSize: null,
+    uiSize: "Normal" as const,
+    tabSize: 4,
+    dateFormat: "Iso" as const,
+    timeFormat: "System" as const,
+  };
   const root = document.documentElement;
 
   afterEach(() => {
