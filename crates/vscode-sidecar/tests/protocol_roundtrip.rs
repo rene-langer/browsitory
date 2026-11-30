@@ -3062,20 +3062,20 @@ fn appearance_settings_round_trip_through_the_sidecar_clamped() {
     let unset = sidecar.call(1, "get_appearance_settings", serde_json::json!({}));
     assert_eq!(
         unset["result"],
-        serde_json::json!({"codeFont": null, "codeFontSize": null, "uiSize": "Normal", "tabSize": 4, "dateFormat": "Iso"})
+        serde_json::json!({"codeFont": null, "codeFontSize": null, "uiSize": "Normal", "tabSize": 4, "dateFormat": "Iso", "timeFormat": "System"})
     );
     let set = sidecar.call(
         2,
         "set_appearance_settings",
         serde_json::json!({
-            "settings": {"codeFont": " Example Mono ", "codeFontSize": 99, "uiSize": "Large", "tabSize": 2, "dateFormat": "System"}
+            "settings": {"codeFont": " Example Mono ", "codeFontSize": 99, "uiSize": "Large", "tabSize": 2, "dateFormat": "System", "timeFormat": "H24"}
         }),
     );
     assert_eq!(set["result"], serde_json::Value::Null, "{set}");
     let got = sidecar.call(3, "get_appearance_settings", serde_json::json!({}));
     assert_eq!(
         got["result"],
-        serde_json::json!({"codeFont": "Example Mono", "codeFontSize": 24, "uiSize": "Large", "tabSize": 2, "dateFormat": "System"})
+        serde_json::json!({"codeFont": "Example Mono", "codeFontSize": 24, "uiSize": "Large", "tabSize": 2, "dateFormat": "System", "timeFormat": "H24"})
     );
 }
 
@@ -4409,4 +4409,88 @@ fn list_operations_on_an_unopened_repo_returns_an_error() {
         serde_json::json!({"repoPath": "/not/open", "before": null, "limit": 10}),
     );
     assert!(response["error"].is_object(), "{response}");
+}
+
+// #1255 and #1254 across the wire: the selection's `order`, each row's `authorTimestamp`, and
+// each stash's `baseId`.
+#[test]
+fn graph_order_author_dates_and_stash_bases_round_trip_through_the_sidecar() {
+    let (dir, mut repo) = init_repo();
+    write_file(dir.path(), "file.txt", "v1");
+    commit_all(&repo, "initial commit");
+    let base_id = {
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        let tree = base.tree().unwrap();
+        let at = |seconds: i64| {
+            git2::Signature::new(
+                "Test User",
+                "test@example.com",
+                &git2::Time::new(seconds, 0),
+            )
+            .unwrap()
+        };
+        // Authored first, committed last: first by commit date, last by author date.
+        let early = repo
+            .commit(
+                None,
+                &at(1_000),
+                &at(3_000),
+                "early author",
+                &tree,
+                &[&base],
+            )
+            .unwrap();
+        let late = repo
+            .commit(None, &at(2_000), &at(2_000), "late author", &tree, &[&base])
+            .unwrap();
+        repo.reference("refs/heads/early", early, true, "test")
+            .unwrap();
+        repo.reference("refs/heads/late", late, true, "test")
+            .unwrap();
+        base.id().to_string()
+    };
+    write_file(dir.path(), "file.txt", "v2");
+    git_core::stash::save_stash(&mut repo, &git_core::stash::StashOptions::default()).unwrap();
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+    let graph = |sidecar: &mut Sidecar, id: u64, order: &str| {
+        let selection =
+            serde_json::json!({"local": ["early", "late"], "remote": [], "order": order});
+        let reply = sidecar.call(
+            id,
+            "get_commit_graph",
+            serde_json::json!({"repoPath": repo_path, "limit": 10, "selection": selection}),
+        );
+        let summaries: Vec<String> = reply["result"]["commits"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"))
+            .iter()
+            .map(|commit| commit["summary"].as_str().unwrap().to_string())
+            .collect();
+        (reply, summaries)
+    };
+
+    let (by_commit, commit_order) = graph(&mut sidecar, 2, "CommitDate");
+    let (_, author_order) = graph(&mut sidecar, 3, "AuthorDate");
+    let stashes = sidecar.call(
+        4,
+        "list_stashes",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+
+    assert_eq!(
+        commit_order[..2],
+        ["early author", "late author"],
+        "{by_commit}"
+    );
+    assert_eq!(author_order[..2], ["late author", "early author"]);
+    let early_row = &by_commit["result"]["commits"][0];
+    assert_eq!(early_row["timestamp"], 3_000, "{early_row}");
+    assert_eq!(early_row["authorTimestamp"], 1_000, "{early_row}");
+    assert_eq!(
+        stashes["result"][0]["baseId"],
+        base_id.as_str(),
+        "{stashes}"
+    );
 }

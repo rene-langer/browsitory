@@ -3783,6 +3783,53 @@ describe("App external tools", () => {
     expect(screen.queryByRole("dialog", { name: "Preferences" })).toBeNull();
   });
 
+  // #1254, #1255: the graph draws each stash on the commit it was made from, and Preferences →
+  // Graph hides them.
+  it("draws a stash in the graph until Preferences → Graph hides it", async () => {
+    localStorage.removeItem("graph-stashes");
+    const base = {
+      id: "base1234",
+      shortId: "base123",
+      summary: "the base",
+      authorName: "a",
+      authorEmail: "a@b",
+      timestamp: 1,
+      authorTimestamp: 1,
+      parentIds: [],
+      branchRefs: ["main"],
+      remoteBranchRefs: [],
+      tags: [],
+    };
+    const stash = {
+      index: 0,
+      message: "On main: parked work",
+      commitId: "stash123",
+      baseId: "base1234",
+      branch: "main",
+      timestamp: 2,
+      fileCount: 1,
+      hasStagedChanges: false,
+    };
+    try {
+      render(
+        <App
+          client={toolsClient({ getCommitGraph: async () => graphPage([base]), listStashes: async () => [stash] })}
+        />,
+      );
+      const history = await screen.findByRole("listbox", { name: "Commit history" });
+      await waitFor(() => expect(within(history).getByRole("option", { name: /^Stash: parked work/ })).toBeInTheDocument());
+
+      fireEvent.click(screen.getByRole("button", { name: "Preferences" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Show stashes in the graph" }));
+
+      expect(within(history).queryByRole("option", { name: /^Stash: / })).toBeNull();
+      expect(within(history).getByText(/the base/)).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem("graph-stashes");
+    }
+  });
+
   // #177: an error stays until it is dismissed or the next change starts; a refresh keeps it.
   it("the error banner stays through the palette's Refresh and clears when Stage starts", async () => {
     let releaseStage: () => void = () => {};

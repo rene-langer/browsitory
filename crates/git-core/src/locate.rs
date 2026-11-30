@@ -69,10 +69,11 @@ pub fn locate_commit_cached(
     };
 
     let order = cache
-        .order(
+        .sorted(
             repo,
             &selection.start_oids(repo)?,
             selection.walks_first_parent(),
+            selection.order,
             &|| false,
         )?
         .expect("a walk that is never cancelled");

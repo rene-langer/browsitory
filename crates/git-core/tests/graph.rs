@@ -380,6 +380,7 @@ fn selection(local: Option<&[&str]>, remote: &[&str]) -> GraphSelection {
         local: local.map(|names| names.iter().map(|n| n.to_string()).collect()),
         remote: remote.iter().map(|n| n.to_string()).collect(),
         first_parent: false,
+        order: Default::default(),
     }
 }
 

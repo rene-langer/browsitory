@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BranchInfo,
   ChangeStamp,
@@ -37,6 +37,7 @@ import { failedOperation } from "../lib/operationErrors";
 import { readFetchPrune } from "../lib/fetchPrune";
 import { MERGE_PAGE_SIZE, type MergeExpansion, withExpandedMerges } from "../lib/mergeExpansion";
 import { applyGraphRefresh } from "../lib/graphRefresh";
+import { readGraphOrder, subscribeGraphOrder } from "../lib/graphPreferences";
 import {
   initialNavigationHistory,
   moveToEntry,
@@ -474,10 +475,11 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
       ]);
       stamp = readStamp;
       const limit = graphLimit.current;
-      const base = JSON.stringify([readStamp.refs, local, remote, collapseMerges]);
+      const graphOrder = readGraphOrder();
+      const base = JSON.stringify([readStamp.refs, local, remote, collapseMerges, graphOrder]);
       const known = historyKey.current;
       const keepHistory = !full && base !== null && known !== null && known.base === base && known.limit === limit;
-      const graphSelection = toGraphSelection({ local, remote }, collapseMerges);
+      const graphSelection = toGraphSelection({ local, remote }, collapseMerges, graphOrder);
       // The Refresh command reads every row again; any other refresh continues the loaded rows.
       const continuing = full || graphLoaded.current?.walk === "" ? null : graphLoaded.current;
       const repositoryReads = Promise.all([
@@ -733,6 +735,16 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
       return run;
     },
     [enqueueRead, readAll],
+  );
+
+  // Preferences → Graph → Commit order (#1255): a history on screen is read again in the new
+  // order; one not read yet will be.
+  useEffect(
+    () =>
+      subscribeGraphOrder(() => {
+        if (historyKey.current !== null) void refresh();
+      }),
+    [refresh],
   );
 
   const checkForChanges = useCallback(

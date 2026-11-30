@@ -3703,6 +3703,50 @@ fn a_committed_gitlink_stashes_and_leaves_the_nested_repository_alone() {
     }
 }
 
+/// A committed gitlink removed from the index (`git rm --cached lib`, its folder then deleted)
+/// is stashed and put back like any staged deletion, with and without untracked files, as `git
+/// stash push` does (#1243: Stash all with untracked files reads only what it stashes now, and
+/// the path-limited stash leaves submodules out). With the nested repository still there, Stash
+/// all refuses (`RepositoryInTheWay`).
+#[test]
+fn a_gitlink_removed_from_the_index_stashes_like_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let removed = || {
+        let (dir, repo) = staged_repository(false);
+        assert!(git(dir.path(), &["commit", "-qm", "lib"]).status.success());
+        assert!(git(dir.path(), &["rm", "-q", "--cached", "lib"])
+            .status
+            .success());
+        std::fs::remove_dir_all(dir.path().join("lib")).unwrap();
+        (dir, repo)
+    };
+    for include_untracked in [false, true] {
+        let (dir, mut repo) = removed();
+        let (twin, _twin_repo) = removed();
+        let before = git_status(dir.path());
+        assert_eq!(before, " M a.txt\nD  lib\n");
+        assert!(git_stash_push(twin.path(), include_untracked));
+
+        git_core::stash::save_stash(
+            &mut repo,
+            &with(|o| o.include_untracked = include_untracked),
+        )
+        .unwrap();
+
+        let label = format!("include_untracked={include_untracked}");
+        assert_eq!(git_status(dir.path()), git_status(twin.path()), "{label}");
+        assert_eq!(git_status(dir.path()), "", "{label}");
+        assert_eq!(
+            git_core::stash::pop_stash(&mut repo, 0, None, true).unwrap(),
+            StashApplyOutcome::Applied,
+            "{label}"
+        );
+        assert_eq!(git_status(dir.path()), before, "{label}");
+    }
+}
+
 /// HEAD has `a` and `committed` ("head\n" each); `removed` were removed from the index and
 /// `edited` changed to "local\n"; `.git/info/exclude` holds `exclude`.
 fn removed_with_ignore_rules(
@@ -4281,6 +4325,36 @@ fn stash_file_refuses_one_of_two_index_names_the_drive_folds() {
         assert_eq!(index_paths(&repo), index_before);
         assert_eq!(read(dir.path(), new), "content\n");
         assert_eq!(read(dir.path(), "other"), "changed\n");
+    }
+}
+
+/// The same Stash all with untracked files, the default (#1243): it reads only the files it
+/// stashes now, and still handles the two index names of one file, as without them.
+#[test]
+fn stash_all_with_untracked_files_keeps_two_index_names_the_drive_folds() {
+    for rename in UNICODE_RENAMES {
+        if !drive_folds(rename) {
+            continue;
+        }
+        let (old, new, ..) = rename;
+        let (dir, mut repo) = unicode_rename(old, new, true);
+        write_file(dir.path(), "u.txt", "untracked\n");
+        let index_before = index_paths(&repo);
+
+        git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+        assert_eq!(index_paths(&repo), [old, "other"], "{new:?}");
+        assert_eq!(read(dir.path(), old), "content\n");
+        assert_eq!(read(dir.path(), "other"), "x\n");
+        assert!(!dir.path().join("u.txt").exists());
+        assert_eq!(
+            git_core::stash::pop_stash(&mut repo, 0, None, true).unwrap(),
+            StashApplyOutcome::Applied
+        );
+        assert_eq!(index_paths(&repo), index_before);
+        assert_eq!(read(dir.path(), new), "content\n");
+        assert_eq!(read(dir.path(), "other"), "changed\n");
+        assert_eq!(read(dir.path(), "u.txt"), "untracked\n");
     }
 }
 
@@ -4909,4 +4983,108 @@ fn apply_and_pop_refuse_an_invalid_core_ignorecase_and_write_nothing() {
     set_ignorecase(&repo, Some("maybe"));
     git_core::stash::drop_stash(&mut repo, 0, None).unwrap();
     assert!(git_core::stash::list_stashes(&mut repo).unwrap().is_empty());
+}
+
+/// HEAD has `a.txt` and `sealed.txt`; `a.txt` is edited, `u.txt` untracked, and `sealed.txt`,
+/// unchanged, can't be read (mode 000). Its index entry is up to date, so a status pass never
+/// opens it: its time stamp is an hour old (not racily clean) and `core.trustctime` is off (the
+/// `chmod` changed its ctime).
+#[cfg(unix)]
+fn unreadable_unchanged_file() -> (tempfile::TempDir, git2::Repository) {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, repo) = init_repo();
+    repo.config()
+        .unwrap()
+        .set_bool("core.trustctime", false)
+        .unwrap();
+    write_file(dir.path(), "a.txt", "a\n");
+    write_file(dir.path(), "sealed.txt", "sealed\n");
+    let sealed = dir.path().join("sealed.txt");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&sealed)
+        .unwrap()
+        .set_modified(hour_ago)
+        .unwrap();
+    commit_all(&repo, "base");
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    write_file(dir.path(), "a.txt", "edited\n");
+    write_file(dir.path(), "u.txt", "untracked\n");
+    (dir, repo)
+}
+
+/// The trees of `stash@{0}` (worktree, index, untracked files) in `dir`, as git reads them.
+#[cfg(unix)]
+fn stash_trees(dir: &std::path::Path) -> String {
+    let output = git(
+        dir,
+        &[
+            "rev-parse",
+            "stash^{tree}",
+            "stash^2^{tree}",
+            "stash^3^{tree}",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// #1243: Stash all with untracked files reads only the files it stashes, as git does. libgit2's
+/// stash built its untracked-files tree from a diff of the index's tree against the worktree
+/// that ignores the index's stat data, so it read and hashed every tracked file, changed or
+/// not: seconds on a large repository, all of it while holding the state lock. An unchanged
+/// file nobody may read shows it: git stashes around it, and Browsitory makes the same stash.
+#[cfg(unix)]
+#[test]
+fn stash_all_with_untracked_files_never_reads_an_unchanged_file() {
+    use std::os::unix::fs::PermissionsExt;
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, mut repo) = unreadable_unchanged_file();
+    let (twin, _twin_repo) = unreadable_unchanged_file();
+    assert_eq!(git_status(dir.path()), " M a.txt\n?? u.txt\n");
+    assert!(git_stash_push(twin.path(), true));
+
+    git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+    assert_eq!(stash_trees(dir.path()), stash_trees(twin.path()));
+    assert_eq!(git_status(dir.path()), git_status(twin.path()));
+    assert_eq!(git_status(dir.path()), "");
+    assert_eq!(read(dir.path(), "a.txt"), "a\n");
+    assert!(!dir.path().join("u.txt").exists());
+    let sealed = std::fs::symlink_metadata(dir.path().join("sealed.txt")).unwrap();
+    assert_eq!(sealed.permissions().mode() & 0o777, 0);
+}
+
+/// An unchanged committed submodule (here not checked out) doesn't send Stash all with
+/// untracked files back to libgit2's stash, which would read the unreadable `sealed.txt`: only a
+/// staged submodule change does (`staged_gitlink_change`, #1243).
+#[cfg(unix)]
+#[test]
+fn an_unchanged_submodule_keeps_stash_all_on_its_own_stash() {
+    let (dir, mut repo) = unreadable_unchanged_file();
+    {
+        let mut index = repo.index().unwrap();
+        let mut lib = index.get_path(std::path::Path::new("a.txt"), 0).unwrap();
+        lib.path = b"lib".to_vec();
+        lib.mode = 0o160000;
+        lib.id = repo.head().unwrap().peel_to_commit().unwrap().id();
+        lib.flags = 3;
+        index.add(&lib).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let signature = repo.signature().unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "lib", &tree, &[&head])
+            .unwrap();
+    }
+    std::fs::create_dir(dir.path().join("lib")).unwrap();
+    assert_eq!(git_status(dir.path()), " M a.txt\n?? u.txt\n");
+
+    git_core::stash::save_stash(&mut repo, &StashOptions::default()).unwrap();
+
+    assert_eq!(git_status(dir.path()), "");
+    assert_eq!(read(dir.path(), "a.txt"), "a\n");
 }

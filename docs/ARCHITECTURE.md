@@ -670,13 +670,26 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   removing untracked files), discarding every change outside the paths, and its untracked commit
   holds all untracked files. git2 0.21's `StashSaveOptions` also has no message setter.
   `stash::save_stash` therefore builds a path-limited stash itself and pushes it on `refs/stash`
-  before reverting only the stashed paths; stashing everything still uses `stash_save2`,
-  except where a route check in `save_stash` sends it through the path-limited stash (a hazard,
-  a kept entry in an untracked folder, an edit removed from the index, a skip-worktree entry, a
-  changed link kept as a file (#802, see below), a changed file libgit2's CRLF filter cleans
-  otherwise than git (#1229, see below), files left out with `StashOptions.leave_out`
-  (#1107)). On that route Stash all with untracked files writes the untracked commit also when
-  it is empty, as `stash_save2` and `git stash -u` do (#1184).
+  before reverting only the stashed paths. Stash all with untracked files (the default) takes
+  that route too (#1243): `stash_save2` builds its untracked-files tree from
+  `git_diff_tree_to_workdir` against the index's tree, which ignores the index's stat data, so
+  it reads and hashes every tracked file, changed or not, while the worker holds the state lock
+  (on 150,000 files with 10 changed: 4.5 s, of which its reset was 0.26 s; the path-limited
+  stash takes 0.5 s, `git stash push -u` 1 s). Two cases keep such a stash on `stash_save2`,
+  which handles them as git does: a staged submodule change (`staged_gitlink_change`; the
+  path-limited stash leaves submodules out), and, where names fold, two names the drive or the
+  index takes for one (`names_fold_together`: two index entries such as `Café`/`CAFÉ` after
+  `git add -A`, which the path-limited stash refuses as `CasePair`, or a deleted file `D` with
+  the untracked `d/x` in its place, whose status it can't read). Stash all without untracked files
+  still uses `stash_save2` (its diffs use the index), except where a route check in
+  `save_stash` sends it through the path-limited stash (a hazard, a kept entry in an untracked
+  folder, an edit removed from the index, a skip-worktree entry, a changed link kept as a file
+  (#802, see below), a changed file libgit2's CRLF filter cleans otherwise than git (#1229, see
+  below), files left out with `StashOptions.leave_out` (#1107)). On that route Stash all with
+  untracked files writes the untracked commit also when it is empty, as `stash_save2` and `git
+  stash -u` do (#1184). With nothing left out, Stash all's one status pass (`WorktreeScan`,
+  #243) also gives the route its selection (`WorktreeScan::selection`), and no staged rename's
+  other side can be missing.
 - **A link kept as a file** (`core.symlinks` off: a tracked link checked out as a file holding
   its target). git hashes such a file through the clean filters (`index_path` filters every
   regular file) and keeps the link mode; it checks it out raw. Every path that hashes one does
@@ -1509,7 +1522,15 @@ certificate.
   checkout rolls back unlocked (the new branch included); only a command the other app records
   in that instant could see the branch come and go. Stash save keeps the lock through its
   checkout: that resets the shared work tree and index, which the other app's recorded commands
-  write too, and changes made between its reading the files and its reset would be lost.
+  write too, and changes made between its reading the files and its reset would be lost. Its
+  hold grows with what it stashes, not with the repository (#1243): Stash all with untracked
+  files no longer goes through `stash_save2`, which read every tracked file (see "git2 API
+  gotchas"), and its reset checks out only the stashed paths. Measured on Linux (NVMe), whole
+  `save_stash`: 150,000 files with 10 changed 4.5 s → 0.5 s; 50,000 with 2,000 changed 1.9 s →
+  0.7 s; 100 changed 4 MB files 3.3 s → 2.3 s; 20,000 files all changed 3.4 s → 4.0 s (the
+  path-limited stash's per-file checks cost more than libgit2's). About half of a large stash is
+  its reset, which has to stay under the lock; the other half, writing the stash's objects,
+  could only leave it with a check under the lock that nothing changed since.
   Commands that don't take the lock never wait: `settle`/`finish` take it only when about to
   write, and skip the write while it's held (a later command repeats it). The guard is
   dropped before the held replies are released.
@@ -1706,6 +1727,35 @@ certificate.
   commits as ordinary rows and never a collapsed one. `assignLanes(commits, merged)` gives a
   spliced commit whose first parent isn't listed a stub instead of a lane to the bottom. "Go to"
   loads the graph through `mergePosition`, then expands the merge to at least `offset + 1`.
+- The graph's order (#1255) is the optional `order` of `GraphSelectionDto` (`"Default"`,
+  `"CommitDate"`, `"AuthorDate"`; absent is `"Default"`, and `toGraphSelection` sends it only
+  when it isn't), so the graph, `locate_commit` and `search_commits` walk the same order. It is a
+  per-machine preference (`lib/graphPreferences.ts`, `localStorage`, Preferences → Graph), not a
+  per-repository setting; `useAppState` puts it in the history key and reads the history again
+  when it changes. `Default` is libgit2's `TOPOLOGICAL | TIME` walk, the order the graph always
+  had. The two date orders are `graph::date_order`, git's `limit_list` plus
+  `sort_in_topological_order` (the path `git log --date-order` / `--author-date-order` takes
+  without a commit-graph file): collect the walk newest commit date first, count each commit's
+  children among it (every parent, also those a first-parent walk didn't follow), then list a
+  commit once its children are, newest first by the order's date. Both priority queues break ties
+  by insertion order as git's `prio_queue` does, which libgit2's sort doesn't, so the date orders
+  match the git CLI also for equal timestamps (`tests/graph_order.rs` compares them). It reads
+  each commit once with `find_commit` (libgit2's sorted revwalk parses less), so only the date
+  orders pay that. The order is part of the `WalkCache` key and of the cursor fingerprint (the
+  default order's fingerprint is unchanged). Each `GraphCommit` carries `authorTimestamp` next to
+  `timestamp` (the commit date) for the date column's choice.
+- Stashes in the graph (#1254) come from the stash list, not from a walk: `StashEntry.baseId`
+  is the stash commit's first parent, and the frontend's `withStashRows`
+  (`lib/graphStashRows.ts`, through `useGraphStashRows` with the Preferences → Graph switch) puts
+  a row for each stash right above that commit when it is among the rows, its only parent that
+  commit. So paging, branch selections, Isolate and Collapse merges decide whether a stash shows
+  (its commit must be a loaded row), and the walk and its caches never see stash commits.
+  `layoutLanes(…, stashes)` claims the commit's lane before the stash's, so the stash sits beside
+  the commit's line and joins it; above the first commit row the commit's lane runs through, so
+  the Uncommitted changes row still links to it. `CommitGraph` takes the rows and the
+  `stashRows` map: a stash row selects like a commit (the stash view shows it) but never joins
+  a multi-selection, history edits and rebase plans see only the commit rows, `]` skips it, and
+  its menu has the Stashes panel's actions (`stashActions`).
 - Going back to the default clears a saved selection (`clear_graph_branch_selection`,
   `clear_graph_remote_branch_selection`, #402) instead of saving today's branch names, which
   would hide branches created later and, with one local branch, walk first parents only. The
@@ -2855,9 +2905,10 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     libgit2's apply checks out its result with options of its own, so the patch's work-tree
     paths are separated before it, once a `check` apply shows the patch applies (a stale
     selection changes nothing, links included).
-  - Stash of everything (`stash_save2`): its reset takes no checkout options, so the tracked
-    changed paths (one status, the same `changed_paths` the path-limited route uses) are
-    separated before it (`hardlink::before_writing`).
+  - Stash of everything on `stash_save2` (without untracked files, or with a staged submodule
+    change, #1243): its reset takes no checkout options, so the tracked changed paths (one
+    status, the same `changed_paths` the path-limited route uses) are separated before it
+    (`hardlink::before_writing`).
   - Conflicted files written with markers go through libgit2's lock file, renamed over the
     name, which replaces the name already.
   Best effort: a file the copy can't write (read-only, held open on Windows, beyond a link) is

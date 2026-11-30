@@ -1,5 +1,6 @@
 import { useStableValue } from "./lib/useStableValue";
 import { useCommitGraphLayout } from "./lib/useCommitGraphLayout";
+import { useGraphStashRows } from "./state/useGraphStashRows";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CommitDraft } from "./components/CommitBox";
 import { folderSearchQuery } from "./lib/folderHistory";
@@ -180,8 +181,11 @@ export function RepoWorkspace({
     selectSearchRow,
   );
   const compare = useCompare(client, repoPath, appState.state.historyGeneration, appState.state.selectedRow);
-  // The graph's lanes, once for the commit list and the sidebar's branch swatches (#673).
-  const graphLayout = useCommitGraphLayout(appState.state.commits, appState.state.expandedMerges);
+  // The graph's rows with the stashes drawn in (#1254), and their lanes, once for the commit list
+  // and the sidebar's branch swatches (#673).
+  const graphRows = useGraphStashRows(appState.state.commits, appState.state.stashes);
+  const graphStashIds = useMemo(() => new Set(graphRows.stashes.keys()), [graphRows.stashes]);
+  const graphLayout = useCommitGraphLayout(graphRows.commits, appState.state.expandedMerges, graphStashIds);
   const conflictedPaths = useMemo(
     () => appState.state.status.filter((entry) => entry.kind === "Conflicted").map((entry) => entry.path),
     [appState.state.status],
@@ -439,8 +443,13 @@ export function RepoWorkspace({
   };
 
   // A stored stash's Apply/Pop and Drop rules, shared by the stash list, the stash view and the
-  // palette (#509).
-  const storedStashBlockers = stashBlockers(appState.state);
+  // palette (#509). One object while the reasons stay, so the graph, which shows them in its stash
+  // rows' menus (#1254), doesn't render again for them.
+  const { apply: stashApplyBlocker, drop: stashDropBlocker } = stashBlockers(appState.state);
+  const storedStashBlockers = useMemo(
+    () => ({ apply: stashApplyBlocker, drop: stashDropBlocker }),
+    [stashApplyBlocker, stashDropBlocker],
+  );
 
   const announce = useAnnounce(appState, pushToast, undoToastAction);
   // The context menus' "Copy …" items (#614).
@@ -1189,6 +1198,9 @@ export function RepoWorkspace({
         right={
           <WorkspaceMain
             graphLayout={graphLayout}
+            graphRows={graphRows}
+            stashBlockers={storedStashBlockers}
+            onDropStash={dropStash}
             repoPath={repoPath}
             client={client}
             appState={appState}

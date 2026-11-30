@@ -84,9 +84,9 @@ Redo then say "'f.txt' is open in another program. Close it, then try again."
 With one repository open in two places (the desktop app and a VSCode window, or two VSCode
 windows), they share one undo history, and a change you make in one waits while the other runs
 one of its own, so the two never mix. If the other window stays busy for more than about 10
-seconds (a pull, a commit hook, a signing prompt, a stash of many files; adding a worktree
-writes the new worktree's files only after it lets go), your change is refused and changes
-nothing:
+seconds (a pull, a commit hook, a signing prompt, a stash of many changed files; adding a
+worktree writes the new worktree's files only after it lets go), your change is refused and
+changes nothing:
 
 - Undo and Redo say "Another Browsitory window is changing this repository's undo history. Try
   again in a moment."

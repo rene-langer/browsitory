@@ -56,6 +56,7 @@ fn local(names: &[String]) -> GraphSelection {
         local: Some(names.to_vec()),
         remote: vec![],
         first_parent: false,
+        order: Default::default(),
     }
 }
 
@@ -71,6 +72,7 @@ fn search_with(
             local: refs.map(<[String]>::to_vec),
             remote: vec![],
             first_parent: false,
+            order: Default::default(),
         },
         None,
         NO_TIME_BUDGET,
@@ -472,6 +474,7 @@ fn with_remote(local: Option<&[&str]>, remote: &[&str]) -> GraphSelection {
         local: local.map(|names| names.iter().map(|n| n.to_string()).collect()),
         remote: remote.iter().map(|n| n.to_string()).collect(),
         first_parent: false,
+        order: Default::default(),
     }
 }
 
@@ -566,6 +569,7 @@ fn collapse_merges_does_not_narrow_the_search() {
         local: Some(vec!["trunk".to_string(), "trunk-alias".to_string()]),
         remote: vec![],
         first_parent: true,
+        order: Default::default(),
     };
 
     let page = search_commits(&repo, &query, &selection, None, NO_TIME_BUDGET, &|| false);

@@ -18,8 +18,9 @@ type Flat<T> = { [K in keyof T]: T[K] };
 type Loosen<T, K extends keyof T> = Flat<Omit<T, K> & Partial<Pick<T, K>>>;
 
 // Deliberate differences, each written out below:
-// - `BranchInfo`, `GraphCommit`, `RemoteInfo`, `UpstreamInfo`: both backends always send these
-//   fields; `RepoClient.ts` keeps them optional so older test fixtures stay valid (`Loosen`).
+// - `BranchInfo`, `GraphCommit`, `RemoteInfo`, `UpstreamInfo`, `StashEntry`'s `baseId` and
+//   `AppearanceSettings`' `timeFormat`: both backends always send these fields; `RepoClient.ts`
+//   keeps them optional so older test fixtures stay valid (`Loosen`).
 //   `FileHistoryEntry`, `LineHistoryEntry`, `SearchPage` and `GraphPage` hold a `GraphCommit` (and
 //   `FileHistoryPage` and `LineHistory` hold those entries), so
 //   they are compared with the hand-written one in its place (`GraphCommit` itself is compared on
@@ -46,10 +47,11 @@ export type DtoContract = [
   Expect<Equal<Hand.CommitMessageSettings, Wire.CommitMessageSettings>>,
   Expect<Equal<Hand.FetchSettings, Wire.FetchSettings>>,
   Expect<Equal<Hand.KeybindingSettings, Wire.KeybindingSettings>>,
-  Expect<Equal<Hand.AppearanceSettings, Wire.AppearanceSettings>>,
+  Expect<Equal<Hand.AppearanceSettings, Loosen<Wire.AppearanceSettings, "timeFormat">>>,
   Expect<Equal<Hand.FontFamily, Wire.FontFamily>>,
   Expect<Equal<Hand.UiSize, Wire.UiSize>>,
   Expect<Equal<Hand.DateFormat, Wire.DateFormat>>,
+  Expect<Equal<Hand.TimeFormat, Wire.TimeFormat>>,
   Expect<Equal<Hand.UpdateSettings, Wire.UpdateSettings>>,
   Expect<Equal<Hand.CommitOutcome, Wire.CommitOutcome>>,
   Expect<Equal<Hand.CommitSignature, Wire.CommitSignature>>,
@@ -62,6 +64,7 @@ export type DtoContract = [
   Expect<Equal<Hand.CommitPerson, Wire.CommitPerson>>,
   Expect<Equal<Hand.FileStats, Wire.FileStats>>,
   Expect<Equal<Hand.GraphSelection, Wire.GraphSelection>>,
+  Expect<Equal<Hand.GraphOrder, Wire.GraphOrder>>,
   Expect<Equal<Hand.LoadedGraph, Wire.LoadedGraph>>,
   Expect<Equal<Hand.GraphRefresh, Wire.GraphRefresh>>,
   Expect<Equal<Hand.GraphSegment, Wire.GraphSegment>>,
@@ -102,7 +105,7 @@ export type DtoContract = [
   Expect<Equal<Hand.GitConfigSource, Wire.GitConfigSource>>,
   Expect<Equal<Hand.GitToolInfo, Wire.GitToolInfo>>,
   Expect<Equal<Hand.GitTools, Wire.GitTools>>,
-  Expect<Equal<Hand.GraphCommit, Loosen<Wire.GraphCommit, "tags">>>,
+  Expect<Equal<Hand.GraphCommit, Loosen<Wire.GraphCommit, "tags" | "authorTimestamp">>>,
   Expect<Equal<Hand.HeadInfo, Wire.HeadInfo>>,
   Expect<Equal<Hand.HistoryEditKind, Wire.HistoryEditKind>>,
   Expect<Equal<Hand.HistoryEditTarget, Wire.HistoryEditTarget>>,
@@ -167,7 +170,7 @@ export type DtoContract = [
   Expect<Equal<Hand.SignatureStatus, Wire.SignatureStatus>>,
   Expect<Equal<Hand.StashApplyOutcome, Wire.StashApplyOutcome>>,
   Expect<Equal<Hand.StashSwitchOutcome, Wire.StashSwitchOutcome>>,
-  Expect<Equal<Hand.StashEntry, Wire.StashEntry>>,
+  Expect<Equal<Hand.StashEntry, Loosen<Wire.StashEntry, "baseId">>>,
   Expect<Equal<Hand.StashFiles, Wire.StashFiles>>,
   Expect<Equal<Hand.StashOptions, Wire.StashOptions>>,
   Expect<Equal<Hand.StatusEntry, Wire.StatusEntry>>,

@@ -43,18 +43,23 @@ export function withExpandedMerges(
 /**
  * The expanded merge each commit `withExpandedMerges` spliced into `commits` belongs to: the run
  * of a merge's commits right below its row. Commits that are rows of their own are not in it.
+ * The rows in `stashes` (#1254), each above a commit it was made from, are read past.
  */
 export function expandedFrom(
   commits: GraphCommit[],
   expansions: Readonly<Record<string, MergeExpansion>>,
+  stashes: ReadonlySet<string> = new Set(),
 ): Map<string, string> {
   const owner = new Map<string, string>();
   commits.forEach((merge, index) => {
     const expansion = expansions[merge.id];
     if (expansion === undefined) return;
     const listed = new Set(expansion.commits.map((commit) => commit.id));
-    for (let next = index + 1; next < commits.length && listed.has(commits[next].id); next++) {
-      owner.set(commits[next].id, merge.id);
+    for (let next = index + 1; next < commits.length; next++) {
+      const id = commits[next].id;
+      if (stashes.has(id)) continue;
+      if (!listed.has(id)) break;
+      owner.set(id, merge.id);
     }
   });
   return owner;

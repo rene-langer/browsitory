@@ -754,7 +754,7 @@ fn prepare_walk<'q>(
 ) -> Result<Option<PreparedWalk<'q>>, SearchError> {
     let starts = start_points(repo, query, selection)?;
     let first_parent = query.branch().is_none() && selection.isolates_one_branch();
-    let fingerprint = walk_fingerprint(&starts, first_parent)?;
+    let fingerprint = walk_fingerprint(&starts, first_parent, selection.order)?;
     let offset = match cursor {
         None => 0,
         Some(cursor) => {
@@ -792,7 +792,7 @@ fn prepare_walk<'q>(
         })
         .collect();
 
-    let Some(order) = cache.order(repo, &starts, first_parent, cancel)? else {
+    let Some(order) = cache.sorted(repo, &starts, first_parent, selection.order, cancel)? else {
         return Err(SearchError::Cancelled);
     };
     Ok(Some(PreparedWalk {

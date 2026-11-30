@@ -45,7 +45,8 @@ describe("Browsitory stash", () => {
     // before looking for the row it renders.
     await expandSidebarSection("Stashes");
 
-    const stashRow = await $("li*=WIP: ");
+    // The graph draws the stash too (#1254): the panel's row is the one with the "…" menu.
+    const stashRow = await $("[data-active-repo='true'] section[aria-label='Stashes']").$("li*=WIP: ");
     await stashRow.waitForExist();
 
     // Apply sits in the row's actions menu ("…"), not inline in the row (#339).

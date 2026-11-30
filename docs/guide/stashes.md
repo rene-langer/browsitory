@@ -31,6 +31,9 @@ stash), **Pop** it (apply, then drop it) or drop it (**Drop…**). In the panel 
 items in the stash's menu: open it with the **…** button that shows when you point at or tab to
 the stash, by right-clicking the stash, or with the Menu key or Shift+F10.
 
+The graph shows each stash too, beside the commit it was made from, with the same actions in its
+menu (see [Stashes in the graph](history.md#stashes-in-the-graph)).
+
 **Apply** and **Pop** bring back work that was staged as staged (`git stash apply --index`). A
 stash that holds staged changes also offers **Apply as unstaged** and **Pop as unstaged**, which
 bring everything back unstaged (`git stash apply`). For other stashes the two would do the same,
