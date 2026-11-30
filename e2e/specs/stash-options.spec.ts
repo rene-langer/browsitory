@@ -65,7 +65,8 @@ describe("Browsitory stash options", () => {
     });
 
     await expandSidebarSection("Stashes");
-    await click(`li*=${MESSAGE}`);
+    // The graph draws the stash too (#1254); click the Stashes panel's row.
+    await click(`//section[@aria-label='Stashes']//li[contains(., '${MESSAGE}')]`);
     const details = await $(`section[aria-label="Stash details"]`);
     await details.waitForExist();
     await details.$(`span*=${FILE}`).waitForExist();
