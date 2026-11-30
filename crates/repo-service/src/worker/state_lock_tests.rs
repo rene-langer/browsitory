@@ -673,3 +673,343 @@ fn undo_replies_busy_while_another_holder_keeps_the_lock() {
         }
     );
 }
+
+/// What a locked command answers while another window or app keeps the state lock past its wait
+/// (#233).
+const REPO_BUSY_TEXT: &str = "Another Browsitory window (VSCode or the desktop app) is busy with \
+this repository. Try again when it finishes.";
+
+fn repo_busy() -> Result<(), crate::wire::ErrorDto> {
+    Err(crate::wire::ErrorDto::from(REPO_BUSY_TEXT))
+}
+
+/// `a.txt` and `b.txt` conflicted in a merge of `feature` started outside the app.
+fn two_conflicts() -> (TempDir, Repository) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "base\n");
+    write_file(dir.path(), "b.txt", "base\n");
+    commit_all(&repo, "base");
+    let main = repo.head().unwrap().name().unwrap().to_string();
+    {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("feature", &head, false).unwrap();
+    }
+    repo.set_head("refs/heads/feature").unwrap();
+    write_file(dir.path(), "a.txt", "feature\n");
+    write_file(dir.path(), "b.txt", "feature\n");
+    let theirs = commit_all(&repo, "feature change");
+    repo.set_head(&main).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(dir.path(), "a.txt", "main\n");
+    write_file(dir.path(), "b.txt", "main\n");
+    commit_all(&repo, "main change");
+    {
+        let annotated = repo.find_annotated_commit(theirs).unwrap();
+        repo.merge(&[&annotated], None, None).unwrap();
+    }
+    assert_eq!(conflicted(&repo), ["a.txt", "b.txt"]);
+    (dir, repo)
+}
+
+/// The conflicted paths in the index on disk.
+fn conflicted(repo: &Repository) -> Vec<String> {
+    let mut index = repo.index().unwrap();
+    index.read(true).unwrap();
+    let mut paths: Vec<String> = index
+        .conflicts()
+        .unwrap()
+        .map(|conflict| {
+            let conflict = conflict.unwrap();
+            let entry = conflict
+                .our
+                .or(conflict.their)
+                .or(conflict.ancestor)
+                .unwrap();
+            String::from_utf8(entry.path).unwrap()
+        })
+        .collect();
+    paths.dedup();
+    paths
+}
+
+/// `stash@{0}` changes `x.txt` and `stash@{1}` changes `y.txt`; returns their ids.
+fn two_stashes() -> (TempDir, Repository, git2::Oid, git2::Oid) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "x.txt", "x\n");
+    write_file(dir.path(), "y.txt", "y\n");
+    commit_all(&repo, "base");
+    let mut stashing = Repository::open(dir.path()).unwrap();
+    let sig = stashing.signature().unwrap();
+    write_file(dir.path(), "y.txt", "y changed\n");
+    let y = stashing.stash_save(&sig, "Y", None).unwrap();
+    write_file(dir.path(), "x.txt", "x changed\n");
+    let x = stashing.stash_save(&sig, "X", None).unwrap();
+    (dir, repo, x, y)
+}
+
+fn stash_ids(dir: &Path) -> Vec<git2::Oid> {
+    let mut repo = Repository::open(dir).unwrap();
+    let mut ids = Vec::new();
+    repo.stash_foreach(|_, _, id| {
+        ids.push(*id);
+        true
+    })
+    .unwrap();
+    ids
+}
+
+fn stash_list_changed<T>() -> Result<T, crate::wire::ErrorDto> {
+    Err(crate::wire::ErrorDto::from_error(
+        git_core::stash::StashError::StashListChanged,
+    ))
+}
+
+/// #233: a pop checks which stash sits at its index, applies and drops it under the state lock,
+/// so the other window popping that stash meanwhile can't make it pop the next one.
+#[test]
+fn a_stash_pop_waits_for_the_lock_and_sees_the_stash_popped_meanwhile() {
+    let (dir, repo, x, y) = two_stashes();
+    let (worker, pause) = Worker::spawn_with_pause_on_lock_wait(dir.path().to_path_buf());
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    pause.arm();
+    let popping = {
+        let handle = handle.clone();
+        std::thread::spawn(move || handle.pop_stash(0, x.to_string(), false))
+    };
+    pause.wait_reached();
+    // The other window pops X: applied and dropped, so Y moves to `stash@{0}`.
+    git_core::stash::pop_stash(
+        &mut Repository::open(dir.path()).unwrap(),
+        0,
+        Some(&x.to_string()),
+        false,
+    )
+    .unwrap();
+    drop(guard);
+    pause.go();
+    assert_eq!(popping.join().unwrap(), stash_list_changed());
+    assert_eq!(stash_ids(dir.path()), [y]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("y.txt")).unwrap(),
+        "y\n"
+    );
+}
+
+/// #233: likewise a drop: the stash it names is gone, so the next one stays.
+#[test]
+fn a_stash_drop_waits_for_the_lock_and_sees_the_stash_dropped_meanwhile() {
+    let (dir, repo, x, y) = two_stashes();
+    let (worker, pause) = Worker::spawn_with_pause_on_lock_wait(dir.path().to_path_buf());
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    pause.arm();
+    let dropping = {
+        let handle = handle.clone();
+        std::thread::spawn(move || handle.drop_stash(0, x.to_string()))
+    };
+    pause.wait_reached();
+    git_core::stash::drop_stash(
+        &mut Repository::open(dir.path()).unwrap(),
+        0,
+        Some(&x.to_string()),
+    )
+    .unwrap();
+    drop(guard);
+    pause.go();
+    assert_eq!(dropping.join().unwrap(), stash_list_changed());
+    assert_eq!(stash_ids(dir.path()), [y]);
+}
+
+/// #233: a conflict resolution reads and writes the index under the state lock, so a
+/// resolution the other window wrote meanwhile stays.
+#[test]
+fn a_conflict_resolution_waits_for_the_lock_and_keeps_the_other_windows_resolution() {
+    let (dir, repo) = two_conflicts();
+    let (worker, pause) = Worker::spawn_with_pause_on_lock_wait(dir.path().to_path_buf());
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    pause.arm();
+    let resolving = {
+        let handle = handle.clone();
+        std::thread::spawn(move || {
+            handle.resolve_whole_file("a.txt".into(), git_core::merge::ConflictSide::Ours)
+        })
+    };
+    pause.wait_reached();
+    git_core::merge::resolve_whole_file(
+        &Repository::open(dir.path()).unwrap(),
+        "b.txt",
+        git_core::merge::ConflictSide::Theirs,
+    )
+    .unwrap();
+    drop(guard);
+    pause.go();
+    assert_eq!(resolving.join().unwrap(), Ok(()));
+    assert!(conflicted(&repo).is_empty(), "{:?}", conflicted(&repo));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
+        "feature\n"
+    );
+}
+
+/// #233: conflict resolution is refused, not run without the lock, while the other window keeps
+/// it past the wait.
+#[test]
+fn conflict_resolution_is_refused_while_the_lock_stays_held() {
+    let (dir, repo) = two_conflicts();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    let start = Instant::now();
+    assert_eq!(
+        handle.resolve_whole_file("a.txt".into(), git_core::merge::ConflictSide::Ours),
+        repo_busy()
+    );
+    assert!(start.elapsed() >= LOCK_WAIT, "{:?}", start.elapsed());
+    assert_eq!(
+        handle.resolve_conflict("b.txt".into(), "resolved\n".into()),
+        repo_busy()
+    );
+    assert_eq!(
+        handle.mark_resolved("a.txt".into(), true).map(|_| ()),
+        repo_busy()
+    );
+    assert_eq!(
+        handle
+            .resolve_add_delete_conflict("a.txt".into(), git_core::merge::FileConflictChoice::Ours),
+        repo_busy()
+    );
+    assert_eq!(conflicted(&repo), ["a.txt", "b.txt"]);
+    drop(guard);
+    handle
+        .resolve_whole_file("a.txt".into(), git_core::merge::ConflictSide::Ours)
+        .unwrap();
+    assert_eq!(conflicted(&repo), ["b.txt"]);
+}
+
+/// #233: stash apply, pop and drop are refused while the other window keeps the lock past the
+/// wait.
+#[test]
+fn stash_apply_pop_and_drop_are_refused_while_the_lock_stays_held() {
+    let (dir, repo, x, y) = two_stashes();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    assert_eq!(
+        handle.apply_stash(0, x.to_string(), false).map(|_| ()),
+        repo_busy()
+    );
+    assert_eq!(
+        handle.pop_stash(0, x.to_string(), false).map(|_| ()),
+        repo_busy()
+    );
+    assert_eq!(handle.drop_stash(0, x.to_string()), repo_busy());
+    assert_eq!(stash_ids(dir.path()), [x, y]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("x.txt")).unwrap(),
+        "x\n"
+    );
+    drop(guard);
+    handle.drop_stash(0, x.to_string()).unwrap();
+    assert_eq!(stash_ids(dir.path()), [y]);
+}
+
+/// #233: the other local writers the undo stack doesn't cover take the lock too: a new root
+/// file, worktree removal and pruning, submodule init and update.
+#[test]
+fn other_local_writers_are_refused_while_the_lock_stays_held() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    assert_eq!(
+        handle.create_root_file(".gitattributes".into()),
+        repo_busy()
+    );
+    assert_eq!(handle.prune_worktrees(), repo_busy());
+    assert_eq!(handle.remove_worktree("wt".into()), repo_busy());
+    assert_eq!(handle.init_submodule("sub".into()), repo_busy());
+    assert_eq!(handle.update_submodule("sub".into(), false), repo_busy());
+    assert!(!dir.path().join(".gitattributes").exists());
+    drop(guard);
+    handle.create_root_file(".gitattributes".into()).unwrap();
+    assert!(dir.path().join(".gitattributes").exists());
+}
+
+/// #233: while one window's commit waits in its `pre-commit` hook (holding the lock), the other
+/// window's stage and commit are refused instead of landing inside that commit's undo entry,
+/// whose Undo would take them away too.
+#[cfg(unix)]
+#[test]
+fn the_other_windows_commit_is_refused_while_a_commit_hook_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "base.txt", "base\n");
+    let base = commit_all(&repo, "base");
+    write_file(dir.path(), "a.txt", "a\n");
+    write_file(dir.path(), "b.txt", "b\n");
+    let release = repo.path().join("release");
+    let hooks = git_core::hooks::hooks_dir(&repo).unwrap();
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("pre-commit");
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\n{}\n", test_support::wait_for_release(&release)),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let a = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let b = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    a.handle().stage_file("a.txt".into()).unwrap();
+
+    let (events, started) = mpsc::channel();
+    let committing = {
+        let handle = a.handle();
+        std::thread::spawn(move || handle.commit("A".into(), false, Vec::new(), events))
+    };
+    assert!(matches!(
+        started.recv_timeout(Duration::from_secs(10)).unwrap(),
+        super::HookEvent::Started { .. }
+    ));
+    let b_stage = b.handle().stage_file("b.txt".into());
+    let b_commit = b
+        .handle()
+        .commit("B".into(), true, Vec::new(), mpsc::channel().0)
+        .map(|_| ());
+    std::fs::write(&release, "").unwrap();
+    committing.join().unwrap().unwrap();
+    assert_eq!(b_stage, repo_busy());
+    assert_eq!(b_commit, repo_busy());
+    assert_eq!(
+        a.handle().undo().unwrap(),
+        UndoOutcome::Done {
+            label: "Commit “A”".into()
+        }
+    );
+    let repo = Repository::open(dir.path()).unwrap();
+    assert_eq!(repo.head().unwrap().target(), Some(base));
+    let messages: Vec<String> = repo
+        .reflog("HEAD")
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry.message().ok().flatten().map(str::to_string))
+        .collect();
+    assert!(
+        !messages.iter().any(|message| message == "commit: B"),
+        "{messages:?}"
+    );
+    assert_eq!(
+        repo.status_file(Path::new("b.txt")).unwrap(),
+        git2::Status::WT_NEW
+    );
+}

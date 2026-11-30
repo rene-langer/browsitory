@@ -1021,7 +1021,8 @@ fn every_command_has_the_expected_policy() {
 
 /// The pairings the worker relies on: a recorded or aborting command holds its reply (so the
 /// recorder's "after" snapshot comes first), whatever holds its reply or refuses while busy holds
-/// the state lock, and every command that can be held or refused has a reply to do it with.
+/// the state lock and whatever holds the lock refuses while busy, and every command that can be
+/// held or refused has a reply to do it with.
 #[test]
 fn policies_pair_up() {
     for ((name, mut command), _) in table() {
@@ -1031,6 +1032,10 @@ fn policies_pair_up() {
         }
         if policy.holds_reply || policy.busy.is_some() {
             assert!(policy.locks_state, "{name} doesn't take the state lock");
+        }
+        // #233: nothing that takes the lock runs without it once the other window keeps it.
+        if policy.locks_state {
+            assert!(policy.busy.is_some(), "{name} runs without the lock");
         }
         let can_fail = policy.holds_reply || policy.busy.is_some() || policy.gate != Gate::Open;
         if can_fail {
