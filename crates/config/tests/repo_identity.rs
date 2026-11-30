@@ -304,16 +304,11 @@ fn renaming_a_spelling_merges_its_entries_into_the_canonical_path() {
 
     rename_repo_path_at(&file, Path::new("/r/app-link"), Path::new("/r/app")).unwrap();
 
+    // `/r/app/` goes too: paths that differ only in a trailing separator are equal, as
+    // `add_recent_repo` already treats them.
     assert_eq!(
         list_recent_repos_at(&file).unwrap(),
-        paths(&[
-            "/r/app/sub",
-            "/r/pinned",
-            "/r/app",
-            "/r/other",
-            "/r/app/",
-            "/r/gone"
-        ])
+        paths(&["/r/app/sub", "/r/pinned", "/r/app", "/r/other", "/r/gone"])
     );
     let (open, active) = list_open_repos_at(&file).unwrap();
     let open: Vec<(PathBuf, Option<String>)> = open
