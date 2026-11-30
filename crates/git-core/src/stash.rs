@@ -2888,8 +2888,9 @@ mod tests {
         }
     }
 
-    /// Stash all reads the worktree's status once, with or without untracked files, when it
-    /// takes libgit2's route (not counting libgit2's own passes inside `stash_save2`).
+    /// Stash all reads the worktree's status once, with untracked files (Browsitory's own stash,
+    /// #1243) or without them (libgit2's route; not counting libgit2's own passes inside
+    /// `stash_save2`).
     #[test]
     fn a_whole_stash_runs_one_status_pass() {
         for include_untracked in [false, true] {
@@ -2925,7 +2926,8 @@ mod tests {
     }
 
     /// With `core.symlinks` off, only a changed link kept as a file sends Stash all through the
-    /// path-limited stash (#802); a changed regular file still takes libgit2's route.
+    /// path-limited stash (#802); a changed regular file still takes libgit2's route (without
+    /// untracked files: with them, every Stash all takes Browsitory's own stash, #1243).
     #[test]
     fn without_symlinks_a_whole_stash_of_a_regular_file_takes_libgit2s_route() {
         let (dir, mut repo) = repo_with_a_commit();
@@ -2936,7 +2938,14 @@ mod tests {
         write(dir.path(), "a.txt", "edited\n");
         let before = status_passes();
 
-        save_stash(&mut repo, &StashOptions::default()).unwrap();
+        save_stash(
+            &mut repo,
+            &StashOptions {
+                include_untracked: false,
+                ..StashOptions::default()
+            },
+        )
+        .unwrap();
 
         assert_eq!(status_passes() - before, 1);
         assert_eq!(
@@ -2946,7 +2955,8 @@ mod tests {
     }
 
     /// The routed stash (an ignored file in an untracked folder, kept by the path-limited
-    /// route) reads the worktree's status once before it routes.
+    /// route) reads the worktree's status once in all: the scan it routes by also gives its
+    /// selection (#1243). Asked for by its paths, the same stash reads status itself.
     #[test]
     fn a_routed_whole_stash_scans_once_before_routing() {
         let (dir, mut repo) = repo_with_a_commit();
@@ -2974,7 +2984,8 @@ mod tests {
         let picked = status_passes() - before;
 
         assert!(dir.path().join("new/keep.log").exists());
-        assert_eq!(whole, picked + 1);
+        assert_eq!(whole, 1);
+        assert!(picked > whole, "{picked}");
     }
 
     /// Only libgit2's checkout conflict ("1 conflict prevents checkout") is a file in the way;
