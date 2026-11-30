@@ -612,3 +612,46 @@ fn file_and_tree_page_and_count_like_any_term() {
         assert_eq!(counted, whole.len(), "{query} counted");
     }
 }
+
+/// A folder `file:` can't read (here a corrupt object) fails the search instead of counting as
+/// "no file there", which would leave matches out without a word.
+#[test]
+fn file_reports_a_folder_it_cannot_read() {
+    let (dir, repo) = init_repo();
+    let root = commit_at(
+        &repo,
+        &[("src/lib.rs", "l", FILE), ("README.md", "r", FILE)],
+        &[],
+        "root",
+        T0,
+    );
+    repo.reference("refs/heads/main", root, true, "test")
+        .unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    let folder = repo
+        .find_commit(root)
+        .unwrap()
+        .tree()
+        .unwrap()
+        .get_name("src")
+        .unwrap()
+        .id()
+        .to_string();
+    let object = dir
+        .path()
+        .join(".git/objects")
+        .join(&folder[..2])
+        .join(&folder[2..]);
+    let mut permissions = std::fs::metadata(&object).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&object, permissions).unwrap();
+    std::fs::write(&object, b"not a zlib stream").unwrap();
+    drop(repo);
+    let repo = Repository::open(dir.path()).unwrap();
+
+    match search(&repo, "file:src/lib.rs") {
+        Err(SearchError::Git(_)) => {}
+        other => panic!("expected a git error, got {other:?}"),
+    }
+}
