@@ -6,11 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.21.0] - 2026-11-30
+## [0.21.0] - 2026-12-01
 
 0.21.0 gives each repository one identity, whatever path opens it, and keeps two windows on one
 repository (two VSCode windows, or VSCode and the desktop app) from running changes into each
-other. Changes in behaviour to know about:
+other. The graph shows stashes and can order and date commits by commit or author date, diffs
+can pick split or unified by width, and commit search gains `file:` and `tree:`. Changes in
+behaviour to know about:
 
 - Opening a repository by another path (a subfolder, a symbolic link, another letter case)
   switches to its existing tab. The first start after the update merges tabs, recent entries,
@@ -19,6 +21,8 @@ other. Changes in behaviour to know about:
   passphrase prompt), a change in this window waits for it and, if it takes too long, is refused
   with "Another Browsitory window (VSCode or the desktop app) is busy with this repository. Try
   again when it finishes." Before, it ran anyway after 10 seconds, without an undo step.
+- A settings file that exists but can't be read (no permission, for example) now shows "failed
+  to read config file: …" instead of silently using the default settings.
 
 ### One tab per repository
 
@@ -46,11 +50,56 @@ other. Changes in behaviour to know about:
 - Fixed: a fetch that met a fetch in the other window sometimes failed with a general error
   instead of "Another Git program held a lock file" (#1248).
 
+### Faster Stash all in large repositories
+
+- Changed: Stash all with untracked files (the default) reads only the files it stashes. Before,
+  it read every file of the repository, changed or not: seconds on a large one, during which
+  the same repository's other window (VSCode or the desktop app) had to wait, and past 10
+  seconds its changes were refused. In a repository of 150,000 files with 10 changed, a stash
+  now takes about half a second instead of four and a half (#1243).
+- Fixed: Stash all with untracked files failed when an unchanged file couldn't be read
+  ("Permission denied"); like `git stash push -u`, it now leaves such a file alone (#1243).
+
+### Graph: stashes, order and dates
+
+- Added: the graph draws each stash as a row beside the commit it was made from, with Show
+  changes, Apply, Pop and Drop… in its menu (Enter, the Menu key or a right-click), once that
+  commit is loaded and shown; **Preferences → Graph → Show stashes in the graph** hides them
+  (#1254).
+- Added: **Preferences → Graph → Commit order**: the order the graph always had, or by commit or
+  author date as `git log --date-order` and `--author-date-order` list them; Go to and commit
+  search follow it (#1255).
+- Added: **Preferences → Graph → Date column** shows the commit date (as before) or the author
+  date in the graph's rows (#1255).
+- Added: **Preferences → Appearance → Time**: 12-hour or 24-hour times everywhere; System, the
+  default, keeps today's times (#1255).
+
+### Diff layout by width and more search keys
+
+- Added: the diff toolbar's layout choice has a third option, **Auto**: each diff shows split
+  while it is at least **Preferences → Diff → Auto split width** wide (1000 px by default) and
+  unified when narrower, switching as you resize, in every pane and the stacked view. It switches
+  back only 64 px below the width, so it doesn't flicker there. Picking Unified or Split keeps
+  that layout; the choice is remembered on this computer as before (#1256).
+- Added: the commit search keys `file:PATH`, the commits that added, changed or removed exactly
+  that file (no pattern, never a folder), and `tree:PATTERN`, the commits whose files include a
+  matching path, changed or not (`tree:Cargo.toml`, `-tree:LICENSE`). `contents:` also looks only
+  at the files of `file:` terms joined by AND (#1257).
+
+### Settings file on Windows
+
+- Fixed: reading the settings while another window saved them, or while another program (a
+  virus scanner, a backup tool) had the file open, could fail on Windows with "Access is
+  denied": reads now wait for the file, up to two seconds, as saves already did (#1268).
+
 ### Internal
 
 - Internal: `open_repo` answers the repository's display path (canonical, without Windows'
   `\\?\` prefix); new `canonical_repo_paths`; `config::canonicalize_repo_paths` runs once at
   startup of the app and the sidecar (#230).
+- Internal: the commit-menu helper of the Tauri E2E specs clicked a menu item that was still
+  unavailable (`aria-disabled`) while the previous action refreshed, and the history-rewrite
+  spec then waited for a revert that never started (#1269).
 
 ## [0.20.0] - 2026-11-29
 
