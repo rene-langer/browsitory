@@ -204,7 +204,7 @@ describe("vscodeRepoClient", () => {
       // Reword… on HEAD (#981).
       [() => vscodeRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], messageOnly: true }), "amend_commit", { repoPath: "/r", message: "m", noVerify: false, author: null, trailers: [], messageOnly: true }, { kind: "Committed", commitId: "c" }],
       [() => vscodeRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], messageOnly: false }), "amend_commit", { repoPath: "/r", message: "m", noVerify: false, author: null, trailers: [] }, { kind: "Committed", commitId: "c" }],
-      [() => vscodeRepoClient.getDiffSettings(), "get_diff_settings", {}, { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true }],
+      [() => vscodeRepoClient.getDiffSettings(), "get_diff_settings", {}, { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }],
       [() => vscodeRepoClient.getFetchSettings(), "get_fetch_settings", {}, { autoFetchMinutes: 0 }],
       [() => vscodeRepoClient.setFetchSettings({ autoFetchMinutes: 10 }), "set_fetch_settings", { settings: { autoFetchMinutes: 10 } }, null],
       [() => vscodeRepoClient.getKeybindingSettings(), "get_keybinding_settings", {}, { overrides: {} }],
@@ -216,7 +216,7 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.setUpdateSettings({ checkAutomatically: false }), "set_update_settings", { settings: { checkAutomatically: false } }, null],
       [() => vscodeRepoClient.backgroundFetch("/r", null, 5), "background_fetch", { repoPath: "/r", prune: null, intervalMinutes: 5 }, "background-fetch-1"],
       [() => vscodeRepoClient.backgroundFetch("/r", true, 60), "background_fetch", { repoPath: "/r", prune: true, intervalMinutes: 60 }, null],
-      [() => vscodeRepoClient.setDiffSettings({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true }), "set_diff_settings", { settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true } }, null],
+      [() => vscodeRepoClient.setDiffSettings({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }), "set_diff_settings", { settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 } }, null],
     ] as const;
 
     for (const [index, [call, method, params, result]] of methods.entries()) {

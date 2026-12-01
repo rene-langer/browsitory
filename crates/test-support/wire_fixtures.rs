@@ -910,6 +910,7 @@ pub fn diff_settings() -> Cases<config::DiffSettings> {
             algorithm: config::DiffAlgorithm::Patience,
             show_whitespace: true,
             expand_untracked: false,
+            auto_split_width: 1400,
         },
     )];
     use config::{DiffAlgorithm, WordWrap};

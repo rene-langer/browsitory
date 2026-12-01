@@ -10,6 +10,8 @@ export const SEARCH_SYNTAX: { syntax: string; meaning: string }[] = [
   { syntax: "message:TEXT", meaning: "Anywhere in the full message" },
   { syntax: "commit:SHA", meaning: "SHA starts with it" },
   { syntax: "path:PATTERN", meaning: "Changes a matching path (src/, *.md)" },
+  { syntax: "file:PATH", meaning: "Changes exactly that file" },
+  { syntax: "tree:PATTERN", meaning: "Its files include a matching path (src/, *.md)" },
   { syntax: "contents:TEXT", meaning: "An added or removed line contains it" },
   { syntax: "line:PATH:FROM-TO", meaning: "Changed those lines of the file at HEAD, followed back" },
   { syntax: "after:YYYY-MM-DD", meaning: "Committed on or after that day" },
@@ -22,4 +24,4 @@ export const SEARCH_SYNTAX: { syntax: string; meaning: string }[] = [
   { syntax: "(a or b) c", meaning: "Parentheses group terms" },
 ];
 
-export const SEARCH_SYNTAX_FOOTER = "Terms side by side combine with AND. Case is ignored except in path:.";
+export const SEARCH_SYNTAX_FOOTER = "Terms side by side combine with AND. Case is ignored except in path:, file: and tree:.";

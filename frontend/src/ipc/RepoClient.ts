@@ -90,6 +90,8 @@ export interface DiffSettings extends DiffViewOptions {
   showWhitespace: boolean;
   /** Untracked files load at once in the uncommitted changes (#623); off, only when asked for (#639). */
   expandUntracked: boolean;
+  /** The diff layout's Auto shows split from this width on, in px (#1256); see `AUTO_SPLIT_WIDTHS`. */
+  autoSplitWidth: number;
 }
 
 // The backend's limits and defaults (#497), generated from the Rust constants:
@@ -98,6 +100,7 @@ export interface DiffSettings extends DiffViewOptions {
 // the file in one hunk. Any other value above `MAX_CONTEXT_LINES` is clamped to it. Hunk and line
 // actions on such a diff pass the same value, as they do for any other context.
 export {
+  AUTO_SPLIT_WIDTHS,
   CODE_FONT_SIZES,
   COMMIT_MESSAGE_COLUMNS,
   DEFAULT_APPEARANCE_SETTINGS,

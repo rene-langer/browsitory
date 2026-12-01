@@ -1,10 +1,21 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { type DiffHunk, type DiffLine, type DiffLineOrigin } from "../ipc/RepoClient";
 import { EMPTY_SELECTION, reduceSelection, type LineSelection, type SelectionAction } from "../lib/lineSelection";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useRegisterDiffView } from "../state/useCurrentDiff";
 import { Toolbar } from "./primitives/Toolbar";
 import { useDiffViewOptions } from "../state/useDiffViewOptions";
+import { useAutoSplit } from "../state/useAutoSplit";
 import { wordDiff, type Segment } from "../lib/wordDiff";
 import { logHighlightError, useHunkTokens } from "../lib/highlight";
 import { languageForPath } from "../lib/languageForPath";
@@ -139,8 +150,9 @@ const lineCount = new Intl.NumberFormat("en-US");
  * Undo brings it back and the toast offers Undo, #662).
  * The per-hunk buttons stay clickable but are removed from the tab order.
  *
- * The view options (Split, Wrap lines, whitespace, context, whole file, highlighting) are the
- * pane's: one `DiffOptionsToolbar` per pane sets them for every diff in it (#640). Lines wrap as
+ * The view options (layout, Wrap lines, whitespace, context, whole file, highlighting) are the
+ * pane's: one `DiffOptionsToolbar` per pane sets them for every diff in it (#640). On Auto each
+ * diff picks split or unified from its own width (`useAutoSplit`, #1256). Lines wrap as
  * the `wordWrap` setting says (`lib/wordWrap.ts`). `wholeFile` is the file's "Show whole file"
  * state, for the hint shown when the file is too long for it.
  *
@@ -220,8 +232,8 @@ export function DiffView({
 }) {
   const [previousHunks, setPreviousHunks] = useState(hunks);
   const [activeIndex, setActiveIndex] = useState(0);
-  // Split view is the pane's (#640): its one `DiffOptionsToolbar` sets it for every diff.
-  const { split } = useDiffViewOptions();
+  // The layout is the pane's (#640): its one `DiffOptionsToolbar` sets it for every diff.
+  const { layout } = useDiffViewOptions();
   const [selection, setSelection] = useState<LineSelection>(EMPTY_SELECTION);
   // Large and generated diffs (#686): whether this file's collapsed diff was loaded, and how many
   // lines a loaded one renders. Both belong to the file, so another file resets them; a refetch
@@ -232,6 +244,12 @@ export function DiffView({
   const dragging = useRef<{ hunkIndex: number; line: number } | null>(null);
   const hunkRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const diffRef = useRef<HTMLDivElement | null>(null);
+  // The diff element as state too, for Auto to measure (#1256).
+  const [diffElement, setDiffElement] = useState<HTMLDivElement | null>(null);
+  const diffRefCallback = useCallback((node: HTMLDivElement | null) => {
+    diffRef.current = node;
+    setDiffElement(node);
+  }, []);
   const loadRef = useRef<HTMLButtonElement | null>(null);
   const focusAfterLoad = useRef(false);
   const scrollPending = useRef<number | null>(null);
@@ -308,6 +326,8 @@ export function DiffView({
   }, [idBase, selection.hunkIndex, selection.cursor]);
   const wordSegments = useMemo(() => computeWordSegments(windowed), [windowed]);
   const { settings, update } = useDiffSettingsContext();
+  const autoSplit = useAutoSplit(diffElement, settings.autoSplitWidth, layout === "auto");
+  const split = layout === "split" || (layout === "auto" && autoSplit);
   const tokens = useHunkTokens(
     collapsed === null ? hunks : null,
     path ? languageForPath(path) : null,
@@ -528,7 +548,7 @@ export function DiffView({
     <>
       {hint}
       <div
-        ref={diffRef}
+        ref={diffRefCallback}
         className={wrap ? styles.diff : `${styles.diff} ${styles.nowrap}`}
         data-wrap={wrap}
         {...claimHandlers}

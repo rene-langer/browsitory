@@ -3565,6 +3565,9 @@ pub struct DiffSettingsDto {
     pub algorithm: DiffAlgorithmDto,
     pub show_whitespace: bool,
     pub expand_untracked: bool,
+    /// The width from which the diff view's Auto layout shows split (#1256), in pixels; clamped
+    /// to `AUTO_SPLIT_WIDTHS`.
+    pub auto_split_width: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3606,6 +3609,7 @@ impl From<config::DiffSettings> for DiffSettingsDto {
             algorithm: s.algorithm.into(),
             show_whitespace: s.show_whitespace,
             expand_untracked: s.expand_untracked,
+            auto_split_width: s.auto_split_width,
         }
     }
 }
@@ -3620,6 +3624,7 @@ impl From<DiffSettingsDto> for config::DiffSettings {
             algorithm: d.algorithm.into(),
             show_whitespace: d.show_whitespace,
             expand_untracked: d.expand_untracked,
+            auto_split_width: d.auto_split_width,
         }
     }
 }
@@ -4376,6 +4381,7 @@ mod ts_bindings {
         let columns = config::COMMIT_MESSAGE_COLUMNS;
         let font_sizes = config::CODE_FONT_SIZES;
         let tab_sizes = config::TAB_SIZES;
+        let split_widths = config::AUTO_SPLIT_WIDTHS;
         let lines = [
             "// Generated from the backend's limits and defaults (crates/repo-service/src/wire.rs).".to_string(),
             "// Do not edit. Regenerate: UPDATE_TRANSPORT_METHODS=1 cargo test -p repo-service wire_bindings_are_current".to_string(),
@@ -4401,6 +4407,12 @@ mod ts_bindings {
             format!(
                 "export const DEFAULT_DIFF_SETTINGS: DiffSettings = {};",
                 json(DiffSettingsDto::from(config::DiffSettings::default()))
+            ),
+            "/** `config::AUTO_SPLIT_WIDTHS`: the range the diff's Auto split width is clamped to, in px. */".to_string(),
+            format!(
+                "export const AUTO_SPLIT_WIDTHS = {{ min: {}, max: {} }} as const;",
+                split_widths.start(),
+                split_widths.end()
             ),
             "/** `config::CommitMessageSettings::default()`. */".to_string(),
             format!(

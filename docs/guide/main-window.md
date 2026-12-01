@@ -136,7 +136,7 @@ the arrow keys. The groups are:
 - **Graph**: the order of the commit graph, the date its rows show, and whether it shows the
   stashes (see [Order and dates](history.md#order-and-dates) and
   [Stashes in the graph](history.md#stashes-in-the-graph)).
-- **Diff**: word wrap, the diff algorithm, **Expand untracked files** (see
+- **Diff**: word wrap, the diff algorithm, **Expand untracked files**, **Auto split width** (see
   [Diff options](history.md#diff-options)), **Show changed files as a tree** and **Show all
   diffs stacked** (see [Staging and committing](staging-and-committing.md)).
 - **Commit message**: the summary length limit and the ruler (see

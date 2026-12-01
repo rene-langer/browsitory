@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import {
+  AUTO_SPLIT_WIDTHS,
   CODE_FONT_SIZES,
   COMMIT_MESSAGE_COLUMNS,
   DATE_FORMAT_VALUES,
@@ -327,8 +328,9 @@ const DIFF_ALGORITHM_LABEL: Record<DiffAlgorithm, string> = {
 
 /**
  * "Diff": wrapping long lines (#444; the diff toolbar's "Wrap lines" sets the same value, #640),
- * the diff algorithm every diff uses (#469), whether untracked files load at once (#623), and the
- * working tree's file list layout (#729, a per-machine preference, not a diff setting).
+ * the diff algorithm every diff uses (#469), whether untracked files load at once (#623), the width
+ * from which the diff toolbar's Auto shows split (#1256), and the working tree's file list layout
+ * (#729, a per-machine preference, not a diff setting).
  */
 export function DiffSection() {
   const { settings, update, error, dismissError } = useDiffSettingsContext();
@@ -386,6 +388,18 @@ export function DiffSection() {
         Off, an untracked file's contents load only when you ask for them in its diff. Changes to
         tracked files always load at once.
       </p>
+      <CommitOnBlurField
+        label="Auto split width (px)"
+        hint="With Auto chosen in the diff toolbar, a diff at least this wide shows the split view, a narrower one the unified view."
+        type="number"
+        min={AUTO_SPLIT_WIDTHS.min}
+        max={AUTO_SPLIT_WIDTHS.max}
+        value={String(settings.autoSplitWidth)}
+        onCommit={(text) => {
+          const width = Number(text);
+          if (text !== "" && Number.isFinite(width)) update({ autoSplitWidth: width });
+        }}
+      />
       <label className={styles.checkbox}>
         <input
           type="checkbox"

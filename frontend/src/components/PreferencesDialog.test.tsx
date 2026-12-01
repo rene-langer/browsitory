@@ -263,7 +263,7 @@ describe("DiffSection", () => {
   it("loads and saves the word wrap setting with the other diff settings", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -288,6 +288,7 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
@@ -295,7 +296,7 @@ describe("DiffSection", () => {
   it("loads and saves the diff algorithm (#469)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -323,13 +324,14 @@ describe("DiffSection", () => {
         algorithm: "Minimal",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
   it("loads and saves Expand untracked files (#623)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -352,9 +354,44 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: false,
+        autoSplitWidth: 1000,
       }),
     );
     expect(expand).not.toBeChecked();
+  });
+
+  it("loads and saves the width from which Auto shows the split view, clamped (#1256)", async () => {
+    const setDiffSettings = vi.fn(async () => {});
+    const client = fakeRepoClient({
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1200 }),
+      setDiffSettings,
+    });
+    render(
+      <DiffSettingsProvider client={client}>
+        <PreferencesDialog
+          onClose={vi.fn()}
+          groups={[{ id: "diff", label: "Diff", content: <DiffSection /> }]}
+        />
+      </DiffSettingsProvider>,
+    );
+    const group = screen.getByRole("group", { name: "Diff" });
+    const width = within(group).getByRole("spinbutton", { name: "Auto split width (px)" });
+    await waitFor(() => expect(width).toHaveValue(1200));
+    expect(width).toHaveAttribute("min", "400");
+    expect(width).toHaveAttribute("max", "4000");
+    fireEvent.change(width, { target: { value: "1400" } });
+    fireEvent.keyDown(width, { key: "Enter" });
+    await waitFor(() => expect(setDiffSettings).toHaveBeenLastCalledWith(expect.objectContaining({ autoSplitWidth: 1400 })));
+    fireEvent.change(width, { target: { value: "99999" } });
+    fireEvent.blur(width);
+    await waitFor(() => expect(setDiffSettings).toHaveBeenLastCalledWith(expect.objectContaining({ autoSplitWidth: 4000 })));
+    expect(width).toHaveValue(4000);
+
+    setDiffSettings.mockClear();
+    fireEvent.change(width, { target: { value: "" } });
+    fireEvent.blur(width);
+    expect(width).toHaveValue(4000);
+    expect(setDiffSettings).not.toHaveBeenCalled();
   });
 });
 

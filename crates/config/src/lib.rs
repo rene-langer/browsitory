@@ -179,6 +179,26 @@ pub struct DiffSettings {
     /// Untracked files start expanded in the uncommitted changes (#623); off, they start
     /// collapsed and load nothing until expanded.
     pub expand_untracked: bool,
+    /// The diff view's Auto layout (#1256) shows split from this width on, in pixels, and
+    /// unified below it. Clamped to `AUTO_SPLIT_WIDTHS` on read and write.
+    pub auto_split_width: u32,
+}
+
+/// The range `auto_split_width` is clamped to, in pixels.
+pub const AUTO_SPLIT_WIDTHS: std::ops::RangeInclusive<u32> = 400..=4000;
+
+impl DiffSettings {
+    /// The settings with `context_lines` clamped to `MAX_CONTEXT_LINES` and `auto_split_width`
+    /// to `AUTO_SPLIT_WIDTHS`.
+    pub fn clamped(&self) -> Self {
+        Self {
+            context_lines: self.context_lines.min(MAX_CONTEXT_LINES),
+            auto_split_width: self
+                .auto_split_width
+                .clamp(*AUTO_SPLIT_WIDTHS.start(), *AUTO_SPLIT_WIDTHS.end()),
+            ..*self
+        }
+    }
 }
 
 /// The diff algorithm every diff and hunk/line action uses (#469). Stored as `"default"`,
@@ -216,6 +236,7 @@ impl Default for DiffSettings {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         }
     }
 }
@@ -656,20 +677,22 @@ pub fn set_diff_settings(settings: &DiffSettings) -> Result<(), ConfigError> {
     set_diff_settings_at(&config_file_path()?, settings)
 }
 
+/// The stored settings, `auto_split_width` clamped (see `DiffSettings::clamped`).
 pub fn get_diff_settings_at(config_file: &Path) -> Result<DiffSettings, ConfigError> {
-    Ok(read_config(config_file)?.diff)
+    let diff = read_config(config_file)?.diff;
+    Ok(DiffSettings {
+        auto_split_width: diff.clamped().auto_split_width,
+        ..diff
+    })
 }
 
-/// Persists `settings`, clamping `context_lines` to `MAX_CONTEXT_LINES` on write.
+/// Persists `settings`, clamped (see `DiffSettings::clamped`).
 pub fn set_diff_settings_at(
     config_file: &Path,
     settings: &DiffSettings,
 ) -> Result<(), ConfigError> {
     update_config(config_file, |config| {
-        config.diff = DiffSettings {
-            context_lines: settings.context_lines.min(MAX_CONTEXT_LINES),
-            ..*settings
-        };
+        config.diff = settings.clamped();
     })
 }
 

@@ -306,6 +306,18 @@ as props. The workspace renders its dialogs in `WorkspaceDialogs`, outside the s
 collapsed sidebar stays mounted but `hidden`, and a modal opened inside it would be invisible yet
 leave the page inert.
 
+### Diff layout: Unified, Split, Auto
+
+The diff toolbar's layout (#640) is `useDiffViewOptions`' `layout`, per viewer in `localStorage`
+(`diff.layout`; a `diff.split` of `"true"` from before Auto reads as Split). On `auto` (#1256)
+each `DiffView` decides from its own width (`useAutoSplit`): measured before the first paint
+(a layout effect), then by a `ResizeObserver` on the diff element, so it applies alike in every
+pane and in the stacked working tree view. It turns split at the `autoSplitWidth` diff setting
+(`[diff] auto_split_width`, clamped to `config::AUTO_SPLIT_WIDTHS` on read and write and again by
+`useDiffSettings`) and back to unified only 64 px below it (`AUTO_SPLIT_SLACK`), since the
+layout changes the diff's height and so can add or remove the pane's scrollbar; a zero width (a
+hidden tab) keeps the layout. A picked Split or Unified measures nothing.
+
 ### Kept tabs and changes from outside the app
 
 `App` keeps the workspaces of the last `MOUNTED_TABS` (4) shown tabs mounted
@@ -315,7 +327,8 @@ checks below, automatic fetch) is gated by its `active` prop, so a hidden worksp
 Element ids in a workspace come from `useId()`, never a fixed string: an id reference resolves to
 the first match in the document, and `aria-describedby` reads a hidden target, so a fixed id would
 borrow a hidden tab's label or reason (`MountedTabIds.test.tsx`, #1135). A hidden element has no width, so `useNarrowLayout` and `SplitView` ignore a zero width instead of
-collapsing the sidebar, and `useScrollMemory` puts the lists' scroll positions back when the tab is
+collapsing the sidebar (as does the diff layout's Auto, `useAutoSplit`, which keeps the diff's
+layout), and `useScrollMemory` puts the lists' scroll positions back when the tab is
 shown again. An older tab unmounts (PERF-001's reason: one visible view shouldn't cost N tabs' DOM
 and IPC) and reads the repository again when it mounts. The tab strip activates manually: arrow
 keys only move the focus.
@@ -1648,7 +1661,14 @@ certificate.
   invalid query is `ErrorKind::InvalidSearchQuery`, which the search field shows. `branch:`
   sets the start points, so it must be a single top-level AND term; `line:` is a set computed
   once per page and tested per commit, so it composes under `not`/`or`; `contents:` stays
-  scoped to the top-level AND `path:` terms. A page ends at 100 matches, after 20,000 scanned commits, or after a
+  scoped to the top-level AND `path:` and `file:` terms (`file:` paths through a second diff
+  with `disable_pathspec_match`, its lines kept only for deltas at exactly those paths).
+  `file:` (#1257) is a plain path compared by tree entries on both sides (added, removed, a
+  different blob or normalized mode; a folder counts as no file), as `git diff-tree -r` lists
+  it; `tree:` (#1257) tests the commit's own tree: a plain path by `Tree::get_path`, any other
+  pattern by walking the tree with `git2::Pathspec::matches_path` on each file, remembering
+  per page whether each folder (tree id and path) holds a match, so the next commit reads only
+  the folders it changed. A page ends at 100 matches, after 20,000 scanned commits, or after a
   250 ms time budget (`PageLimits::time`, checked after each commit so a page always makes
   progress; it starts once the walk stands at the cursor, so sorting the history and skipping
   to the cursor, paid again on every page, don't use it up, #834) — so a commit/stage queued on the single in-order repo worker never waits behind
@@ -3787,7 +3807,8 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   name is generated in two files.
   - Limits and defaults (#497): `wire_bindings_are_current` also writes
     `frontend/src/ipc/generated/wire-constants.ts`: `MAX_CONTEXT_LINES`,
-    `WHOLE_FILE_CONTEXT_LINES`, `COMMIT_MESSAGE_COLUMNS`, `CODE_FONT_SIZES`, `TAB_SIZES`, the
+    `WHOLE_FILE_CONTEXT_LINES`, `COMMIT_MESSAGE_COLUMNS`, `CODE_FONT_SIZES`, `TAB_SIZES`,
+    `AUTO_SPLIT_WIDTHS` (#1256), the
     `Default` of `config`'s `DiffSettings`, `CommitMessageSettings`, `FetchSettings`,
     `AppearanceSettings` (#615) and `UpdateSettings` (#630) serialized as their DTOs, and the
     commit search keys (`git_core::search::KEYS`). `RepoClient.ts` re-exports them; the frontend
