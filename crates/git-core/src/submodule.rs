@@ -61,6 +61,70 @@ pub enum SubmoduleError {
     /// written without a value, which libgit2's checkout would crash on (#1189); nothing changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// Add submodule: the URL is empty or uses a remote helper (`<transport>::<address>`).
+    #[error("Unsupported URL.")]
+    InvalidUrl,
+    /// Add submodule: the URL holds a password or token, which git would keep in `.gitmodules`.
+    #[error("The URL contains a password or token.")]
+    CredentialBearingUrl,
+    /// Add submodule: the folder is in the index already, or exists and isn't empty.
+    #[error("'{0}' already exists. Pick a folder that doesn't exist yet or is empty.")]
+    PathTaken(String),
+    /// Add submodule: the branch asked for isn't on the remote.
+    #[error("Branch '{0}' not found on the remote.")]
+    BranchNotFound(String),
+    /// Add submodule: the repository has no commit to check out.
+    #[error("The repository has no commits yet.")]
+    NoCommits,
+    /// Sync, Initialize all or Update all: the submodules that failed; the others were done.
+    #[error("{0}")]
+    Failures(#[source] SubmoduleFailures),
+}
+
+/// The submodules Sync, Initialize all or Update all couldn't do, each with its error. The first
+/// one is the error's source, so its kind (a file held open, say) reaches the caller.
+#[derive(Debug)]
+pub struct SubmoduleFailures {
+    pub failures: Vec<SubmoduleFailure>,
+}
+
+#[derive(Debug)]
+pub struct SubmoduleFailure {
+    /// From the top superproject's work tree, nested ones included (`deps/child/deps/inner`).
+    pub path: String,
+    pub error: SubmoduleError,
+}
+
+impl std::fmt::Display for SubmoduleFailures {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let list = self
+            .failures
+            .iter()
+            .map(|failure| format!("{}: {}", failure.path, failure.error))
+            .collect::<Vec<_>>()
+            .join("; ");
+        match self.failures.len() {
+            1 => write!(formatter, "Submodule {list}"),
+            count => write!(formatter, "{count} submodules failed. {list}"),
+        }
+    }
+}
+
+impl std::error::Error for SubmoduleFailures {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.failures
+            .first()
+            .map(|failure| &failure.error as &(dyn std::error::Error + 'static))
+    }
+}
+
+/// What Add submodule clones and where (`git submodule add [-b <branch>] <url> <path>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddSubmoduleOptions {
+    pub url: String,
+    /// The folder, relative to the work tree's root, `/`-separated.
+    pub path: String,
+    pub branch: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +165,35 @@ fn checked_out_workdir(repo: &Repository, path: &Path) -> Option<String> {
     let folder = repo.workdir()?.join(path);
     Repository::open(&folder).ok()?;
     Some(folder.to_string_lossy().into_owned())
+}
+
+pub fn add_submodule(
+    repo: &Repository,
+    opts: &AddSubmoduleOptions,
+    credentials: &mut dyn crate::remote::CredentialProvider,
+) -> Result<(), SubmoduleError> {
+    add_submodule_with(repo, opts, credentials, CasePolicy::FromRepo)
+}
+
+pub(crate) fn add_submodule_with(
+    _repo: &Repository,
+    _opts: &AddSubmoduleOptions,
+    _credentials: &mut dyn crate::remote::CredentialProvider,
+    _policy: CasePolicy,
+) -> Result<(), SubmoduleError> {
+    Err(git2::Error::from_str("not implemented").into())
+}
+
+pub fn sync_submodules(_repo: &Repository, _recursive: bool) -> Result<(), SubmoduleError> {
+    Err(git2::Error::from_str("not implemented").into())
+}
+
+pub fn init_all_submodules(_repo: &Repository, _recursive: bool) -> Result<(), SubmoduleError> {
+    Err(git2::Error::from_str("not implemented").into())
+}
+
+pub fn update_all_submodules(_repo: &Repository, _recursive: bool) -> Result<(), SubmoduleError> {
+    Err(git2::Error::from_str("not implemented").into())
 }
 
 pub fn init_submodule(repo: &Repository, path: &str) -> Result<(), SubmoduleError> {
@@ -562,6 +655,57 @@ mod case_tests {
 
     fn update(repo: &Repository) -> Result<(), SubmoduleError> {
         update_submodule_with(repo, "sub", false, CasePolicy::Always)
+    }
+
+    struct NoCredentials;
+    impl crate::remote::CredentialProvider for NoCredentials {
+        fn credential(
+            &mut self,
+            _url: &str,
+            _username: Option<&str>,
+            _allowed: git2::CredentialType,
+        ) -> Result<git2::Cred, git2::Error> {
+            Err(git2::Error::from_str("no credentials"))
+        }
+    }
+
+    /// Adds `src` as the submodule `sub` of a new repository, on `branch`; the error and the
+    /// repository's folder.
+    fn add_refused(src: &Source, branch: Option<&str>) -> (SubmoduleError, TempDir) {
+        let dir = TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let options = AddSubmoduleOptions {
+            url: src.dir.path().to_string_lossy().replace('\\', "/"),
+            path: "sub".into(),
+            branch: branch.map(str::to_string),
+        };
+        let error = add_submodule_with(&repo, &options, &mut NoCredentials, CasePolicy::Always)
+            .unwrap_err();
+        assert!(!dir.path().join("sub").exists());
+        assert!(!dir.path().join(".gitmodules").exists());
+        assert!(!repo.path().join("modules").exists());
+        let config = repo.config().unwrap().snapshot().unwrap();
+        assert!(config.get_string("submodule.sub.url").is_err());
+        assert!(repo.index().unwrap().is_empty());
+        (error, dir)
+    }
+
+    #[test]
+    fn adding_a_submodule_whose_head_has_a_collision_is_refused_and_undone() {
+        let src = source();
+        Repository::open(src.dir.path())
+            .unwrap()
+            .set_head("refs/heads/evil")
+            .unwrap();
+        let (error, _dir) = add_refused(&src, None);
+        assert!(matches!(error, SubmoduleError::CaseCollision(_)), "{error}");
+    }
+
+    #[test]
+    fn adding_a_submodule_on_a_branch_with_a_collision_is_refused_and_undone() {
+        let src = source();
+        let (error, _dir) = add_refused(&src, Some("evil"));
+        assert!(matches!(error, SubmoduleError::CaseCollision(_)), "{error}");
     }
 
     #[test]
