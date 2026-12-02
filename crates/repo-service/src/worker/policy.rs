@@ -267,6 +267,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }
+        | Command::ReadStagedText { .. }
         | Command::GetCommitTree { .. }
         | Command::GetFileAtCommit { .. }
         // Writes only outside the repository, to a path the user picked.
@@ -343,6 +344,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::StageLines { path, .. } => {
             P::recorded(with_path("Stage lines in ", path, ""), RefsAndIndex)
         }
+        Command::WriteStagedText { .. } => P::locked(),
         Command::UnstageLines { path, .. } => {
             P::recorded(with_path("Unstage lines in ", path, ""), RefsAndIndex)
         }
@@ -707,6 +709,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         CheckMergeTarget,
         UserCommandValues,
         ReadFileVersion,
+        ReadStagedText,
+        WriteStagedText,
         GetCommitTree,
         GetFileAtCommit,
         SaveFileVersion,

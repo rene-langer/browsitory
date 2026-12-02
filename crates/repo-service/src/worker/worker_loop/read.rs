@@ -296,6 +296,7 @@ pub(super) fn dispatch(
         Command::UserCommandValues { context, reply } => {
             tools::user_command_values(repo, &context, reply)
         }
+        Command::ReadStagedText { path, reply } => status::read_staged_text(repo, path, reply),
         Command::ReadFileVersion {
             path,
             version,

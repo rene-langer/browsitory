@@ -87,6 +87,7 @@ where
             | Command::CheckMergeTarget { .. }
             | Command::UserCommandValues { .. }
             | Command::ReadFileVersion { .. }
+            | Command::ReadStagedText { .. }
             | Command::GetCommitTree { .. }
             | Command::GetFileAtCommit { .. }
             | Command::SaveFileVersion { .. }
@@ -122,6 +123,12 @@ where
                 hunk,
                 reply,
             } => status::unstage_hunk(&self.repo, path, old_start, new_start, hunk, reply),
+            Command::WriteStagedText {
+                path,
+                expected,
+                text,
+                reply,
+            } => status::write_staged_text(&self.repo, path, expected, text, reply),
             Command::DiscardHunk {
                 path,
                 old_start,

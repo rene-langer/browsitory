@@ -288,6 +288,18 @@ pub(crate) enum Command {
         hunk: git_core::diff::HunkOptions,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// #1261: the staged text of `path`, for "Edit staged version…".
+    ReadStagedText {
+        path: String,
+        reply: Sender<Result<String, ErrorDto>>,
+    },
+    /// #1261: saves `text` as `path`'s staged version when it is still `expected`.
+    WriteStagedText {
+        path: String,
+        expected: String,
+        text: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     DiscardHunk {
         path: String,
         old_start: u32,
