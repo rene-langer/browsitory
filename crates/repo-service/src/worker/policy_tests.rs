@@ -712,6 +712,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "read",
         ),
         (cmd!(ListRecentAuthors), "read"),
+        (cmd!(GetCommitTemplate), "read"),
         (cmd!(CheckMergeTarget { path: s("a.txt") }), "read"),
         (
             cmd!(UserCommandValues {

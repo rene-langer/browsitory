@@ -3369,3 +3369,24 @@ describe("commit dock height (#1003)", () => {
     expect(cascadedValue(dock, "overflow-y")).toBe("auto");
   });
 });
+
+// #1276: the commit dock reads `commit.template` and hands it to the commit box.
+describe("DiffPane commit template", () => {
+  it("starts the commit box with the repository's commit template", async () => {
+    const getCommitTemplate = vi.fn(async () => "Ticket:");
+    renderUncommitted(fakeClient({ getCommitTemplate }), [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }]);
+
+    await waitFor(() => expect(screen.getByLabelText("Commit message")).toHaveValue("Ticket:"));
+    expect(getCommitTemplate).toHaveBeenCalledWith(TEST_REPO_PATH);
+    expect(screen.getByRole("button", { name: "Commit 1 file" })).toBeDisabled();
+  });
+
+  it("leaves the box empty without a template or when it can't be read", async () => {
+    const getCommitTemplate = vi.fn(async () => {
+      throw new Error("unreadable");
+    });
+    renderUncommitted(fakeClient({ getCommitTemplate }), []);
+    await waitFor(() => expect(getCommitTemplate).toHaveBeenCalled());
+    expect(screen.getByLabelText("Commit message")).toHaveValue("");
+  });
+});

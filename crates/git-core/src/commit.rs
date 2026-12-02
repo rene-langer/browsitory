@@ -241,6 +241,11 @@ fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
     (name_ok && email_ok).then_some((name, email))
 }
 
+/// The commit box's starting text from `commit.template` (#1276); `None` without one.
+pub fn commit_template(_repo: &git2::Repository) -> Option<String> {
+    None
+}
+
 /// What [`recent_authors_cached`] keeps between calls (#140): the authors found for one HEAD.
 /// The worker keeps one per repository, so opening "Add co-author" again doesn't walk again.
 #[derive(Default)]

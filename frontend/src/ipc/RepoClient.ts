@@ -1908,6 +1908,11 @@ export interface RepoClient {
   restoreFileVersion(repoPath: string, commitId: string, path: string): Promise<void>;
   /** Up to 20 recent authors (other than the current user), newest first. */
   listRecentAuthors(repoPath: string): Promise<SignatureInput[]>;
+  /**
+   * The commit box's starting text from `commit.template` (#1276), without the comment lines (or
+   * the scissors line and below) git's cleanup would take out; `null` without a template.
+   */
+  getCommitTemplate(repoPath: string): Promise<string | null>;
   getCommitMessageSettings(): Promise<CommitMessageSettings>;
   setCommitMessageSettings(settings: CommitMessageSettings): Promise<void>;
   getFetchSettings(): Promise<FetchSettings>;

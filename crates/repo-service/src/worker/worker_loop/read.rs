@@ -292,6 +292,9 @@ pub(super) fn dispatch(
         Command::ListRecentAuthors { reply } => {
             history::recent_authors(repo, state.recent_authors, reply)
         }
+        Command::GetCommitTemplate { reply } => {
+            let _ = reply.send(Ok(git_core::commit::commit_template(repo)));
+        }
         Command::CheckMergeTarget { path, reply } => tools::check_merge_target(repo, path, reply),
         Command::UserCommandValues { context, reply } => {
             tools::user_command_values(repo, &context, reply)

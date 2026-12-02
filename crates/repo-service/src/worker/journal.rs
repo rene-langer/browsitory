@@ -185,6 +185,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetGitTools { .. }
         | Command::GetFileSides { .. }
         | Command::ListRecentAuthors { .. }
+        | Command::GetCommitTemplate { .. }
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }

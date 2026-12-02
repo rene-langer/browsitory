@@ -264,6 +264,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetGitTools { .. }
         | Command::GetFileSides { .. }
         | Command::ListRecentAuthors { .. }
+        | Command::GetCommitTemplate { .. }
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }
@@ -714,6 +715,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetGitTools,
         GetFileSides,
         ListRecentAuthors,
+        GetCommitTemplate,
         CheckMergeTarget,
         UserCommandValues,
         ReadFileVersion,

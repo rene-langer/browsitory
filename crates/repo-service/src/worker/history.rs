@@ -472,4 +472,9 @@ impl ReadHandle {
     pub fn list_recent_authors(&self) -> Result<Vec<git_core::commit::SignatureInput>, ErrorDto> {
         self.read(|reply| Command::ListRecentAuthors { reply })
     }
+
+    /// The commit box's starting text from `commit.template` (#1276); `None` without one.
+    pub fn get_commit_template(&self) -> Result<Option<String>, ErrorDto> {
+        self.read(|reply| Command::GetCommitTemplate { reply })
+    }
 }

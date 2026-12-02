@@ -84,6 +84,7 @@ where
             | Command::GetGitTools { .. }
             | Command::GetFileSides { .. }
             | Command::ListRecentAuthors { .. }
+            | Command::GetCommitTemplate { .. }
             | Command::CheckMergeTarget { .. }
             | Command::UserCommandValues { .. }
             | Command::ReadFileVersion { .. }

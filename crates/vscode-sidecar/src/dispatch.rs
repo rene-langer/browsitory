@@ -284,6 +284,7 @@ methods!(|params, repos, stdout, route| {
     "restore_file_version" => main restore_file_version(CommitFileParams, repos),
     "write_file_version" => read write_file_version(WriteFileVersionParams, repos),
     "list_recent_authors" => read list_recent_authors(RepoPathParams, repos),
+    "get_commit_template" => read get_commit_template(RepoPathParams, repos),
     "get_commit_message_settings" => free get_commit_message_settings(),
     "set_commit_message_settings" => free set_commit_message_settings(SetCommitMessageSettingsParams),
     "get_fetch_settings" => free get_fetch_settings(),

@@ -129,6 +129,7 @@ export const EMPTY_RESULTS: Partial<RepoClient> = {
   saveFileVersion: async () => null,
   restoreFileVersion: async () => {},
   listRecentAuthors: async () => [],
+  getCommitTemplate: async () => null,
   getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
   setCommitMessageSettings: async () => {},
   getFetchSettings: async () => ({ autoFetchMinutes: 0 }),

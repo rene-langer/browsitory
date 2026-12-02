@@ -264,3 +264,19 @@ fn list_recent_authors_excludes_the_current_user() {
         }]
     );
 }
+
+// #1276: the commit box's starting text, from `commit.template` relative to the work tree.
+#[test]
+fn get_commit_template_reads_the_template_without_its_comment_lines() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "template.txt", "# A comment\nTicket: \n");
+    repo.config()
+        .unwrap()
+        .set_str("commit.template", "template.txt")
+        .unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    assert_eq!(
+        worker.handle().get_commit_template().unwrap(),
+        Some("Ticket:".to_string())
+    );
+}
