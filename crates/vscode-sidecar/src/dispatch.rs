@@ -319,6 +319,8 @@ methods!(|params, repos, stdout, route| {
     "stage_hunk" => main stage_hunk(HunkParams, repos),
     "unstage_hunk" => main unstage_hunk(HunkParams, repos),
     "discard_hunk" => main discard_hunk(HunkParams, repos),
+    "read_staged_text" => read read_staged_text(RepoFilePathParams, repos),
+    "write_staged_text" => main write_staged_text(WriteStagedTextParams, repos),
     "stage_lines" => main stage_lines(LinesParams, repos),
     "unstage_lines" => main unstage_lines(LinesParams, repos),
     "discard_lines" => main discard_lines(LinesParams, repos),

@@ -133,6 +133,7 @@
   "push_current_branch",
   "push_tags",
   "read_file_version",
+  "read_staged_text",
   "rebase_commit_part",
   "rebase_continue",
   "redo_last",
@@ -193,5 +194,6 @@
   "update_submodule",
   "update_workspace",
   "watch_repo",
-  "write_file_version"
+  "write_file_version",
+  "write_staged_text"
 ]
