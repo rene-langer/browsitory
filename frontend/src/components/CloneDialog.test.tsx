@@ -93,6 +93,14 @@ describe("CloneDialog", () => {
     await waitFor(() => expect(screen.getByLabelText("Parent folder")).toHaveValue("/home/me/src"));
   });
 
+  it("says so when the folder picker fails (#1281)", async () => {
+    const { client } = fakeClient({ pickRepoFolder: vi.fn().mockRejectedValue(new Error("no portal")) });
+    render(<CloneDialog client={client} onCloned={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't open the folder picker: no portal");
+    expect(screen.getByLabelText("Parent folder")).toHaveValue("");
+  });
+
   it("sends the request and reports the outcome", async () => {
     const onCloned = vi.fn();
     const { client } = fakeClient();
