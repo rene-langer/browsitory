@@ -207,6 +207,48 @@ describe("useAppState", () => {
     expect(unstageHunkArgs).toEqual(["a.txt", 3, 4]);
   });
 
+  it("readStagedText reads the staged text of the path (#1261)", async () => {
+    const readStagedText = vi.fn(async () => "staged\n");
+    const client: RepoClient = transferClient({ readStagedText });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await expect(result.current.readStagedText("a.txt")).resolves.toBe("staged\n");
+    expect(readStagedText).toHaveBeenCalledWith(TEST_REPO_PATH, "a.txt");
+  });
+
+  it("writeStagedText saves the edit, refreshes, and resolves whether it landed (#1261)", async () => {
+    const writeStagedText = vi.fn(async () => {});
+    const getStatus = vi.fn(async () => []);
+    const client: RepoClient = transferClient({ writeStagedText, getStatus });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.writeStagedText("a.txt", "old\n", "new\n");
+    });
+
+    expect(saved).toBe(true);
+    expect(writeStagedText).toHaveBeenCalledWith(TEST_REPO_PATH, "a.txt", "old\n", "new\n");
+    expect(getStatus).toHaveBeenCalled();
+  });
+
+  it("writeStagedText resolves false and shows the failure when the save is refused (#1261)", async () => {
+    const client: RepoClient = transferClient({
+      writeStagedText: async () => {
+        throw new Error("The staged version of 'a.txt' changed since it was opened; nothing was saved. Open it again.");
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.writeStagedText("a.txt", "old\n", "new\n");
+    });
+
+    expect(saved).toBe(false);
+    expect(result.current.state.error).toContain("Couldn't save the staged version of a.txt");
+  });
+
   it("discardHunk calls client.discardHunk with the given path and hunk identity", async () => {
     let discardHunkArgs: [string, number, number] | null = null;
     const client: RepoClient = transferClient({

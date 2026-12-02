@@ -38,6 +38,21 @@ describe("FileActionsMenu", () => {
     expect(fileMenuItems({ path: "c.txt", oldPath: null, staged: false, kind: "Conflicted" }, vi.fn())).toEqual([]);
   });
 
+  it("offers Edit staged version… first for a staged file when it can be edited (#1261)", () => {
+    const onPick = vi.fn();
+    const staged = { path: "src/a.ts", oldPath: null, staged: true, kind: "Modified" as const };
+    const items = fileMenuItems(staged, onPick, undefined, null, true);
+    expect(items.map((i) => i.label)).toEqual(["Edit staged version…", "Stash file…"]);
+    expect(items[0].disabled).toBe(false);
+    items[0].onSelect();
+    expect(onPick).toHaveBeenCalledWith({ kind: "editStaged" });
+    expect(fileMenuItems(tracked, vi.fn(), undefined, null, true).map((i) => i.label)).not.toContain("Edit staged version…");
+    const deleted = fileMenuItems({ ...staged, kind: "Deleted" }, vi.fn(), undefined, null, true)[0];
+    expect(deleted.label).toBe("Edit staged version…");
+    expect(deleted.disabled).toBe(true);
+    expect(deleted.title).toBe("The file is staged as deleted.");
+  });
+
   it("builds root-anchored ignore patterns", () => {
     expect(ignorePatterns("logs/run.log")).toEqual([
       { label: "Ignore file", pattern: "/logs/run.log" },
