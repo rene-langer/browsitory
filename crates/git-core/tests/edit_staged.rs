@@ -94,6 +94,31 @@ fn saving_replaces_the_index_blob_as_git_update_index_does_and_leaves_the_work_t
 }
 
 #[test]
+fn saving_leaves_the_entry_with_no_cached_stat_as_git_update_index_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // Staged by git itself, so the entry has every stat field git keeps (libgit2 leaves `dev` 0).
+    let (dir, repo) = common::init_repo();
+    common::write_file(dir.path(), "a.txt", "one\ntwo\nthree\n");
+    common::git_ok(dir.path(), &["add", "a.txt"]);
+    let (twin, _twin_repo) = common::twin(dir.path());
+    common::git_ok(twin.path(), &["add", "a.txt"]);
+
+    write_staged_text(&repo, "a.txt", "one\ntwo\nthree\n", "one\n").unwrap();
+    git_cacheinfo(twin.path(), "100644", "a.txt", "one\n");
+
+    // `ls-files` doesn't refresh the index: this is the entry as each one wrote it.
+    let debug = |dir: &Path| git_out(dir, &["ls-files", "--debug", "a.txt"]);
+    assert_eq!(debug(dir.path()), debug(twin.path()));
+    assert!(
+        debug(dir.path()).contains("size: 0\t"),
+        "{}",
+        debug(dir.path())
+    );
+}
+
+#[test]
 fn a_same_size_edit_of_a_clean_file_shows_in_git_diff() {
     if !test_support::require_tool("git") {
         return;
