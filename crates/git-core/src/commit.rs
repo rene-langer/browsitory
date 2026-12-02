@@ -241,9 +241,62 @@ fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
     (name_ok && email_ok).then_some((name, email))
 }
 
-/// The commit box's starting text from `commit.template` (#1276); `None` without one.
-pub fn commit_template(_repo: &git2::Repository) -> Option<String> {
-    None
+/// The commit box's starting text from `commit.template` (#1276): the file `git commit` starts
+/// its editor with (`~/` expanded, a relative path read from the top of the work tree), less
+/// what git's cleanup takes out of an edited message again, since the commit box commits its
+/// text as typed. `None` without a setting, a readable file or any text left.
+pub fn commit_template(repo: &git2::Repository) -> Option<String> {
+    let config = repo
+        .config()
+        .and_then(|mut config| config.snapshot())
+        .ok()?;
+    let path = config.get_path("commit.template").ok()?;
+    let path = if path.is_absolute() {
+        path
+    } else {
+        repo.workdir()?.join(path)
+    };
+    let text = crate::message_text::text(&std::fs::read(path).ok()?);
+    let comment = comment_prefix(&config);
+    let kept = match config.get_string("commit.cleanup").as_deref() {
+        Ok("verbatim" | "whitespace") => text,
+        Ok("scissors") => before_scissors(&text, comment.as_deref().unwrap_or("#")).to_string(),
+        // `strip`, and git's default for a message edited in the editor.
+        _ => match comment {
+            Some(comment) => text
+                .split_inclusive('\n')
+                .filter(|line| !line.starts_with(comment.as_str()))
+                .collect(),
+            None => text,
+        },
+    };
+    let kept = kept.trim_end();
+    (!kept.trim_start().is_empty()).then(|| kept.to_string())
+}
+
+/// The comment lines' prefix: `core.commentString` or `core.commentChar` (`#` when unset).
+/// `None` for `auto`, where git picks a character no line of the message starts with, so none
+/// of the template's lines is a comment.
+fn comment_prefix(config: &git2::Config) -> Option<String> {
+    let value = config
+        .get_string("core.commentString")
+        .or_else(|_| config.get_string("core.commentChar"))
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "#".to_string());
+    (value != "auto").then_some(value)
+}
+
+/// `text` up to git's scissors line (`wt_status_truncate_message_at_cut_line`).
+fn before_scissors<'t>(text: &'t str, comment: &str) -> &'t str {
+    let cut = format!("{comment} ------------------------ >8 ------------------------\n");
+    if text.starts_with(&cut) {
+        return "";
+    }
+    match text.find(&format!("\n{cut}")) {
+        Some(at) => &text[..=at],
+        None => text,
+    }
 }
 
 /// What [`recent_authors_cached`] keeps between calls (#140): the authors found for one HEAD.

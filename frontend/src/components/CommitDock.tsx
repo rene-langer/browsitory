@@ -71,6 +71,19 @@ export function CommitDock({
   } = useWorkspaceActions();
   const { settings: commitMessageSettings } = useCommitMessageSettingsContext();
   const loadRecentAuthors = useCallback(() => client.listRecentAuthors(repoPath), [client, repoPath]);
+  // `commit.template` (#1276), read again after each commit (HEAD moves) so a changed setting
+  // shows; none while it can't be read.
+  const [template, setTemplate] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    client.getCommitTemplate(repoPath).then(
+      (text) => !cancelled && setTemplate(text),
+      () => !cancelled && setTemplate(null),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, repoPath, headInfo.headId]);
   // A leftover's message belongs to a commit already made: the next commit is the user's own.
   const seededMergeMessage = headInfo.operationLeftover ? null : mergeMessage;
   const loadMessageHistory = useCallback(
@@ -190,6 +203,7 @@ export function CommitDock({
           disabledReason={unstagedCount > 0 ? "Stage changes to commit." : "Nothing to commit."}
           // A pending squash merge pre-fills the message too, but there is no merge to abort.
           initialMessage={seededMergeMessage ?? headInfo.squashMessage ?? undefined}
+          template={template}
           // Co-authors for a squash message, not for git's merge/pick/revert message (#142).
           initialMessageIsSquash={seededMergeMessage === null && headInfo.squashMessage !== null}
           initialDraft={initialCommitDraft}
