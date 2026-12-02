@@ -4546,6 +4546,30 @@ mod graph_order_and_time_format_conversion {
     }
 }
 
+/// #1259: saved commit message settings reach `config` as sent: every ruler column and the spell
+/// check choice.
+#[cfg(test)]
+mod commit_message_settings_conversion {
+    use super::CommitMessageSettingsDto;
+
+    #[test]
+    fn saved_settings_reach_config_unchanged() {
+        let dto: CommitMessageSettingsDto = serde_json::from_value(serde_json::json!({
+            "summaryLimit": 60, "bodyRulers": [50, 72], "showRuler": false, "spellCheck": false,
+        }))
+        .unwrap();
+        assert_eq!(
+            config::CommitMessageSettings::from(dto),
+            config::CommitMessageSettings {
+                summary_limit: 60,
+                body_rulers: vec![50, 72],
+                show_ruler: false,
+                spell_check: false,
+            }
+        );
+    }
+}
+
 /// #1158: a blame's lines point at their commit by its place in `commits`, each commit once.
 #[cfg(test)]
 mod blame_conversion {
