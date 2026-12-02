@@ -6,6 +6,99 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
+0.22.0 adds submodules from the app, editing of the staged version of a file, branch filters
+from a commit, several ruler columns and layout choices, and reads `.mailmap`, git notes and
+`commit.template` as git does. Changes in behaviour to know about:
+
+- Authors and committers show with the repository's `.mailmap` applied, in the history, the
+  commit details, blame and search; `author:` and `committer:` match the mapped names.
+- An empty commit box starts with the `commit.template` text when one is set; left unchanged, it
+  counts as no message.
+- `HEAD` and branch names with a part starting with `.` or ending in `.lock` are refused, as git
+  refuses them.
+
+### Submodules: add, sync, initialize all, update all
+
+- Added: **Add submodule…** in the Submodules section's header (+) and the command palette: a
+  URL, a folder and an optional branch. It clones the repository, writes `.gitmodules` and
+  stages it with the gitlink, as `git submodule add [-b <branch>]` does. It refuses `file://`
+  URLs, URLs holding a password, a folder that's taken or not inside the repository, and a
+  folder beneath a symbolic link; a clone whose commit has a case collision or a link where it
+  has folders is refused too, and a refused or failed add leaves the repository as it was. It
+  records no undo entry (#1258).
+- Added: the Submodules section's header menu (…) has **Sync**, **Initialize all** and **Update
+  all**, each also recursively, and so does the command palette. Sync copies the URLs from
+  `.gitmodules` into the configuration and the checked-out submodules' remotes, as `git
+  submodule sync` does; Update all updates the initialized submodules, as `git submodule
+  update` does. A submodule that fails is named, and the others are still done (#1262).
+
+### Edit the staged version, hide branches at a commit
+
+- Added: "Edit staged version…" in a staged file's menu opens its staged text; Save to index
+  writes it as the file's new staged version with the same mode, leaves the working tree as it
+  is and is one undo step. Binary, non-UTF-8, mixed line ending and over 2 MB files, symbolic
+  links, submodules, conflicted, intent-to-add and skip-worktree entries are refused with the
+  reason (#1261).
+- Added: "Hide branches at this commit" and "Show only branches at this commit" in a commit's
+  menu (and its branch badges') and in the command palette, for the local and remote branches
+  whose tip it is. The filter strip also names hidden remote branches, and "Show all branches"
+  undoes either (#1260).
+
+### Commit message and layout
+
+- Added: several ruler columns in the commit message field, for example `50, 72`, each drawn as
+  its own line (Preferences → Commit message → Ruler columns). A single ruler column from an
+  earlier version reads back unchanged, and earlier versions still see the widest column (#1259).
+- Added: Check spelling in Preferences → Commit message (on by default): the message field asks
+  the window to underline misspelled words. The desktop app on macOS and Windows uses the
+  system's spell checker; the desktop app on Linux and VS Code show no underlines yet (#1259).
+- Added: Preferences → Appearance → Layout: the commit details beside the graph (as before) or
+  below it, with a divider for the graph's height, and the commit box below the working-tree
+  changes (as before) or above them. Kept per computer, so the desktop app and VS Code can each
+  have their own (#1263).
+
+### Authors, notes, commit template and spell checking
+
+- Changed: authors and committers show with the repository's `.mailmap` applied, as `git log` and
+  `git blame` show them: in the graph, file and line history, search results, the commit
+  details, blame and the rebase list, so names and email addresses can differ from before. The
+  `author:` and `committer:` search terms match the names shown. Like git, Browsitory reads the
+  work tree's `.mailmap`, `mailmap.blob` and `mailmap.file`, and matches names and addresses
+  whatever their case (#1275).
+- Added: the commit details show a commit's git notes below the message, as `git show` does,
+  from `refs/notes/commits` (or `core.notesRef`) and the refs `notes.displayRef` adds (#1277).
+- Added: an empty commit box starts with the `commit.template` file's text, without its comment
+  lines, as `git commit` does; an unchanged template counts as no message, and a typed message or
+  a merge, cherry-pick, revert or squash message is never replaced (#1276).
+- Added: the desktop app on Linux underlines misspelled words in the commit message, in the
+  languages of your locale; **Check spelling** turns it off (#1291).
+
+### Small fixes
+
+- Fixed: the branch name check accepted names git refuses, such as `.wip`, `feat/.wip`,
+  `a.lock/b` and `HEAD`; the New branch, Rename branch and Push to… forms now say why before you
+  submit (#1279).
+- Fixed: a failed **Save as…** in Files at a commit showed nothing while comparing with the
+  working tree, and otherwise replaced the file with a Retry that reloaded it; it now shows its
+  own error above the file in both modes (#1280).
+- Fixed: the Clone dialog's **Browse…** and, in VSCode, Preferences → Keyboard → **Open Keyboard
+  Shortcuts** did nothing visible when they failed; they now say why (#1281).
+- Fixed: the user guide and the shortcut sheet disagreed with the app: `d` (not `d d`) discards
+  the selected lines or hunk, the palette command is **Discard all unstaged changes…**, the diff
+  toolbar also has **Auto view**, `kdiff3` and Beyond Compare get no `BASE` when a conflict has no
+  ancestor, and the tab strip's arrow keys move the focus while Enter or Space switches (#1282).
+- Fixed: **Add co-author…** offered only the 20 most recent authors; it now finds every author of
+  the last 1,000 commits as you type, and lists the newest 20 before you do (#1283).
+- Fixed: after **Check for updates**, Preferences pointed to a banner at the top; the update notice
+  is with the notifications (#1284).
+
+### Internal
+
+- Internal: the remote-transfer and stash E2E specs click a context-menu item only once it is
+  available, `aria-disabled` included (#1273).
+
 ## [0.21.0] - 2026-12-01
 
 0.21.0 gives each repository one identity, whatever path opens it, and keeps two windows on one
