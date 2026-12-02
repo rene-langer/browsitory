@@ -792,6 +792,10 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
     await tauriRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
     expect(invoke).toHaveBeenLastCalledWith("unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
+    await tauriRepoClient.readStagedText("/repo", "f.txt");
+    expect(invoke).toHaveBeenLastCalledWith("read_staged_text", { repoPath: "/repo", path: "f.txt" });
+    await tauriRepoClient.writeStagedText("/repo", "f.txt", "old\n", "new\n");
+    expect(invoke).toHaveBeenLastCalledWith("write_staged_text", { repoPath: "/repo", path: "f.txt", expected: "old\n", text: "new\n" });
     await tauriRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
     expect(invoke).toHaveBeenLastCalledWith("discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
     await tauriRepoClient.stageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3, 4], ["a\n", "+b\n"]);

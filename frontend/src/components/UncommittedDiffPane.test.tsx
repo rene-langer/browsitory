@@ -1013,6 +1013,55 @@ describe("custom merge drivers (#1165)", () => {
   });
 });
 
+describe("UncommittedDiffPane: Edit staged version… (#1261)", () => {
+  const stagedList = () => screen.getByRole("listbox", { name: "Staged changes" });
+  const files = [entry("a.txt", false), entry("c.txt", true), entry("gone.txt", true, "Deleted")];
+  const openMenu = (path: string) =>
+    fireEvent.click(within(stagedList()).getByRole("button", { name: `Actions for ${path}` }));
+
+  it("opens the staged text of a staged file and saves the edit through the staging action", async () => {
+    const read = vi.fn(async () => "staged c\n");
+    const save = vi.fn(async () => true);
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={files}
+        actions={{ stagedEditor: { read, save } }}
+      />,
+    );
+
+    openMenu("c.txt");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit staged version…" }));
+    const field = await screen.findByRole("textbox", { name: "Staged version of c.txt" });
+    expect(field).toHaveValue("staged c\n");
+    fireEvent.change(field, { target: { value: "edited c\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save to index" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit staged version of c.txt" })).toBeNull());
+    expect(read).toHaveBeenCalledWith("c.txt");
+    expect(save).toHaveBeenCalledWith("c.txt", "staged c\n", "edited c\n");
+  });
+
+  it("disables the item for a file staged as deleted, and leaves it out without the action", () => {
+    const { unmount } = render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={files}
+        actions={{ stagedEditor: { read: vi.fn(), save: vi.fn() } }}
+      />,
+    );
+    openMenu("gone.txt");
+    const item = screen.getByRole("menuitem", { name: "Edit staged version…" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAttribute("title", "The file is staged as deleted.");
+    unmount();
+
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={files} />);
+    openMenu("c.txt");
+    expect(screen.queryByRole("menuitem", { name: "Edit staged version…" })).toBeNull();
+  });
+});
+
 // #1263: Preferences → Appearance → Layout puts the commit box above the working-tree changes.
 describe("the commit box's place (#1263)", () => {
   afterEach(() => localStorage.clear());

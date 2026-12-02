@@ -13,6 +13,8 @@ export type FileAction =
   | { kind: "reveal" }
   | { kind: "diffTool" }
   | { kind: "mergeTool" }
+  // A staged file's "Edit staged version…" (#1261).
+  | { kind: "editStaged" }
   // A multi-file selection's actions (#449): they act on every selected file, not just this one.
   | { kind: "stageSelection" }
   | { kind: "unstageSelection" }
@@ -55,6 +57,8 @@ export function fileMenuItems(
   tools?: { mergeToolRunning: boolean },
   /** Why stashing is unavailable (`stashBlockReason`), disabling "Stash file…". */
   stashDisabledReason: string | null = null,
+  /** Offers "Edit staged version…" on a staged file (#1261). */
+  canEditStaged = false,
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (entry.untrackedFolder === true) {
@@ -79,6 +83,16 @@ export function fileMenuItems(
       group: "file",
     };
     if (entry.staged) {
+      if (canEditStaged) {
+        const deleted = entry.kind === "Deleted";
+        items.push({
+          label: "Edit staged version…",
+          onSelect: () => onPick({ kind: "editStaged" }),
+          disabled: deleted,
+          title: deleted ? "The file is staged as deleted." : undefined,
+          group: "file",
+        });
+      }
       items.push(stash);
     } else {
       items.push(

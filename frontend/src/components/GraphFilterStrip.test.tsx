@@ -36,3 +36,38 @@ describe("GraphFilterStrip", () => {
     expect(screen.getByRole("button", { name: "Show all branches" })).toBeInTheDocument();
   });
 });
+
+// #1260: hiding remote branches at a commit saves a remote selection only; the strip names them.
+describe("GraphFilterStrip: hidden remote branches", () => {
+  it("names the remote branches in the graph a saved remote selection hides", () => {
+    const onShowAll = vi.fn();
+    render(
+      <GraphFilterStrip
+        selection={{ local: null, remote: ["origin/fix"] }}
+        remoteInGraph={["origin/main", "origin/fix"]}
+        onShowAll={onShowAll}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Hiding origin/main");
+    fireEvent.click(screen.getByRole("button", { name: "Show all branches" }));
+    expect(onShowAll).toHaveBeenCalledOnce();
+  });
+
+  it("counts several hidden remote branches", () => {
+    render(
+      <GraphFilterStrip
+        selection={{ local: null, remote: [] }}
+        remoteInGraph={["origin/main", "origin/fix", "backup/main"]}
+        onShowAll={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Hiding 3 remote branches");
+  });
+
+  it("shows nothing while every remote branch in the graph is shown", () => {
+    const { container } = render(
+      <GraphFilterStrip selection={{ local: null, remote: ["origin/main"] }} remoteInGraph={["origin/main"]} onShowAll={vi.fn()} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});

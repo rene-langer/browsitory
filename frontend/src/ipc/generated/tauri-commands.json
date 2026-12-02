@@ -148,6 +148,7 @@
   "push_current_branch",
   "push_tags",
   "read_patch_file",
+  "read_staged_text",
   "rebase_commit_part",
   "rebase_continue",
   "recover_from_failed_update",
@@ -213,5 +214,6 @@
   "update_remote_urls",
   "update_submodule",
   "update_workspace",
-  "watch_repo"
+  "watch_repo",
+  "write_staged_text"
 ]

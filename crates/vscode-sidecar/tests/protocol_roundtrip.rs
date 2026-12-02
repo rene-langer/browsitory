@@ -1522,6 +1522,39 @@ fn stage_unstage_and_discard_hunk_round_trip_through_the_sidecar() {
     assert_eq!(on_disk.replace("\r\n", "\n"), "line one\nline two\n");
 }
 
+/// #1261: "Edit staged version…" reads the staged text and saves a new one over the sidecar.
+#[test]
+fn read_and_write_staged_text_round_trip_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "tracked.txt", "line one\n");
+    commit_all(&repo, "initial commit");
+    write_file(dir.path(), "tracked.txt", "work tree\n");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let read = sidecar.call(
+        2,
+        "read_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt"}),
+    );
+    assert_eq!(read["result"], "line one\n");
+    let written = sidecar.call(
+        3,
+        "write_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "expected": "line one\n", "text": "line ONE\n"}),
+    );
+    assert_eq!(written["result"], serde_json::Value::Null);
+    let again = sidecar.call(
+        4,
+        "read_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt"}),
+    );
+    assert_eq!(again["result"], "line ONE\n");
+    let on_disk = std::fs::read_to_string(dir.path().join("tracked.txt")).unwrap();
+    assert_eq!(on_disk, "work tree\n");
+}
+
 #[test]
 fn branch_lifecycle_round_trips_through_the_sidecar() {
     let (dir, repo) = init_repo();

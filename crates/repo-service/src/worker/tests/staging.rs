@@ -484,3 +484,74 @@ fn creating_a_branch_whose_ref_is_locked_answers_lock_held() {
 
     assert_eq!(error.kind, ErrorKind::LockHeld, "{}", error.message);
 }
+
+fn staged_text(repo: &Repository, path: &str) -> String {
+    let mut index = repo.index().unwrap();
+    index.read(true).unwrap();
+    let id = index.get_path(Path::new(path), 0).unwrap().id;
+    String::from_utf8(repo.find_blob(id).unwrap().content().to_vec()).unwrap()
+}
+
+/// #1261: "Edit staged version…" reads and saves the index blob through the worker, leaves the
+/// work tree alone, and is one undo step that brings the previous staged version back.
+#[test]
+fn edit_staged_text_round_trips_and_undoes_through_the_worker() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "one\n");
+    commit_all(&repo, "initial commit");
+    write_file(dir.path(), "a.txt", "one\ntwo\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("a.txt".into()).unwrap();
+    write_file(dir.path(), "a.txt", "one\ntwo\nthree\n");
+
+    let text = handle.read_staged_text("a.txt".into()).unwrap();
+    assert_eq!(text, "one\ntwo\n");
+    handle
+        .write_staged_text("a.txt".into(), text, "ONE\ntwo\n".into())
+        .unwrap();
+
+    assert_eq!(staged_text(&repo, "a.txt"), "ONE\ntwo\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+    assert_eq!(
+        handle.undo().unwrap(),
+        UndoOutcome::Done {
+            label: "Edit staged version of a.txt".into()
+        }
+    );
+    assert_eq!(staged_text(&repo, "a.txt"), "one\ntwo\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+}
+
+/// #1261: a refused save (the staged version changed since it was read) replies with the
+/// reason and records no undo step.
+#[test]
+fn a_refused_staged_edit_replies_err_and_records_no_undo_step() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "one\n");
+    commit_all(&repo, "initial commit");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let undo_before = handle.get_undo_state().unwrap().undo;
+
+    let result = handle.write_staged_text("a.txt".into(), "other\n".into(), "new\n".into());
+
+    assert_eq!(
+        result.unwrap_err(),
+        crate::wire::ErrorDto::from(
+            "The staged version of 'a.txt' changed since it was opened; nothing was saved. Open it again."
+        )
+    );
+    assert_eq!(handle.get_undo_state().unwrap().undo, undo_before);
+    assert_eq!(staged_text(&repo, "a.txt"), "one\n");
+    assert_eq!(
+        handle.read_staged_text("missing.txt".into()).unwrap_err(),
+        crate::wire::ErrorDto::from("'missing.txt' has no staged version to edit.")
+    );
+}

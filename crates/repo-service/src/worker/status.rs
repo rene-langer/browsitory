@@ -301,6 +301,28 @@ pub(super) fn unstage_hunk(
     );
 }
 
+pub(super) fn read_staged_text(
+    repo: &git2::Repository,
+    path: String,
+    reply: Sender<Result<String, ErrorDto>>,
+) {
+    let _ =
+        reply.send(git_core::stage::read_staged_text(repo, &path).map_err(ErrorDto::from_error));
+}
+
+pub(super) fn write_staged_text(
+    repo: &git2::Repository,
+    path: String,
+    expected: String,
+    text: String,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::stage::write_staged_text(repo, &path, &expected, &text)
+            .map_err(ErrorDto::from_error),
+    );
+}
+
 pub(super) fn discard_hunk(
     repo: &git2::Repository,
     path: String,
@@ -549,6 +571,27 @@ impl WorkerHandle {
             old_start,
             new_start,
             hunk,
+            reply: tx,
+        })
+    }
+
+    /// #1261: `path`'s staged (index) text, line endings as `\n`.
+    pub fn read_staged_text(&self, path: String) -> Result<String, ErrorDto> {
+        self.read(|tx| Command::ReadStagedText { path, reply: tx })
+    }
+
+    /// #1261: saves `text` as `path`'s staged version, one undo step, when the staged text is
+    /// still `expected`.
+    pub fn write_staged_text(
+        &self,
+        path: String,
+        expected: String,
+        text: String,
+    ) -> Result<(), ErrorDto> {
+        self.request(|tx| Command::WriteStagedText {
+            path,
+            expected,
+            text,
             reply: tx,
         })
     }

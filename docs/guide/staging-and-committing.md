@@ -267,6 +267,28 @@ hunk when nothing is selected.
     discarding a hunk or lines keeps the file's mode (such as the executable bit), as `git add
     -p` does, and doesn't stage or undo a mode change; stage or discard the whole file for that.
 
+## Editing the staged version
+
+To stage a version of a file that differs from the one in the working tree (for example a fixed-up
+line while the file keeps other edits), open a staged file's **⋯** menu (or right-click it) and
+choose **Edit staged version…**. The dialog shows the file as it is staged. Edit it and choose
+**Save to index**: the text becomes the file's staged version, and the file in the working tree
+stays as it is, so both its staged and its unstaged diff change. **Undo** brings back the version
+staged before (see [Undo and redo](undo-redo.md)).
+
+??? note "Details"
+    The save writes a new blob in the index with the file's mode (an executable file stays
+    executable), as `git update-index --cacheinfo` does; the clean filters and line ending
+    conversions that staging a working tree file runs don't apply. A staged version with Windows
+    line endings (CRLF) is shown with plain line breaks and saved with CRLF again.
+
+    The dialog says why it can't open a file whose staged version is binary, isn't UTF-8 text,
+    mixes line endings or is over 2 MB, and the same for a symbolic link, a submodule, a file
+    with merge conflicts, a file only marked intent-to-add (`git add -N`) and one outside the
+    sparse checkout (skip-worktree). A file staged as deleted has the item disabled. If the
+    staged version changed after the dialog opened (staged again elsewhere), **Save to index**
+    saves nothing and says so; open the dialog again.
+
 ## Discarding and ignoring files
 
 Open a file's **⋯** menu, right-click the file row, or press Shift+F10 (or the Menu key) with

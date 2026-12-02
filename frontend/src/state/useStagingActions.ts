@@ -22,6 +22,10 @@ export interface StagingActions {
   stageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
   unstageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
   discardHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  /** `path`'s staged text for "Edit staged version…" (#1261); rejects with why it can't be edited. */
+  readStagedText(path: string): Promise<string>;
+  /** Saves `text` as `path`'s staged version when it is still `expected`, one undo step; `true` once saved. */
+  writeStagedText(path: string, expected: string, text: string): Promise<boolean>;
   stageLines(path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   unstageLines(path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   discardLines(path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
@@ -140,6 +144,12 @@ export function useStagingActions(
       runMutation(() => client.unstageHunk(repoPath, path, oldStart, newStart, hunk), failedOperation.unstageHunk(path)),
     [client, runMutation, repoPath],
   );
+  const readStagedText = useCallback((path: string) => client.readStagedText(repoPath, path), [client, repoPath]);
+  const writeStagedText = useCallback(
+    (path: string, expected: string, text: string) =>
+      runMutationWithOutcome(() => client.writeStagedText(repoPath, path, expected, text), failedOperation.editStaged(path)),
+    [client, runMutationWithOutcome, repoPath],
+  );
   const discardHunk = useCallback(
     (path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
       runMutation(() => client.discardHunk(repoPath, path, oldStart, newStart, hunk), failedOperation.discardHunk(path)),
@@ -247,6 +257,8 @@ export function useStagingActions(
     unstageAllFiles,
     stageHunk,
     unstageHunk,
+    readStagedText,
+    writeStagedText,
     discardHunk,
     stageLines,
     unstageLines,

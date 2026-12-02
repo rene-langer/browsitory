@@ -629,6 +629,93 @@ describe("useAppState", () => {
     });
   });
 
+  // #1260: "Hide branches at this commit" and "Show only branches at this commit".
+  describe("branches at a commit", () => {
+    function selectionClient(initialLocal: string[] | null, initialRemote: string[] | null) {
+      const saved = { local: initialLocal, remote: initialRemote };
+      const writes: string[] = [];
+      const graphCalls: [string[] | null, string[]][] = [];
+      const client = transferClient({
+        getGraphBranchSelection: async () => saved.local,
+        getGraphRemoteBranchSelection: async () => saved.remote,
+        listBranches: async () => [
+          { name: "main", isCurrent: true },
+          { name: "topic", isCurrent: false },
+          { name: "fix", isCurrent: false },
+        ],
+        setGraphBranchSelection: async (_repoPath, branches) => {
+          writes.push(`local:${branches.join(",")}`);
+          saved.local = branches;
+        },
+        setGraphRemoteBranchSelection: async (_repoPath, branches) => {
+          writes.push(`remote:${branches.join(",")}`);
+          saved.remote = branches;
+        },
+        clearGraphBranchSelection: async () => {
+          writes.push("local:clear");
+          saved.local = null;
+        },
+        clearGraphRemoteBranchSelection: async () => {
+          writes.push("remote:clear");
+          saved.remote = null;
+        },
+        getCommitGraph: async (_repoPath, _limit, selection) => {
+          graphCalls.push([selection.local, selection.remote]);
+          return graphPage([]);
+        },
+      });
+      return { client, writes, graphCalls };
+    }
+
+    it("hides the commit's local branches, saving the others, and leaves the remote selection", async () => {
+      const { client, writes, graphCalls } = selectionClient(null, null);
+      const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+      await act(() => result.current.refresh());
+
+      await act(() => result.current.hideGraphBranchesAt({ local: ["main", "topic"], remote: [] }, []));
+
+      expect(writes).toEqual(["local:fix"]);
+      expect(graphCalls.at(-1)).toEqual([["fix"], []]);
+      expect(result.current.state.graphSelection).toEqual({ local: ["fix"], remote: null });
+    });
+
+    it("hides the commit's remote branches from those in the graph", async () => {
+      const { client, writes } = selectionClient(null, null);
+      const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+      await act(() => result.current.refresh());
+
+      await act(() =>
+        result.current.hideGraphBranchesAt({ local: [], remote: ["origin/main"] }, ["origin/main", "origin/fix"]),
+      );
+
+      expect(writes).toEqual(["remote:origin/fix"]);
+      expect(result.current.state.graphSelection).toEqual({ local: null, remote: ["origin/fix"] });
+    });
+
+    it("shows only the commit's branches, local and remote", async () => {
+      const { client, writes, graphCalls } = selectionClient(["fix"], null);
+      const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+      await act(() => result.current.refresh());
+
+      await act(() => result.current.showOnlyGraphBranchesAt({ local: ["main"], remote: ["origin/main"] }));
+
+      expect(writes).toEqual(["local:main", "remote:origin/main"]);
+      expect(graphCalls.at(-1)).toEqual([["main"], ["origin/main"]]);
+    });
+
+    it("Show all branches undoes either", async () => {
+      const { client, writes } = selectionClient(null, null);
+      const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+      await act(() => result.current.refresh());
+      await act(() => result.current.showOnlyGraphBranchesAt({ local: ["main"], remote: ["origin/main"] }));
+
+      await act(() => result.current.showAllGraphBranches());
+
+      expect(writes.slice(-2)).toEqual(["local:clear", "remote:clear"]);
+      expect(result.current.state.graphSelection).toEqual({ local: null, remote: null });
+    });
+  });
+
   // #402: going back to the default forgets the saved selections; it doesn't save today's names.
   describe("clearing the graph selection", () => {
     function clearClient(initialLocal: string[] | null, initialRemote: string[] | null) {

@@ -105,8 +105,14 @@ example). Until you pick remote branches, the graph shows no remote-only commits
 of every remote branch whose commit is already in the graph. A branch's menu, local or remote,
 has **Isolate branch**, which shows only that branch.
 
+A commit's menu (also opened by right-clicking its branch badges) acts on every branch whose latest
+commit it is, local and remote: **Hide branches at this commit** takes them out of the graph, and
+**Show only branches at this commit** shows them alone. Both are in the command palette for the
+selected commit too.
+
 While the graph leaves out some local branch, a strip above it says so ("Showing
-feature/offline-tiles only", or how many branches it shows). **Show all branches**, there, in
+feature/offline-tiles only", or how many branches it shows); while it leaves out only remote
+branches whose commits it has, the strip names them ("Hiding origin/main", or how many). **Show all branches**, there, in
 every branch's menu (while some branch is left out) and in the **+** menu of the Branches
 section, goes back to the graph you
 started with: every local branch, also ones you create later, no remote-only commits, and every

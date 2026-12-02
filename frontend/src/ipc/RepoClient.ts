@@ -1690,6 +1690,18 @@ export interface RepoClient {
   unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
   unstageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  /**
+   * `path`'s staged (index) text for "Edit staged version…" (#1261), line endings as `\n`.
+   * Rejects for a conflicted, intent-to-add or skip-worktree path, a symbolic link or submodule,
+   * and a binary, non-UTF-8, mixed line ending or over 2 MiB blob.
+   */
+  readStagedText(repoPath: string, path: string): Promise<string>;
+  /**
+   * Saves `text` as `path`'s staged version (#1261), one undo step: a new blob of the same mode,
+   * with the staged blob's line endings; the working tree is left alone. Rejects, saving nothing,
+   * when the staged text is no longer `expected` (what `readStagedText` gave).
+   */
+  writeStagedText(repoPath: string, path: string, expected: string, text: string): Promise<void>;
   discardLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   discardFile(repoPath: string, path: string): Promise<void>;
   // Discards exactly `paths` (the list the user confirmed); folders are skipped and reported.

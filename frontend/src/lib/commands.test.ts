@@ -129,6 +129,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     unstageAllFiles: vi.fn(),
     stageHunk: vi.fn(),
     unstageHunk: vi.fn(),
+    readStagedText: vi.fn(),
+    writeStagedText: vi.fn(),
     discardHunk: vi.fn(),
     stageLines: vi.fn(),
     unstageLines: vi.fn(),
@@ -244,6 +246,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     clearGraphBranchSelection: vi.fn(),
     showAllGraphBranches: vi.fn(),
     isolateGraphBranch: vi.fn(),
+    hideGraphBranchesAt: vi.fn(),
+    showOnlyGraphBranchesAt: vi.fn(),
     loadMoreHistory: vi.fn(),
     loadHistoryThrough: vi.fn(),
     setCollapseMerges: vi.fn(),
@@ -1325,6 +1329,38 @@ describe("history commands", () => {
     onCloseActiveRepoTab?: () => void,
   ) =>
     commandsFor(appState, { tabs: tabs({ onCloseActiveRepoTab: onCloseActiveRepoTab }), commit: commitCommands });
+
+  // #1260: the commit menu's "Hide branches at this commit" / "Show only branches at this commit".
+  it("hides or shows only the selected commit's branches, and shows all again", () => {
+    const tip = { ...graphCommit("c2", []), branchRefs: ["topic"], remoteBranchRefs: ["origin/topic"] };
+    const other = { ...graphCommit("c1", ["c2"]), remoteBranchRefs: ["origin/main"] };
+    const appState = makeAppState({ ...historyState, commits: [other, tip] });
+    const commands = commandsFor(appState);
+    const find = (id: string) => commands.find((command) => command.id === id);
+
+    expect(find("hide-branches-selected")?.label).toBe("Hide branches at this commit");
+    expect(find("show-only-branches-selected")?.label).toBe("Show only branches at this commit");
+    expect(find("show-all-branches")).toBeUndefined();
+    find("hide-branches-selected")!.run();
+    expect(appState.hideGraphBranchesAt).toHaveBeenCalledWith(
+      { local: ["topic"], remote: ["origin/topic"] },
+      ["origin/main", "origin/topic"],
+    );
+    find("show-only-branches-selected")!.run();
+    expect(appState.showOnlyGraphBranchesAt).toHaveBeenCalledWith({ local: ["topic"], remote: ["origin/topic"] });
+
+    const filtered = makeAppState({ ...historyState, graphSelection: { local: ["main"], remote: null } });
+    const showAll = commandsFor(filtered).find((command) => command.id === "show-all-branches");
+    expect(showAll?.label).toBe("Show all branches");
+    showAll!.run();
+    expect(filtered.showAllGraphBranches).toHaveBeenCalled();
+  });
+
+  it("offers no branch filter for a selected commit without branches", () => {
+    const ids = commandsFor(makeAppState(historyState)).map((command) => command.id);
+    expect(ids).not.toContain("hide-branches-selected");
+    expect(ids).not.toContain("show-only-branches-selected");
+  });
 
   it("offers the history commands when a commit is selected and nothing is running", () => {
     const ids = buildWithCommitCommands(makeAppState(historyState)).map((command) => command.id);
