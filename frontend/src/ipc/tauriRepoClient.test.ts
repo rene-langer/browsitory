@@ -227,6 +227,25 @@ describe("tauriRepoClient submodules", () => {
       recursive: true,
     });
   });
+
+  it("maps Add submodule and the section's actions to their Tauri commands (#1258, #1262)", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+
+    await tauriRepoClient.addSubmodule(TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev");
+    await tauriRepoClient.syncSubmodules(TEST_REPO_PATH, true);
+    await tauriRepoClient.initAllSubmodules(TEST_REPO_PATH, false);
+    await tauriRepoClient.updateAllSubmodules(TEST_REPO_PATH, true);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, "add_submodule", {
+      repoPath: TEST_REPO_PATH,
+      url: "https://example.test/lib.git",
+      path: "libs/lib",
+      branch: "dev",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, "sync_submodules", { repoPath: TEST_REPO_PATH, recursive: true });
+    expect(invoke).toHaveBeenNthCalledWith(3, "init_all_submodules", { repoPath: TEST_REPO_PATH, recursive: false });
+    expect(invoke).toHaveBeenNthCalledWith(4, "update_all_submodules", { repoPath: TEST_REPO_PATH, recursive: true });
+  });
 });
 
 describe("tauriRepoClient reflog", () => {

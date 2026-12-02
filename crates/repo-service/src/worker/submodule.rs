@@ -41,6 +41,27 @@ impl WorkerHandle {
             reply: reply_tx,
         })
     }
+
+    pub fn add_submodule(
+        &self,
+        _url: String,
+        _path: String,
+        _branch: Option<String>,
+    ) -> Result<(), ErrorDto> {
+        Err(ErrorDto::from("not implemented"))
+    }
+
+    pub fn sync_submodules(&self, _recursive: bool) -> Result<(), ErrorDto> {
+        Err(ErrorDto::from("not implemented"))
+    }
+
+    pub fn init_all_submodules(&self, _recursive: bool) -> Result<(), ErrorDto> {
+        Err(ErrorDto::from("not implemented"))
+    }
+
+    pub fn update_all_submodules(&self, _recursive: bool) -> Result<(), ErrorDto> {
+        Err(ErrorDto::from("not implemented"))
+    }
 }
 
 impl ReadHandle {

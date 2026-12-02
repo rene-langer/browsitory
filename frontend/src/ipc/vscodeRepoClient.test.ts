@@ -773,6 +773,36 @@ describe("vscodeRepoClient", () => {
     await expect(updatePromise).resolves.toBeNull();
   });
 
+  it("wires addSubmodule and the Submodules section's actions (#1258, #1262)", async () => {
+    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null);
+    expect(postMessage).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "add_submodule",
+      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null },
+    });
+    respond(1, null);
+    await expect(addPromise).resolves.toBeNull();
+
+    const calls = [
+      ["sync_submodules", () => vscodeRepoClient.syncSubmodules("/repo", false)],
+      ["init_all_submodules", () => vscodeRepoClient.initAllSubmodules("/repo", true)],
+      ["update_all_submodules", () => vscodeRepoClient.updateAllSubmodules("/repo", false)],
+    ] as const;
+    for (const [index, [method, call]] of calls.entries()) {
+      const id = index + 2;
+      const promise = call();
+      expect(postMessage).toHaveBeenCalledWith({
+        jsonrpc: "2.0",
+        id,
+        method,
+        params: { repoPath: "/repo", recursive: method === "init_all_submodules" },
+      });
+      respond(id, null);
+      await expect(promise).resolves.toBeNull();
+    }
+  });
+
   it("wires listReflogRefs, getReflog, and restoreReflogEntry", async () => {
     const refsPromise = vscodeRepoClient.listReflogRefs("/repo");
     respond(1, ["HEAD"]);
