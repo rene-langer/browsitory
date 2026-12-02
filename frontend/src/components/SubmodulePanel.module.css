@@ -58,3 +58,15 @@ li:focus-within > .iconButton,
   gap: var(--space-2);
   margin: var(--space-1) 0 var(--space-2);
 }
+
+/* The header's + (Add submodule…) and "…" (the section's actions), always shown. */
+.headerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+}
+
+.headerButton[aria-expanded="true"] {
+  background: var(--color-control);
+}

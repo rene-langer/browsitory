@@ -39,3 +39,49 @@ pub async fn update_submodule(
         .call(move |w| w.update_submodule(path, recursive))
         .await
 }
+
+#[tauri::command]
+pub async fn add_submodule(
+    repo_path: String,
+    url: String,
+    path: String,
+    branch: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.add_submodule(url, path, branch))
+        .await
+}
+
+#[tauri::command]
+pub async fn sync_submodules(
+    repo_path: String,
+    recursive: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.sync_submodules(recursive))
+        .await
+}
+
+#[tauri::command]
+pub async fn init_all_submodules(
+    repo_path: String,
+    recursive: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.init_all_submodules(recursive))
+        .await
+}
+
+#[tauri::command]
+pub async fn update_all_submodules(
+    repo_path: String,
+    recursive: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.update_all_submodules(recursive))
+        .await
+}

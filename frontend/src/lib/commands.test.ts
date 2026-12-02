@@ -149,6 +149,10 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     pruneWorktrees: vi.fn(),
     initSubmodule: vi.fn(),
     updateSubmodule: vi.fn(),
+    addSubmodule: vi.fn(),
+    syncSubmodules: vi.fn(),
+    initAllSubmodules: vi.fn(),
+    updateAllSubmodules: vi.fn(),
     selectReflogReference: vi.fn(),
     clearHistory: vi.fn(),
     loadMoreReflog: vi.fn(),
@@ -875,6 +879,48 @@ describe("buildCommands", () => {
 
     expect(commands.some((c) => c.id === "init-submodule:libs/b")).toBe(false);
     expect(commands.some((c) => c.id === "update-submodule:libs/a")).toBe(false);
+  });
+
+  it("offers Add submodule… and the Submodules section's actions, plain and recursive (#1258, #1262)", () => {
+    const appState = makeAppState();
+    const commands = commandsFor(appState);
+
+    const add = commands.find((c) => c.id === "add-submodule");
+    expect(add?.label).toBe("Add submodule…");
+    add?.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "addSubmodule" });
+
+    const actions = [
+      ["sync-submodules", "Sync submodules", appState.syncSubmodules, false],
+      ["sync-submodules-recursively", "Sync submodules recursively", appState.syncSubmodules, true],
+      ["init-all-submodules", "Initialize all submodules", appState.initAllSubmodules, false],
+      ["init-all-submodules-recursively", "Initialize all submodules recursively", appState.initAllSubmodules, true],
+      ["update-all-submodules", "Update all submodules", appState.updateAllSubmodules, false],
+      ["update-all-submodules-recursively", "Update all submodules recursively", appState.updateAllSubmodules, true],
+    ] as const;
+    for (const [id, label, action, recursive] of actions) {
+      const command = commands.find((c) => c.id === id);
+      expect(command?.label).toBe(label);
+      expect(command?.keywords).toEqual(expect.arrayContaining(["submodule"]));
+      command?.run();
+      expect(action).toHaveBeenLastCalledWith(recursive);
+    }
+  });
+
+  it("offers Add submodule… but no section action while there are no submodules (#1262)", () => {
+    const ids = commandsFor(makeAppState({ submodules: [] })).map((c) => c.id);
+    expect(ids).toContain("add-submodule");
+    expect(ids.some((id) => /^(sync|init-all|update-all)-submodules/.test(id))).toBe(false);
+  });
+
+  it.each([
+    ["pending", { pending: true }],
+    ["merge in progress", { mergeMessage: "Merge branch" }],
+  ] as const)("offers no submodule action while %s (#1258, #1262)", (_label, overrides) => {
+    const ids = commandsFor(makeAppState(overrides)).map((c) => c.id);
+    expect(ids.some((id) => /^(add-submodule|sync-submodules|init-all-submodules|update-all-submodules)/.test(id))).toBe(
+      false,
+    );
   });
 
   it("opens a checked-out submodule's folder in a new tab, and offers nothing to open for one that isn't", () => {
@@ -2700,6 +2746,13 @@ describe("command ids and groups", () => {
       ["go-to:Worktrees", "Go to"],
       ["increase-context-lines", "Diff"],
       ["init-submodule:libs/a", "General"],
+      ["add-submodule", "General"],
+      ["sync-submodules", "General"],
+      ["sync-submodules-recursively", "General"],
+      ["init-all-submodules", "General"],
+      ["init-all-submodules-recursively", "General"],
+      ["update-all-submodules", "General"],
+      ["update-all-submodules-recursively", "General"],
       ["manage-credentials:origin", "Remotes"],
       ["merge-branch:feature", "Branches"],
       ["rebase-onto-branch:feature", "Branches"],
@@ -2952,6 +3005,13 @@ describe("command ids and groups", () => {
       ["go-to:Worktrees", "Go to"],
       ["increase-context-lines", "Diff"],
       ["init-submodule:libs/a", "General"],
+      ["add-submodule", "General"],
+      ["sync-submodules", "General"],
+      ["sync-submodules-recursively", "General"],
+      ["init-all-submodules", "General"],
+      ["init-all-submodules-recursively", "General"],
+      ["update-all-submodules", "General"],
+      ["update-all-submodules-recursively", "General"],
       ["manage-credentials:origin", "Remotes"],
       ["merge-branch:feature", "Branches"],
       ["rebase-onto-branch:feature", "Branches"],

@@ -88,7 +88,10 @@ pub use status::{
     stage_file, stage_hunk, stage_lines, stage_paths, unstage_file, unstage_hunk, unstage_lines,
     unstage_paths,
 };
-pub use submodule::{init_submodule, list_submodules, update_submodule};
+pub use submodule::{
+    add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,
+    update_all_submodules, update_submodule,
+};
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,

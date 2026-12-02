@@ -1972,6 +1972,22 @@ describe("App", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: confirm, hidden: true }));
       await waitFor(() => expect(client[method]).toHaveBeenCalledWith(...args));
     });
+
+    // #1258: the palette's Add submodule… opens the same dialog as the section's +.
+    it("adds a submodule from the palette's dialog, which closes once it is added", async () => {
+      const addSubmodule = vi.fn().mockResolvedValue(undefined);
+      const client = confirmClient({ addSubmodule });
+      render(<App client={client} />);
+      await screen.findByRole("listbox", { name: "Commit history" });
+      await runPaletteCommand("add submodule", "Add submodule…");
+      const dialog = await screen.findByRole("dialog", { name: "Add submodule", hidden: true });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "URL", hidden: true }), {
+        target: { value: "https://example.test/lib.git" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Add submodule", hidden: true }));
+      await waitFor(() => expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add submodule", hidden: true })).toBeNull());
+    });
   });
 
   describe("merge options", () => {
