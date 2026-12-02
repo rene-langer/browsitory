@@ -51,9 +51,10 @@ fn as_git_shows(notes: &[CommitNote]) -> String {
     out
 }
 
-/// What `git show -s` prints from the first notes heading on (empty without notes).
+/// What `git show -s` prints from the first notes heading on (empty without notes). It prints
+/// notes only without `--format`, `--pretty` or `--oneline`.
 fn git_show_notes(dir: &Path, id: Oid) -> String {
-    let output = test_support::git(dir, &["show", "-s", "--format=medium", &id.to_string()]);
+    let output = test_support::git(dir, &["show", "-s", &id.to_string()]);
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     match text.find("\nNotes") {
