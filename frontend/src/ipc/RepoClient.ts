@@ -1747,6 +1747,12 @@ export interface RepoClient {
   listSubmodules(repoPath: string): Promise<SubmoduleInfo[]>;
   initSubmodule(repoPath: string, path: string): Promise<void>;
   updateSubmodule(repoPath: string, path: string, recursive: boolean): Promise<void>;
+  /** `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the gitlink. */
+  addSubmodule(repoPath: string, url: string, path: string, branch: string | null): Promise<void>;
+  /** The Submodules section's actions (#1262), on every submodule; `recursive` goes into the checked-out ones. */
+  syncSubmodules(repoPath: string, recursive: boolean): Promise<void>;
+  initAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;
+  updateAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;
   listReflogRefs(repoPath: string): Promise<string[]>;
   /** The newest `limit` entries of `reference`'s reflog, newest first (#1161). */
   getReflog(repoPath: string, reference: string, limit: number): Promise<ReflogEntry[]>;

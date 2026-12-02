@@ -137,6 +137,14 @@ export const failedOperation = {
     op(`Couldn't initialize submodule ${path}`, "Check the submodule's entry in .gitmodules, then initialize it again."),
   updateSubmodule: (path: string) =>
     op(`Couldn't update submodule ${path}`, "Check the submodule's URL and your connection, then update it again."),
+  addSubmodule: (path: string) =>
+    op(`Couldn't add submodule ${path}`, "Check the URL, the folder and your connection, then add it again."),
+  syncSubmodules: () =>
+    op("Couldn't sync submodules", "Check the URLs in .gitmodules, then sync again."),
+  initAllSubmodules: () =>
+    op("Couldn't initialize submodules", "Check the submodules' entries in .gitmodules, then initialize them again."),
+  updateAllSubmodules: () =>
+    op("Couldn't update submodules", "Check the submodules' URLs and your connection, then update them again."),
   /** A commit's file or hunk applied or reverted in the working tree (#448). */
   commitChange: (change: { commitId: string; path: string; hunk: unknown; reverse: boolean }) => {
     const what = change.hunk === null ? change.path : `the hunk in ${change.path}`;

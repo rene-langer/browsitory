@@ -7,6 +7,7 @@ import { commitActions } from "./actions/commitActions";
 import { addRemoteAction, remoteActions } from "./actions/remoteActions";
 import { stashActions, stashBlockers, stashTitle } from "./actions/stashActions";
 import { pruneWorktreesAction, worktreeActions } from "./actions/worktreeActions";
+import { SUBMODULE_SECTION_ACTIONS } from "./actions/submoduleActions";
 import { busyReason, operationBlockers, stashBlockReason, type OperationBlockers } from "./operationStatus";
 import { stageAllPaths, stageModifiedPaths, untrackedPaths } from "./stagePaths";
 import type { BlockChoice } from "./conflictMerge";
@@ -1194,6 +1195,28 @@ function worktreeCommands({ appState, state, blockers, tabs, sidebar, panelVisib
 function submoduleCommands({ appState, state, blocked, tabs, panelVisible }: FamilyContext): Command[] {
   const { commands, add } = family("General");
   if (blocked || !panelVisible("submodule")) return commands;
+  // The section header's + and "…" (#1258, #1262).
+  add({
+    id: "add-submodule",
+    label: "Add submodule…",
+    keywords: ["submodule", "add", "clone", "new"],
+    run: () => appState.openDialog({ kind: "addSubmodule" }),
+  });
+  if (state.submodules.length > 0) {
+    const handlers = {
+      sync: appState.syncSubmodules,
+      initAll: appState.initAllSubmodules,
+      updateAll: appState.updateAllSubmodules,
+    };
+    for (const action of SUBMODULE_SECTION_ACTIONS) {
+      add({
+        id: action.id,
+        label: action.paletteLabel,
+        keywords: action.keywords,
+        run: () => void handlers[action.kind](action.recursive),
+      });
+    }
+  }
   for (const submodule of state.submodules) {
     if (submodule.initialized) {
       add({
