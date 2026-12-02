@@ -75,8 +75,11 @@ fn repo_with(path: &Path, files: &[(&str, &str)]) {
     commit(path, "initial");
 }
 
+/// `path` as a URL, `/`-separated: libgit2 writes a local path's backslashes as `/` when it
+/// resolves a submodule's URL, while git keeps what it was given, so on Windows the twins'
+/// configs would differ in separators only.
 fn text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// `child` (`a.txt` on `main`, plus `dev.txt` on `dev`), `child2`, `grandchild`, `nested`
@@ -153,7 +156,10 @@ fn add(sup: &Path, url: &str, path: &str, branch: Option<&str>) -> Result<(), Su
 /// remote, files and git folder (from the superproject's root).
 fn added_state(sup: &Path, path: &str) -> String {
     let sub = sup.join(path);
-    let root = text(&sup.canonicalize().unwrap());
+    // As git prints the git folder: `/`-separated, short names on Windows kept.
+    let root = git_ok(sup, &["rev-parse", "--show-toplevel"])
+        .trim()
+        .to_string();
     [
         git_ok(sup, &["config", "-f", ".gitmodules", "--list"]),
         git_text(sup, &["config", "--local", "--get-regexp", r"^submodule\."]),
@@ -681,8 +687,11 @@ fn initializes_all_submodules_recursively_in_the_checked_out_ones() {
 /// empty folder would show the superproject's).
 fn checked_out(sup: &Path, path: &str) -> String {
     let folder = sup.join(path);
-    let top = git_text(&folder, &["rev-parse", "--show-toplevel"]);
-    if Path::new(top.trim()) != folder.canonicalize().unwrap() {
+    // A checked-out submodule is the top of its own work tree; an empty folder lies inside the
+    // superproject's.
+    if !folder.join(".git").exists()
+        || git_text(&folder, &["rev-parse", "--show-cdup"]).trim() != ""
+    {
         return "-".into();
     }
     git_ok(&folder, &["rev-parse", "HEAD"]).trim().to_string()
