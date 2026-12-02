@@ -8,6 +8,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { CommitDraft } from "./components/CommitBox";
 import { CommitGraph } from "./components/CommitGraph";
 import { GraphFilterStrip } from "./components/GraphFilterStrip";
+import { remoteBranchesAt } from "./lib/graphSelection";
 import { CommitSearchBar } from "./components/CommitSearchBar";
 import { CommitSearchResults } from "./components/CommitSearchResults";
 import { CompareDiffPane } from "./components/CompareDiffPane";
@@ -133,6 +134,9 @@ export function WorkspaceMain({
   const searchView = useSearchView();
   const searchInGraph = commitSearch.results !== null && searchView === "graph";
   const graphCommits = appState.state.commits;
+  // The remote branches whose tip is a loaded commit (#1260): the shown remote ones while no
+  // remote selection is saved, and the ones the filter strip can say are hidden.
+  const remoteInGraph = useMemo(() => remoteBranchesAt(graphCommits), [graphCommits]);
   const diffPaneCommits = useMemo(() => {
     if (historyEntries !== undefined) return historyEntries.map((e) => e.commit);
     if (searchCommits === undefined) return graphCommits;
@@ -216,6 +220,7 @@ export function WorkspaceMain({
             )}
             <GraphFilterStrip
               selection={appState.state.graphSelection}
+              remoteInGraph={remoteInGraph}
               onShowAll={() => void appState.showAllGraphBranches()}
             />
             {commitSearch.results !== null && !searchInGraph ? (
@@ -288,6 +293,8 @@ export function WorkspaceMain({
                 onFoldStaged={(commitId) => void appState.foldStaged(commitId)}
                 onRewordCommit={(commitId, onto) => appState.openDialog({ kind: "reword", commitId, onto })}
                 graphRemoteBranchSelection={appState.state.graphSelection.remote}
+                onHideBranchesAt={(at) => void appState.hideGraphBranchesAt(at, remoteInGraph)}
+                onShowOnlyBranchesAt={(at) => void appState.showOnlyGraphBranchesAt(at)}
                 remotes={appState.state.remotes}
                 onPushTag={(remoteName, tag) => void appState.pushTags(remoteName, [tag])}
                 onDeleteTag={appState.deleteTag}

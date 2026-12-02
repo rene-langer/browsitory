@@ -19,6 +19,7 @@ import { repoNameOf } from "./repoName";
 import type { RootFileItem } from "./rootFiles";
 import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
+import { branchesAt, remoteBranchesAt } from "./graphSelection";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -780,6 +781,42 @@ function historyCommands({ appState, state, blockers, blocked, commit }: FamilyC
         run: () => appState.openDialog({ kind: "createTag", commitId: headId }),
       },
       "Tags",
+    );
+  }
+
+  // The commit menu's graph filter (#1260): a view setting, offered while an operation runs.
+  if (graphCommit !== undefined) {
+    const at = branchesAt(graphCommit);
+    if (at.local.length > 0 || at.remote.length > 0) {
+      add(
+        {
+          id: "hide-branches-selected",
+          label: "Hide branches at this commit",
+          keywords: ["hide", "branches", "graph", "filter", "commit"],
+          run: () => void appState.hideGraphBranchesAt(at, remoteBranchesAt(state.commits)),
+        },
+        "Branches",
+      );
+      add(
+        {
+          id: "show-only-branches-selected",
+          label: "Show only branches at this commit",
+          keywords: ["show", "only", "isolate", "branches", "graph", "filter", "commit"],
+          run: () => void appState.showOnlyGraphBranchesAt(at),
+        },
+        "Branches",
+      );
+    }
+  }
+  if (state.graphSelection.local !== null || state.graphSelection.remote !== null) {
+    add(
+      {
+        id: "show-all-branches",
+        label: "Show all branches",
+        keywords: ["show", "all", "branches", "graph", "filter", "reset"],
+        run: () => void appState.showAllGraphBranches(),
+      },
+      "Branches",
     );
   }
 

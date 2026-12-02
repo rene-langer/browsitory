@@ -1,6 +1,13 @@
 import { failedOperation } from "../lib/operationErrors";
 import { useCallback, useEffect, useRef } from "react";
-import { coversEveryBranch, withRenamedBranch, withoutBranch } from "../lib/graphSelection";
+import {
+  type BranchesAtCommit,
+  coversEveryBranch,
+  hidingBranchesAt,
+  showingOnlyBranchesAt,
+  withRenamedBranch,
+  withoutBranch,
+} from "../lib/graphSelection";
 import { errorKind, type RepoClient, type StashSwitchOutcome, type UndoOutcome } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
 import type { SavedGraphSelection } from "./graphSelection";
@@ -47,6 +54,12 @@ export interface BranchActions {
   // (`<remote>/<branch>`). Both selections are saved before the one reload, so no other branch,
   // local or remote, joins the walk and the graph follows that branch's first parents (#385).
   isolateGraphBranch(kind: "local" | "remote", name: string): Promise<void>;
+  // "Hide branches at this commit" (#1260): `at`'s branches out of the shown ones;
+  // `remoteInGraph` (the remote branches whose tip is a loaded commit) are the shown remote ones
+  // while no remote selection is saved.
+  hideGraphBranchesAt(at: BranchesAtCommit, remoteInGraph: string[]): Promise<void>;
+  // "Show only branches at this commit" (#1260): the graph shows `at`'s branches only.
+  showOnlyGraphBranchesAt(at: BranchesAtCommit): Promise<void>;
 }
 
 /**
@@ -312,6 +325,39 @@ export function useBranchActions(
     [client, runMutation, repoPath],
   );
 
+  // Writes the selections that differ from the saved ones, then the one reload.
+  const saveGraphSelection = useCallback(
+    (next: SavedGraphSelection) =>
+      runMutation(async () => {
+        if (!sameSelection(next.local, selectionRef.current)) {
+          if (next.local === null) await client.clearGraphBranchSelection(repoPath);
+          else await client.setGraphBranchSelection(repoPath, next.local);
+        }
+        if (!sameSelection(next.remote, remoteSelectionRef.current)) {
+          if (next.remote === null) await client.clearGraphRemoteBranchSelection(repoPath);
+          else await client.setGraphRemoteBranchSelection(repoPath, next.remote);
+        }
+      }, failedOperation.graphBranches()),
+    [client, runMutation, repoPath],
+  );
+  const hideGraphBranchesAt = useCallback(
+    (at: BranchesAtCommit, remoteInGraph: string[]) =>
+      saveGraphSelection(
+        hidingBranchesAt(
+          { local: selectionRef.current, remote: remoteSelectionRef.current },
+          at,
+          branchNamesRef.current,
+          remoteInGraph,
+        ),
+      ),
+    [saveGraphSelection],
+  );
+  const showOnlyGraphBranchesAt = useCallback(
+    (at: BranchesAtCommit) =>
+      saveGraphSelection(showingOnlyBranchesAt({ local: selectionRef.current, remote: remoteSelectionRef.current }, at)),
+    [saveGraphSelection],
+  );
+
   return {
     createBranch,
     switchBranch,
@@ -327,6 +373,8 @@ export function useBranchActions(
     clearGraphBranchSelection,
     showAllGraphBranches,
     isolateGraphBranch,
+    hideGraphBranchesAt,
+    showOnlyGraphBranchesAt,
     afterUndoStep,
   };
 }
