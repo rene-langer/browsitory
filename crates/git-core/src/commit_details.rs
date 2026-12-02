@@ -101,8 +101,83 @@ pub fn commit_details_until(
         remote_branches,
         tags,
         complete,
-        notes: Vec::new(),
+        notes: notes(repo, commit.id()),
     })
+}
+
+/// The notes on `id` from each ref [`display_notes_refs`] lists.
+fn notes(repo: &Repository, id: Oid) -> Vec<CommitNote> {
+    display_notes_refs(repo)
+        .into_iter()
+        .filter_map(|notes_ref| {
+            let note = repo.find_note(Some(&notes_ref), id).ok()?;
+            let text = crate::message_text::text(note.message_bytes());
+            // git prints the note without its final newline.
+            let message = text.strip_suffix('\n').unwrap_or(&text).to_string();
+            Some(CommitNote { notes_ref, message })
+        })
+        .collect()
+}
+
+/// The notes refs `git show` reads, in its order (`load_display_notes`): `core.notesRef`
+/// (`refs/notes/commits` when unset), then every `notes.displayRef` in config order, a glob
+/// expanded to the refs it matches (sorted by name), each ref once. The `GIT_NOTES_REF` and
+/// `GIT_NOTES_DISPLAY_REF` environment variables are not read.
+fn display_notes_refs(repo: &Repository) -> Vec<String> {
+    let mut refs = vec![repo
+        .note_default_ref()
+        .unwrap_or_else(|_| "refs/notes/commits".to_string())];
+    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+        return refs;
+    };
+    // libgit2 lists the most specific file first; git reads system, global, then local.
+    let mut values: Vec<(i32, String)> = Vec::new();
+    if let Ok(entries) = config.multivar("notes.displayRef", None) {
+        entries
+            .for_each(|entry| {
+                if let Ok(value) = entry.value() {
+                    values.push((level_rank(entry.level()), value.to_string()));
+                }
+            })
+            .ok();
+    }
+    values.sort_by_key(|(rank, _)| *rank);
+    let mut add = |name: String| {
+        if !refs.contains(&name) {
+            refs.push(name);
+        }
+    };
+    for (_, value) in values {
+        if value.contains(['?', '*', '[', '\\']) {
+            let mut matched: Vec<String> = repo
+                .references_glob(&value)
+                .map(|found| {
+                    found
+                        .filter_map(|reference| Some(reference.ok()?.name().ok()?.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            matched.sort();
+            matched.into_iter().for_each(&mut add);
+        } else {
+            add(value);
+        }
+    }
+    refs
+}
+
+/// Where git reads a config level: lower first.
+fn level_rank(level: git2::ConfigLevel) -> i32 {
+    match level {
+        git2::ConfigLevel::ProgramData => 0,
+        git2::ConfigLevel::System => 1,
+        git2::ConfigLevel::XDG => 2,
+        git2::ConfigLevel::Global => 3,
+        git2::ConfigLevel::Local => 4,
+        git2::ConfigLevel::Worktree => 5,
+        git2::ConfigLevel::App => 6,
+        git2::ConfigLevel::Highest => 7,
+    }
 }
 
 /// The name and email as `git log` shows them, with `.mailmap` applied (#1275).

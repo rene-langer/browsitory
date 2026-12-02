@@ -41,7 +41,7 @@ reverse: boolean,
  */
 stage: boolean, };
 
-export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, };
+export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, notes: Array<CommitNote>, };
 
 export type CommitFiles = { files: Array<ChangedFile>, 
 /**
@@ -58,6 +58,8 @@ export type CommitLocation = { commitId: string, position: number | null, branch
 merge?: CollapsedMerge, };
 
 export type CommitMessageSettings = { summaryLimit: number, bodyRulers: Array<number>, showRuler: boolean, spellCheck: boolean, };
+
+export type CommitNote = { notesRef: string, message: string, };
 
 export type CommitOutcome = { "kind": "Committed", commitId: string, } | { "kind": "HookFailed", hook: string, output: string, };
 

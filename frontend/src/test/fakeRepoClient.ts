@@ -64,6 +64,7 @@ export const EMPTY_RESULTS: Partial<RepoClient> = {
     remoteBranches: [],
     tags: [],
     complete: true,
+    notes: [],
   }),
   searchCommits: async () => ({ commits: [], nextCursor: null, scanned: 0 }),
   cancelSearch: async () => {},

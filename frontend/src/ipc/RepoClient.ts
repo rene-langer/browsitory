@@ -989,6 +989,15 @@ export interface CommitDetails {
   tags: string[];
   /** `false`: the backend ran out of time before checking every ref, so the lists may be short. */
   complete: boolean;
+  /** The commit's git notes (#1277), in the order `git show` prints them. */
+  notes: CommitNote[];
+}
+
+/** A git note on a commit (#1277): the notes ref it is in and its text. */
+export interface CommitNote {
+  /** Such as `refs/notes/commits`. */
+  notesRef: string;
+  message: string;
 }
 
 /** Resolved ends of a branch compare: the merge base with HEAD, and the branch tip. */
