@@ -216,7 +216,7 @@ pub(crate) fn add_submodule_with(
     // The clone's repository has only the user's and the system's config yet (#1189).
     crate::valueless_setting::refuse_for_new_checkout::<SubmoduleError>()?;
 
-    let rollback = AddRollback::capture(repo, workdir, &path, modules)?;
+    let rollback = AddRollback::capture(workdir, &path, modules)?;
     let result = clone_new_submodule(repo, url, &path, branch, credentials, policy);
     if result.is_err() {
         rollback.restore(repo);
@@ -277,7 +277,6 @@ fn refuse_taken_path(repo: &Repository, workdir: &Path, path: &str) -> Result<()
 struct AddRollback {
     gitmodules_path: PathBuf,
     gitmodules: Option<Vec<u8>>,
-    gitmodules_entry: Option<git2::IndexEntry>,
     /// The first folder of the path that didn't exist: removed with everything in it.
     created: Option<PathBuf>,
     /// The path itself, when it was an empty folder: emptied again.
@@ -287,12 +286,7 @@ struct AddRollback {
 }
 
 impl AddRollback {
-    fn capture(
-        repo: &Repository,
-        workdir: &Path,
-        path: &str,
-        modules: PathBuf,
-    ) -> Result<Self, SubmoduleError> {
+    fn capture(workdir: &Path, path: &str, modules: PathBuf) -> Result<Self, SubmoduleError> {
         let gitmodules_path = workdir.join(".gitmodules");
         let gitmodules = match std::fs::read(&gitmodules_path) {
             Ok(bytes) => Some(bytes),
@@ -312,7 +306,6 @@ impl AddRollback {
         Ok(Self {
             gitmodules_path,
             gitmodules,
-            gitmodules_entry: repo.index()?.get_path(Path::new(".gitmodules"), 0),
             created,
             emptied,
             modules,
@@ -343,19 +336,15 @@ impl AddRollback {
             folder = dir.parent();
         }
         if let Ok(mut config) = repo.config() {
-            for key in ["url", "active", "branch"] {
+            for key in ["url", "active"] {
                 let _ = config.remove(&format!("submodule.{}.{key}", self.path));
             }
         }
+        // `add_finalize` adds `.gitmodules` to the repository's index in memory before its one
+        // write, the last step; when that write fails, the file on disk is unchanged, but a
+        // later write of the same index would stage `.gitmodules` too.
         if let Ok(mut index) = repo.index() {
-            if index.read(true).is_ok() && index.get_path(Path::new(&self.path), 0).is_some() {
-                let _ = index.remove_path(Path::new(&self.path));
-                let _ = match &self.gitmodules_entry {
-                    Some(entry) => index.add(entry),
-                    None => index.remove_path(Path::new(".gitmodules")),
-                };
-                let _ = index.write();
-            }
+            let _ = index.read(true);
         }
     }
 }
