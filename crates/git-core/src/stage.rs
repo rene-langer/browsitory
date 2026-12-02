@@ -122,18 +122,124 @@ pub enum StageError {
 pub const STAGED_TEXT_LIMIT: u64 = 2 * 1024 * 1024;
 
 /// The staged (index) text of `path` for editing (#1261), its line endings as `\n`.
-pub fn read_staged_text(_repo: &git2::Repository, _path: &str) -> Result<String, StageError> {
-    todo!()
+///
+/// Refused: a path with no staged version, a conflicted path, an intent-to-add or
+/// skip-worktree entry (outside the sparse checkout), a symbolic link or a submodule, and a blob
+/// that is over [`STAGED_TEXT_LIMIT`], binary (a NUL byte), not UTF-8, or mixes line endings.
+pub fn read_staged_text(repo: &git2::Repository, path: &str) -> Result<String, StageError> {
+    let rel = checked_relative(path)?;
+    let mut index = repo.index()?;
+    index.read(false)?;
+    let (_, text) = editable_entry(repo, &index, rel, path)?;
+    Ok(text.lf)
 }
 
-/// Saves `text` as `path`'s staged version (#1261), when the staged text is still `expected`.
+/// Saves `text` as `path`'s staged version (#1261): a new blob in the entry's place, with the
+/// entry's mode, the working tree untouched, as `git update-index --cacheinfo` does. Its line
+/// endings become the staged blob's (`\r\n` when it has those). Refused as
+/// [`read_staged_text`] refuses, and with [`StageError::StagedChanged`] when the staged text
+/// isn't `expected` any more; nothing changes then.
 pub fn write_staged_text(
-    _repo: &git2::Repository,
-    _path: &str,
-    _expected: &str,
-    _text: &str,
+    repo: &git2::Repository,
+    path: &str,
+    expected: &str,
+    text: &str,
 ) -> Result<(), StageError> {
-    todo!()
+    let rel = checked_relative(path)?;
+    let mut index = repo.index()?;
+    index.read(false)?;
+    let (entry, staged) = editable_entry(repo, &index, rel, path)?;
+    if staged.lf != expected.replace("\r\n", "\n") {
+        return Err(StageError::StagedChanged(path.to_string()));
+    }
+    let lf = text.replace("\r\n", "\n");
+    let bytes = if staged.crlf {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    };
+    let id = repo.blob(bytes.as_bytes())?;
+    // No cached stat: git and libgit2 compare the work tree file with the new blob by content,
+    // never take it as unchanged from a stat that described the old one.
+    let entry = git2::IndexEntry {
+        ctime: git2::IndexTime::new(0, 0),
+        mtime: git2::IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id,
+        ..entry
+    };
+    let written = index.add(&entry).and_then(|()| write_index(&mut index));
+    let Err(error) = written else {
+        return Ok(());
+    };
+    match index.read(true) {
+        Ok(()) => Err(error.into()),
+        Err(reread) => Err(StageError::Index(git2::Error::from_str(&format!(
+            "{error}; re-reading the index afterwards failed too: {reread}"
+        )))),
+    }
+}
+
+/// A staged blob's text with `\n` line endings, and whether the blob has `\r\n` ones.
+struct StagedText {
+    lf: String,
+    crlf: bool,
+}
+
+/// `path`'s stage-0 entry and its text, when "Edit staged version…" can edit it.
+fn editable_entry(
+    repo: &git2::Repository,
+    index: &git2::Index,
+    rel: &Path,
+    path: &str,
+) -> Result<(git2::IndexEntry, StagedText), StageError> {
+    if has_conflict_entries(index, path) {
+        return Err(StageError::StagedConflicted(path.to_string()));
+    }
+    let Some(entry) = index.get_path(rel, 0) else {
+        return Err(StageError::NotStaged(path.to_string()));
+    };
+    if entry.flags_extended & crate::index_marks::INTENT_TO_ADD != 0 {
+        return Err(StageError::IntentToAdd(path.to_string()));
+    }
+    if entry.flags_extended & crate::index_marks::SKIP_WORKTREE != 0 {
+        return Err(StageError::SkipWorktree(path.to_string()));
+    }
+    if entry.mode != 0o100644 && entry.mode != 0o100755 {
+        return Err(StageError::NotAFileStaged(path.to_string()));
+    }
+    let blob = repo.find_blob(entry.id)?;
+    if blob.size() as u64 > STAGED_TEXT_LIMIT {
+        return Err(StageError::StagedTooLarge(path.to_string()));
+    }
+    let bytes = blob.content();
+    if bytes.contains(&0) {
+        return Err(StageError::NotText(path.to_string()));
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Err(StageError::NotText(path.to_string()));
+    };
+    let crlf_count = text.matches("\r\n").count();
+    let cr_count = text.matches('\r').count();
+    let lf_count = text.matches('\n').count();
+    let staged = if cr_count == 0 {
+        StagedText {
+            lf: text.to_string(),
+            crlf: false,
+        }
+    } else if crlf_count == cr_count && crlf_count == lf_count {
+        StagedText {
+            lf: text.replace("\r\n", "\n"),
+            crlf: true,
+        }
+    } else {
+        return Err(StageError::MixedLineEndings(path.to_string()));
+    };
+    Ok((entry, staged))
 }
 
 impl From<LinePatchError> for StageError {
