@@ -54,10 +54,15 @@ J\u{f6}rg \u{dc} <j@example.com> <old-j@example.com>
 /// One commit per [`PEOPLE`] entry on `main` (HEAD), each adding a line to `f.txt`, so each
 /// owns one line for blame. Returns the ids, oldest first.
 fn history(repo: &Repository) -> Vec<Oid> {
+    history_of(repo, &PEOPLE)
+}
+
+/// [`history`] with other people.
+fn history_of(repo: &Repository, people: &[(Identity, Identity)]) -> Vec<Oid> {
     let mut ids: Vec<Oid> = Vec::new();
     let mut text = String::new();
     for (index, ((author_name, author_email), (committer_name, committer_email))) in
-        PEOPLE.iter().enumerate()
+        people.iter().enumerate()
     {
         text.push_str(&format!("line {index}\n"));
         let tree = tree_of(repo, &[("f.txt", text.as_str())]);
@@ -529,4 +534,63 @@ fn a_mailmap_edit_changes_the_history_part_of_the_change_stamp() {
     .unwrap();
     let file_edited = git_core::change_stamp::change_stamp(&repo).unwrap();
     assert_ne!(with_file.refs, file_edited.refs);
+}
+
+// The corners of git's `.mailmap` parser (`read_mailmap_line`, `add_mapping`, `map_user`).
+#[test]
+fn reads_the_corners_of_the_mailmap_format_as_git_does() {
+    if !require_git() {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    let people: Vec<(Identity, Identity)> = [
+        ("A", "old@example.com"),
+        ("Whoever", "only@example.com"),
+        ("Tab", "tab-old@example.com"),
+        ("Someone", "x@example.com"),
+        ("Other", "any@example.com"),
+        ("specific", "ANY@example.com"),
+        ("Kept", "kept@example.com"),
+    ]
+    .into_iter()
+    .map(|person| (person, person))
+    .collect();
+    let ids = history_of(&repo, &people);
+    std::fs::write(
+        dir.path().join(".mailmap"),
+        "\
+# Commented Out <new@example.com> <old@example.com>
+Bad <> <old@example.com>
+Only Name <only@example.com>
+\tTabbed  Name\t <tab@example.com> <TAB-OLD@example.com>
+Garbage <x@example.com> trailing
+Any <any-new@example.com> <any@example.com>
+Named <named@example.com> Specific <any@example.com>
+Earlier <kept@example.com>
+Later <kept@example.com>
+no email here
+",
+    )
+    .unwrap();
+
+    assert_graph_matches_git(&repo, dir.path());
+    let rows = graph(&repo);
+    let identity = |index: usize| {
+        let row = rows
+            .iter()
+            .find(|row| row.id == ids[index].to_string())
+            .unwrap();
+        (row.author_name.clone(), row.author_email.clone())
+    };
+    assert_eq!(identity(0), ("A".into(), "old@example.com".into()));
+    assert_eq!(identity(1), ("Only Name".into(), "only@example.com".into()));
+    assert_eq!(
+        identity(2),
+        ("Tabbed  Name".into(), "tab@example.com".into())
+    );
+    // Text after the identity that holds no second one is ignored.
+    assert_eq!(identity(3), ("Garbage".into(), "x@example.com".into()));
+    assert_eq!(identity(4), ("Any".into(), "any-new@example.com".into()));
+    assert_eq!(identity(5), ("Named".into(), "named@example.com".into()));
+    assert_eq!(identity(6), ("Later".into(), "kept@example.com".into()));
 }
