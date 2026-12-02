@@ -304,6 +304,9 @@ impl From<CommitMessageSettings> for StoredCommitMessageSettings {
     }
 }
 
+/// The most ruler columns `set_commit_message_settings_at` keeps.
+pub const MAX_BODY_RULERS: usize = 8;
+
 /// The range `summary_limit` and each of `body_rulers` are clamped to.
 pub const COMMIT_MESSAGE_COLUMNS: std::ops::RangeInclusive<u32> = 10..=200;
 

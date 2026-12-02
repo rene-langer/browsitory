@@ -661,6 +661,52 @@ describe("CommitBox message aids", () => {
     });
   });
 
+  // #1259: each column its own line.
+  it("draws one ruler line per configured column", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [50, 72], showRuler: true, spellCheck: true }}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).toHaveAttribute("data-ruler", "true");
+    expect(box).toHaveAttribute("data-ruler-columns", "50 72");
+    expect(box.style.getPropertyValue("--ruler-lines").split("linear-gradient(")).toHaveLength(3);
+    expect(box.style.getPropertyValue("--ruler-positions")).toBe(
+      "calc(var(--space-2) + 50ch) 0, calc(var(--space-2) + 72ch) 0",
+    );
+  });
+
+  it("draws no ruler line without a column", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [], showRuler: true, spellCheck: true }}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).not.toHaveAttribute("data-ruler");
+    expect(box).not.toHaveAttribute("data-ruler-columns");
+  });
+
+  // #1259: the webview's spell checker, on unless Preferences turns it off.
+  it("asks the webview to check spelling unless turned off", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).toHaveAttribute("spellcheck", "true");
+    rerender(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: false }}
+      />,
+    );
+    expect(box).toHaveAttribute("spellcheck", "false");
+  });
+
   describe("co-authors", () => {
     const recent = async (): Promise<SignatureInput[]> => [
       { name: "Ada", email: "ada@x.org" },

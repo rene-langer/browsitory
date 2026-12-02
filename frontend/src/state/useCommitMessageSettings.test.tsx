@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { RepoClient } from "../ipc/RepoClient";
+import { MAX_BODY_RULERS, type RepoClient } from "../ipc/RepoClient";
 import { useCommitMessageSettings, useCommitMessageSettingsContext } from "./useCommitMessageSettings";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 
@@ -35,6 +35,35 @@ describe("useCommitMessageSettings", () => {
     await waitFor(() =>
       expect(client.setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 10, bodyRulers: [200], showRuler: true, spellCheck: true }),
     );
+  });
+
+  // #1259: several ruler columns, in order, each clamped, each once, at most MAX_BODY_RULERS.
+  it("keeps the ruler columns sorted, clamped, once each and at most MAX_BODY_RULERS", async () => {
+    const client = clientWith({});
+    const { result } = renderHook(() => useCommitMessageSettings(client));
+    await waitFor(() => expect(client.getCommitMessageSettings).toHaveBeenCalled());
+    act(() => result.current.update({ bodyRulers: [72, 50, 72, 500, 3] }));
+    expect(result.current.settings.bodyRulers).toEqual([10, 50, 72, 200]);
+    await waitFor(() =>
+      expect(client.setCommitMessageSettings).toHaveBeenLastCalledWith({
+        summaryLimit: 50,
+        bodyRulers: [10, 50, 72, 200],
+        showRuler: true,
+        spellCheck: true,
+      }),
+    );
+    act(() => result.current.update({ bodyRulers: Array.from({ length: 12 }, (_, i) => 100 - i) }));
+    expect(MAX_BODY_RULERS).toBe(8);
+    expect(result.current.settings.bodyRulers).toEqual([89, 90, 91, 92, 93, 94, 95, 96]);
+  });
+
+  it("reads a column list it can't use as no ruler column, not as an error", async () => {
+    const client = clientWith({
+      getCommitMessageSettings: vi.fn(async () => ({ summaryLimit: 50, showRuler: true, spellCheck: false }) as never),
+    });
+    const { result } = renderHook(() => useCommitMessageSettings(client));
+    await waitFor(() => expect(result.current.settings.spellCheck).toBe(false));
+    expect(result.current.settings.bodyRulers).toEqual([]);
   });
 
   it("reverts and reports when persisting fails", async () => {

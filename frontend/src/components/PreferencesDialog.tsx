@@ -699,6 +699,10 @@ export function AppearanceSection({
   );
 }
 
+export function LayoutSection() {
+  return null;
+}
+
 const GRAPH_ORDER_LABEL: Record<GraphOrder, string> = {
   Default: "Default",
   CommitDate: "Commit date",

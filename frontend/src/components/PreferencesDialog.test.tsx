@@ -21,7 +21,8 @@ import { DiffSettingsProvider } from "../state/DiffSettingsProvider";
 import { within } from "@testing-library/react";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { AppearanceSettingsProvider } from "../state/AppearanceSettingsProvider";
-import { AppearanceSection, GraphSection } from "./PreferencesDialog";
+import { AppearanceSection, GraphSection, LayoutSection } from "./PreferencesDialog";
+import { readCommitBoxPosition, readDetailsPosition } from "../lib/layoutPreferences";
 import { readGraphDateColumn, readGraphOrder, readShowGraphStashes } from "../lib/graphPreferences";
 
 function renderTools(client: Partial<RepoClient>, toolHost: "desktop" | "vscode" = "desktop", repoPath: string | null = "/r") {
@@ -245,6 +246,57 @@ describe("Commit message preferences", () => {
     expect(summary).toHaveValue(50);
     fireEvent.blur(summary);
     expect(setCommitMessageSettings).not.toHaveBeenCalled();
+  });
+
+  // #1259: several ruler columns in one field, and the spell check switch.
+  it("saves a list of ruler columns, in order, and puts back the saved list for one it can't read", async () => {
+    const setCommitMessageSettings = vi.fn(async () => {});
+    renderCommitMessage({
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
+      setCommitMessageSettings,
+    });
+    const group = await screen.findByRole("group", { name: "Commit message" });
+    const ruler = within(group).getByRole("textbox", { name: "Ruler columns" });
+    await waitFor(() => expect(ruler).toHaveValue("72"));
+    fireEvent.change(ruler, { target: { value: "72, 50" } });
+    fireEvent.keyDown(ruler, { key: "Enter" });
+    await waitFor(() =>
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({
+        summaryLimit: 50,
+        bodyRulers: [50, 72],
+        showRuler: true,
+        spellCheck: true,
+      }),
+    );
+    expect(ruler).toHaveValue("50, 72");
+    fireEvent.change(ruler, { target: { value: "wide" } });
+    fireEvent.blur(ruler);
+    expect(ruler).toHaveValue("50, 72");
+    fireEvent.change(ruler, { target: { value: "" } });
+    fireEvent.blur(ruler);
+    expect(ruler).toHaveValue("50, 72");
+    expect(setCommitMessageSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns spell checking off and on", async () => {
+    const setCommitMessageSettings = vi.fn(async () => {});
+    renderCommitMessage({
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
+      setCommitMessageSettings,
+    });
+    const group = await screen.findByRole("group", { name: "Commit message" });
+    const spelling = within(group).getByRole("checkbox", { name: "Check spelling" });
+    expect(spelling).toBeChecked();
+    fireEvent.click(spelling);
+    await waitFor(() =>
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({
+        summaryLimit: 50,
+        bodyRulers: [72],
+        showRuler: true,
+        spellCheck: false,
+      }),
+    );
+    expect(spelling).not.toBeChecked();
   });
 
   it("shows a failed save", async () => {
@@ -1232,5 +1284,43 @@ describe("GraphSection", () => {
 
     expect(readShowGraphStashes()).toBe(false);
     expect(stashes).not.toBeChecked();
+  });
+});
+
+// #1263: the main view's columns and where the commit box sits, kept on this computer.
+describe("LayoutSection", () => {
+  afterEach(() => localStorage.clear());
+
+  function renderLayout() {
+    render(
+      <PreferencesDialog onClose={() => {}} groups={[{ id: "appearance", label: "Appearance", content: <LayoutSection /> }]} />,
+    );
+    return screen.getByRole("group", { name: "Layout" });
+  }
+
+  it("shows the commit details beside the graph by default, or below it", () => {
+    const group = renderLayout();
+    const details = within(group).getByRole("combobox", { name: "Commit details" });
+    expect(details).toHaveValue("beside");
+    expect(within(details).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Beside the graph",
+      "Below the graph",
+    ]);
+    fireEvent.change(details, { target: { value: "below" } });
+    expect(readDetailsPosition()).toBe("below");
+    expect(details).toHaveValue("below");
+  });
+
+  it("puts the commit box below the working-tree changes by default, or above them", () => {
+    const group = renderLayout();
+    const box = within(group).getByRole("combobox", { name: "Commit box" });
+    expect(box).toHaveValue("bottom");
+    expect(within(box).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Below the changes",
+      "Above the changes",
+    ]);
+    fireEvent.change(box, { target: { value: "top" } });
+    expect(readCommitBoxPosition()).toBe("top");
+    expect(box).toHaveValue("top");
   });
 });
