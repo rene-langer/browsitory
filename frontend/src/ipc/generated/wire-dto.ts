@@ -57,7 +57,7 @@ export type CommitLocation = { commitId: string, position: number | null, branch
  */
 merge?: CollapsedMerge, };
 
-export type CommitMessageSettings = { summaryLimit: number, bodyRuler: number, showRuler: boolean, };
+export type CommitMessageSettings = { summaryLimit: number, bodyRulers: Array<number>, showRuler: boolean, spellCheck: boolean, };
 
 export type CommitOutcome = { "kind": "Committed", commitId: string, } | { "kind": "HookFailed", hook: string, output: string, };
 

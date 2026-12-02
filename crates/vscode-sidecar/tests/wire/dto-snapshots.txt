@@ -70,7 +70,8 @@ UserCommandRun/cancelled {"cancelled":true,"exitCode":null,"output":"","success"
 UserCommandCheck/found {"program":"git","programPath":"/usr/bin/git","variables":["commit"],"words":["git","log","-1","${commit} x"]}
 UserCommandCheck/not-found {"program":"nope","programPath":null,"variables":[],"words":["nope"]}
 UserCommandCheck/program-variable {"program":null,"programPath":null,"variables":["repo"],"words":["${repo}/run.sh"]}
-CommitMessageSettings/plain {"bodyRuler":72,"showRuler":true,"summaryLimit":50}
+CommitMessageSettings/plain {"bodyRulers":[72],"showRuler":true,"spellCheck":true,"summaryLimit":50}
+CommitMessageSettings/several-rulers-no-spell-check {"bodyRulers":[50,72],"showRuler":true,"spellCheck":false,"summaryLimit":50}
 FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
 KeybindingSettings/none {"overrides":{}}

@@ -191,8 +191,17 @@ working tree and puts the cursor in the message from anywhere outside a text fie
 Below the message (once the box is open), **Summary 42/50** counts the characters of the first
 line. Past the limit it
 turns to a warning color, because many tools cut longer summaries; it never stops a commit. A
-faint dotted ruler marks column 72 for wrapping the body. Change the limit, the ruler column
-(both 10 to 200) or turn the ruler off under **Preferences → Commit message**.
+faint dotted ruler marks column 72 for wrapping the body. Change the limit or the ruler columns
+(each 10 to 200), or turn the ruler off, under **Preferences → Commit message**. **Ruler
+columns** takes one column or several, separated by commas (for example `50, 72`, at most
+eight); each gets its own line.
+
+Misspelled words in the message are underlined where the window has a spell checker; turn it
+off with **Check spelling** under **Preferences → Commit message**. It uses your system's
+dictionaries and languages.
+
+The commit box sits below the working-tree changes. To have it above them, choose **Above the
+changes** for **Commit box** under **Preferences → Appearance → Layout**.
 
 **Add co-author…** in the menu of the arrow next to **Commit** lists the authors of the last
 1,000 commits on the current branch (newest first, without you); type to filter, or type a new
@@ -210,7 +219,14 @@ and Enter, or click, to put that full message in the box; it replaces what was t
 edit the field.
 
 ??? note "Details"
-    The field uses a monospace font while the ruler is shown, so the column lines up.
+    The field uses a monospace font while the ruler is shown, so the columns line up. A list
+    with a part that isn't a number isn't saved; the field shows the saved columns again.
+
+    Spell checking depends on where Browsitory runs. In the desktop app on macOS and Windows,
+    the system's spell checker underlines misspelled words, with its suggestions in the
+    right-click menu. In the desktop app on Linux and in VS Code, nothing is underlined: the
+    Linux window component checks spelling only when the app turns it on, which this version
+    can't yet, and VS Code turns spell checking off for its whole window.
 
     Co-author trailers go after any trailers the message already ends with, and never twice. The
     chips stay until the commit lands, so a failed hook keeps them, and **Commit without hooks**

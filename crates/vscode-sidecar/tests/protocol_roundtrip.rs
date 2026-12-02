@@ -3832,17 +3832,17 @@ fn file_sides_trailers_and_commit_message_settings_round_trip_through_the_sideca
     let settings = sidecar.call(9, "get_commit_message_settings", serde_json::json!({}));
     assert_eq!(
         settings["result"],
-        serde_json::json!({"summaryLimit": 50, "bodyRuler": 72, "showRuler": true})
+        serde_json::json!({"summaryLimit": 50, "bodyRulers": [72], "showRuler": true, "spellCheck": true})
     );
     sidecar.call(
         10,
         "set_commit_message_settings",
-        serde_json::json!({"settings": {"summaryLimit": 5, "bodyRuler": 80, "showRuler": false}}),
+        serde_json::json!({"settings": {"summaryLimit": 5, "bodyRulers": [80], "showRuler": false, "spellCheck": true}}),
     );
     let settings = sidecar.call(11, "get_commit_message_settings", serde_json::json!({}));
     assert_eq!(
         settings["result"],
-        serde_json::json!({"summaryLimit": 10, "bodyRuler": 80, "showRuler": false})
+        serde_json::json!({"summaryLimit": 10, "bodyRulers": [80], "showRuler": false, "spellCheck": true})
     );
 }
 

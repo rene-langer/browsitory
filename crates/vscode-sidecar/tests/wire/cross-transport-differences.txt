@@ -18,6 +18,7 @@ CommitLocation/hidden key-order
 CommitLocation/in-graph key-order
 CommitLocation/in-merge key-order
 CommitMessageSettings/plain key-order
+CommitMessageSettings/several-rulers-no-spell-check key-order
 CommitOutcome/Committed key-order
 CommitOutcome/HookFailed key-order
 CommitSignature/format-OpenPgp key-order

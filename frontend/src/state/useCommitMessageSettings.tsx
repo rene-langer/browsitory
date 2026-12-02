@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import {
   COMMIT_MESSAGE_COLUMNS,
   DEFAULT_COMMIT_MESSAGE_SETTINGS,
+  MAX_BODY_RULERS,
   type CommitMessageSettings,
   type RepoClient,
 } from "../ipc/RepoClient";
@@ -18,15 +19,28 @@ export function clampColumn(value: number, fallback: number): number {
   return Math.min(Math.max(Math.round(value), COMMIT_MESSAGE_COLUMNS.min), COMMIT_MESSAGE_COLUMNS.max);
 }
 
+/**
+ * The ruler columns as the backend keeps them (#1259): each a whole column in range, in order,
+ * each once, at most `MAX_BODY_RULERS` (the lowest). A list that isn't one is no column.
+ */
+export function clampColumns(columns: unknown): number[] {
+  if (!Array.isArray(columns)) return [];
+  const clamped = columns
+    .filter((column): column is number => typeof column === "number" && Number.isFinite(column))
+    .map((column) => clampColumn(column, column));
+  return [...new Set(clamped)].sort((a, b) => a - b).slice(0, MAX_BODY_RULERS);
+}
+
 function clamp(settings: CommitMessageSettings): CommitMessageSettings {
   return {
     summaryLimit: clampColumn(settings.summaryLimit, DEFAULT_COMMIT_MESSAGE_SETTINGS.summaryLimit),
-    bodyRuler: clampColumn(settings.bodyRuler, DEFAULT_COMMIT_MESSAGE_SETTINGS.bodyRuler),
+    bodyRulers: clampColumns(settings.bodyRulers),
     showRuler: settings.showRuler,
+    spellCheck: typeof settings.spellCheck === "boolean" ? settings.spellCheck : DEFAULT_COMMIT_MESSAGE_SETTINGS.spellCheck,
   };
 }
 
-/** The commit message counter and ruler settings, loaded once and saved on every update. */
+/** The commit message counter, ruler and spell check settings, loaded once and saved on every update. */
 export function useCommitMessageSettings(client: RepoClient): CommitMessageSettingsApi {
   const [settings, setSettings] = useState<CommitMessageSettings>(DEFAULT_COMMIT_MESSAGE_SETTINGS);
   const [error, setError] = useState<string | null>(null);

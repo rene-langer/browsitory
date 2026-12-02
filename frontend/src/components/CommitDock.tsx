@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { GraphCommit, HeadInfo, RepoClient } from "../ipc/RepoClient";
 import { messageHistoryEntries, readCommitMessages, recentBranchCommits } from "../lib/commitMessageHistory";
 import { isSplitting, rebaseInterruption } from "../lib/operationStatus";
+import type { CommitBoxPosition } from "../lib/layoutPreferences";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
 import { CommitBox, type CommitDraft } from "./CommitBox";
@@ -32,6 +33,7 @@ export function CommitDock({
   initialCommitDraft,
   focusCommitMessage,
   clearCommitMessage,
+  position = "bottom",
 }: {
   repoPath: string;
   client: RepoClient;
@@ -51,6 +53,8 @@ export function CommitDock({
   initialCommitDraft?: CommitDraft;
   focusCommitMessage: boolean;
   clearCommitMessage: string | null;
+  /** Below the working-tree changes, pinned to the pane's bottom, or above them, pinned to its top (#1263). */
+  position?: CommitBoxPosition;
 }) {
   const {
     onRebaseEditMessage,
@@ -133,7 +137,12 @@ export function CommitDock({
     onRebaseEditMessage?.(null);
   };
   return (
-    <div className={styles.commitDock} role="group" aria-label="Commit actions">
+    <div
+      className={position === "top" ? `${styles.commitDock} ${styles.commitDockTop}` : styles.commitDock}
+      role="group"
+      aria-label="Commit actions"
+      data-position={position}
+    >
       {headInfo.sequence !== null ? (
         // A stopped cherry-pick/revert sequence: its Continue commits the resolved step with its
         // MERGE_MSG; while that runs the commit hooks, they show here with Cancel.

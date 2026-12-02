@@ -85,6 +85,15 @@ sidebar, and again to bring it back at its width. With a divider focused, the ar
 too. The commit graph starts at about 40% of the window's width. The sidebar and the commit graph
 keep their width when you resize the window; only the diff pane grows or shrinks.
 
+**Layout.** Under **Preferences → Appearance → Layout**, **Commit details** puts the diff pane
+**Beside the graph** (three columns, the default) or **Below the graph** (two columns: the
+sidebar, and the graph above the diff pane, each with the whole width; useful in a narrow window
+or VSCode panel). Below the graph, drag the divider between them, or focus it and use the up
+and down arrow keys, to change the graph's height; it starts at about 40% of the window's
+height. **Commit box** puts the commit message and **Commit** below the working-tree changes
+(the default) or above them. Both are kept on this computer, so the desktop app and VSCode can
+each have their own.
+
 **From the keyboard.** **F6** moves the focus from pane to pane (the repository toolbar, the
 sidebar, the commit graph, the diff pane) and **Shift+F6** back, returning to where the focus
 last was in each. The toolbar's **Refresh**, **Fetch**, **Pull** and **Push** have shortcuts
@@ -132,14 +141,14 @@ the right:
 in the list on the left (above the settings in a narrow window), or move through the list with
 the arrow keys. The groups are:
 
-- **Appearance**: the theme, fonts and sizes (see below).
+- **Appearance**: the theme, fonts and sizes (see below), and the layout (see **Layout** above).
 - **Graph**: the order of the commit graph, the date its rows show, and whether it shows the
   stashes (see [Order and dates](history.md#order-and-dates) and
   [Stashes in the graph](history.md#stashes-in-the-graph)).
 - **Diff**: word wrap, the diff algorithm, **Expand untracked files**, **Auto split width** (see
   [Diff options](history.md#diff-options)), **Show changed files as a tree** and **Show all
   diffs stacked** (see [Staging and committing](staging-and-committing.md)).
-- **Commit message**: the summary length limit and the ruler (see
+- **Commit message**: the summary length limit, the ruler columns and spell checking (see
   [Staging and committing](staging-and-committing.md)).
 - **Fetch**: **Fetch automatically** (see
   [Branches and remotes](branches-and-remotes.md#fetching-automatically)).
