@@ -50,6 +50,7 @@ use commands::{
 };
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
+use commands::{add_submodule, init_all_submodules, sync_submodules, update_all_submodules};
 // Git defaults: pull strategy, stash and switch, identity (#652, #653, #689).
 use commands::{
     get_pull_strategy, get_switch_conflicts, set_identity, set_pull_strategy, stash_and_switch,
@@ -197,6 +198,10 @@ commands![
     list_submodules,
     init_submodule,
     update_submodule,
+    add_submodule,
+    sync_submodules,
+    init_all_submodules,
+    update_all_submodules,
     list_reflog_refs,
     get_reflog,
     restore_reflog_entry,

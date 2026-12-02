@@ -308,6 +308,28 @@ where
                 recursive,
                 reply,
             } => submodule::update(&self.repo, path, recursive, reply),
+            Command::AddSubmodule {
+                url,
+                path,
+                branch,
+                reply,
+            } => submodule::add(
+                &self.repo,
+                &self.credential_service,
+                url,
+                path,
+                branch,
+                reply,
+            ),
+            Command::SyncSubmodules { recursive, reply } => {
+                submodule::sync(&self.repo, recursive, reply)
+            }
+            Command::InitAllSubmodules { recursive, reply } => {
+                submodule::init_all(&self.repo, recursive, reply)
+            }
+            Command::UpdateAllSubmodules { recursive, reply } => {
+                submodule::update_all(&self.repo, recursive, reply)
+            }
             Command::RestoreReflogEntry {
                 reference,
                 new_id,

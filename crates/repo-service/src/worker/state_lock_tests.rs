@@ -945,6 +945,30 @@ fn other_local_writers_are_refused_while_the_lock_stays_held() {
     assert!(dir.path().join(".gitattributes").exists());
 }
 
+/// #1258, #1262: Add submodule and the Submodules section's Sync, Initialize all and Update all
+/// are local writers like submodule init and update.
+#[test]
+fn submodule_section_actions_are_refused_while_the_lock_stays_held() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    assert_eq!(
+        handle.add_submodule("https://example.test/r.git".into(), "r".into(), None),
+        repo_busy()
+    );
+    assert_eq!(handle.sync_submodules(false), repo_busy());
+    assert_eq!(handle.init_all_submodules(true), repo_busy());
+    assert_eq!(handle.update_all_submodules(true), repo_busy());
+    assert!(!dir.path().join(".gitmodules").exists());
+    assert!(!dir.path().join("r").exists());
+    drop(guard);
+    handle.sync_submodules(false).unwrap();
+}
+
 /// #233: while one window's commit waits in its `pre-commit` hook (holding the lock), the other
 /// window's stage and commit are refused instead of landing inside that commit's undo entry,
 /// whose Undo would take them away too.

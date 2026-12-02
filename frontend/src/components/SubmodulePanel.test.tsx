@@ -30,6 +30,10 @@ function renderPanel(
       onInit={vi.fn().mockResolvedValue(undefined)}
       onUpdate={vi.fn().mockResolvedValue(undefined)}
       onOpenInNewTab={vi.fn()}
+      onOpenAddSubmodule={vi.fn()}
+      onSync={vi.fn().mockResolvedValue(undefined)}
+      onInitAll={vi.fn().mockResolvedValue(undefined)}
+      onUpdateAll={vi.fn().mockResolvedValue(undefined)}
       operationDisabled={false}
       operationDisabledReason={null}
       {...overrides}
@@ -174,6 +178,59 @@ describe("SubmodulePanel", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Update deps/ready-child" }), { key: "ContextMenu" });
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
+
+  it("opens the Add submodule dialog from the section header's + (#1258)", () => {
+    const onOpenAddSubmodule = vi.fn();
+    renderPanel({ submodules: [], onOpenAddSubmodule });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add submodule…" }));
+
+    expect(onOpenAddSubmodule).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs Sync, Initialize all and Update all from the section header's menu, plain or recursive (#1262)", async () => {
+    const onSync = vi.fn().mockResolvedValue(undefined);
+    const onInitAll = vi.fn().mockResolvedValue(undefined);
+    const onUpdateAll = vi.fn().mockResolvedValue(undefined);
+    renderPanel({ onSync, onInitAll, onUpdateAll });
+
+    const actions = [
+      ["Sync", onSync, false],
+      ["Sync recursively", onSync, true],
+      ["Initialize all", onInitAll, false],
+      ["Initialize all recursively", onInitAll, true],
+      ["Update all", onUpdateAll, false],
+      ["Update all recursively", onUpdateAll, true],
+    ] as const;
+    for (const [label, handler, recursive] of actions) {
+      fireEvent.click(screen.getByRole("button", { name: "Submodule actions" }));
+      expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(actions.map(([name]) => name));
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+      await waitFor(() => expect(handler).toHaveBeenLastCalledWith(recursive));
+      expect(screen.queryByRole("menu")).toBeNull();
+    }
+  });
+
+  it("disables the section's actions with a reason while an operation runs or there are no submodules (#1262)", () => {
+    const onSync = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = renderPanel({ onSync, operationDisabled: true, operationDisabledReason: "A rebase is in progress." });
+
+    fireEvent.click(screen.getByRole("button", { name: "Submodule actions" }));
+    for (const item of screen.getAllByRole("menuitem")) {
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAttribute("title", "A rebase is in progress.");
+    }
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sync" }));
+    expect(onSync).not.toHaveBeenCalled();
+    unmount();
+
+    renderPanel({ submodules: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Submodule actions" }));
+    for (const item of screen.getAllByRole("menuitem")) {
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAttribute("title", "There are no submodules yet.");
+    }
+  });
 });
 
 // #1141: a row that leaves the list while its menu is open keeps the focus in the list.
@@ -190,6 +247,10 @@ it("moves the focus to the submodule now in that place when the one whose menu i
       onInit={vi.fn().mockResolvedValue(undefined)}
       onUpdate={vi.fn().mockResolvedValue(undefined)}
       onOpenInNewTab={vi.fn()}
+      onOpenAddSubmodule={vi.fn()}
+      onSync={vi.fn().mockResolvedValue(undefined)}
+      onInitAll={vi.fn().mockResolvedValue(undefined)}
+      onUpdateAll={vi.fn().mockResolvedValue(undefined)}
       operationDisabled={false}
       operationDisabledReason={null}
     />,

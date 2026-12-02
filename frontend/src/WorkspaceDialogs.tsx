@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { AddSubmoduleDialog } from "./components/AddSubmoduleDialog";
 import { ApplyPatchDialog } from "./components/ApplyPatchDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { CreateTagDialog } from "./components/CreateTagDialog";
@@ -517,6 +518,18 @@ export function WorkspaceDialogs({
             void appState.removeWorktree(removeWorktreeEntry.name).then(() => closeDialog("removeWorktree"));
           }}
           onCancel={() => closeDialog("removeWorktree")}
+        />
+      )}
+      {active && dialogOf(dialog, "addSubmodule") !== null && (
+        <AddSubmoduleDialog
+          disabled={repositoryOperationDisabled}
+          disabledReason={operationDisabledReason}
+          onAdd={async (url, path, branch) => {
+            const failure = await appState.addSubmodule(url, path, branch);
+            if (failure === null) closeDialog("addSubmodule");
+            return failure;
+          }}
+          onCancel={() => closeDialog("addSubmodule")}
         />
       )}
       {active && deleteRemoteTagDialog !== null && (

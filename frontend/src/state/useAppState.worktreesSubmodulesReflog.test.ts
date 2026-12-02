@@ -96,6 +96,84 @@ describe("useAppState", () => {
     },
   );
 
+  it("adds a submodule, resolving to null, then refreshes status and submodules (#1258)", async () => {
+    let statusCalls = 0;
+    let submoduleCalls = 0;
+    const added: unknown[] = [];
+    const client = transferClient({
+      getStatus: async () => {
+        statusCalls += 1;
+        return [];
+      },
+      listSubmodules: async () => {
+        submoduleCalls += 1;
+        return [];
+      },
+      addSubmodule: async (...args) => {
+        added.push(args);
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await act(() => result.current.refresh());
+    let outcome: string | null = "not set";
+    await act(async () => {
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", "dev");
+    });
+
+    expect(outcome).toBeNull();
+    expect(added).toEqual([[TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev"]]);
+    expect(statusCalls).toBe(2);
+    expect(submoduleCalls).toBe(2);
+  });
+
+  it("resolves a failed add submodule to its message, for the dialog (#1258)", async () => {
+    const client = transferClient({
+      addSubmodule: async () => {
+        throw new Error("'libs/lib' already exists.");
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    let outcome: string | null = null;
+    await act(async () => {
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", null);
+    });
+
+    expect(outcome).toBe("Couldn't add submodule libs/lib: 'libs/lib' already exists.");
+    expect(result.current.state.errorSource).toEqual({ error: outcome, source: "dialog" });
+  });
+
+  it.each([
+    ["syncSubmodules", "Couldn't sync submodules"],
+    ["initAllSubmodules", "Couldn't initialize submodules"],
+    ["updateAllSubmodules", "Couldn't update submodules"],
+  ] as const)("%s passes the recursive option and refreshes the submodules (#1262)", async (action, failure) => {
+    let submoduleCalls = 0;
+    const calls: unknown[] = [];
+    const client = transferClient({
+      listSubmodules: async () => {
+        submoduleCalls += 1;
+        return [];
+      },
+      [action]: async (...args: unknown[]) => {
+        calls.push(args);
+        if (calls.length === 2) throw new Error("boom");
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await act(() => result.current.refresh());
+    await act(() => result.current[action](true));
+
+    expect(calls).toEqual([[TEST_REPO_PATH, true]]);
+    expect(submoduleCalls).toBe(2);
+
+    await act(() => result.current[action](false));
+    expect(calls[1]).toEqual([TEST_REPO_PATH, false]);
+    expect(result.current.state.error).toBe(`${failure}: boom`);
+  });
+
   it("refreshes status, graph, branches, and reflog after restoring a reflog entry", async () => {
     let statusCalls = 0;
     let graphCalls = 0;
