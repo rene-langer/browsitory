@@ -268,28 +268,49 @@ impl Default for CommitMessageSettings {
     }
 }
 
-/// `[commit_message]` as stored.
+/// `[commit_message]` as stored (#1259). `body_rulers` holds the columns. `body_ruler`, the one
+/// column versions before it know, keeps the widest, so an older version still draws a ruler;
+/// it stands in for a missing or unreadable list.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct StoredCommitMessageSettings {
     summary_limit: u32,
-    body_ruler: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body_ruler: Option<u32>,
+    #[serde(
+        deserialize_with = "compat::or_default",
+        skip_serializing_if = "Option::is_none"
+    )]
+    body_rulers: Option<Vec<u32>>,
     show_ruler: bool,
+    spell_check: bool,
 }
 
 impl Default for StoredCommitMessageSettings {
     fn default() -> Self {
-        CommitMessageSettings::default().into()
+        let defaults = CommitMessageSettings::default();
+        Self {
+            summary_limit: defaults.summary_limit,
+            body_ruler: None,
+            body_rulers: None,
+            show_ruler: defaults.show_ruler,
+            spell_check: defaults.spell_check,
+        }
     }
 }
 
 impl From<StoredCommitMessageSettings> for CommitMessageSettings {
     fn from(stored: StoredCommitMessageSettings) -> Self {
+        let body_rulers = match (stored.body_rulers, stored.body_ruler) {
+            (Some(columns), _) => columns,
+            (None, Some(column)) => vec![column],
+            (None, None) => Self::default().body_rulers,
+        };
         Self {
             summary_limit: stored.summary_limit,
-            body_rulers: vec![stored.body_ruler],
+            body_rulers,
             show_ruler: stored.show_ruler,
-            ..Self::default()
+            spell_check: stored.spell_check,
         }
     }
 }
@@ -298,8 +319,10 @@ impl From<CommitMessageSettings> for StoredCommitMessageSettings {
     fn from(settings: CommitMessageSettings) -> Self {
         Self {
             summary_limit: settings.summary_limit,
-            body_ruler: settings.body_rulers.first().copied().unwrap_or(72),
+            body_ruler: settings.body_rulers.iter().max().copied(),
+            body_rulers: Some(settings.body_rulers),
             show_ruler: settings.show_ruler,
+            spell_check: settings.spell_check,
         }
     }
 }
@@ -755,7 +778,8 @@ pub fn get_commit_message_settings_at(
     Ok(read_config(config_file)?.commit_message)
 }
 
-/// Persists `settings`, clamping every column to `COMMIT_MESSAGE_COLUMNS` on write.
+/// Persists `settings`, clamping every column to `COMMIT_MESSAGE_COLUMNS` on write; the ruler
+/// columns are kept in order, each once, at most `MAX_BODY_RULERS` of them (the lowest).
 pub fn set_commit_message_settings_at(
     config_file: &Path,
     settings: &CommitMessageSettings,
@@ -769,7 +793,14 @@ pub fn set_commit_message_settings_at(
     update_config(config_file, |config| {
         config.commit_message = CommitMessageSettings {
             summary_limit: clamp(settings.summary_limit),
-            body_rulers: settings.body_rulers.iter().map(|&n| clamp(n)).collect(),
+            body_rulers: {
+                let mut columns: Vec<u32> =
+                    settings.body_rulers.iter().map(|&n| clamp(n)).collect();
+                columns.sort_unstable();
+                columns.dedup();
+                columns.truncate(MAX_BODY_RULERS);
+                columns
+            },
             show_ruler: settings.show_ruler,
             spell_check: settings.spell_check,
         };

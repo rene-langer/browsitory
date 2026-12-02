@@ -13,16 +13,15 @@
   resize: vertical;
 }
 
-/* The body ruler: a faint dotted 1px line at the configured column, drawn behind the text and
-   scrolling with it. Dotted, so near the field's right edge it doesn't read as a second border
-   boxing in a column (#674). `1ch` is one character only in a monospace font, hence the font
-   switch. */
+/* The body rulers: a faint dotted 1px line at each configured column (#1259), drawn behind the
+   text and scrolling with it; CommitBox.tsx sets one layer and position per column. Dotted, so
+   near the field's right edge a line doesn't read as a second border boxing in a column (#674).
+   `1ch` is one character only in a monospace font, hence the font switch. */
 .textarea[data-ruler="true"] {
-  --ruler-x: calc(var(--space-2) + var(--ruler-column) * 1ch);
   font-family: var(--font-mono);
-  background-image: linear-gradient(to bottom, var(--color-input-border) 25%, transparent 25%);
+  background-image: var(--ruler-lines);
   background-size: 1px 4px;
-  background-position: var(--ruler-x) 0;
+  background-position: var(--ruler-positions);
   background-repeat: repeat-y;
   background-attachment: local;
 }

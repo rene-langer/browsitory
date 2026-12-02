@@ -43,6 +43,9 @@ export interface CommitDraft {
 
 const NO_PEOPLE: SignatureInput[] = [];
 
+/** One ruler: a faint dotted 1px line (CommitBox.module.css sizes and repeats it). */
+const RULER_LINE = "linear-gradient(to bottom, var(--color-input-border) 25%, transparent 25%)";
+
 /** A history entry's menu label: its summary, cut so a long one doesn't widen the menu. */
 const HISTORY_LABEL_LENGTH = 72;
 function historyLabel(summary: string): string {
@@ -309,9 +312,19 @@ export function CommitBox({
   const summaryLimit = messageSettings.summaryLimit;
   const summaryOver = summaryLength > summaryLimit;
   // A column ruler only lines up in a monospace font, so the field switches to one while shown.
-  const ruler = messageSettings.showRuler
-    ? { "data-ruler": "true", style: { "--ruler-column": String(messageSettings.bodyRulers[0]) } as CSSProperties }
-    : {};
+  // One background layer per column (#1259); size, repeat and attachment repeat for each.
+  const rulerColumns = messageSettings.bodyRulers;
+  const ruler =
+    messageSettings.showRuler && rulerColumns.length > 0
+      ? {
+          "data-ruler": "true",
+          "data-ruler-columns": rulerColumns.join(" "),
+          style: {
+            "--ruler-lines": rulerColumns.map(() => RULER_LINE).join(", "),
+            "--ruler-positions": rulerColumns.map((column) => `calc(var(--space-2) + ${column}ch) 0`).join(", "),
+          } as CSSProperties,
+        }
+      : {};
 
   // The text a history pick replaced, offered back until the field changes again.
   const [replaced, setReplaced] = useState<{ previous: string; inserted: string } | null>(null);
@@ -452,6 +465,7 @@ export function CommitBox({
         onKeyDown={handleKeyDown}
         placeholder="Commit message"
         aria-label="Commit message"
+        spellCheck={messageSettings.spellCheck}
         {...ruler}
       />
       {expanded && (

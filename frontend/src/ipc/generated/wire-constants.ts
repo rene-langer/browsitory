@@ -8,6 +8,8 @@ export const MAX_CONTEXT_LINES = 20;
 export const WHOLE_FILE_CONTEXT_LINES = 4294967295;
 /** `config::COMMIT_MESSAGE_COLUMNS`: the range commit message columns are clamped to. */
 export const COMMIT_MESSAGE_COLUMNS = { min: 10, max: 200 } as const;
+/** `config::MAX_BODY_RULERS`: the most commit message ruler columns kept. */
+export const MAX_BODY_RULERS = 8;
 /** `config::DiffSettings::default()`. */
 export const DEFAULT_DIFF_SETTINGS: DiffSettings = {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Auto","algorithm":"Default","showWhitespace":false,"expandUntracked":true,"autoSplitWidth":1000};
 /** `config::AUTO_SPLIT_WIDTHS`: the range the diff's Auto split width is clamped to, in px. */

@@ -5,6 +5,7 @@ import {
   COMMIT_MESSAGE_COLUMNS,
   DATE_FORMAT_VALUES,
   DIFF_ALGORITHM_VALUES,
+  MAX_BODY_RULERS,
   TAB_SIZES,
   TIME_FORMAT_VALUES,
   UI_SIZE_VALUES,
@@ -32,6 +33,16 @@ import {
   writeShowGraphStashes,
   type GraphDateColumn,
 } from "../lib/graphPreferences";
+import {
+  COMMIT_BOX_POSITIONS,
+  DETAILS_POSITIONS,
+  useCommitBoxPosition,
+  useDetailsPosition,
+  writeCommitBoxPosition,
+  writeDetailsPosition,
+  type CommitBoxPosition,
+  type DetailsPosition,
+} from "../lib/layoutPreferences";
 import { useAppearanceSettingsContext } from "../state/useAppearanceSettings";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
@@ -287,7 +298,15 @@ function ColumnField({ label, value, onCommit }: { label: string; value: number;
   );
 }
 
-/** "Commit message": the summary length counter's limit and the body ruler. */
+/** Columns typed as "50, 72" (commas or spaces), or `null` when a part is no number or none is given. */
+function parseColumns(text: string): number[] | null {
+  const parts = text.split(/[\s,;]+/).filter((part) => part !== "");
+  const columns = parts.map(Number);
+  if (columns.length === 0 || columns.some((column) => !Number.isFinite(column))) return null;
+  return columns;
+}
+
+/** "Commit message": the summary length counter's limit, the body rulers and spell checking (#1259). */
 export function CommitMessageSection() {
   const { settings, update, error, dismissError } = useCommitMessageSettingsContext();
   return (
@@ -297,10 +316,15 @@ export function CommitMessageSection() {
         value={settings.summaryLimit}
         onCommit={(summaryLimit) => update({ summaryLimit })}
       />
-      <ColumnField
-        label="Ruler column"
-        value={settings.bodyRulers[0]}
-        onCommit={(column) => update({ bodyRulers: [column] })}
+      <CommitOnBlurField
+        label="Ruler columns"
+        hint={`One column or several, separated by commas, for example 50, 72 (at most ${MAX_BODY_RULERS}).`}
+        type="text"
+        value={settings.bodyRulers.join(", ")}
+        onCommit={(text) => {
+          const columns = parseColumns(text);
+          if (columns !== null) update({ bodyRulers: columns });
+        }}
       />
       <label className={styles.checkbox}>
         <input
@@ -311,6 +335,18 @@ export function CommitMessageSection() {
         Show ruler
       </label>
       <p className={styles.hint}>The message field uses a monospace font while the ruler is shown.</p>
+      <label className={styles.checkbox}>
+        <input
+          type="checkbox"
+          checked={settings.spellCheck}
+          onChange={(event) => update({ spellCheck: event.target.checked })}
+        />
+        Check spelling
+      </label>
+      <p className={styles.hint}>
+        Underlines misspelled words with your system's dictionaries, where the window offers a spell checker: not in
+        the Linux desktop app, nor in VS Code, which turns spell checking off.
+      </p>
       {error !== null && (
         <p role="alert" className={styles.problem}>
           {error}{" "}
@@ -699,8 +735,57 @@ export function AppearanceSection({
   );
 }
 
+const DETAILS_POSITION_LABEL: Record<DetailsPosition, string> = { beside: "Beside the graph", below: "Below the graph" };
+const COMMIT_BOX_POSITION_LABEL: Record<CommitBoxPosition, string> = {
+  bottom: "Below the changes",
+  top: "Above the changes",
+};
+
+/**
+ * "Layout" (#1263): the main view's columns (the commit details beside the graph or below it)
+ * and where the commit box sits in the working-tree changes. Kept on this computer
+ * (`layoutPreferences.ts`), so a narrow VS Code panel and a wide desktop window each keep theirs.
+ */
 export function LayoutSection() {
-  return null;
+  const details = useDetailsPosition();
+  const commitBox = useCommitBoxPosition();
+  return (
+    <PreferencesSection title="Layout">
+      <Field
+        label="Commit details"
+        hint="Below the graph gives the history and the diff the whole width, for narrow windows and panels."
+      >
+        {(props) => (
+          <select
+            {...props}
+            value={details}
+            onChange={(event) => writeDetailsPosition(event.target.value as DetailsPosition)}
+          >
+            {DETAILS_POSITIONS.map((value) => (
+              <option key={value} value={value}>
+                {DETAILS_POSITION_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Commit box" hint="Where the commit message and Commit sit in the working-tree changes.">
+        {(props) => (
+          <select
+            {...props}
+            value={commitBox}
+            onChange={(event) => writeCommitBoxPosition(event.target.value as CommitBoxPosition)}
+          >
+            {COMMIT_BOX_POSITIONS.map((value) => (
+              <option key={value} value={value}>
+                {COMMIT_BOX_POSITION_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </PreferencesSection>
+  );
 }
 
 const GRAPH_ORDER_LABEL: Record<GraphOrder, string> = {

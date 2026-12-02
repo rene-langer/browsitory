@@ -4406,6 +4406,11 @@ mod ts_bindings {
                 columns.start(),
                 columns.end()
             ),
+            "/** `config::MAX_BODY_RULERS`: the most commit message ruler columns kept. */".to_string(),
+            format!(
+                "export const MAX_BODY_RULERS = {};",
+                config::MAX_BODY_RULERS
+            ),
             "/** `config::DiffSettings::default()`. */".to_string(),
             format!(
                 "export const DEFAULT_DIFF_SETTINGS: DiffSettings = {};",
