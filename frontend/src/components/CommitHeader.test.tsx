@@ -292,6 +292,7 @@ describe("CommitHeader details (#641)", () => {
     remoteBranches: [],
     tags: [],
     complete: true,
+    notes: [],
     ...overrides,
   });
   const clientWithDetails = (answer: CommitDetails | Error) =>
@@ -387,6 +388,33 @@ describe("CommitHeader details (#641)", () => {
     fireEvent.click(list.getByRole("button", { name: "Show 4 more" }));
     expect(list.getByText("v12")).toBeInTheDocument();
     expect(list.queryByRole("button", { name: /more/ })).toBeNull();
+  });
+
+  // #1277: as `git show` prints them, "Notes:" for refs/notes/commits, "Notes (<name>):" for another ref.
+  it("shows the commit's notes under the message, another ref's with its name", async () => {
+    renderHeader({
+      client: clientWithDetails(
+        details({
+          notes: [
+            { notesRef: "refs/notes/commits", message: "Reviewed by CI: green\n\nSecond paragraph" },
+            { notesRef: "refs/notes/review", message: "LGTM" },
+          ],
+        }),
+      ),
+    });
+
+    const notes = await screen.findByRole("region", { name: "Notes" });
+    expect(within(notes).getByText(/Reviewed by CI: green/)).toBeInTheDocument();
+    expect(notes.querySelector("pre")?.textContent).toBe("Reviewed by CI: green\n\nSecond paragraph");
+    const review = screen.getByRole("region", { name: "Notes (review)" });
+    expect(within(review).getByText("LGTM")).toBeInTheDocument();
+  });
+
+  it("shows no notes section for a commit without notes", async () => {
+    renderHeader({ client: clientWithDetails(details({ branches: ["main"] })) });
+
+    await screen.findByText("Contained in", { selector: "dt" });
+    expect(screen.queryByRole("region", { name: /^Notes/ })).toBeNull();
   });
 
   it("shows no committer or refs rows when the details can't be read", async () => {

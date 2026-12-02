@@ -21,6 +21,15 @@ pub struct Person {
     pub timestamp: i64,
 }
 
+/// A git note on the commit (#1277).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitNote {
+    /// The notes ref it is in, such as `refs/notes/commits`.
+    pub notes_ref: String,
+    /// The note's text, without its final newline.
+    pub message: String,
+}
+
 /// The details of one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitDetails {
@@ -37,6 +46,8 @@ pub struct CommitDetails {
     /// `false` when `budget` ran out before the walk that checks every branch and tag at once
     /// (#842) was done: the three lists are then empty.
     pub complete: bool,
+    /// The commit's notes, in the order `git show` prints them.
+    pub notes: Vec<CommitNote>,
 }
 
 /// The details of `commit_id`. Which refs contain the commit is answered by one walk over the
@@ -90,6 +101,7 @@ pub fn commit_details_until(
         remote_branches,
         tags,
         complete,
+        notes: Vec::new(),
     })
 }
 
