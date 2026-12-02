@@ -4,6 +4,7 @@ mod commands;
 mod exit;
 mod identifier_migration;
 mod single_instance;
+mod spell_check;
 
 use tauri::Manager;
 
