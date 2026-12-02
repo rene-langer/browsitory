@@ -8,6 +8,8 @@
 /// The languages to check, from the locale as GLib reads it for messages (`LANGUAGE`, a
 /// colon-separated list, then `LC_ALL`, `LC_MESSAGES`, `LANG`): each `de_DE` style name without
 /// its codeset or modifier, `C` and `POSIX` left out, each once. Empty: WebKit's default.
+// Only the Linux window reads them; the tests run everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn languages(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let names = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
