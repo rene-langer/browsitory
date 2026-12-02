@@ -62,13 +62,11 @@ impl Mailmap {
         let Some((new_name, new_email, rest)) = name_and_email(line, false) else {
             return;
         };
-        let (old_name, old_email) = match rest {
+        // Text after the first identity that holds no second one is ignored, as git does (a
+        // `\r` of a CRLF line too).
+        let (old_name, old_email) = match rest.and_then(|rest| name_and_email(rest, true)) {
+            Some((name, email, _)) => (name, Some(email)),
             None => (None, None),
-            Some(rest) => match name_and_email(rest, true) {
-                Some((name, email, _)) => (name, Some(email)),
-                // git keeps what follows the first `>` as the name to match.
-                None => (Some(rest), None),
-            },
         };
         self.add(new_name, new_email, old_name, old_email);
     }
@@ -202,10 +200,7 @@ fn read_blob(repo: &Repository, spec: &str) -> Option<Vec<u8>> {
 }
 
 /// git runs at the top of the work tree, so a relative `mailmap.file` is read from there (from
-/// the git folder in a bare repository).
+/// the git folder in a bare repository); an absolute one replaces the folder in `join`.
 fn relative_to_top(repo: &Repository, path: PathBuf) -> PathBuf {
-    if path.is_absolute() {
-        return path;
-    }
     repo.workdir().unwrap_or_else(|| repo.path()).join(path)
 }

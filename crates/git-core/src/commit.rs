@@ -250,12 +250,10 @@ pub fn commit_template(repo: &git2::Repository) -> Option<String> {
         .config()
         .and_then(|mut config| config.snapshot())
         .ok()?;
-    let path = config.get_path("commit.template").ok()?;
-    let path = if path.is_absolute() {
-        path
-    } else {
-        repo.workdir()?.join(path)
-    };
+    // An absolute path replaces the work tree's in `join`.
+    let path = repo
+        .workdir()?
+        .join(config.get_path("commit.template").ok()?);
     let text = crate::message_text::text(&std::fs::read(path).ok()?);
     let comment = comment_prefix(&config);
     let kept = match config.get_string("commit.cleanup").as_deref() {
