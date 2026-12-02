@@ -241,6 +241,7 @@ pub fn commits_since(repo: &Repository, onto: &str) -> Result<Vec<RebasePlanComm
     // than silently dropping it (which would lose the merged side's content from the replay).
     revwalk.simplify_first_parent()?;
 
+    let mailmap = crate::mailmap::Mailmap::load(repo);
     let mut commits = Vec::new();
     for oid_result in revwalk {
         let oid = oid_result?;
@@ -250,7 +251,7 @@ pub fn commits_since(repo: &Repository, onto: &str) -> Result<Vec<RebasePlanComm
             short_id: id[..7].to_string(),
             id,
             summary: crate::message_text::summary(&commit),
-            author_name: crate::message_text::name(&commit, &commit.author()),
+            author_name: mailmap.identity(&commit, &commit.author()).0,
             timestamp: commit.time().seconds(),
             merge: commit.parent_count() > 1,
         });

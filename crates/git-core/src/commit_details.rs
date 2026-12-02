@@ -80,8 +80,9 @@ pub fn commit_details_until(
             }
             None => (Vec::new(), Vec::new(), Vec::new(), false),
         };
-    let author = person(&commit, &commit.author());
-    let committer = person(&commit, &commit.committer());
+    let mailmap = crate::mailmap::Mailmap::load(repo);
+    let author = person(&mailmap, &commit, &commit.author());
+    let committer = person(&mailmap, &commit, &commit.committer());
     Ok(CommitDetails {
         author,
         committer,
@@ -92,10 +93,16 @@ pub fn commit_details_until(
     })
 }
 
-fn person(commit: &git2::Commit<'_>, signature: &git2::Signature<'_>) -> Person {
+/// The name and email as `git log` shows them, with `.mailmap` applied (#1275).
+fn person(
+    mailmap: &crate::mailmap::Mailmap,
+    commit: &git2::Commit<'_>,
+    signature: &git2::Signature<'_>,
+) -> Person {
+    let (name, email) = mailmap.identity(commit, signature);
     Person {
-        name: crate::message_text::name(commit, signature),
-        email: crate::message_text::email(commit, signature),
+        name,
+        email,
         timestamp: signature.when().seconds(),
     }
 }
