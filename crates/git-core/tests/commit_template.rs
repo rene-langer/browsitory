@@ -24,10 +24,18 @@ fn set(repo: &Repository, key: &str, value: &str) {
 }
 
 /// The message `git commit` makes of the unchanged template (`--allow-empty-message` lets it
-/// commit one).
+/// commit one). `commit.status=false` leaves out the help and status lines git adds below the
+/// template in the editor, which `commit.cleanup=verbatim` would otherwise commit too.
 fn git_commits_unchanged_template(dir: &Path) -> String {
     let output = test_support::git_command(dir)
-        .args(["commit", "--allow-empty", "--allow-empty-message", "-q"])
+        .args([
+            "-c",
+            "commit.status=false",
+            "commit",
+            "--allow-empty",
+            "--allow-empty-message",
+            "-q",
+        ])
         .env("GIT_EDITOR", "true")
         .output()
         .unwrap();
