@@ -390,6 +390,38 @@ fn a_failed_clone_leaves_the_superproject_as_it_was() {
     assert!(!sup.join("libs").exists());
 }
 
+/// The last step, staging, fails while another program holds the index: everything before it
+/// (the clone, `.gitmodules`, the config with `active`) is put back, and the repository's index
+/// in memory holds nothing of the add either.
+#[test]
+fn a_failed_staging_leaves_the_superproject_and_its_index_as_they_were() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = superproject(d, "sup");
+    let before = untouched_state(&sup);
+    std::fs::write(sup.join(".git/index.lock"), "").unwrap();
+    let repo = open(&sup);
+    let options = AddSubmoduleOptions {
+        url: text(&d.join("child")),
+        path: "libs/c".into(),
+        branch: None,
+    };
+
+    let error = add_submodule(&repo, &options, &mut NoCredentials).unwrap_err();
+
+    assert!(matches!(error, SubmoduleError::Git(_)), "{error:?}");
+    let index = repo.index().unwrap();
+    assert!(index.get_path(Path::new(".gitmodules"), 0).is_none());
+    assert!(index.get_path(Path::new("libs/c"), 0).is_none());
+    std::fs::remove_file(sup.join(".git/index.lock")).unwrap();
+    assert_eq!(untouched_state(&sup), before);
+    assert!(!sup.join("libs").exists());
+}
+
 /// An empty folder is taken as git takes it, and stays when the clone fails.
 #[test]
 fn adds_into_an_empty_folder_and_keeps_it_when_the_clone_fails() {
