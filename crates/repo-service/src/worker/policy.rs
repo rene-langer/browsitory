@@ -344,7 +344,10 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::StageLines { path, .. } => {
             P::recorded(with_path("Stage lines in ", path, ""), RefsAndIndex)
         }
-        Command::WriteStagedText { .. } => P::locked(),
+        Command::WriteStagedText { path, .. } => P::recorded(
+            with_path("Edit staged version of ", path, ""),
+            RefsAndIndex,
+        ),
         Command::UnstageLines { path, .. } => {
             P::recorded(with_path("Unstage lines in ", path, ""), RefsAndIndex)
         }

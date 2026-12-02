@@ -306,8 +306,8 @@ pub(super) fn read_staged_text(
     path: String,
     reply: Sender<Result<String, ErrorDto>>,
 ) {
-    let _ = (repo, path);
-    let _ = reply.send(Err(ErrorDto::from("not implemented")));
+    let _ =
+        reply.send(git_core::stage::read_staged_text(repo, &path).map_err(ErrorDto::from_error));
 }
 
 pub(super) fn write_staged_text(
@@ -317,8 +317,10 @@ pub(super) fn write_staged_text(
     text: String,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = (repo, path, expected, text);
-    let _ = reply.send(Err(ErrorDto::from("not implemented")));
+    let _ = reply.send(
+        git_core::stage::write_staged_text(repo, &path, &expected, &text)
+            .map_err(ErrorDto::from_error),
+    );
 }
 
 pub(super) fn discard_hunk(
