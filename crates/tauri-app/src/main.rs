@@ -360,6 +360,11 @@ fn main() {
             identifier_migration::log_report(app.handle());
             commands::canonicalize_saved_repo_paths();
             app.manage(WatchState::new(app.handle().clone()));
+            // On by default, as the setting is: a settings file that can't be read keeps it.
+            let spell_check = config::get_commit_message_settings()
+                .map(|settings| settings.spell_check)
+                .unwrap_or(true);
+            spell_check::apply(app.handle(), spell_check);
             exit::wait_for_writes_at_exit(app.handle());
             Ok(())
         })

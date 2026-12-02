@@ -53,6 +53,11 @@ log = "0.4"
 # thread (#224). Already in the tree as the runtime Tauri runs.
 tokio = { version = "1", features = ["process", "rt-multi-thread"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Turns on the Linux window's spell checker (#1291): WebKitGTK checks spelling only once the app
+# enables it on the web context, which Tauri doesn't expose. Already in the tree through wry.
+webkit2gtk = "2.0"
+
 [dev-dependencies]
 # `test`: a mock app for the exit tests (#1131); dev-only, so the shipped build has no mock runtime.
 tauri = { version = "2", features = ["test"] }

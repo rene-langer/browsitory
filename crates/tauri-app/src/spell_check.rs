@@ -8,8 +8,50 @@
 /// The languages to check, from the locale as GLib reads it for messages (`LANGUAGE`, a
 /// colon-separated list, then `LC_ALL`, `LC_MESSAGES`, `LANG`): each `de_DE` style name without
 /// its codeset or modifier, `C` and `POSIX` left out, each once. Empty: WebKit's default.
-pub(crate) fn languages(_var: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    Vec::new()
+pub(crate) fn languages(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let names = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(&var)
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let mut languages: Vec<String> = Vec::new();
+    for name in names.split(':') {
+        let language = name.split(['.', '@']).next().unwrap_or_default();
+        if language.is_empty() || language == "C" || language == "POSIX" {
+            continue;
+        }
+        if !languages.iter().any(|known| known == language) {
+            languages.push(language.to_string());
+        }
+    }
+    languages
+}
+
+/// Turns spell checking in every window on or off, with the locale's languages.
+pub(crate) fn apply<R: tauri::Runtime>(app: &tauri::AppHandle<R>, enabled: bool) {
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        for window in app.webview_windows().into_values() {
+            let languages = languages(|name| std::env::var(name).ok());
+            let applied = window.with_webview(move |webview| {
+                use webkit2gtk::{WebContextExt, WebViewExt};
+                let Some(context) = webview.inner().context() else {
+                    return;
+                };
+                if !languages.is_empty() {
+                    let names: Vec<&str> = languages.iter().map(String::as_str).collect();
+                    context.set_spell_checking_languages(&names);
+                }
+                context.set_spell_checking_enabled(enabled);
+            });
+            if let Err(err) = applied {
+                log::warn!("spell checking: {err}");
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (app, enabled);
 }
 
 #[cfg(test)]

@@ -4368,6 +4368,7 @@ dependencies = [
  "test-support",
  "tokio",
  "ts-rs",
+ "webkit2gtk",
 ]
 
 [[package]]

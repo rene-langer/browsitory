@@ -460,8 +460,14 @@ pub fn get_commit_message_settings() -> Result<CommitMessageSettingsDto, ErrorDt
 }
 
 #[tauri::command]
-pub fn set_commit_message_settings(settings: CommitMessageSettingsDto) -> Result<(), ErrorDto> {
-    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)
+pub fn set_commit_message_settings(
+    app: tauri::AppHandle,
+    settings: CommitMessageSettingsDto,
+) -> Result<(), ErrorDto> {
+    let spell_check = settings.spell_check;
+    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)?;
+    crate::spell_check::apply(&app, spell_check);
+    Ok(())
 }
 
 #[tauri::command]
