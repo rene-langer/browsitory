@@ -129,6 +129,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     unstageAllFiles: vi.fn(),
     stageHunk: vi.fn(),
     unstageHunk: vi.fn(),
+    readStagedText: vi.fn(),
+    writeStagedText: vi.fn(),
     discardHunk: vi.fn(),
     stageLines: vi.fn(),
     unstageLines: vi.fn(),

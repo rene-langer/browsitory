@@ -1,0 +1,18 @@
+.dialog {
+  max-width: 960px;
+}
+
+.text {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  min-height: 50vh;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+}
+
+.error {
+  margin: 0;
+  color: var(--color-danger-text);
+}

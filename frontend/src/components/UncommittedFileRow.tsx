@@ -20,6 +20,7 @@ import { useMarkResolved } from "./useMarkResolved";
 import { statusLetter } from "../lib/statusLetter";
 import { unconvertible } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
+import { EditStagedDialog } from "./EditStagedDialog";
 
 /**
  * One file in the working tree's list (#639): its status letter and path, its "⋯" menu and its
@@ -72,7 +73,8 @@ export function UncommittedFileRow({
   editorLine: () => number | null;
   rowRef: (el: HTMLElement | null) => void;
 }) {
-  const { onStageFile, onUnstageFile, onIgnorePath, externalTools, onMarkResolved } = useWorkspaceActions();
+  const { onStageFile, onUnstageFile, onIgnorePath, externalTools, onMarkResolved, stagedEditor } = useWorkspaceActions();
+  const [editingStaged, setEditingStaged] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; returnFocusTo?: HTMLElement } | null>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const { markResolved, confirmDialog } = useMarkResolved(entry.path);
@@ -97,6 +99,8 @@ export function UncommittedFileRow({
         return externalTools?.openDiffTool(entry.path, diffSource);
       case "mergeTool":
         return externalTools?.openMergeTool(entry.path);
+      case "editStaged":
+        return setEditingStaged(true);
       case "stageSelection":
       case "unstageSelection":
       case "discardSelection":
@@ -119,7 +123,7 @@ export function UncommittedFileRow({
           ...(tools === undefined ? [] : fileToolItems(entry, onPickFileAction, tools)),
         ]
       : [
-          ...fileMenuItems(entry, onPickFileAction, tools, stashDisabledReason),
+          ...fileMenuItems(entry, onPickFileAction, tools, stashDisabledReason, stagedEditor !== undefined),
           ...(userCommands === null
             ? []
             : userCommandMenuItems(userCommands.commands, "File", { ...NO_SELECTION, paths: [entry.path] }, userCommands.run)),
@@ -309,6 +313,14 @@ export function UncommittedFileRow({
         />
       )}
       {confirmDialog}
+      {editingStaged && stagedEditor !== undefined && (
+        <EditStagedDialog
+          path={entry.path}
+          read={stagedEditor.read}
+          save={stagedEditor.save}
+          onClose={() => setEditingStaged(false)}
+        />
+      )}
     </ListRow>
   );
 }

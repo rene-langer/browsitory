@@ -821,6 +821,11 @@ export function RepoWorkspace({
         undoable: true,
       })(paths);
     },
+    stagedEditor: {
+      read: appState.readStagedText,
+      save: (path, expected, text) =>
+        announce(`Saved the staged version of ${path}`, appState.writeStagedText, { undoable: true })(path, expected, text),
+    },
     onIgnorePath: (pattern) => announce(`Added ${pattern} to .gitignore`, appState.ignorePath, { undoable: true })(pattern),
     onIgnorePaths: (patterns) =>
       // One undo step for all of them (#528), so the toast offers Undo like `onIgnorePath`'s.

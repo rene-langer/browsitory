@@ -262,6 +262,9 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<void>("stage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
     unstageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
       call<void>("unstage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
+    readStagedText: (repoPath: string, path: string) => call<string>("read_staged_text", { repoPath, path }),
+    writeStagedText: (repoPath: string, path: string, expected: string, text: string) =>
+      call<void>("write_staged_text", { repoPath, path, expected, text }),
     discardHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
       call<void>("discard_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
     stageLines: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) =>

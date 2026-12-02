@@ -165,6 +165,8 @@ export const failedOperation = {
   stageHunk: (path: string) => op(`Couldn't stage the hunk in ${path}`, unchanged("stage it again")),
   unstageHunk: (path: string) => op(`Couldn't unstage the hunk in ${path}`, unchanged("unstage it again")),
   discardHunk: (path: string) => op(`Couldn't discard the hunk in ${path}`, unchanged("discard it again")),
+  editStaged: (path: string) =>
+    op(`Couldn't save the staged version of ${path}`, "Close the editor, open the staged version again, then redo the edit."),
   stageLines: (path: string) => op(`Couldn't stage the selected lines in ${path}`, unchanged("stage them again")),
   unstageLines: (path: string) => op(`Couldn't unstage the selected lines in ${path}`, unchanged("unstage them again")),
   discardLines: (path: string) => op(`Couldn't discard the selected lines in ${path}`, unchanged("discard them again")),
