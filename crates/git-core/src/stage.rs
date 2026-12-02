@@ -91,6 +91,49 @@ pub enum StageError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// "Edit staged version…" (#1261): the path has no staged (stage 0) entry.
+    #[error("'{0}' has no staged version to edit.")]
+    NotStaged(String),
+    /// The path has conflict entries: there is no single staged version to edit.
+    #[error("'{0}' has merge conflicts. Resolve them first.")]
+    StagedConflicted(String),
+    /// The staged entry is a symbolic link or a submodule, not a file.
+    #[error("The staged version of '{0}' isn't a file (it is a symbolic link or a submodule).")]
+    NotAFileStaged(String),
+    /// The path is only marked intent-to-add (`git add -N`): it has no staged content yet.
+    #[error("'{0}' is only marked intent-to-add, with no staged content yet. Stage it first.")]
+    IntentToAdd(String),
+    /// The staged blob is binary or not UTF-8 text.
+    #[error("The staged version of '{0}' isn't UTF-8 text, so it can't be edited here.")]
+    NotText(String),
+    /// The staged blob mixes line endings (or has a lone carriage return), which the editor
+    /// can't keep as they are.
+    #[error("The staged version of '{0}' mixes line endings, so it can't be edited here.")]
+    MixedLineEndings(String),
+    /// The staged blob is over [`STAGED_TEXT_LIMIT`].
+    #[error("The staged version of '{0}' is too large to edit here.")]
+    StagedTooLarge(String),
+    /// The staged version changed after it was read for editing; nothing was saved.
+    #[error("The staged version of '{0}' changed since it was opened; nothing was saved. Open it again.")]
+    StagedChanged(String),
+}
+
+/// The largest staged blob "Edit staged version…" reads (#1261), in bytes.
+pub const STAGED_TEXT_LIMIT: u64 = 2 * 1024 * 1024;
+
+/// The staged (index) text of `path` for editing (#1261), its line endings as `\n`.
+pub fn read_staged_text(_repo: &git2::Repository, _path: &str) -> Result<String, StageError> {
+    todo!()
+}
+
+/// Saves `text` as `path`'s staged version (#1261), when the staged text is still `expected`.
+pub fn write_staged_text(
+    _repo: &git2::Repository,
+    _path: &str,
+    _expected: &str,
+    _text: &str,
+) -> Result<(), StageError> {
+    todo!()
 }
 
 impl From<LinePatchError> for StageError {
