@@ -3176,6 +3176,18 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   forced-checkout scans and case checks) looks up each entry's folders in a set (`Selection`)
   instead of comparing it with every selected path. Tests in `stage.rs` count index writes,
   status scans and checkouts (`stage::work`).
+- "Edit staged version…" (#1261): `stage::read_staged_text` / `write_staged_text` read and
+  replace a path's stage-0 blob directly, never the working tree, so no clean filter or line
+  ending conversion runs. The new entry keeps the old one's mode and flags, with its cached
+  stat zeroed as `git update-index --cacheinfo` leaves it: a kept stat would describe the old
+  blob, and git and libgit2 would take a work tree file of the same size and mtime as unchanged
+  against the new one. The text crosses IPC as a string with `\n` line endings: a blob whose
+  every line ends in CRLF is saved with CRLF again, and one with mixed endings or a lone CR is
+  refused (a `<textarea>` normalizes both), as are binary, non-UTF-8 and over-2 MiB blobs,
+  symlinks, gitlinks, conflicted, intent-to-add and skip-worktree entries. The save names the
+  text it was read as, so a staged version changed meanwhile is refused (`StagedChanged`), not
+  overwritten. The write is one recorded worker command (`RefsAndIndex`), so Undo restores the
+  previous entry.
 
 ## Syntax highlighting
 

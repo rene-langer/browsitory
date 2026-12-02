@@ -89,11 +89,10 @@ async function clickRemoteContextItem(remoteName: string, itemLabel: string) {
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }),
     );
   }, remoteHeader);
-  // The context menu's item, not the sync bar's button of the same name (Fetch).
-  const menuItem = await $("[role='menu']").$(`button=${itemLabel}`);
-  await menuItem.waitForExist();
-  await menuItem.waitForEnabled();
-  await menuItem.click();
+  // The context menu's item, not the sync bar's button of the same name (Fetch). Found and
+  // clicked once available: the menu marks an unavailable item `aria-disabled` (#355), which
+  // `waitForEnabled` doesn't read, and a click on it does nothing (#1273).
+  await clickInPage("[role='menu'] button", itemLabel);
 }
 
 // "Set upstream…" is a context-menu item on the *current* local branch's row (its text carries

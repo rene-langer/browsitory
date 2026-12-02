@@ -57,6 +57,7 @@ const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   onDiscardFiles: true,
   onDeleteUntracked: true,
   onIgnorePath: true,
+  stagedEditor: true,
   onIgnorePaths: true,
   onResolveConflict: true,
   onResolveAddDeleteConflict: true,

@@ -62,6 +62,12 @@ export interface WorkspaceActions {
   // `onDiscardFiles`.
   onDeleteUntracked?: (paths: string[]) => void;
   onIgnorePath: (pattern: string) => void;
+  // "Edit staged version…" on a staged file (#1261): reads its staged text, saves an edit of it
+  // (resolving `true` once saved). Omitted, the menu item doesn't show.
+  stagedEditor?: {
+    read: (path: string) => Promise<string>;
+    save: (path: string, expected: string, text: string) => Promise<boolean>;
+  };
   // A multi-file selection's "Ignore": one `/path` pattern per untracked file. Defaults to one
   // `onIgnorePath` per pattern.
   onIgnorePaths?: (patterns: string[]) => void;

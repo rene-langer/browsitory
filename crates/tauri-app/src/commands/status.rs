@@ -376,6 +376,32 @@ pub async fn unstage_hunk(
         .await
 }
 
+/// #1261: the staged text of `path`, for "Edit staged version…".
+#[tauri::command]
+pub async fn read_staged_text(
+    repo_path: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<String, ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.read_staged_text(path))
+        .await
+}
+
+/// #1261: saves `text` as `path`'s staged version when it is still `expected`.
+#[tauri::command]
+pub async fn write_staged_text(
+    repo_path: String,
+    path: String,
+    expected: String,
+    text: String,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.write_staged_text(path, expected, text))
+        .await
+}
+
 #[tauri::command]
 pub async fn discard_hunk(
     repo_path: String,

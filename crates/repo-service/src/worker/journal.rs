@@ -189,6 +189,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }
+        | Command::ReadStagedText { .. }
         | Command::GetCommitTree { .. }
         | Command::GetFileAtCommit { .. }
         | Command::CommitsSince { .. }
@@ -220,6 +221,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         } => on("Unstage hunk", path)
             .param("Lines", lines(*old_start, *new_start))
             .reply(),
+        Command::WriteStagedText { path, .. } => on("Edit staged version", path).reply(),
         Command::DiscardHunk {
             path,
             old_start,

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { clickInPage } from "../support/dom";
 import { expandSidebarSection } from "../support/sidebar";
 import { git, gitWith } from "../support/git";
 
@@ -52,9 +53,9 @@ describe("Browsitory stash", () => {
     // Apply sits in the row's actions menu ("…"), not inline in the row (#339).
     const actions = await stashRow.$('button[aria-label^="Actions for"]');
     await browser.execute((el) => (el as HTMLElement).click(), actions);
-    const applyItem = await $('[role="menu"]').$("button=Apply");
-    await applyItem.waitForExist();
-    await browser.execute((el) => (el as HTMLElement).click(), applyItem);
+    // Clicked once available: right after the stash, its refresh can still mark Apply
+    // `aria-disabled`, and a click on it then does nothing (#1273).
+    await clickInPage("[role='menu'] button", "Apply");
 
     await browser.waitUntil(
       async () => {

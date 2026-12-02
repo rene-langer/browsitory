@@ -267,6 +267,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(RefsAndIndex, Unstage hunk in a.txt) lock busy=Repository hold",
         ),
         (
+            cmd!(WriteStagedText {
+                path: s("a.txt"),
+                expected: s("old\n"),
+                text: s("new\n")
+            }),
+            "undo(RefsAndIndex, Edit staged version of a.txt) lock busy=Repository hold",
+        ),
+        (
             cmd!(DiscardHunk {
                 path: s("a.txt"),
                 old_start: 1,
@@ -720,6 +728,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "read",
         ),
+        (cmd!(ReadStagedText { path: s("a.txt") }), "read"),
         (
             cmd!(ReadFileVersion {
                 path: s("a.txt"),

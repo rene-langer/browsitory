@@ -348,6 +348,36 @@ pub(super) fn unstage_file(params: RepoFilePathParams, repos: &Repos) -> Result<
     Ok(Value::Null)
 }
 
+/// #1261: the staged text of `path`, for "Edit staged version…".
+pub(super) fn read_staged_text(
+    params: RepoFilePathParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let text = worker_handle(repos, &params.repo_path)?.read_staged_text(params.path)?;
+    Ok(Value::String(text))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WriteStagedTextParams {
+    repo_path: String,
+    path: String,
+    expected: String,
+    text: String,
+}
+
+pub(super) fn write_staged_text(
+    params: WriteStagedTextParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.write_staged_text(
+        params.path,
+        params.expected,
+        params.text,
+    )?;
+    Ok(Value::Null)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct HunkParams {

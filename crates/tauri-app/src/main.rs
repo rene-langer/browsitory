@@ -49,6 +49,8 @@ use commands::{
     unstage_file, unstage_hunk, unstage_lines, update_remote_urls, update_submodule,
     update_workspace, AppState, CloneState,
 };
+// Edit the staged version of a file (#1261).
+use commands::{read_staged_text, write_staged_text};
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
 use commands::{add_submodule, init_all_submodules, sync_submodules, update_all_submodules};
@@ -146,6 +148,8 @@ commands![
     stage_paths,
     unstage_paths,
     unstage_hunk,
+    read_staged_text,
+    write_staged_text,
     discard_hunk,
     stage_lines,
     unstage_lines,
