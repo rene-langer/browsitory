@@ -20,8 +20,8 @@ graph or the list.
 |---|---|
 | `word` | Message contains it, or SHA starts with it |
 | `"two words"` | Exact phrase |
-| `author:NAME` | Author name or email |
-| `committer:NAME` | Committer name or email |
+| `author:NAME` | Author name or email, as shown (with `.mailmap` applied) |
+| `committer:NAME` | Committer name or email, as shown (with `.mailmap` applied) |
 | `message:TEXT` | Anywhere in the full message |
 | `commit:SHA` | SHA starts with it |
 | `path:PATTERN` | Changes a matching path (`src/`, `*.md`) |

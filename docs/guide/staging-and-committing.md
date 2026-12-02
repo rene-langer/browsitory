@@ -200,6 +200,12 @@ Misspelled words in the message are underlined where the window has a spell chec
 off with **Check spelling** under **Preferences → Commit message**. It uses your system's
 dictionaries and languages.
 
+When your git config sets `commit.template`, an empty commit box starts with that file's text,
+as `git commit` starts its editor with it, and again after each commit. Comment lines (starting
+with `#`) are left out, as git leaves them out of the commit. The box never replaces a message
+you typed, and a merge, cherry-pick, revert or squash message takes the template's place.
+Left as it is, the template counts as no message: **Commit** stays disabled until you write one.
+
 The commit box sits below the working-tree changes. To have it above them, choose **Above the
 changes** for **Commit box** under **Preferences → Appearance → Layout**.
 
@@ -224,9 +230,18 @@ edit the field.
 
     Spell checking depends on where Browsitory runs. In the desktop app on macOS and Windows,
     the system's spell checker underlines misspelled words, with its suggestions in the
-    right-click menu. In the desktop app on Linux and in VS Code, nothing is underlined: the
-    Linux window component checks spelling only when the app turns it on, which this version
-    can't yet, and VS Code turns spell checking off for its whole window.
+    right-click menu. In the desktop app on Linux, the window checks spelling in the languages
+    of your locale (`LANGUAGE`, else `LANG`) with the dictionaries installed for them (Enchant:
+    Hunspell, for example the `hunspell-de` package); **Check spelling** turns it on and off
+    for the whole window. In VS Code nothing is underlined: VS Code turns spell checking off
+    for its whole window.
+
+    A `commit.template` path starting with `~/` is in your home folder, and a relative one is
+    read from the top of the work tree, as git reads them. With `core.commentChar` (or
+    `core.commentString`) set, lines starting with that are the comment lines; with
+    `commit.cleanup` set to `verbatim` or `whitespace` they stay, and with `scissors` the
+    scissors line and everything below it go. A template that is only comments leaves the box
+    empty, and one that can't be read is skipped without a message.
 
     Co-author trailers go after any trailers the message already ends with, and never twice. The
     chips stay until the commit lands, so a failed hook keeps them, and **Commit without hooks**
