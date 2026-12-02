@@ -386,6 +386,14 @@ fn a_failed_clone_leaves_the_superproject_as_it_was() {
         Some("nope"),
         |error| matches!(error, SubmoduleError::BranchNotFound(branch) if branch == "nope"),
     );
+    // Not a valid branch name: no such branch either.
+    assert_refused(
+        &sup,
+        &url,
+        "libs/c",
+        Some("bad..name"),
+        |error| matches!(error, SubmoduleError::BranchNotFound(branch) if branch == "bad..name"),
+    );
     assert_refused(&sup, &text(&empty), "libs/c", None, |error| {
         matches!(error, SubmoduleError::NoCommits)
     });
