@@ -607,7 +607,7 @@ describe("CommitBox message aids", () => {
           onCommit={onCommit}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 10, bodyRuler: 72, showRuler: true }}
+          messageSettings={{ summaryLimit: 10, bodyRulers: [72], showRuler: true, spellCheck: true }}
         />,
       );
       const box = screen.getByRole("textbox", { name: "Commit message" });
@@ -642,22 +642,22 @@ describe("CommitBox message aids", () => {
           onCommit={vi.fn(async () => true)}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 50, bodyRuler: 80, showRuler: true }}
+          messageSettings={{ summaryLimit: 50, bodyRulers: [80], showRuler: true, spellCheck: true }}
         />,
       );
       const box = screen.getByRole("textbox", { name: "Commit message" });
       expect(box).toHaveAttribute("data-ruler", "true");
-      expect(box.style.getPropertyValue("--ruler-column")).toBe("80");
+      expect(box).toHaveAttribute("data-ruler-columns", "80");
       rerender(
         <CommitBox
           onCommit={vi.fn(async () => true)}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 50, bodyRuler: 80, showRuler: false }}
+          messageSettings={{ summaryLimit: 50, bodyRulers: [80], showRuler: false, spellCheck: true }}
         />,
       );
       expect(box).not.toHaveAttribute("data-ruler");
-      expect(box.style.getPropertyValue("--ruler-column")).toBe("");
+      expect(box).not.toHaveAttribute("data-ruler-columns");
     });
   });
 

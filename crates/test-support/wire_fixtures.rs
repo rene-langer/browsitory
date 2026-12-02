@@ -1066,8 +1066,9 @@ pub fn commit_message_settings() -> Cases<config::CommitMessageSettings> {
         "plain",
         config::CommitMessageSettings {
             summary_limit: 50,
-            body_ruler: 72,
+            body_rulers: vec![72],
             show_ruler: true,
+            spell_check: true,
         },
     )]
 }

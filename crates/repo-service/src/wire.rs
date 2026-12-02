@@ -3635,16 +3635,18 @@ impl From<DiffSettingsDto> for config::DiffSettings {
 #[serde(rename_all = "camelCase")]
 pub struct CommitMessageSettingsDto {
     pub summary_limit: u32,
-    pub body_ruler: u32,
+    pub body_rulers: Vec<u32>,
     pub show_ruler: bool,
+    pub spell_check: bool,
 }
 
 impl From<config::CommitMessageSettings> for CommitMessageSettingsDto {
     fn from(s: config::CommitMessageSettings) -> Self {
         Self {
             summary_limit: s.summary_limit,
-            body_ruler: s.body_ruler,
+            body_rulers: s.body_rulers,
             show_ruler: s.show_ruler,
+            spell_check: s.spell_check,
         }
     }
 }
@@ -3653,8 +3655,9 @@ impl From<CommitMessageSettingsDto> for config::CommitMessageSettings {
     fn from(d: CommitMessageSettingsDto) -> Self {
         Self {
             summary_limit: d.summary_limit,
-            body_ruler: d.body_ruler,
+            body_rulers: d.body_rulers,
             show_ruler: d.show_ruler,
+            spell_check: d.spell_check,
         }
     }
 }

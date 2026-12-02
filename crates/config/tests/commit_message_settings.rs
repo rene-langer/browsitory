@@ -10,14 +10,16 @@ fn defaults_round_trip_and_clamp() {
         get_commit_message_settings_at(&file).unwrap(),
         CommitMessageSettings {
             summary_limit: 50,
-            body_ruler: 72,
-            show_ruler: true
+            body_rulers: vec![72],
+            show_ruler: true,
+            spell_check: true
         }
     );
     let custom = CommitMessageSettings {
         summary_limit: 60,
-        body_ruler: 80,
+        body_rulers: vec![80],
         show_ruler: false,
+        spell_check: true,
     };
     set_commit_message_settings_at(&file, &custom).unwrap();
     assert_eq!(get_commit_message_settings_at(&file).unwrap(), custom);
@@ -25,8 +27,9 @@ fn defaults_round_trip_and_clamp() {
         &file,
         &CommitMessageSettings {
             summary_limit: 1,
-            body_ruler: 999,
+            body_rulers: vec![999],
             show_ruler: true,
+            spell_check: true,
         },
     )
     .unwrap();
@@ -34,8 +37,9 @@ fn defaults_round_trip_and_clamp() {
         get_commit_message_settings_at(&file).unwrap(),
         CommitMessageSettings {
             summary_limit: 10,
-            body_ruler: 200,
-            show_ruler: true
+            body_rulers: vec![200],
+            show_ruler: true,
+            spell_check: true
         }
     );
 }
@@ -72,8 +76,9 @@ fn commit_message_settings_coexist_with_other_tables_and_lists() {
         &file,
         &CommitMessageSettings {
             summary_limit: 55,
-            body_ruler: 72,
+            body_rulers: vec![72],
             show_ruler: true,
+            spell_check: true,
         },
     )
     .unwrap();
@@ -106,8 +111,9 @@ fn a_partial_table_fills_in_defaults() {
         get_commit_message_settings_at(&file).unwrap(),
         CommitMessageSettings {
             summary_limit: 65,
-            body_ruler: 72,
-            show_ruler: true
+            body_rulers: vec![72],
+            show_ruler: true,
+            spell_check: true
         }
     );
 }

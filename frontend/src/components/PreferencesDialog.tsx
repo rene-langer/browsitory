@@ -297,7 +297,11 @@ export function CommitMessageSection() {
         value={settings.summaryLimit}
         onCommit={(summaryLimit) => update({ summaryLimit })}
       />
-      <ColumnField label="Ruler column" value={settings.bodyRuler} onCommit={(bodyRuler) => update({ bodyRuler })} />
+      <ColumnField
+        label="Ruler column"
+        value={settings.bodyRulers[0]}
+        onCommit={(column) => update({ bodyRulers: [column] })}
+      />
       <label className={styles.checkbox}>
         <input
           type="checkbox"

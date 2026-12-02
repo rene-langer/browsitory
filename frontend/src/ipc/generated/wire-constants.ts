@@ -13,7 +13,7 @@ export const DEFAULT_DIFF_SETTINGS: DiffSettings = {"ignoreWhitespace":false,"co
 /** `config::AUTO_SPLIT_WIDTHS`: the range the diff's Auto split width is clamped to, in px. */
 export const AUTO_SPLIT_WIDTHS = { min: 400, max: 4000 } as const;
 /** `config::CommitMessageSettings::default()`. */
-export const DEFAULT_COMMIT_MESSAGE_SETTINGS: CommitMessageSettings = {"summaryLimit":50,"bodyRuler":72,"showRuler":true};
+export const DEFAULT_COMMIT_MESSAGE_SETTINGS: CommitMessageSettings = {"summaryLimit":50,"bodyRulers":[72],"showRuler":true,"spellCheck":true};
 /** `config::FetchSettings::default()`. */
 export const DEFAULT_FETCH_SETTINGS: FetchSettings = {"autoFetchMinutes":0};
 /** `config::AppearanceSettings::default()`. */

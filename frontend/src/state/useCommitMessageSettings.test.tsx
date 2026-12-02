@@ -6,7 +6,7 @@ import { fakeRepoClient } from "../test/fakeRepoClient";
 
 function clientWith(overrides: Partial<RepoClient>): RepoClient {
   return fakeRepoClient({
-    getCommitMessageSettings: vi.fn(async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true })),
+    getCommitMessageSettings: vi.fn(async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true })),
     setCommitMessageSettings: vi.fn(async () => {}),
     ...overrides,
   });
@@ -15,10 +15,10 @@ function clientWith(overrides: Partial<RepoClient>): RepoClient {
 describe("useCommitMessageSettings", () => {
   it("loads persisted settings once, with defaults until then", async () => {
     const client = clientWith({
-      getCommitMessageSettings: vi.fn(async () => ({ summaryLimit: 65, bodyRuler: 80, showRuler: false })),
+      getCommitMessageSettings: vi.fn(async () => ({ summaryLimit: 65, bodyRulers: [80], showRuler: false, spellCheck: true })),
     });
     const { result, rerender } = renderHook(() => useCommitMessageSettings(client));
-    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRuler: 72, showRuler: true });
+    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true });
     await waitFor(() => expect(result.current.settings.summaryLimit).toBe(65));
     rerender();
     expect(client.getCommitMessageSettings).toHaveBeenCalledTimes(1);
@@ -28,12 +28,12 @@ describe("useCommitMessageSettings", () => {
     const client = clientWith({});
     const { result } = renderHook(() => useCommitMessageSettings(client));
     await waitFor(() => expect(client.getCommitMessageSettings).toHaveBeenCalled());
-    act(() => result.current.update({ bodyRuler: 500 }));
-    expect(result.current.settings.bodyRuler).toBe(200);
+    act(() => result.current.update({ bodyRulers: [500] }));
+    expect(result.current.settings.bodyRulers).toEqual([200]);
     act(() => result.current.update({ summaryLimit: 3.6 }));
     expect(result.current.settings.summaryLimit).toBe(10);
     await waitFor(() =>
-      expect(client.setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 10, bodyRuler: 200, showRuler: true }),
+      expect(client.setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 10, bodyRulers: [200], showRuler: true, spellCheck: true }),
     );
   });
 
@@ -50,12 +50,12 @@ describe("useCommitMessageSettings", () => {
     const client = clientWith({ getCommitMessageSettings: vi.fn(async () => { throw new Error("no config"); }) });
     const { result } = renderHook(() => useCommitMessageSettings(client));
     await waitFor(() => expect(client.getCommitMessageSettings).toHaveBeenCalled());
-    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRuler: 72, showRuler: true });
+    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true });
     expect(result.current.error).toBeNull();
   });
 
   it("falls back to defaults without a provider", () => {
     const { result } = renderHook(() => useCommitMessageSettingsContext());
-    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRuler: 72, showRuler: true });
+    expect(result.current.settings).toEqual({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true });
   });
 });

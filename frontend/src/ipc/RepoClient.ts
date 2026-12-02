@@ -121,11 +121,16 @@ export const DEFAULT_DIFF_OPTIONS: DiffOptions = {
 /** A whole-file diff longer than this many lines falls back to the normal context. */
 export const WHOLE_FILE_LINE_LIMIT = 10000;
 
-/** Commit message editor settings (`[commit_message]`); columns are clamped to `COMMIT_MESSAGE_COLUMNS`. */
+/**
+ * Commit message editor settings (`[commit_message]`); columns are clamped to
+ * `COMMIT_MESSAGE_COLUMNS`. `bodyRulers` is one column or several (#1259), each drawn as its own
+ * line while `showRuler` is on; `spellCheck` asks the webview to check the message's spelling.
+ */
 export interface CommitMessageSettings {
   summaryLimit: number;
-  bodyRuler: number;
+  bodyRulers: number[];
   showRuler: boolean;
+  spellCheck: boolean;
 }
 
 /**

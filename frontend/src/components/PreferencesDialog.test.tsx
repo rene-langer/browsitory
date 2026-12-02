@@ -204,7 +204,7 @@ describe("Commit message preferences", () => {
   it("edits the commit message settings, clamping numbers on blur", async () => {
     const setCommitMessageSettings = vi.fn(async () => {});
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings,
     });
     const group = await screen.findByRole("group", { name: "Commit message" });
@@ -217,25 +217,25 @@ describe("Commit message preferences", () => {
     expect(setCommitMessageSettings).not.toHaveBeenCalled();
     fireEvent.blur(summary);
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 72, showRuler: true }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [72], showRuler: true, spellCheck: true }),
     );
     fireEvent.click(within(group).getByRole("checkbox", { name: "Show ruler" }));
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 72, showRuler: false }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [72], showRuler: false, spellCheck: true }),
     );
-    const ruler = within(group).getByRole("spinbutton", { name: "Ruler column" });
+    const ruler = within(group).getByRole("textbox", { name: "Ruler columns" });
     fireEvent.change(ruler, { target: { value: "500" } });
     fireEvent.blur(ruler);
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 200, showRuler: false }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [200], showRuler: false, spellCheck: true }),
     );
-    expect(ruler).toHaveValue(200);
+    expect(ruler).toHaveValue("200");
   });
 
   it("puts back the saved value for an empty or unchanged field", async () => {
     const setCommitMessageSettings = vi.fn(async () => {});
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings,
     });
     const summary = await screen.findByRole("spinbutton", { name: "Summary length limit" });
@@ -249,7 +249,7 @@ describe("Commit message preferences", () => {
 
   it("shows a failed save", async () => {
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings: async () => {
         throw new Error("read-only config");
       },

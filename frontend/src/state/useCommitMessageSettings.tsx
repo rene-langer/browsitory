@@ -21,8 +21,9 @@ export function clampColumn(value: number, fallback: number): number {
 function clamp(settings: CommitMessageSettings): CommitMessageSettings {
   return {
     summaryLimit: clampColumn(settings.summaryLimit, DEFAULT_COMMIT_MESSAGE_SETTINGS.summaryLimit),
-    bodyRuler: clampColumn(settings.bodyRuler, DEFAULT_COMMIT_MESSAGE_SETTINGS.bodyRuler),
+    bodyRulers: settings.bodyRulers.map((column) => clampColumn(column, DEFAULT_COMMIT_MESSAGE_SETTINGS.bodyRulers[0])),
     showRuler: settings.showRuler,
+    spellCheck: settings.spellCheck,
   };
 }
 

@@ -460,9 +460,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("get_update_settings", undefined);
     await tauriRepoClient.setUpdateSettings({ checkAutomatically: false });
     expect(invoke).toHaveBeenLastCalledWith("set_update_settings", { settings: { checkAutomatically: false } });
-    await tauriRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRuler: 80, showRuler: false });
+    await tauriRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true });
     expect(invoke).toHaveBeenLastCalledWith("set_commit_message_settings", {
-      settings: { summaryLimit: 60, bodyRuler: 80, showRuler: false },
+      settings: { summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true },
     });
   });
 

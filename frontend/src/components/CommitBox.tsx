@@ -310,7 +310,7 @@ export function CommitBox({
   const summaryOver = summaryLength > summaryLimit;
   // A column ruler only lines up in a monospace font, so the field switches to one while shown.
   const ruler = messageSettings.showRuler
-    ? { "data-ruler": "true", style: { "--ruler-column": String(messageSettings.bodyRuler) } as CSSProperties }
+    ? { "data-ruler": "true", style: { "--ruler-column": String(messageSettings.bodyRulers[0]) } as CSSProperties }
     : {};
 
   // The text a history pick replaced, offered back until the field changes again.
