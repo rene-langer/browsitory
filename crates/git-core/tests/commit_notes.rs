@@ -157,3 +157,26 @@ fn a_notes_ref_without_a_note_for_the_commit_adds_nothing() {
     assert!(notes(&repo, second).is_empty());
     assert_eq!(notes(&repo, first).len(), 1);
 }
+
+// git reads its config system first, then global, then local, and lists `notes.displayRef` refs
+// in that order; libgit2 lists the most specific file first.
+#[test]
+fn display_refs_follow_git_s_config_order_across_files() {
+    let (_dir, repo) = init_repo();
+    let id = commit(&repo);
+    note(&repo, "refs/notes/zeta", id, "zeta");
+    note(&repo, "refs/notes/alpha", id, "alpha");
+    common::user_config(&repo)
+        .set_multivar("notes.displayRef", "^$", "refs/notes/zeta")
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_multivar("notes.displayRef", "^$", "refs/notes/alpha")
+        .unwrap();
+
+    let refs: Vec<String> = notes(&repo, id)
+        .into_iter()
+        .map(|note| note.notes_ref)
+        .collect();
+    assert_eq!(refs, ["refs/notes/zeta", "refs/notes/alpha"]);
+}
