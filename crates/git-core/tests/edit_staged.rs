@@ -293,11 +293,11 @@ fn mixed_line_endings_are_refused() {
 #[test]
 fn a_binary_or_non_utf8_file_is_refused() {
     let (dir, repo) = common::init_repo();
-    std::fs::write(dir.path().join("nul.bin"), b"a\0b\n").unwrap();
+    std::fs::write(dir.path().join("zero.bin"), b"a\0b\n").unwrap();
     std::fs::write(dir.path().join("latin1.txt"), b"caf\xe9\n").unwrap();
     common::commit_all(&repo, "init");
 
-    for path in ["nul.bin", "latin1.txt"] {
+    for path in ["zero.bin", "latin1.txt"] {
         assert_refused(
             dir.path(),
             &repo,
