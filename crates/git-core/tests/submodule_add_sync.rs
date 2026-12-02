@@ -763,3 +763,39 @@ fn update_all_reports_a_failed_submodule_and_updates_the_others() {
     let gitlink = git_ok(&sup, &["rev-parse", "HEAD:b"]);
     assert_eq!(checked_out(&sup, "b"), gitlink.trim());
 }
+
+/// The message names each failed submodule; the first one's error is the source, so the
+/// reply's error kind can come from it.
+#[test]
+fn failures_name_each_submodule_and_keep_the_first_error_as_their_source() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout(d, "sup");
+    git_ok(&sup, &["submodule", "init", "-q"]);
+    git_ok(&sup, &["config", "submodule.a.url", "file:///etc"]);
+
+    let one = update_all_submodules(&open(&sup), false).unwrap_err();
+    assert_eq!(
+        one.to_string(),
+        "Submodule a: submodule url uses a disallowed scheme: file:///etc"
+    );
+    let source = std::error::Error::source(&one)
+        .and_then(std::error::Error::source)
+        .and_then(|error| error.downcast_ref::<SubmoduleError>());
+    assert!(
+        matches!(source, Some(SubmoduleError::DisallowedUrlScheme(_))),
+        "{source:?}"
+    );
+
+    git_ok(&sup, &["config", "submodule.b.url", "file:///usr"]);
+    let two = update_all_submodules(&open(&sup), false).unwrap_err();
+    assert_eq!(
+        two.to_string(),
+        "2 submodules failed. a: submodule url uses a disallowed scheme: file:///etc; \
+         b: submodule url uses a disallowed scheme: file:///usr"
+    );
+}
