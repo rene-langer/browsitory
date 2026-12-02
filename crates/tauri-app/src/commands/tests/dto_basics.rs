@@ -79,18 +79,19 @@ fn commit_inputs_and_settings_dtos_are_camel_case() {
     .unwrap();
     assert_eq!(
         settings,
-        serde_json::json!({ "summaryLimit": 50, "bodyRuler": 72, "showRuler": true })
+        serde_json::json!({ "summaryLimit": 50, "bodyRulers": [72], "showRuler": true, "spellCheck": true })
     );
     let back: CommitMessageSettingsDto = serde_json::from_value(
-        serde_json::json!({ "summaryLimit": 60, "bodyRuler": 80, "showRuler": false }),
+        serde_json::json!({ "summaryLimit": 60, "bodyRulers": [80], "showRuler": false, "spellCheck": true }),
     )
     .unwrap();
     assert_eq!(
         config::CommitMessageSettings::from(back),
         config::CommitMessageSettings {
             summary_limit: 60,
-            body_ruler: 80,
-            show_ruler: false
+            body_rulers: vec![80],
+            show_ruler: false,
+            spell_check: true
         }
     );
 }

@@ -318,6 +318,28 @@ pane and in the stacked working tree view. It turns split at the `autoSplitWidth
 layout changes the diff's height and so can add or remove the pane's scrollbar; a zero width (a
 hidden tab) keeps the layout. A picked Split or Unified measures nothing.
 
+### Layout: the commit details and the commit box
+
+Preferences → Appearance → Layout (#1263) holds two per-machine choices
+(`lib/layoutPreferences.ts`, `localStorage`, like the graph's): the commit details beside the
+commit list (`SplitView`, the default) or below it (`StackedSplitView`, a top pane of a saved
+height, `history-diff-height`, above the diff), and the commit dock below the working-tree
+changes (pinned to the pane's bottom, the default) or above them (pinned to its top). They are
+not in `config.toml`, so the desktop window and a narrow VS Code panel each keep their own. The
+diff side keeps `SplitView`'s right-pane padding and scrolling in both, and a `SplitView` inside
+it reports the width it needs to the sidebar's, as before. With the details below, the merge
+editor has the whole width, so the history column's narrowing for it (#980) doesn't apply.
+
+### Spell checking the commit message
+
+The message field sets `spellcheck` from `[commit_message] spell_check` (on by default, #1259).
+Whether words are underlined is up to the webview: WKWebView (macOS) and WebView2 (Windows)
+check editable fields with the system's spell checker; WebKitGTK (Linux) checks only when the
+app turns it on for its web context (`webkit_web_context_set_spell_checking_enabled`), which
+Tauri and wry don't expose, so the desktop app on Linux shows no underlines; VS Code creates its
+windows with Electron's spell checker off, which webviews can't turn on. Turning it on for
+WebKitGTK needs `webkit2gtk` as a direct (Linux-only) dependency of `tauri-app`.
+
 ### Kept tabs and changes from outside the app
 
 `App` keeps the workspaces of the last `MOUNTED_TABS` (4) shown tabs mounted
@@ -3582,6 +3604,12 @@ its marketplace, the desktop app through its own updater.
   unchanged setting keeps the text it was read from. A changed list keeps each entry's unknown
   keys wherever the entry moved (an entry matches the original one it is part of). `toml`'s
   `preserve_order` keeps the file's key order.
+- **A setting that changes shape keeps its old key (#1259).** `[commit_message]` holds the ruler
+  columns as `body_rulers = [50, 72]` and still writes `body_ruler`, the one column older
+  versions know, as the widest of them, so an older version draws one ruler and keeps the list
+  when it writes. A file without `body_rulers` (or with one this version can't read) reads its
+  `body_ruler` as the only column. `StoredCommitMessageSettings` is the stored form; the setter
+  clamps each column, sorts them, drops repeats and keeps at most `MAX_BODY_RULERS` (8).
 - **An unknown value costs one setting (#1137).** A closed setting (`word_wrap`, `algorithm`,
   `ui_size`, `date_format`) reads an unknown value as its default (`compat::or_default`); a
   remembered merge or pull choice or a user command target this version can't read is left out

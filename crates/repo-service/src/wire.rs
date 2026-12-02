@@ -3635,16 +3635,18 @@ impl From<DiffSettingsDto> for config::DiffSettings {
 #[serde(rename_all = "camelCase")]
 pub struct CommitMessageSettingsDto {
     pub summary_limit: u32,
-    pub body_ruler: u32,
+    pub body_rulers: Vec<u32>,
     pub show_ruler: bool,
+    pub spell_check: bool,
 }
 
 impl From<config::CommitMessageSettings> for CommitMessageSettingsDto {
     fn from(s: config::CommitMessageSettings) -> Self {
         Self {
             summary_limit: s.summary_limit,
-            body_ruler: s.body_ruler,
+            body_rulers: s.body_rulers,
             show_ruler: s.show_ruler,
+            spell_check: s.spell_check,
         }
     }
 }
@@ -3653,8 +3655,9 @@ impl From<CommitMessageSettingsDto> for config::CommitMessageSettings {
     fn from(d: CommitMessageSettingsDto) -> Self {
         Self {
             summary_limit: d.summary_limit,
-            body_ruler: d.body_ruler,
+            body_rulers: d.body_rulers,
             show_ruler: d.show_ruler,
+            spell_check: d.spell_check,
         }
     }
 }
@@ -4403,6 +4406,11 @@ mod ts_bindings {
                 columns.start(),
                 columns.end()
             ),
+            "/** `config::MAX_BODY_RULERS`: the most commit message ruler columns kept. */".to_string(),
+            format!(
+                "export const MAX_BODY_RULERS = {};",
+                config::MAX_BODY_RULERS
+            ),
             "/** `config::DiffSettings::default()`. */".to_string(),
             format!(
                 "export const DEFAULT_DIFF_SETTINGS: DiffSettings = {};",
@@ -4535,6 +4543,30 @@ mod graph_order_and_time_format_conversion {
             assert_eq!(settings.code_font.as_deref(), Some("Mono"));
             assert_eq!(settings.tab_size, 2);
         }
+    }
+}
+
+/// #1259: saved commit message settings reach `config` as sent: every ruler column and the spell
+/// check choice.
+#[cfg(test)]
+mod commit_message_settings_conversion {
+    use super::CommitMessageSettingsDto;
+
+    #[test]
+    fn saved_settings_reach_config_unchanged() {
+        let dto: CommitMessageSettingsDto = serde_json::from_value(serde_json::json!({
+            "summaryLimit": 60, "bodyRulers": [50, 72], "showRuler": false, "spellCheck": false,
+        }))
+        .unwrap();
+        assert_eq!(
+            config::CommitMessageSettings::from(dto),
+            config::CommitMessageSettings {
+                summary_limit: 60,
+                body_rulers: vec![50, 72],
+                show_ruler: false,
+                spell_check: false,
+            }
+        );
     }
 }
 

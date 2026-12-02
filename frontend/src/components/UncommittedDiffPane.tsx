@@ -1,4 +1,5 @@
 import { CommitDock } from "./CommitDock";
+import { useCommitBoxPosition } from "../lib/layoutPreferences";
 import { UncommittedFileRow } from "./UncommittedFileRow";
 import { UncommittedFileViewer } from "./UncommittedFileViewer";
 import { DiffOptionsToolbar } from "./DiffOptionsToolbar";
@@ -1181,11 +1182,33 @@ export function UncommittedDiffPane({
     );
   };
 
+  // #1263: the commit box below the changes, or above them (Preferences → Layout).
+  const commitBoxPosition = useCommitBoxPosition();
+  const commitDock = (
+    <CommitDock
+      position={commitBoxPosition}
+      repoPath={repoPath}
+      client={client}
+      commits={commits}
+      branchCommits={branchCommits}
+      mergeMessage={mergeMessage}
+      amendMode={amendMode}
+      headInfo={headInfo}
+      rebaseProgress={rebaseProgress}
+      stagedCount={stagedCount}
+      unstagedCount={allUnstagedCount}
+      conflictCount={conflictCount}
+      initialCommitDraft={initialCommitDraft}
+      focusCommitMessage={focusCommitMessage}
+      clearCommitMessage={clearCommitMessage}
+    />
+  );
   return (
     <div className={stackedView ? `${styles.workingTree} ${styles.stacked}` : styles.workingTree}>
       <span aria-live="polite" aria-atomic="true" className={styles.srOnly} data-testid="file-selection-announcement">
         {selectionAnnouncement}
       </span>
+      {commitBoxPosition === "top" && commitDock}
       {externalFilters.length + workingTreeEncodings.length > 0 && filtersKey !== dismissedFilters && (
         <div className={styles.filterNotice}>
           <GoToNotice
@@ -1513,22 +1536,7 @@ export function UncommittedDiffPane({
           onCancel={() => setDiscardRequest(null)}
         />
       )}
-      <CommitDock
-        repoPath={repoPath}
-        client={client}
-        commits={commits}
-        branchCommits={branchCommits}
-        mergeMessage={mergeMessage}
-        amendMode={amendMode}
-        headInfo={headInfo}
-        rebaseProgress={rebaseProgress}
-        stagedCount={stagedCount}
-        unstagedCount={allUnstagedCount}
-        conflictCount={conflictCount}
-        initialCommitDraft={initialCommitDraft}
-        focusCommitMessage={focusCommitMessage}
-        clearCommitMessage={clearCommitMessage}
-      />
+      {commitBoxPosition === "bottom" && commitDock}
     </div>
   );
 }

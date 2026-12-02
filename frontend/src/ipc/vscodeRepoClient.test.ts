@@ -199,8 +199,8 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.listRepoAliases(), "list_repo_aliases", {}, [{ repoPath: "/r", alias: "app" }]],
       [() => vscodeRepoClient.setRepoAlias("/r", "app"), "set_repo_alias", { repoPath: "/r", alias: "app" }, null],
       [() => vscodeRepoClient.setRepoAlias("/r", null), "set_repo_alias", { repoPath: "/r", alias: null }, null],
-      [() => vscodeRepoClient.getCommitMessageSettings(), "get_commit_message_settings", {}, { summaryLimit: 50, bodyRuler: 72, showRuler: true }],
-      [() => vscodeRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRuler: 80, showRuler: false }), "set_commit_message_settings", { settings: { summaryLimit: 60, bodyRuler: 80, showRuler: false } }, null],
+      [() => vscodeRepoClient.getCommitMessageSettings(), "get_commit_message_settings", {}, { summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }],
+      [() => vscodeRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true }), "set_commit_message_settings", { settings: { summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true } }, null],
       [() => vscodeRepoClient.commit("/r", "m", false, [{ key: "Co-authored-by", value: "Ada <ada@x.org>" }]), "commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [{ key: "Co-authored-by", value: "Ada <ada@x.org>" }] }, { kind: "Committed", commitId: "c" }],
       [() => vscodeRepoClient.amendCommit("/r", "m", true, { author: { name: "Ada", email: "ada@x.org" }, trailers: [] }), "amend_commit", { repoPath: "/r", message: "m", noVerify: true, author: { name: "Ada", email: "ada@x.org" }, trailers: [] }, { kind: "Committed", commitId: "c" }],
       // Reword… on HEAD (#981).

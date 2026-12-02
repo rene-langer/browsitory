@@ -3035,7 +3035,7 @@ describe("DiffPane commit message settings", () => {
   it("hands the Preferences counter limit and ruler to the commit box", () => {
     rtlRender(
       <CommitMessageSettingsContext.Provider
-        value={{ settings: { summaryLimit: 60, bodyRuler: 80, showRuler: true }, update: vi.fn(), error: null, dismissError: vi.fn() }}
+        value={{ settings: { summaryLimit: 60, bodyRulers: [80], showRuler: true, spellCheck: true }, update: vi.fn(), error: null, dismissError: vi.fn() }}
       >
         <DiffPane
           repoPath={TEST_REPO_PATH}
@@ -3050,7 +3050,7 @@ describe("DiffPane commit message settings", () => {
     );
     fireEvent.focus(screen.getByLabelText("Commit message"));
     expect(screen.getByLabelText("Summary length")).toHaveTextContent("Summary 0/60");
-    expect(screen.getByRole("textbox", { name: "Commit message" }).style.getPropertyValue("--ruler-column")).toBe("80");
+    expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveAttribute("data-ruler-columns", "80");
   });
 });
 

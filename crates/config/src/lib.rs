@@ -242,27 +242,95 @@ impl Default for DiffSettings {
 }
 
 /// Commit message editor preferences, persisted as the `[commit_message]` TOML table: the
-/// summary length counter's soft limit and the body ruler column (both clamped to
-/// `COMMIT_MESSAGE_COLUMNS` on write).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// summary length counter's soft limit, the body ruler columns (all clamped to
+/// `COMMIT_MESSAGE_COLUMNS` on write), whether the rulers show, and whether the message field
+/// checks spelling (#1259).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    from = "StoredCommitMessageSettings",
+    into = "StoredCommitMessageSettings"
+)]
 pub struct CommitMessageSettings {
     pub summary_limit: u32,
-    pub body_ruler: u32,
+    pub body_rulers: Vec<u32>,
     pub show_ruler: bool,
+    pub spell_check: bool,
 }
 
 impl Default for CommitMessageSettings {
     fn default() -> Self {
         Self {
             summary_limit: 50,
-            body_ruler: 72,
+            body_rulers: vec![72],
             show_ruler: true,
+            spell_check: true,
         }
     }
 }
 
-/// The range `summary_limit` and `body_ruler` are clamped to.
+/// `[commit_message]` as stored (#1259). `body_rulers` holds the columns. `body_ruler`, the one
+/// column versions before it know, keeps the widest, so an older version still draws a ruler;
+/// it stands in for a missing or unreadable list.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct StoredCommitMessageSettings {
+    summary_limit: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body_ruler: Option<u32>,
+    #[serde(
+        deserialize_with = "compat::or_default",
+        skip_serializing_if = "Option::is_none"
+    )]
+    body_rulers: Option<Vec<u32>>,
+    show_ruler: bool,
+    spell_check: bool,
+}
+
+impl Default for StoredCommitMessageSettings {
+    fn default() -> Self {
+        let defaults = CommitMessageSettings::default();
+        Self {
+            summary_limit: defaults.summary_limit,
+            body_ruler: None,
+            body_rulers: None,
+            show_ruler: defaults.show_ruler,
+            spell_check: defaults.spell_check,
+        }
+    }
+}
+
+impl From<StoredCommitMessageSettings> for CommitMessageSettings {
+    fn from(stored: StoredCommitMessageSettings) -> Self {
+        let body_rulers = match (stored.body_rulers, stored.body_ruler) {
+            (Some(columns), _) => columns,
+            (None, Some(column)) => vec![column],
+            (None, None) => Self::default().body_rulers,
+        };
+        Self {
+            summary_limit: stored.summary_limit,
+            body_rulers,
+            show_ruler: stored.show_ruler,
+            spell_check: stored.spell_check,
+        }
+    }
+}
+
+impl From<CommitMessageSettings> for StoredCommitMessageSettings {
+    fn from(settings: CommitMessageSettings) -> Self {
+        Self {
+            summary_limit: settings.summary_limit,
+            body_ruler: settings.body_rulers.iter().max().copied(),
+            body_rulers: Some(settings.body_rulers),
+            show_ruler: settings.show_ruler,
+            spell_check: settings.spell_check,
+        }
+    }
+}
+
+/// The most ruler columns `set_commit_message_settings_at` keeps.
+pub const MAX_BODY_RULERS: usize = 8;
+
+/// The range `summary_limit` and each of `body_rulers` are clamped to.
 pub const COMMIT_MESSAGE_COLUMNS: std::ops::RangeInclusive<u32> = 10..=200;
 
 /// External editor/terminal commands, persisted as the `[tools]` TOML table. `None` means "use
@@ -710,7 +778,8 @@ pub fn get_commit_message_settings_at(
     Ok(read_config(config_file)?.commit_message)
 }
 
-/// Persists `settings`, clamping both columns to `COMMIT_MESSAGE_COLUMNS` on write.
+/// Persists `settings`, clamping every column to `COMMIT_MESSAGE_COLUMNS` on write; the ruler
+/// columns are kept in order, each once, at most `MAX_BODY_RULERS` of them (the lowest).
 pub fn set_commit_message_settings_at(
     config_file: &Path,
     settings: &CommitMessageSettings,
@@ -724,8 +793,16 @@ pub fn set_commit_message_settings_at(
     update_config(config_file, |config| {
         config.commit_message = CommitMessageSettings {
             summary_limit: clamp(settings.summary_limit),
-            body_ruler: clamp(settings.body_ruler),
+            body_rulers: {
+                let mut columns: Vec<u32> =
+                    settings.body_rulers.iter().map(|&n| clamp(n)).collect();
+                columns.sort_unstable();
+                columns.dedup();
+                columns.truncate(MAX_BODY_RULERS);
+                columns
+            },
             show_ruler: settings.show_ruler,
+            spell_check: settings.spell_check,
         };
     })
 }

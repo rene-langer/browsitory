@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { DEFAULT_DIFF_SETTINGS, RepoError, type DiffHunk, type DiffOptions, type HeadInfo, type RepoClient, type StatusEntry } from "../ipc/RepoClient";
 import { DiffSettingsContext } from "../state/useDiffSettings";
@@ -10,6 +10,7 @@ import { fakeRepoClient } from "../test/fakeRepoClient";
 import { DiffPane, type DiscardRequest } from "./DiffPane";
 import { NO_HEAD_INFO } from "./diffPaneShared";
 import { layoutInPane, ROW } from "../test/virtualLayout";
+import { writeCommitBoxPosition } from "../lib/layoutPreferences";
 
 const REPO = "/repo";
 
@@ -1058,5 +1059,29 @@ describe("UncommittedDiffPane: Edit staged version… (#1261)", () => {
     render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={files} />);
     openMenu("c.txt");
     expect(screen.queryByRole("menuitem", { name: "Edit staged version…" })).toBeNull();
+  });
+});
+
+// #1263: Preferences → Appearance → Layout puts the commit box above the working-tree changes.
+describe("the commit box's place (#1263)", () => {
+  afterEach(() => localStorage.clear());
+  const follows = (first: Element, second: Element) =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it("sits below the changes by default", () => {
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={status} />);
+    const dock = screen.getByRole("group", { name: "Commit actions" });
+    expect(follows(screen.getByRole("listbox", { name: "Staged changes" }), dock)).toBe(true);
+    expect(dock).not.toHaveAttribute("data-position", "top");
+  });
+
+  it("sits above the changes when chosen, and moves when the choice changes", () => {
+    writeCommitBoxPosition("top");
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={status} />);
+    const dock = () => screen.getByRole("group", { name: "Commit actions" });
+    expect(follows(dock(), screen.getByRole("listbox", { name: "Unstaged changes" }))).toBe(true);
+    expect(dock()).toHaveAttribute("data-position", "top");
+    act(() => writeCommitBoxPosition("bottom"));
+    expect(follows(screen.getByRole("listbox", { name: "Staged changes" }), dock())).toBe(true);
   });
 });
