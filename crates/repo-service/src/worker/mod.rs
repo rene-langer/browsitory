@@ -478,6 +478,24 @@ pub(crate) enum Command {
         recursive: bool,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    AddSubmodule {
+        url: String,
+        path: String,
+        branch: Option<String>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    SyncSubmodules {
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    InitAllSubmodules {
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    UpdateAllSubmodules {
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     ListReflogRefs {
         reply: Sender<Result<Vec<String>, ErrorDto>>,
     },

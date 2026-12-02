@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
-import { MoreHorizontal, Package } from "lucide-react";
+import { MoreHorizontal, Package, Plus } from "lucide-react";
 import type { SubmoduleInfo } from "../ipc/RepoClient";
+import { NO_SUBMODULES, SUBMODULE_SECTION_ACTIONS } from "../lib/actions/submoduleActions";
 import { isMenuKey, rectAnchor } from "../lib/menuKeys";
 import { AccordionSection } from "./primitives/AccordionSection";
 import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
@@ -25,13 +26,18 @@ function notOpenableReason(submodule: SubmoduleInfo): string | null {
  * Each submodule recorded in `.gitmodules`, with Initialize / Update buttons and a row menu
  * (the "…" button, right-click, or the Menu key / Shift+F10 on the row's buttons): Open in new
  * tab, which opens the checked-out submodule as a repository tab of its own, like a worktree
- * (#445), then Initialize (until it is) and Update.
+ * (#445), then Initialize (until it is) and Update. The header's + opens Add submodule (#1258),
+ * its "…" the actions on every submodule, plain or recursive (#1262).
  */
 export function SubmodulePanel({
   submodules,
   onInit,
   onUpdate,
   onOpenInNewTab,
+  onOpenAddSubmodule,
+  onSync,
+  onInitAll,
+  onUpdateAll,
   operationDisabled,
   operationDisabledReason,
   revealRequest,
@@ -41,6 +47,10 @@ export function SubmodulePanel({
   onUpdate: (path: string, recursive: boolean) => Promise<void>;
   /** Opens a repository tab at the submodule's folder (`SubmoduleInfo.workdir`). */
   onOpenInNewTab: (workdir: string) => void;
+  onOpenAddSubmodule: () => void;
+  onSync: (recursive: boolean) => Promise<void>;
+  onInitAll: (recursive: boolean) => Promise<void>;
+  onUpdateAll: (recursive: boolean) => Promise<void>;
   operationDisabled: boolean;
   // Human-readable reason `operationDisabled` is true, shown as a `title` on the menu items it
   // disables (issue #31/UX-003). `null` when nothing is blocking.
@@ -51,6 +61,7 @@ export function SubmodulePanel({
   const [recursive, setRecursive] = useState(false);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<SubmoduleMenu | null>(null);
+  const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; returnFocusTo: HTMLElement } | null>(null);
   const [listElement, setListElement] = useState<HTMLUListElement | null>(null);
   // A submodule a refresh removed while its menu was open (#1141).
   useRefocusRemovedRow({ list: listElement, watching: [menu?.path] });
@@ -109,6 +120,16 @@ export function SubmodulePanel({
     return items;
   };
 
+  const handlers = { sync: onSync, initAll: onInitAll, updateAll: onUpdateAll };
+  const sectionReason = operationDisabled ? operationDisabledReason : submodules.length === 0 ? NO_SUBMODULES : null;
+  const sectionItems: ContextMenuItem[] = SUBMODULE_SECTION_ACTIONS.map((action) => ({
+    label: action.label,
+    onSelect: () => void handlers[action.kind](action.recursive),
+    disabled: operationDisabled || submodules.length === 0,
+    title: sectionReason ?? undefined,
+    group: action.kind,
+  }));
+
   return (
     <AccordionSection
       title="Submodules"
@@ -116,6 +137,34 @@ export function SubmodulePanel({
       icon={Package}
       count={submodules.length}
       revealRequest={revealRequest}
+      actions={
+        <>
+          <button
+            type="button"
+            className={styles.headerButton}
+            aria-label="Add submodule…"
+            title="Add submodule…"
+            onClick={onOpenAddSubmodule}
+          >
+            <Plus size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.headerButton}
+            aria-label="Submodule actions"
+            title="Submodule actions"
+            aria-haspopup="menu"
+            aria-expanded={sectionMenu !== null}
+            data-menu-key="submodule-section"
+            onClick={(event) => {
+              const trigger = event.currentTarget;
+              setSectionMenu(sectionMenu === null ? { ...rectAnchor(trigger), returnFocusTo: trigger } : null);
+            }}
+          >
+            <MoreHorizontal size={14} aria-hidden="true" />
+          </button>
+        </>
+      }
     >
       {submodules.length === 0 ? (
         // No Update recursively without anything to update (#1026).
@@ -211,6 +260,16 @@ export function SubmodulePanel({
           isTrigger={(button) => button.getAttribute("data-menu-key") === menuSubmodule.path}
           onClose={() => setMenu(null)}
           items={menuItems(menuSubmodule)}
+        />
+      )}
+      {sectionMenu !== null && (
+        <ContextMenu
+          x={sectionMenu.x}
+          y={sectionMenu.y}
+          returnFocusTo={sectionMenu.returnFocusTo}
+          isTrigger={(button) => button.getAttribute("data-menu-key") === "submodule-section"}
+          onClose={() => setSectionMenu(null)}
+          items={sectionItems}
         />
       )}
     </AccordionSection>

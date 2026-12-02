@@ -334,6 +334,25 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         } => on("Update submodule", path)
             .flag("Recursive", *recursive)
             .reply(),
+        Command::AddSubmodule {
+            url, path, branch, ..
+        } => {
+            let start = on("Add submodule", path).param("URL", url.clone());
+            match branch {
+                Some(branch) => start.param("Branch", branch.clone()),
+                None => start,
+            }
+            .reply()
+        }
+        Command::SyncSubmodules { recursive, .. } => entry("Sync submodules")
+            .flag("Recursive", *recursive)
+            .reply(),
+        Command::InitAllSubmodules { recursive, .. } => entry("Initialize all submodules")
+            .flag("Recursive", *recursive)
+            .reply(),
+        Command::UpdateAllSubmodules { recursive, .. } => entry("Update all submodules")
+            .flag("Recursive", *recursive)
+            .reply(),
         Command::RestoreReflogEntry {
             reference, new_id, ..
         } => on("Restore from reflog", reference)

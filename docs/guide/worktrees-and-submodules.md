@@ -40,6 +40,49 @@ disabled with the reason and left out of the palette; an open Remove confirmatio
 **Update recursively** to also update the submodules inside it; it shows once the repository
 has a submodule.
 
+To add a submodule, choose **+** in the section's header (or **Add submodule…** in the command
+palette). Enter the repository's URL and the folder to put it in, from the repository's root;
+the folder starts as the repository's name. Give a branch to check out that branch and record
+it in `.gitmodules`; leave it empty for the remote's default branch. Browsitory clones it, adds
+it to `.gitmodules` and stages `.gitmodules` and the submodule, as `git submodule add` does;
+commit them to record the submodule. The URL can be relative to this repository's remote, such
+as `../lib.git`.
+
+The section header's **…** acts on every submodule:
+
+- **Sync** copies each initialized submodule's URL from `.gitmodules` into the repository's
+  settings and into the checked-out submodule's remote, after `.gitmodules` changed the URL.
+- **Initialize all** initializes every submodule (one already initialized keeps its URL).
+- **Update all** updates every initialized submodule, as the row's **Update** does.
+
+Each has a **recursively** version that also does the same inside the checked-out submodules.
+The command palette has them too (**Sync submodules**, **Initialize all submodules**, **Update
+all submodules**, each also **… recursively**). A submodule that fails is named in the message,
+and the others are still done.
+
+??? note "Details"
+
+    - Add submodule refuses a `file://` URL, a URL holding a password or token (it would be
+      written to `.gitmodules`), a folder outside the repository or named `.git`, a folder that
+      is already in the index or holds files, and a folder beneath a symbolic link. A folder
+      that exists and is empty is used. It also refuses when `.git/modules` still holds a
+      folder of that name from an earlier submodule.
+    - Like a clone, the new submodule's commit is checked before anything is checked out: a
+      case collision, or a link where the commit has a folder, refuses it. A refused or failed
+      add puts `.gitmodules`, the repository's settings, the index and the folder back as they
+      were and removes the clone.
+    - Signing in: an SSH URL uses your SSH agent, as Clone does. An HTTPS URL that needs a
+      token fails; clone a private HTTPS repository as a submodule with git for now.
+    - Add submodule, Sync, Initialize all and Update all record no undo entry, like Initialize
+      and Update. **Undo** then applies to the action before them, and refuses it when the
+      submodule changed what that undo would put back. To take an added submodule out again,
+      unstage it and `.gitmodules`, and delete its folder and `.git/modules/⟨folder⟩`.
+    - Sync and Initialize all skip what git skips: Sync leaves a submodule that isn't
+      initialized alone. Update all, recursively, refuses a submodule whose own submodules
+      aren't initialized, as the row's recursive Update does. For a fresh clone with nested
+      submodules: **Initialize all**, **Update all**, then **Initialize all recursively** and
+      **Update all recursively**.
+
 To work in a submodule, open it in its own tab: choose **Open in new tab** in its menu (the
 **…** button, right-click, or the Menu key or Shift+F10 on the row's buttons), or run **Open
 submodule ⟨path⟩ in new tab** from the command palette. This works once the submodule is

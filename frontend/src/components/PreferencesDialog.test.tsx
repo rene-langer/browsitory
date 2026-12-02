@@ -1040,6 +1040,10 @@ describe("Updates preferences (#630)", () => {
     fireEvent.click(button);
     answer({ kind: "ready", version: "1.2.3" });
     await waitFor(() => expect(within(group).getByRole("status")).toHaveTextContent("Update v1.2.3 is ready."));
+    // #1284: the update notice is with the notifications, not a banner at the top.
+    expect(within(group).getByRole("status")).toHaveTextContent(
+      "Update v1.2.3 is ready. To install it, use Restart to update in the update notice with the notifications.",
+    );
 
     fireEvent.click(button);
     answer({ kind: "failed", message: "no endpoint answered" });

@@ -853,7 +853,7 @@ function updateCheckText(check: UpdateCheckOutcome | "checking"): string {
     case "none":
       return "Browsitory is up to date.";
     case "ready":
-      return `Update v${check.version} is ready. Restart from the banner at the top to install it.`;
+      return `Update v${check.version} is ready. To install it, use Restart to update in the update notice with the notifications.`;
     case "failed":
       return `Couldn't check for updates: ${check.message}`;
   }

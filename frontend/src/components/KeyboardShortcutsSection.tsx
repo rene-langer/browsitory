@@ -14,7 +14,9 @@ import {
   type BindableId,
   type RebindableShortcut,
 } from "../lib/keymap";
+import { describeError } from "../lib/errorMessages";
 import { isApplePlatform } from "../lib/platform";
+import { InlineError } from "./primitives/InlineError";
 import { PreferencesSection } from "./PreferencesDialog";
 import styles from "./KeyboardShortcutsSection.module.css";
 
@@ -43,15 +45,20 @@ export function KeyboardShortcutsSection({
   apple?: boolean;
   /** In VSCode, whose own Keyboard Shortcuts rebind the keys (#900, owner decision). */
   vscode?: boolean;
-  /** Opens VSCode's Keyboard Shortcuts on Browsitory's commands. */
-  onOpenHostKeybindings?: () => void;
+  /** Opens VSCode's Keyboard Shortcuts on Browsitory's commands; a rejection is shown here. */
+  onOpenHostKeybindings?: () => Promise<void>;
 }) {
   if (vscode) return <HostKeyboardShortcuts onOpen={onOpenHostKeybindings} />;
   return <KeymapEditor apple={apple} />;
 }
 
 /** In VSCode (#900): the keys are VSCode keybindings, changed in VSCode's own editor. */
-function HostKeyboardShortcuts({ onOpen }: { onOpen?: () => void }) {
+function HostKeyboardShortcuts({ onOpen }: { onOpen?: () => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null);
+  const open = (run: () => Promise<void>) => {
+    setError(null);
+    new Promise<void>((resolve) => resolve(run())).catch((err: unknown) => setError(`Couldn't open VSCode's Keyboard Shortcuts: ${describeError(err).message}`));
+  };
   return (
     <PreferencesSection title="Keyboard shortcuts">
       <p className={styles.hint}>
@@ -61,11 +68,12 @@ function HostKeyboardShortcuts({ onOpen }: { onOpen?: () => void }) {
       </p>
       {onOpen !== undefined && (
         <div>
-          <button type="button" onClick={onOpen}>
+          <button type="button" onClick={() => open(onOpen)}>
             Open Keyboard Shortcuts
           </button>
         </div>
       )}
+      {error !== null && <InlineError message={error} onDismiss={() => setError(null)} />}
     </PreferencesSection>
   );
 }

@@ -133,6 +133,92 @@ fn initializes_and_updates_a_submodule_through_the_worker() {
     assert!(after[0].head_id.is_some());
 }
 
+/// A source repository (`child.txt` committed) in a folder of its own; its path is the URL.
+fn submodule_source() -> (TempDir, String) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "child.txt", "child\n");
+    commit_all(&repo, "child commit");
+    let url = dir.path().to_string_lossy().into_owned();
+    (dir, url)
+}
+
+/// #1258, #1262: Add submodule, then the section's Sync, Initialize all and Update all.
+#[test]
+fn adds_a_submodule_then_syncs_initializes_and_updates_all_through_the_worker() {
+    let (_source, url) = submodule_source();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    handle
+        .add_submodule(url.clone(), "deps/child".into(), None)
+        .unwrap();
+
+    let listed = handle.list_submodules().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path, "deps/child");
+    assert_eq!(listed[0].url.as_deref(), Some(url.as_str()));
+    assert!(listed[0].initialized);
+    assert!(listed[0].head_id.is_some());
+    let index = Repository::open(dir.path()).unwrap().index().unwrap();
+    let gitlink = index.get_path(Path::new("deps/child"), 0).unwrap();
+    assert_eq!(gitlink.mode, 0o160000);
+    assert!(index.get_path(Path::new(".gitmodules"), 0).is_some());
+
+    handle.sync_submodules(true).unwrap();
+    handle.init_all_submodules(true).unwrap();
+    handle.update_all_submodules(true).unwrap();
+    assert_eq!(handle.list_submodules().unwrap(), listed);
+}
+
+/// A refused add answers with the backend's reason.
+#[test]
+fn a_refused_add_submodule_says_why() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+
+    let error = worker
+        .handle()
+        .add_submodule("file:///etc".into(), "c".into(), None)
+        .unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "submodule url uses a disallowed scheme: file:///etc"
+    );
+    assert!(!dir.path().join(".gitmodules").exists());
+}
+
+/// Add submodule records no undo entry (like init and update): Undo then reaches the entry
+/// before it, and refuses it when the add changed what that entry restores (the index here),
+/// instead of taking the new submodule's gitlink away with it.
+#[test]
+fn undo_after_add_submodule_refuses_the_stage_before_it() {
+    let (_source, url) = submodule_source();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "b.txt", "b\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("b.txt".into()).unwrap();
+
+    handle.add_submodule(url, "child".into(), None).unwrap();
+    let outcome = handle.undo().unwrap();
+
+    assert!(
+        matches!(outcome, UndoOutcome::RepositoryChanged { .. }),
+        "{outcome:?}"
+    );
+    let index = Repository::open(dir.path()).unwrap().index().unwrap();
+    assert!(index.get_path(Path::new("b.txt"), 0).is_some());
+    assert!(index.get_path(Path::new("child"), 0).is_some());
+}
+
 #[test]
 fn lists_and_restores_head_reflog_entries_through_the_worker() {
     let (dir, repo) = init_repo();

@@ -26,6 +26,8 @@ export type WorkspaceDialog =
   | { kind: "deleteTag"; tagName: string }
   | { kind: "dropStash"; commitId: string }
   | { kind: "removeWorktree"; name: string }
+  // The Submodules section's + and the palette's "Add submodule…" (#1258).
+  | { kind: "addSubmodule" }
   // A remote's Edit / Credentials / Remove dialog (`RemoteDialogs`).
   | { kind: "remote"; action: "edit" | "credentials" | "remove"; remoteName: string }
   // The merge options dialog for that branch.

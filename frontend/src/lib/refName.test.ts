@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 import { branchNameProblem, remoteNameProblem, tagNameProblem } from "./refName";
 
 describe("branchNameProblem", () => {
-  it.each(["feat/new", "fix-123", "release/1.2.3", ""])("accepts %s", (name) => {
+  // Each name as `git check-ref-format --branch` judges it (#1279).
+  it.each(["feat/new", "fix-123", "release/1.2.3", "", "feat/HEAD", "a./b", "a.lock.b", "a@b"])("accepts %s", (name) => {
     expect(branchNameProblem(name)).toBeNull();
   });
   it.each(["has space", "a..b", "-lead", "trail/", "x.lock", "a~b", "a:b", "end.", "a//b", "@"])("rejects %s", (name) => {
     expect(branchNameProblem(name)).not.toBeNull();
+  });
+  it.each([".wip", "feat/.wip", "a/.b", "a.lock/b", "a/b.lock/c"])("rejects %s, a part git rejects (#1279)", (name) => {
+    expect(branchNameProblem(name)).toBe("No part of a branch name can start with . or end with .lock.");
+  });
+  it("rejects HEAD, which git branch refuses (#1279)", () => {
+    expect(branchNameProblem("HEAD")).toBe("Branch name can't be HEAD.");
   });
 });
 

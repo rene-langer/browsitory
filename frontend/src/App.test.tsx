@@ -1972,6 +1972,22 @@ describe("App", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: confirm, hidden: true }));
       await waitFor(() => expect(client[method]).toHaveBeenCalledWith(...args));
     });
+
+    // #1258: the palette's Add submodule… opens the same dialog as the section's +.
+    it("adds a submodule from the palette's dialog, which closes once it is added", async () => {
+      const addSubmodule = vi.fn().mockResolvedValue(undefined);
+      const client = confirmClient({ addSubmodule });
+      render(<App client={client} />);
+      await screen.findByRole("listbox", { name: "Commit history" });
+      await runPaletteCommand("add submodule", "Add submodule…");
+      const dialog = await screen.findByRole("dialog", { name: "Add submodule", hidden: true });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "URL", hidden: true }), {
+        target: { value: "https://example.test/lib.git" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Add submodule", hidden: true }));
+      await waitFor(() => expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add submodule", hidden: true })).toBeNull());
+    });
   });
 
   describe("merge options", () => {
@@ -4154,6 +4170,19 @@ describe("App external tools", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preferences" }));
     expect(screen.getByText("In VSCode, files, diffs, merges and terminals open in VSCode itself.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Editor command")).toBeNull();
+  });
+
+  it("says so in Preferences → Keyboard when VSCode's Keyboard Shortcuts don't open (#1281)", async () => {
+    const openHostKeybindings = vi.fn(async () => {
+      throw new Error("command not found");
+    });
+    render(<App client={toolsClient({ openHostKeybindings })} toolHost="vscode" />);
+    await screen.findByRole("tab", { name: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Preferences" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Keyboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Keyboard Shortcuts" }));
+    expect(openHostKeybindings).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't open VSCode's Keyboard Shortcuts: command not found");
   });
 
   it("has no theme toggle or theme setting in VSCode, where the editor's theme decides (#676)", async () => {

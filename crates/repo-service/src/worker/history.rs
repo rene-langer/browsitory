@@ -261,8 +261,10 @@ pub(super) fn recent_authors(
     );
 }
 
-/// How many co-author suggestions the commit box offers.
-pub const RECENT_AUTHORS_LIMIT: usize = 20;
+/// How many co-author suggestions the commit box gets: every distinct author of the walk, which
+/// stops after `RECENT_AUTHORS_WALK_LIMIT` commits (#1283). The picker shows the newest 20 until
+/// you type, and filters them all.
+pub const RECENT_AUTHORS_LIMIT: usize = git_core::commit::RECENT_AUTHORS_WALK_LIMIT;
 
 /// A single cherry-pick (`kind` `CherryPick`) or revert, its hooks reported and cancellable on
 /// `op` (#183).

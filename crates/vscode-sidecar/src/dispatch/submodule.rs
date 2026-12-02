@@ -34,3 +34,52 @@ pub(super) fn update_submodule(
     worker_handle(repos, &params.repo_path)?.update_submodule(params.path, params.recursive)?;
     Ok(Value::Null)
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AddSubmoduleParams {
+    repo_path: String,
+    url: String,
+    path: String,
+    branch: Option<String>,
+}
+
+pub(super) fn add_submodule(params: AddSubmoduleParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.add_submodule(
+        params.url,
+        params.path,
+        params.branch,
+    )?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AllSubmodulesParams {
+    repo_path: String,
+    recursive: bool,
+}
+
+pub(super) fn sync_submodules(
+    params: AllSubmodulesParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.sync_submodules(params.recursive)?;
+    Ok(Value::Null)
+}
+
+pub(super) fn init_all_submodules(
+    params: AllSubmodulesParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.init_all_submodules(params.recursive)?;
+    Ok(Value::Null)
+}
+
+pub(super) fn update_all_submodules(
+    params: AllSubmodulesParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.update_all_submodules(params.recursive)?;
+    Ok(Value::Null)
+}

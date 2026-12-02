@@ -1740,6 +1740,59 @@ fn submodule_lifecycle_round_trips_through_the_sidecar() {
     assert_eq!(after["result"][0]["initialized"], true);
 }
 
+/// #1258, #1262: Add submodule, then the Submodules section's Sync, Initialize all and Update
+/// all, with their parameters as the webview sends them.
+#[test]
+fn submodule_add_and_section_actions_through_the_sidecar() {
+    let (child_dir, child) = init_repo();
+    write_file(child_dir.path(), "child.txt", "hello");
+    commit_all(&child, "child commit");
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "base");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let added = sidecar.call(
+        2,
+        "add_submodule",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "url": child_dir.path().to_str().unwrap(),
+            "path": "deps/child",
+            "branch": null,
+        }),
+    );
+    assert!(added.get("error").is_none(), "{added}");
+    assert_eq!(added["result"], serde_json::Value::Null, "{added}");
+    for (id, method) in [
+        (3, "sync_submodules"),
+        (4, "init_all_submodules"),
+        (5, "update_all_submodules"),
+    ] {
+        let reply = sidecar.call(
+            id,
+            method,
+            serde_json::json!({"repoPath": repo_path, "recursive": true}),
+        );
+        assert!(reply.get("error").is_none(), "{method}: {reply}");
+        assert_eq!(
+            reply["result"],
+            serde_json::Value::Null,
+            "{method}: {reply}"
+        );
+    }
+
+    let after = sidecar.call(
+        6,
+        "list_submodules",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(after["result"][0]["path"], "deps/child");
+    assert_eq!(after["result"][0]["initialized"], true);
+}
+
 #[test]
 fn reflog_lists_and_restores_through_the_sidecar() {
     let (dir, repo) = init_repo();

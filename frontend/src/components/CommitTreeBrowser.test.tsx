@@ -192,6 +192,39 @@ describe("CommitTreeBrowser", () => {
     expect(screen.queryByText(/Saved to/)).not.toBeInTheDocument();
   });
 
+  it("shows a failed save next to the file, which stays, with no Retry that reloads it (#1280)", async () => {
+    const saveFileVersion = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    const { client } = renderBrowser({ client: fakeClient({ saveFileVersion }) });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
+    await screen.findByText("line two");
+    fireEvent.click(screen.getByRole("button", { name: "Save as…" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't save README.txt: Permission denied");
+    expect(within(alert).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.getByText("line two")).toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Dismiss error" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("line two")).toBeInTheDocument();
+    expect(client.getFileAtCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failed save while comparing, and never in place of the file afterwards (#1280)", async () => {
+    const saveFileVersion = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    renderBrowser({ client: fakeClient({ saveFileVersion }) });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
+    await screen.findByText("line two");
+    fireEvent.click(screen.getByRole("button", { name: "Compare with working tree" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save as…" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save README.txt: Permission denied");
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare with working tree" }));
+    expect(await screen.findByText("line two")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
   it("compares the file with the working tree and opens its history", async () => {
     const { client, onOpenFileHistory } = renderBrowser();
     fireEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));

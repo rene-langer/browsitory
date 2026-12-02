@@ -146,6 +146,10 @@ export function WorkspaceSidebar({
           onInit={appState.initSubmodule}
           onUpdate={appState.updateSubmodule}
           onOpenInNewTab={(workdir) => void onOpenRepoTab(workdir)}
+          onOpenAddSubmodule={() => openDialog({ kind: "addSubmodule" })}
+          onSync={appState.syncSubmodules}
+          onInitAll={appState.initAllSubmodules}
+          onUpdateAll={appState.updateAllSubmodules}
           operationDisabled={repositoryOperationDisabled}
           operationDisabledReason={operationDisabledReason}
           revealRequest={sectionRevealRequest(revealRequest, "submodule")}

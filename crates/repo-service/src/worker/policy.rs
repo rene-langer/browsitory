@@ -291,11 +291,17 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // time with the other window's commands and never inside one of its operations (#233):
         // worktrees and submodules, dropping a stash (its check of which stash sits at the index
         // runs under the lock), conflict resolution (the paused operation's entry covers it), and
-        // an empty new file the user then edits, with nothing in it to undo (#624).
+        // an empty new file the user then edits, with nothing in it to undo (#624). Add submodule
+        // isn't recorded either (#1258): its clone, `.git/modules` and config lie outside the
+        // snapshots, so an undo would only unstage the gitlink and leave the rest.
         Command::RemoveWorktree { .. }
         | Command::PruneWorktrees { .. }
         | Command::InitSubmodule { .. }
         | Command::UpdateSubmodule { .. }
+        | Command::AddSubmodule { .. }
+        | Command::SyncSubmodules { .. }
+        | Command::InitAllSubmodules { .. }
+        | Command::UpdateAllSubmodules { .. }
         | Command::DropStash { .. }
         | Command::ResolveConflict { .. }
         | Command::ResolveAddDeleteConflict { .. }
@@ -668,6 +674,10 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ListSubmodules,
         InitSubmodule,
         UpdateSubmodule,
+        AddSubmodule,
+        SyncSubmodules,
+        InitAllSubmodules,
+        UpdateAllSubmodules,
         ListReflogRefs,
         GetReflog,
         RestoreReflogEntry,

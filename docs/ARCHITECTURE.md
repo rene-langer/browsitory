@@ -1527,7 +1527,7 @@ certificate.
   | stash save, worktree add (#174) | they record nothing, but the gate refuses them while a rebase or sequence is stored; under the lock that check and the change can't interleave with the other window starting one |
   | stash apply and pop (gated too), stash drop (#233) | their check of which stash sits at the index (`ensure_stash_at`) and libgit2's apply and drop by index run under it, so a pop or drop in the other window meanwhile can't make them apply or drop the next stash |
   | conflict resolution: `ResolveConflict`, `ResolveWholeFile`, `MarkResolved`, `ResolveAddDeleteConflict` (#233) | `before` re-reads the index under the lock and the resolution writes it there, so the other window's resolution written meanwhile stays (libgit2's index write doesn't check that the file is still the one it read) |
-  | a new root file, worktree remove and prune, submodule init and update (#233) | local writes the undo stack doesn't cover, kept out of the other window's operations |
+  | a new root file, worktree remove and prune, submodule init and update (#233), Add submodule and the Submodules section's Sync, Initialize all and Update all (#1258, #1262) | local writes the undo stack doesn't cover, kept out of the other window's operations |
 
   Reads never take it, and neither do transfers (fetch, push, remote deletes: a fetch holding
   it would hold the other window's commits for the length of a download), remote, upstream,
@@ -2798,7 +2798,26 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   operation × {file link, folder link, a new file below a tracked or an untracked folder link, a
   committed folder link}, refusals included, so a future switch to a forced checkout is caught.
 - Submodule update refuses when the submodule path or a folder above it is a symlink (libgit2
-  would clone through it); nested updates check each nested path the same way.
+  would clone through it); nested updates check each nested path the same way. So do Add
+  submodule (before libgit2's add setup writes anything) and the recursive Sync and Initialize
+  all (before they open, or have libgit2's sync write, a checked-out submodule's repository).
+- **Add submodule (#1258)** (`submodule::add_submodule`) is `git submodule add [-b]` in
+  libgit2 steps: `Repository::submodule` (add setup: `.gitmodules`, `submodule.<name>.url`,
+  `.git/modules/<path>` and the folder's `.git` file), `Submodule::clone` with a dry-run
+  checkout and the caller's credential provider, the requested branch as a local branch
+  tracking `origin/<branch>`, `check_submodule_tree` on the commit (as a fresh submodule's
+  update), a forced checkout of the fresh work tree, `submodule.<name>.branch` in
+  `.gitmodules`, `submodule.<name>.active` (git writes it; libgit2 doesn't), then
+  `add_finalize`. Refused before any write: what `validate_clone_url` refuses, `file://` (also
+  the URL libgit2 resolved a relative one to), a path that isn't plain names or holds `.git`, a
+  path the index has an entry at, above or below, an existing non-empty folder (git would adopt
+  a repository there), and a leftover `.git/modules/<path>`. A failure after the setup restores
+  `.gitmodules` (its bytes), the config keys, the index entries, the folder (an empty one given
+  stays) and removes `.git/modules/<path>` with the folders it emptied. It records no undo
+  entry: the clone and config lie outside the snapshots. Sync, Initialize all and Update all
+  (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
+  first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
+  git does and refuses a `file://` URL before writing it.
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add

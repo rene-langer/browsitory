@@ -496,6 +496,26 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "lock busy=Repository",
         ),
+        (
+            cmd!(AddSubmodule {
+                url: s("https://example.test/r.git"),
+                path: s("sub"),
+                branch: None
+            }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(SyncSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(InitAllSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(UpdateAllSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
         (cmd!(ListReflogRefs), "read"),
         (
             cmd!(GetReflog {
