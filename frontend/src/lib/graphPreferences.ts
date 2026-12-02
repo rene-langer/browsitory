@@ -13,7 +13,7 @@ export const GRAPH_ORDERS: readonly GraphOrder[] = ["Default", "CommitDate", "Au
 export const GRAPH_DATE_COLUMNS: readonly GraphDateColumn[] = ["Commit", "Author"];
 
 /** One stored choice: read with a fallback for blocked storage, written, and subscribed to. */
-function preference<T extends string>(key: string, values: readonly T[], initial: T) {
+export function preference<T extends string>(key: string, values: readonly T[], initial: T) {
   const listeners = new Set<() => void>();
   // What a blocked storage can't keep.
   let fallback: T | null = null;

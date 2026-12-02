@@ -1,0 +1,55 @@
+/* frontend/src/components/primitives/StackedSplitView.module.css */
+.stacked {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Keeps its set height (inline style) when the window resizes; the bottom pane takes the rest,
+   down to its min-height, below which this pane gives way. */
+.top {
+  flex: 0 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.divider {
+  position: relative;
+  flex: 0 0 1px;
+  cursor: row-resize;
+  background: var(--color-border);
+  transition: background var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+/* Invisible extra grab area above and below the 1px line. */
+.divider::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+  z-index: 2;
+}
+
+.divider:hover {
+  background: var(--color-accent);
+}
+
+.divider:focus-visible {
+  background: var(--color-accent);
+  outline: 1px solid var(--color-focus-ring);
+  outline-offset: 0;
+}
+
+/* Like SplitView's right pane: a flex column a nested SplitView fills; SplitView's .rightInner
+   inside pads and scrolls. */
+.bottom {
+  flex: 1 1 0;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}

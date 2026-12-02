@@ -3793,7 +3793,7 @@ describe("App external tools", () => {
     expect(getGitTools).toHaveBeenCalledWith("/repos/a");
     fireEvent.click(screen.getByRole("tab", { name: "Commit message" }));
     expect(screen.getByRole("group", { name: "Commit message" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Ruler column" })).toHaveValue(72));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Ruler columns" })).toHaveValue("72"));
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Preferences" })).toBeNull();

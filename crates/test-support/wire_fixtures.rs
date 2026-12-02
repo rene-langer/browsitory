@@ -1062,14 +1062,26 @@ pub fn user_command_runs() -> Cases<Option<git_core::user_command::RunOutcome>> 
 }
 
 pub fn commit_message_settings() -> Cases<config::CommitMessageSettings> {
-    vec![case(
-        "plain",
-        config::CommitMessageSettings {
-            summary_limit: 50,
-            body_ruler: 72,
-            show_ruler: true,
-        },
-    )]
+    vec![
+        case(
+            "plain",
+            config::CommitMessageSettings {
+                summary_limit: 50,
+                body_rulers: vec![72],
+                show_ruler: true,
+                spell_check: true,
+            },
+        ),
+        case(
+            "several-rulers-no-spell-check",
+            config::CommitMessageSettings {
+                summary_limit: 50,
+                body_rulers: vec![50, 72],
+                show_ruler: true,
+                spell_check: false,
+            },
+        ),
+    ]
 }
 
 pub fn fetch_settings() -> Cases<config::FetchSettings> {

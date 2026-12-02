@@ -180,9 +180,9 @@ get_commit_graph/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message"
 get_commit_message/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct GetCommitFilesParams","data":{"kind":"Other","message":"invalid type: null, expected struct GetCommitFilesParams"}}}
 get_commit_message/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 get_commit_message/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct GetCommitFilesParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct GetCommitFilesParams"}}}
-get_commit_message_settings/absent {"jsonrpc":"2.0","id":7,"result":{"bodyRuler":72,"showRuler":true,"summaryLimit":50}}
-get_commit_message_settings/empty {"jsonrpc":"2.0","id":7,"result":{"bodyRuler":72,"showRuler":true,"summaryLimit":50}}
-get_commit_message_settings/string {"jsonrpc":"2.0","id":7,"result":{"bodyRuler":72,"showRuler":true,"summaryLimit":50}}
+get_commit_message_settings/absent {"jsonrpc":"2.0","id":7,"result":{"bodyRulers":[72],"showRuler":true,"spellCheck":true,"summaryLimit":50}}
+get_commit_message_settings/empty {"jsonrpc":"2.0","id":7,"result":{"bodyRulers":[72],"showRuler":true,"spellCheck":true,"summaryLimit":50}}
+get_commit_message_settings/string {"jsonrpc":"2.0","id":7,"result":{"bodyRulers":[72],"showRuler":true,"spellCheck":true,"summaryLimit":50}}
 get_commit_rename_diff/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct GetCommitRenameDiffParams","data":{"kind":"Other","message":"invalid type: null, expected struct GetCommitRenameDiffParams"}}}
 get_commit_rename_diff/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 get_commit_rename_diff/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct GetCommitRenameDiffParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct GetCommitRenameDiffParams"}}}
