@@ -130,24 +130,23 @@ fn display_notes_refs(repo: &Repository) -> Vec<String> {
     let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
         return refs;
     };
-    // libgit2 lists the most specific file first; git reads system, global, then local.
-    let mut values: Vec<(i32, String)> = Vec::new();
+    // libgit2 lists a multivar's values in git's order: system, global, then local.
+    let mut values: Vec<String> = Vec::new();
     if let Ok(entries) = config.multivar("notes.displayRef", None) {
         entries
             .for_each(|entry| {
                 if let Ok(value) = entry.value() {
-                    values.push((level_rank(entry.level()), value.to_string()));
+                    values.push(value.to_string());
                 }
             })
             .ok();
     }
-    values.sort_by_key(|(rank, _)| *rank);
     let mut add = |name: String| {
         if !refs.contains(&name) {
             refs.push(name);
         }
     };
-    for (_, value) in values {
+    for value in values {
         if value.contains(['?', '*', '[', '\\']) {
             let mut matched: Vec<String> = repo
                 .references_glob(&value)
@@ -164,20 +163,6 @@ fn display_notes_refs(repo: &Repository) -> Vec<String> {
         }
     }
     refs
-}
-
-/// Where git reads a config level: lower first.
-fn level_rank(level: git2::ConfigLevel) -> i32 {
-    match level {
-        git2::ConfigLevel::ProgramData => 0,
-        git2::ConfigLevel::System => 1,
-        git2::ConfigLevel::XDG => 2,
-        git2::ConfigLevel::Global => 3,
-        git2::ConfigLevel::Local => 4,
-        git2::ConfigLevel::Worktree => 5,
-        git2::ConfigLevel::App => 6,
-        git2::ConfigLevel::Highest => 7,
-    }
 }
 
 /// The name and email as `git log` shows them, with `.mailmap` applied (#1275).
