@@ -803,7 +803,7 @@ pub fn commit_stats_entries() -> Cases<git_core::commit_stats::CommitStatsEntry>
 /// `getCommitDetails` answers (#641): a commit applied by someone else and on refs, and one
 /// whose ref scan ran out of time.
 pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
-    use git_core::commit_details::{CommitDetails, Person};
+    use git_core::commit_details::{CommitDetails, CommitNote, Person};
     let ada = Person {
         name: "Ada Lovelace".to_string(),
         email: "ada@example.com".to_string(),
@@ -823,6 +823,10 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                 remote_branches: vec!["origin/main".to_string()],
                 tags: vec!["v1.0".to_string()],
                 complete: true,
+                notes: vec![CommitNote {
+                    notes_ref: "refs/notes/commits".to_string(),
+                    message: "Reviewed by CI: green".to_string(),
+                }],
             },
         ),
         case(
@@ -834,6 +838,7 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                 remote_branches: Vec::new(),
                 tags: Vec::new(),
                 complete: false,
+                notes: Vec::new(),
             },
         ),
     ]

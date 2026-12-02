@@ -38,10 +38,15 @@ pub(crate) struct RefDecorations {
     local: HashMap<Oid, Vec<String>>,
     remote: HashMap<Oid, Vec<String>>,
     tags: HashMap<Oid, Vec<String>>,
+    /// The authors' names and emails go through it, as `git log` shows them (#1275).
+    pub(crate) mailmap: crate::mailmap::Mailmap,
 }
 
 impl RefDecorations {
-    pub(crate) fn load(repo: &Repository) -> Result<Self, git2::Error> {
+    pub(crate) fn load(
+        repo: &Repository,
+        mailmap: crate::mailmap::Mailmap,
+    ) -> Result<Self, git2::Error> {
         let mut local: HashMap<Oid, Vec<String>> = HashMap::new();
         for entry in repo.branches(Some(BranchType::Local))? {
             let (branch, _) = entry?;
@@ -91,6 +96,7 @@ impl RefDecorations {
             local,
             remote,
             tags,
+            mailmap,
         })
     }
 
@@ -106,11 +112,12 @@ impl RefDecorations {
     pub(crate) fn graph_commit(&self, commit: &git2::Commit) -> GraphCommit {
         let oid = commit.id();
         let id = oid.to_string();
+        let (author_name, author_email) = self.mailmap.identity(commit, &commit.author());
         GraphCommit {
             short_id: id[..7].to_string(),
             summary: crate::message_text::summary(commit),
-            author_name: crate::message_text::name(commit, &commit.author()),
-            author_email: crate::message_text::email(commit, &commit.author()),
+            author_name,
+            author_email,
             timestamp: commit.time().seconds(),
             author_timestamp: commit.author().when().seconds(),
             parent_ids: commit.parent_ids().map(|p| p.to_string()).collect(),
@@ -132,7 +139,8 @@ impl RefDecorations {
 /// start commits, whether it follows first parents, and the parents git reads for each commit,
 /// which only the shallow and graft files can change (commits never change). Those make up its
 /// key, with the repository's folder. The badges are keyed by every branch, remote branch and
-/// tag with what it points at (a tag object never changes either).
+/// tag with what it points at (a tag object never changes either), and by the mailmap's sources,
+/// which change the authors the rows show (#1275).
 ///
 /// It also keeps the most recent file and line history walks where they stopped (#860), so
 /// "Load more" and a refresh continue them instead of walking from the start again.
@@ -141,7 +149,7 @@ pub struct WalkCache {
     /// Most recently used first, at most [`WALKS_KEPT`], each with its cursor fingerprint.
     walks: Vec<(WalkKey, String, Arc<[Oid]>)>,
     /// The badges, with their [`GraphPage::badges`] version.
-    decorations: Option<(RefsKey, String, Arc<RefDecorations>)>,
+    decorations: Option<(DecorationsKey, String, Arc<RefDecorations>)>,
     /// The badges before them, which a refresh compares rows it keeps against (#835).
     previous_decorations: Option<(String, Arc<RefDecorations>)>,
     pub(crate) histories: crate::history::HistoryWalks,
@@ -287,7 +295,7 @@ impl WalkCache {
         &mut self,
         repo: &Repository,
     ) -> Result<(String, Arc<RefDecorations>), git2::Error> {
-        let key = refs_key(repo)?;
+        let key = (refs_key(repo)?, crate::mailmap::sources(repo));
         if let Some((cached, version, decorations)) = &self.decorations {
             if *cached == key {
                 return Ok((version.clone(), Arc::clone(decorations)));
@@ -295,7 +303,8 @@ impl WalkCache {
         }
         self.stats.decorations += 1;
         let version = refs_version(&key);
-        let decorations = Arc::new(RefDecorations::load(repo)?);
+        let mailmap = crate::mailmap::Mailmap::parse(&key.1);
+        let decorations = Arc::new(RefDecorations::load(repo, mailmap)?);
         let replaced = self
             .decorations
             .replace((key, version.clone(), Arc::clone(&decorations)));
@@ -310,8 +319,11 @@ impl WalkCache {
 /// symbolic target), sorted.
 type RefsKey = Vec<(Vec<u8>, Option<Oid>, Option<Vec<u8>>)>;
 
+/// What [`RefDecorations`] are read from: the refs and the mailmap's sources (#1275).
+type DecorationsKey = (RefsKey, crate::mailmap::Sources);
+
 /// A version of the badges read from `key`: its hash, as 16 hex digits.
-fn refs_version(key: &RefsKey) -> String {
+fn refs_version(key: &DecorationsKey) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     key.hash(&mut hasher);
@@ -801,6 +813,10 @@ pub fn graph_refresh_cached(
     }
     let fingerprint = walk_fingerprint(&starts, first_parent, selection.order)?;
     let (badges, decorations) = cache.versioned_decorations(repo)?;
+    if decorations.mailmap != old_decorations.mailmap {
+        // The kept rows' authors would be the old mailmap's.
+        return graph_page_cached(repo, cache, selection, None, limit.max(loaded.rows));
+    }
     let order = cache
         .sorted(repo, &starts, first_parent, selection.order, &|| false)?
         .expect("a walk that is never cancelled");

@@ -62,6 +62,7 @@ export type DtoContract = [
   Expect<Equal<Hand.CommitStatsEntry, Wire.CommitStatsEntry>>,
   Expect<Equal<Hand.CommitDetails, Wire.CommitDetails>>,
   Expect<Equal<Hand.CommitPerson, Wire.CommitPerson>>,
+  Expect<Equal<Hand.CommitNote, Wire.CommitNote>>,
   Expect<Equal<Hand.FileStats, Wire.FileStats>>,
   Expect<Equal<Hand.GraphSelection, Wire.GraphSelection>>,
   Expect<Equal<Hand.GraphOrder, Wire.GraphOrder>>,

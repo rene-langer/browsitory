@@ -443,6 +443,7 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     restoreFileVersion: (repoPath: string, commitId: string, path: string) =>
       call<void>("restore_file_version", { repoPath, commitId, path }),
     listRecentAuthors: (repoPath: string) => call<SignatureInput[]>("list_recent_authors", { repoPath }),
+    getCommitTemplate: (repoPath: string) => call<string | null>("get_commit_template", { repoPath }),
     getCommitMessageSettings: () => call<CommitMessageSettings>("get_commit_message_settings"),
     setCommitMessageSettings: (settings: CommitMessageSettings) =>
       call<void>("set_commit_message_settings", { settings }),

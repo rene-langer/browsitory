@@ -43,6 +43,28 @@ short notification confirms the copy; if the clipboard refuses, an error says so
 and tag menus have copy items too (see [Branches and remotes](branches-and-remotes.md) and
 [Tags](tags.md)).
 
+**Authors and `.mailmap`.** Authors and committers show as `git log` and `git blame` show them,
+with the repository's `.mailmap` applied: when it maps an old name or email address to someone's
+current one, the rows, the details, blame and the rebase list show the current one, and
+**Copy author** copies it. The `author:` and `committer:` [search](search.md) terms match what
+is shown, so `author:` with an address the `.mailmap` replaces finds nothing, as in `git log
+--author`. A `.mailmap` without entries for a commit changes nothing; editing it updates the
+history.
+
+??? note "Details"
+    Like git, Browsitory reads the `.mailmap` file at the top of the work tree (unless it is a
+    symbolic link), then the blob `mailmap.blob` names (`HEAD:.mailmap` in a bare repository),
+    then the file `mailmap.file` names; a later entry for the same identity wins. Names and
+    email addresses match whatever their case. The identities git keeps as recorded stay so:
+    amend, rebase and cherry-pick keep the commit's own author, and **Add co-author…** suggests
+    authors as they were recorded.
+
+**Notes.** A commit's git notes show below its message in the details, as `git show` prints
+them: the notes of `refs/notes/commits` under **Notes**, a note from another ref under **Notes
+(name)**, for example **Notes (review)**. The ref is `core.notesRef` when your git config sets it,
+and `notes.displayRef` adds refs (also patterns like `refs/notes/*`). Notes are read when you
+select the commit; Browsitory doesn't add or edit them.
+
 **Lines changed.** Each commit row shows how big the commit is, for example `+12 −3`: lines
 added in green, lines removed in red (screen readers read "12 lines added, 3 removed"). The
 numbers are counted as rows scroll into view, a few dozen at a time, so a row first appears

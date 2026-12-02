@@ -1346,6 +1346,16 @@ fn commit_details_round_trip_through_the_sidecar() {
     let id = head.target().unwrap().to_string();
     let branch = head.shorthand().unwrap().to_string();
     let commit = repo.find_commit(head.target().unwrap()).unwrap();
+    let signature = repo.signature().unwrap();
+    repo.note(
+        &signature,
+        &signature,
+        None,
+        commit.id(),
+        "Reviewed\n",
+        false,
+    )
+    .unwrap();
     let repo_path = dir.path().to_str().unwrap().to_string();
     let mut sidecar = Sidecar::spawn();
     sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
@@ -1370,6 +1380,7 @@ fn commit_details_round_trip_through_the_sidecar() {
             "remoteBranches": [],
             "tags": [],
             "complete": true,
+            "notes": [{"notesRef": "refs/notes/commits", "message": "Reviewed"}],
         }),
         "{details}"
     );

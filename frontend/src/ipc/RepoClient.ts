@@ -989,6 +989,15 @@ export interface CommitDetails {
   tags: string[];
   /** `false`: the backend ran out of time before checking every ref, so the lists may be short. */
   complete: boolean;
+  /** The commit's git notes (#1277), in the order `git show` prints them. */
+  notes: CommitNote[];
+}
+
+/** A git note on a commit (#1277): the notes ref it is in and its text. */
+export interface CommitNote {
+  /** Such as `refs/notes/commits`. */
+  notesRef: string;
+  message: string;
 }
 
 /** Resolved ends of a branch compare: the merge base with HEAD, and the branch tip. */
@@ -1911,6 +1920,11 @@ export interface RepoClient {
   restoreFileVersion(repoPath: string, commitId: string, path: string): Promise<void>;
   /** Up to 20 recent authors (other than the current user), newest first. */
   listRecentAuthors(repoPath: string): Promise<SignatureInput[]>;
+  /**
+   * The commit box's starting text from `commit.template` (#1276), without the comment lines (or
+   * the scissors line and below) git's cleanup would take out; `null` without a template.
+   */
+  getCommitTemplate(repoPath: string): Promise<string | null>;
   getCommitMessageSettings(): Promise<CommitMessageSettings>;
   setCommitMessageSettings(settings: CommitMessageSettings): Promise<void>;
   getFetchSettings(): Promise<FetchSettings>;

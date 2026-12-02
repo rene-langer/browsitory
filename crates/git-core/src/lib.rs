@@ -23,6 +23,7 @@ pub mod launch;
 pub mod line_history;
 mod line_patch;
 pub mod locate;
+mod mailmap;
 pub mod merge;
 mod merge_driver;
 mod message_text;

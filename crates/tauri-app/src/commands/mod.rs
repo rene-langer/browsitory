@@ -56,8 +56,8 @@ pub use forge::{
 pub use graph::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 pub use history::{
     abort_sequence, amend_commit, checkout_commit, cherry_pick, cherry_pick_many,
-    continue_sequence, get_head_info, list_recent_authors, reset_to_commit, revert_commit,
-    revert_many,
+    continue_sequence, get_commit_template, get_head_info, list_recent_authors, reset_to_commit,
+    revert_commit, revert_many,
 };
 pub use merge::{
     abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, mark_resolved,
@@ -460,8 +460,14 @@ pub fn get_commit_message_settings() -> Result<CommitMessageSettingsDto, ErrorDt
 }
 
 #[tauri::command]
-pub fn set_commit_message_settings(settings: CommitMessageSettingsDto) -> Result<(), ErrorDto> {
-    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)
+pub fn set_commit_message_settings(
+    app: tauri::AppHandle,
+    settings: CommitMessageSettingsDto,
+) -> Result<(), ErrorDto> {
+    let spell_check = settings.spell_check;
+    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)?;
+    crate::spell_check::apply(&app, spell_check);
+    Ok(())
 }
 
 #[tauri::command]

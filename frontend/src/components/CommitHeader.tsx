@@ -239,6 +239,17 @@ export function CommitHeader({
           <MessageText text={body} issueForge={issueForge} onOpen={openLink} />
         </pre>
       )}
+      {details?.notes.map((note) => {
+        const heading = notesHeading(note.notesRef);
+        return (
+          <section key={note.notesRef} className={styles.notes} aria-label={heading}>
+            <h3 className={styles.notesHeading}>{heading}</h3>
+            <pre className={styles.body}>
+              <MessageText text={note.message} issueForge={issueForge} onOpen={openLink} />
+            </pre>
+          </section>
+        );
+      })}
       {openError !== null && (
         <InlineError message={openError.message} hint={openError.hint} onDismiss={() => setOpenError(null)} />
       )}
@@ -367,6 +378,12 @@ export function CommitHeader({
       </dl>
     </section>
   );
+}
+
+/** As `git show` heads a note (#1277): "Notes" for `refs/notes/commits`, else "Notes (<name>)". */
+function notesHeading(notesRef: string): string {
+  if (notesRef === "refs/notes/commits") return "Notes";
+  return `Notes (${notesRef.replace(/^refs\//, "").replace(/^notes\//, "")})`;
 }
 
 // Shape carries the tone too, so colour is never the only signal.

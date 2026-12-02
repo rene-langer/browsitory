@@ -1161,6 +1161,16 @@ impl From<git_core::commit_details::Person> for CommitPersonDto {
     }
 }
 
+/// A git note on a commit (#1277): see `git_core::commit_details::CommitNote`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "CommitNote"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitNoteDto {
+    pub notes_ref: String,
+    pub message: String,
+}
+
 /// `getCommitDetails` (#641): see `git_core::commit_details::CommitDetails`.
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -1173,6 +1183,7 @@ pub struct CommitDetailsDto {
     pub remote_branches: Vec<String>,
     pub tags: Vec<String>,
     pub complete: bool,
+    pub notes: Vec<CommitNoteDto>,
 }
 
 impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
@@ -1184,6 +1195,14 @@ impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
             remote_branches: d.remote_branches,
             tags: d.tags,
             complete: d.complete,
+            notes: d
+                .notes
+                .into_iter()
+                .map(|note| CommitNoteDto {
+                    notes_ref: note.notes_ref,
+                    message: note.message,
+                })
+                .collect(),
         }
     }
 }
@@ -4258,6 +4277,7 @@ mod ts_bindings {
             CommitStatsDto,
             CommitStatsEntryDto,
             CommitPersonDto,
+            CommitNoteDto,
             CommitDetailsDto,
             HeadInfoDto,
             TerminalRebaseDto,

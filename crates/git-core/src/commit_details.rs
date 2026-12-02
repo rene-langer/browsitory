@@ -21,6 +21,15 @@ pub struct Person {
     pub timestamp: i64,
 }
 
+/// A git note on the commit (#1277).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitNote {
+    /// The notes ref it is in, such as `refs/notes/commits`.
+    pub notes_ref: String,
+    /// The note's text, without its final newline.
+    pub message: String,
+}
+
 /// The details of one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitDetails {
@@ -37,6 +46,8 @@ pub struct CommitDetails {
     /// `false` when `budget` ran out before the walk that checks every branch and tag at once
     /// (#842) was done: the three lists are then empty.
     pub complete: bool,
+    /// The commit's notes, in the order `git show` prints them.
+    pub notes: Vec<CommitNote>,
 }
 
 /// The details of `commit_id`. Which refs contain the commit is answered by one walk over the
@@ -80,8 +91,9 @@ pub fn commit_details_until(
             }
             None => (Vec::new(), Vec::new(), Vec::new(), false),
         };
-    let author = person(&commit, &commit.author());
-    let committer = person(&commit, &commit.committer());
+    let mailmap = crate::mailmap::Mailmap::load(repo);
+    let author = person(&mailmap, &commit, &commit.author());
+    let committer = person(&mailmap, &commit, &commit.committer());
     Ok(CommitDetails {
         author,
         committer,
@@ -89,13 +101,80 @@ pub fn commit_details_until(
         remote_branches,
         tags,
         complete,
+        notes: notes(repo, commit.id()),
     })
 }
 
-fn person(commit: &git2::Commit<'_>, signature: &git2::Signature<'_>) -> Person {
+/// The notes on `id` from each ref [`display_notes_refs`] lists.
+fn notes(repo: &Repository, id: Oid) -> Vec<CommitNote> {
+    display_notes_refs(repo)
+        .into_iter()
+        .filter_map(|notes_ref| {
+            let note = repo.find_note(Some(&notes_ref), id).ok()?;
+            let text = crate::message_text::text(note.message_bytes());
+            // git prints the note without its final newline.
+            let message = text.strip_suffix('\n').unwrap_or(&text).to_string();
+            Some(CommitNote { notes_ref, message })
+        })
+        .collect()
+}
+
+/// The notes refs `git show` reads, in its order (`load_display_notes`): `core.notesRef`
+/// (`refs/notes/commits` when unset), then every `notes.displayRef` in config order, a glob
+/// expanded to the refs it matches (sorted by name), each ref once. The `GIT_NOTES_REF` and
+/// `GIT_NOTES_DISPLAY_REF` environment variables are not read.
+fn display_notes_refs(repo: &Repository) -> Vec<String> {
+    let mut refs = vec![repo
+        .note_default_ref()
+        .unwrap_or_else(|_| "refs/notes/commits".to_string())];
+    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+        return refs;
+    };
+    // libgit2 lists a multivar's values in git's order: system, global, then local.
+    let mut values: Vec<String> = Vec::new();
+    if let Ok(entries) = config.multivar("notes.displayRef", None) {
+        entries
+            .for_each(|entry| {
+                if let Ok(value) = entry.value() {
+                    values.push(value.to_string());
+                }
+            })
+            .ok();
+    }
+    let mut add = |name: String| {
+        if !refs.contains(&name) {
+            refs.push(name);
+        }
+    };
+    for value in values {
+        if value.contains(['?', '*', '[', '\\']) {
+            let mut matched: Vec<String> = repo
+                .references_glob(&value)
+                .map(|found| {
+                    found
+                        .filter_map(|reference| Some(reference.ok()?.name().ok()?.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            matched.sort();
+            matched.into_iter().for_each(&mut add);
+        } else {
+            add(value);
+        }
+    }
+    refs
+}
+
+/// The name and email as `git log` shows them, with `.mailmap` applied (#1275).
+fn person(
+    mailmap: &crate::mailmap::Mailmap,
+    commit: &git2::Commit<'_>,
+    signature: &git2::Signature<'_>,
+) -> Person {
+    let (name, email) = mailmap.identity(commit, signature);
     Person {
-        name: crate::message_text::name(commit, signature),
-        email: crate::message_text::email(commit, signature),
+        name,
+        email,
         timestamp: signature.when().seconds(),
     }
 }

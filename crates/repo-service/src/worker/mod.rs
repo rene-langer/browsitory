@@ -685,6 +685,10 @@ pub(crate) enum Command {
     ListRecentAuthors {
         reply: Sender<Result<Vec<git_core::commit::SignatureInput>, ErrorDto>>,
     },
+    /// The commit box's starting text from `commit.template` (#1276).
+    GetCommitTemplate {
+        reply: Sender<Result<Option<String>, ErrorDto>>,
+    },
     CheckMergeTarget {
         path: String,
         reply: Sender<Result<(), ErrorDto>>,

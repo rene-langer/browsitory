@@ -660,9 +660,10 @@ pub fn search_commits_cached(
     };
     let decorations = cache.decorations(repo)?;
     let mut commits = Vec::new();
-    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |commit| {
-        commits.push(decorations.graph_commit(commit));
-    })?;
+    let (scanned, next_cursor) =
+        walk.scan(repo, &decorations.mailmap, limits, cancel, &mut |commit| {
+            commits.push(decorations.graph_commit(commit));
+        })?;
     Ok(SearchPage {
         commits,
         next_cursor,
@@ -722,7 +723,9 @@ pub fn count_search_matches_cached(
         });
     };
     let mut matches = 0;
-    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |_| matches += 1)?;
+    let mailmap = crate::mailmap::Mailmap::load(repo);
+    let (scanned, next_cursor) =
+        walk.scan(repo, &mailmap, limits, cancel, &mut |_| matches += 1)?;
     Ok(SearchCount {
         matches,
         next_cursor,
@@ -811,6 +814,7 @@ impl PreparedWalk<'_> {
     fn scan(
         &self,
         repo: &Repository,
+        mailmap: &crate::mailmap::Mailmap,
         limits: PageLimits,
         cancel: &dyn Fn() -> bool,
         on_match: &mut dyn FnMut(&git2::Commit),
@@ -838,6 +842,7 @@ impl PreparedWalk<'_> {
             let scope = Scope {
                 paths: &self.paths,
                 files: &self.files,
+                mailmap,
             };
             if Subject::new(repo, &commit, scope, &mut trees).eval(&self.node)? {
                 found += 1;
@@ -1061,9 +1066,14 @@ fn line_term_commits(
     }
 }
 
-fn signature_contains(commit: &git2::Commit, signature: &git2::Signature, needle: &str) -> bool {
-    contains_ignoring_case(&crate::message_text::name(commit, signature), needle)
-        || contains_ignoring_case(&crate::message_text::email(commit, signature), needle)
+fn signature_contains(
+    mailmap: &crate::mailmap::Mailmap,
+    commit: &git2::Commit,
+    signature: &git2::Signature,
+    needle: &str,
+) -> bool {
+    let (name, email) = mailmap.identity(commit, signature);
+    contains_ignoring_case(&name, needle) || contains_ignoring_case(&email, needle)
 }
 
 /// Whether `haystack` lowercased contains `needle` (already lowercased), as
@@ -1286,6 +1296,8 @@ impl<'r> TreeCache<'r> {
 struct Scope<'a> {
     paths: &'a [&'a str],
     files: &'a [&'a str],
+    /// `author:` and `committer:` match the identities the rows show (#1275).
+    mailmap: &'a crate::mailmap::Mailmap,
 }
 
 /// One commit being matched, with what several terms share computed at most once.
@@ -1300,6 +1312,7 @@ struct Subject<'a, 'r> {
     paths: &'a [&'a str],
     /// The top-level `file:` paths.
     files: &'a [&'a str],
+    mailmap: &'a crate::mailmap::Mailmap,
     /// Diff against the first parent limited to `paths`; built at most once.
     scoped: Option<git2::Diff<'r>>,
     /// Diff against the first parent limited to `files`; built at most once.
@@ -1324,6 +1337,7 @@ impl<'a, 'r> Subject<'a, 'r> {
             day: (when.seconds() + i64::from(when.offset_minutes()) * 60).div_euclid(86_400),
             paths: scope.paths,
             files: scope.files,
+            mailmap: scope.mailmap,
             scoped: None,
             file_scoped: None,
             trees,
@@ -1431,8 +1445,10 @@ impl<'a, 'r> Subject<'a, 'r> {
             Prepared::Merges(MergeFilter::NoMerges) => commit.parent_count() <= 1,
             Prepared::After(d) => self.day >= *d,
             Prepared::Before(d) => self.day <= *d,
-            Prepared::Author(n) => signature_contains(commit, &commit.author(), n),
-            Prepared::Committer(n) => signature_contains(commit, &commit.committer(), n),
+            Prepared::Author(n) => signature_contains(self.mailmap, commit, &commit.author(), n),
+            Prepared::Committer(n) => {
+                signature_contains(self.mailmap, commit, &commit.committer(), n)
+            }
             Prepared::Text { needle, sha } => {
                 (*sha && id_starts_with(commit.id(), needle)) || self.message_contains(needle)
             }

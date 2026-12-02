@@ -4,6 +4,7 @@ mod commands;
 mod exit;
 mod identifier_migration;
 mod single_instance;
+mod spell_check;
 
 use tauri::Manager;
 
@@ -20,8 +21,8 @@ use commands::{
     forget_https_credential, get_app_version, get_appearance_settings, get_blame,
     get_branch_compare_range, get_change_stamp, get_commit_details, get_commit_diff,
     get_commit_files, get_commit_graph, get_commit_message, get_commit_message_settings,
-    get_commit_rename_diff, get_commit_signature, get_commit_stats, get_commit_tree,
-    get_conflict_hunks, get_current_upstream, get_diff_settings, get_edit_rest,
+    get_commit_rename_diff, get_commit_signature, get_commit_stats, get_commit_template,
+    get_commit_tree, get_conflict_hunks, get_current_upstream, get_diff_settings, get_edit_rest,
     get_external_tool_settings, get_fetch_settings, get_file_at_commit, get_file_history,
     get_file_sides, get_git_tools, get_graph_branch_selection, get_graph_remote_branch_selection,
     get_head_info, get_keybinding_settings, get_last_seen_version, get_line_history,
@@ -304,6 +305,7 @@ commands![
     save_file_version,
     restore_file_version,
     list_recent_authors,
+    get_commit_template,
     get_commit_message_settings,
     set_commit_message_settings,
     get_fetch_settings,
@@ -362,6 +364,11 @@ fn main() {
             identifier_migration::log_report(app.handle());
             commands::canonicalize_saved_repo_paths();
             app.manage(WatchState::new(app.handle().clone()));
+            // On by default, as the setting is: a settings file that can't be read keeps it.
+            let spell_check = config::get_commit_message_settings()
+                .map(|settings| settings.spell_check)
+                .unwrap_or(true);
+            spell_check::apply(app.handle(), spell_check);
             exit::wait_for_writes_at_exit(app.handle());
             Ok(())
         })

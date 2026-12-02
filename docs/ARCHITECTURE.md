@@ -260,6 +260,38 @@ isn't charged); `complete` says the history ended. So "Load more" continues the 
 with HEAD unchanged walks nothing, and a moved HEAD is a new walk. The panel asks again with
 the same limit until the page is full or `complete`, and stops when it closes.
 
+### Authors, `.mailmap`, notes and `commit.template`
+
+Every author and committer the history shows goes through `git_core::mailmap` (#1275): graph,
+search, file and line history rows, the commit details, blame and the rebase plan. It follows
+git's `mailmap.c` rather than libgit2's mailmap, which matches case-sensitively (git uses
+`strcasecmp`), can't map a signature with an empty name or `<`/`>` (`git_signature_new`
+rejects them) and isn't `Send`. Sources as git reads them: the work tree's `.mailmap` (not a
+symlink, git 2.32's `O_NOFOLLOW`), `mailmap.blob` (`HEAD:.mailmap` in a bare repository), then
+`mailmap.file`. The graph's cached ref decorations (`RefDecorations`) carry the parsed mailmap
+and are keyed by the refs and the sources' bytes, so a page reads it once; a refresh whose
+loaded rows came from another mailmap answers a full first page instead of keeping their
+authors, and the change stamp's `refs` part hashes the sources, so a `.mailmap` edit reloads
+the history. `author:`/`committer:` match the mapped identity, as `git log --author` does.
+Identities git keeps raw stay raw: the author a rebase, pick or amend keeps, the squash
+message, and the co-author suggestions.
+
+The commit details' notes (#1277) come from the refs `git show` reads (`load_display_notes`):
+`core.notesRef` (via libgit2's `note_default_ref`), then each `notes.displayRef` in config
+order (files by level, system first, as git reads them), a glob expanded to its refs sorted by
+name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They are read with the
+details, so a note added elsewhere shows when the commit is selected again.
+
+`commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
+commit box, which commits its text as typed (no cleanup, like `git commit -m`). So the text it
+gets is the template less what git's cleanup would take out of an edited message: comment
+lines (`core.commentString`/`core.commentChar`; none for `auto`, where git's chosen character
+starts no line), the scissors line and below for `commit.cleanup=scissors`, nothing for
+`verbatim`/`whitespace`. The box seeds it through the same last-seeded check as a merge
+message, so it never replaces typed text, a seeded merge, pick, revert or squash message wins,
+and an unchanged template counts as no message, as `git commit` refuses it. `CommitDock` reads
+it again whenever HEAD moves.
+
 ## The `RepoClient` IPC boundary
 
 `frontend/src/ipc/RepoClient.ts` defines the interface every UI component depends on — see that
@@ -336,9 +368,13 @@ The message field sets `spellcheck` from `[commit_message] spell_check` (on by d
 Whether words are underlined is up to the webview: WKWebView (macOS) and WebView2 (Windows)
 check editable fields with the system's spell checker; WebKitGTK (Linux) checks only when the
 app turns it on for its web context (`webkit_web_context_set_spell_checking_enabled`), which
-Tauri and wry don't expose, so the desktop app on Linux shows no underlines; VS Code creates its
-windows with Electron's spell checker off, which webviews can't turn on. Turning it on for
-WebKitGTK needs `webkit2gtk` as a direct (Linux-only) dependency of `tauri-app`.
+Tauri and wry don't expose. So `tauri-app` has `webkit2gtk` as a direct Linux-only dependency
+(#1291; the same crate and version wry uses) and `spell_check::apply` reaches the context
+through `WebviewWindow::with_webview`: at startup and whenever the commit message settings are
+saved it turns spell checking on or off with the setting, and sets the languages from the
+locale as GLib reads it for messages (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`), since
+WebKit loads no dictionary without them. VS Code creates its windows with Electron's spell
+checker off, which webviews can't turn on.
 
 ### Kept tabs and changes from outside the app
 
@@ -358,8 +394,8 @@ keys only move the focus.
 Changes made outside the app (#650) are found by comparing a change stamp:
 `git_core::change_stamp` hashes what the app shows (the work tree as `status` reads it,
 with each changed file's size and modification time; the index entries without their stat data;
-HEAD, references, the stash reflog, the configuration, the files of an operation in progress and
-each linked worktree's HEAD). Ignored files and the rest of the git folder (objects, reflogs,
+HEAD, references, the stash reflog, the configuration, the mailmap's sources, the files of an
+operation in progress and each linked worktree's HEAD). Ignored files and the rest of the git folder (objects, reflogs,
 `FETCH_HEAD`) don't count. `get_change_stamp` is an ordinary worker read on both transports.
 
 A status read (`get_status`, `get_status_with_stamp`) writes refreshed stat data back to the index

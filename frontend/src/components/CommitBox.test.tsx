@@ -1290,3 +1290,107 @@ describe("compact commit box (#1003, #1005)", () => {
     expect(screen.getByRole("button", { name: "Commit" })).toHaveAccessibleDescription("Nothing to commit.");
   });
 });
+
+// #1276: `commit.template` starts an empty box, as it starts `git commit`'s editor.
+describe("commit template", () => {
+  const TEMPLATE = "\nWhy:\n\nRefs: #";
+  const commitButton = () => screen.getByRole("button", { name: "Commit" });
+  const box = () => screen.getByRole("textbox", { name: "Commit message" });
+
+  it("fills an empty box with the template and treats it unchanged as no message", () => {
+    const onCommit = vi.fn(async () => true);
+    render(<CommitBox onCommit={onCommit} disabled={false} template={TEMPLATE} />);
+
+    expect(box()).toHaveValue(TEMPLATE);
+    expect(commitButton()).toBeDisabled();
+    expect(screen.getByText("Write a commit message to commit.")).toBeInTheDocument();
+
+    // Only whitespace added: still the template, as git compares it after its cleanup.
+    fireEvent.change(box(), { target: { value: `${TEMPLATE}\n  ` } });
+    expect(commitButton()).toBeDisabled();
+    fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("commits an edited template and starts the next message from the template again", async () => {
+    const onCommit = vi.fn(async () => true);
+    render(<CommitBox onCommit={onCommit} disabled={false} template={TEMPLATE} />);
+
+    fireEvent.change(box(), { target: { value: `Fix the thing${TEMPLATE}` } });
+    expect(commitButton()).toBeEnabled();
+    fireEvent.click(commitButton());
+
+    expect(onCommit).toHaveBeenCalledWith(`Fix the thing${TEMPLATE}`, []);
+    await waitFor(() => expect(box()).toHaveValue(TEMPLATE));
+  });
+
+  it("keeps a message the user typed before, restored from the draft", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        template={TEMPLATE}
+        initialDraft={{ message: "half-typed", lastSeeded: "" }}
+      />,
+    );
+    expect(box()).toHaveValue("half-typed");
+  });
+
+  it("fills an empty box when the template arrives later", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    expect(box()).toHaveValue("");
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue(TEMPLATE);
+  });
+
+  it("doesn't put a template that arrives later over typed text", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    fireEvent.change(box(), { target: { value: "my own" } });
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("my own");
+  });
+
+  it("doesn't fill the box again after the user emptied it", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    fireEvent.change(box(), { target: { value: "" } });
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("");
+  });
+
+  it("gives way to a merge message, and comes back when the merge ends", () => {
+    const merge = "Merge branch 'feature'";
+    const { rerender } = render(
+      <CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} initialMessage={merge} />,
+    );
+    expect(box()).toHaveValue(merge);
+    // The merge message isn't the template: it commits as it is.
+    expect(commitButton()).toBeEnabled();
+
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue(TEMPLATE);
+  });
+
+  it("keeps a typed message when a merge starts and ends", () => {
+    const merge = "Merge branch 'feature'";
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    fireEvent.change(box(), { target: { value: "mine" } });
+    rerender(
+      <CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} initialMessage={merge} />,
+    );
+    expect(box()).toHaveValue("mine");
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("mine");
+  });
+
+  it("still offers co-authors with a template", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        template={TEMPLATE}
+        loadRecentAuthors={vi.fn(async () => [])}
+      />,
+    );
+    expect(commitMenuItems()).toContain("Add co-author…");
+  });
+});
