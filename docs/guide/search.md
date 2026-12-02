@@ -20,8 +20,8 @@ graph or the list.
 |---|---|
 | `word` | Message contains it, or SHA starts with it |
 | `"two words"` | Exact phrase |
-| `author:NAME` | Author name or email, as shown (with `.mailmap` applied) |
-| `committer:NAME` | Committer name or email, as shown (with `.mailmap` applied) |
+| `author:NAME` | Author name or email |
+| `committer:NAME` | Committer name or email |
 | `message:TEXT` | Anywhere in the full message |
 | `commit:SHA` | SHA starts with it |
 | `path:PATTERN` | Changes a matching path (`src/`, `*.md`) |
@@ -42,6 +42,9 @@ graph or the list.
 - Quote text with spaces or a colon (`"fix: crash"`). An unquoted `word:` that is not one of the
   keys above is an error, so a conventional-commit prefix like `fix:` needs quotes.
 - A merge commit is one with two or more parents.
+- `author:` and `committer:` match the names and email addresses as the graph shows them, with
+  the repository's `.mailmap` applied (see [Authors and `.mailmap`](history.md)), as
+  `git log --author` does.
 - Dates are whole days in the commit's own timezone, inclusive.
 - `path:`, `file:` and `contents:` look at what a commit changed compared with its first parent,
   so a merge counts as the changes it brought in.
