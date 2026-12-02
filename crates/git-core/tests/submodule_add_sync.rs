@@ -349,6 +349,8 @@ fn refuses_a_folder_outside_the_work_tree_or_already_taken() {
         ("b/inner", "b"),
         ("untracked", "untracked"),
         ("untracked/", "untracked"),
+        ("untracked/f.txt", "untracked/f.txt"),
+        ("untracked/f.txt/c", "untracked/f.txt"),
     ] {
         assert_refused(
             &sup,
