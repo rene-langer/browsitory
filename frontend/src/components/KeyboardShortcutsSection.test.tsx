@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chordsFor, mergeEditorChordsFor } from "../lib/keybindings";
 import { resetAllShortcuts, setShortcutChords } from "../lib/keymap";
@@ -163,5 +163,16 @@ describe("KeyboardShortcutsSection (#899)", () => {
     expect(screen.queryByRole("button", { name: /^Add a key/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open Keyboard Shortcuts" }));
     expect(onOpenHostKeybindings).toHaveBeenCalledOnce();
+  });
+
+  it("in VSCode, says so when its Keyboard Shortcuts don't open, until the next try (#1281)", async () => {
+    const onOpenHostKeybindings = vi.fn().mockRejectedValueOnce(new Error("timed out")).mockResolvedValueOnce(undefined);
+    render(<KeyboardShortcutsSection apple={false} vscode onOpenHostKeybindings={onOpenHostKeybindings} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Keyboard Shortcuts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't open VSCode's Keyboard Shortcuts: timed out");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Keyboard Shortcuts" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(onOpenHostKeybindings).toHaveBeenCalledTimes(2);
   });
 });

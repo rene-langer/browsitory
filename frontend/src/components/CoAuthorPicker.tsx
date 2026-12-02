@@ -4,6 +4,9 @@ import { placeAnchored, type Placement } from "../lib/anchoredPosition";
 import { formatPerson as label, parsePerson as typedPerson } from "../lib/people";
 import styles from "./CommitBox.module.css";
 
+/** How many authors the picker lists before you type. */
+const SHOWN_UNFILTERED = 20;
+
 /**
  * "Add co-author": a small popover listing the repository's recent authors (loaded each time it
  * opens), filtered as you type. A `Name <email>` typed into the filter can be added too.
@@ -138,9 +141,11 @@ export function CoAuthorPicker({
   };
   const excluded = new Set(exclude.map((p) => p.email.toLowerCase()));
   const needle = filter.trim().toLowerCase();
-  const matches = (authors ?? []).filter(
+  const allMatches = (authors ?? []).filter(
     (p) => !excluded.has(p.email.toLowerCase()) && (needle === "" || label(p).toLowerCase().includes(needle)),
   );
+  // The backend sends every author of the last 1,000 commits (#1283): the newest few until you type.
+  const matches = needle === "" ? allMatches.slice(0, SHOWN_UNFILTERED) : allMatches;
   const typed = typedPerson(filter);
   const options =
     typed !== null && !excluded.has(typed.email.toLowerCase()) && !matches.some((p) => p.email.toLowerCase() === typed.email.toLowerCase())
@@ -249,6 +254,11 @@ export function CoAuthorPicker({
               </li>
             ))}
           </ul>
+          {matches.length < allMatches.length && (
+            <p className={styles.pickerNote}>
+              The newest {matches.length} of {allMatches.length} authors. Type to find the others.
+            </p>
+          )}
           {authors !== null && options.length === 0 && (
             <p className={styles.pickerNote}>{needle === "" ? "No other recent authors." : "No matching authors."}</p>
           )}

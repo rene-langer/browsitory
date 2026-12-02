@@ -425,6 +425,8 @@ export function CommitFileView({
   const [error, setError] = useState<DescribedError | null>(null);
   const [comparing, setComparing] = useState(false);
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  // Apart from `error` (#1280): a failed save shows in both modes, and never replaces the file.
+  const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [loadToken, setLoadToken] = useState(0);
 
@@ -449,11 +451,15 @@ export function CommitFileView({
 
   const saveAs = () => {
     setSaveNote(null);
+    setSaveError(null);
     client.saveFileVersion(repoPath, commitId, path).then(
       (saved) => {
         if (saved !== null) setSaveNote(`Saved to ${saved}`);
       },
-      (err: unknown) => setError(describeError(err)),
+      (err: unknown) => {
+        const described = describeError(err);
+        setSaveError({ ...described, message: `Couldn't save ${path}: ${described.message}` });
+      },
     );
   };
 
@@ -550,6 +556,9 @@ export function CommitFileView({
         <p role="status" className={styles.note}>
           {saveNote}
         </p>
+      )}
+      {saveError !== null && (
+        <InlineError message={saveError.message} hint={saveError.hint} onDismiss={() => setSaveError(null)} />
       )}
       <div ref={contentRef}>{body}</div>
       {confirmRestore && onRestoreFileVersion !== undefined && (

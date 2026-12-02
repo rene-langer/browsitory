@@ -23,6 +23,16 @@ describe("ShortcutSheet", () => {
     expect(screen.getByText(/Discard the selected lines or hunk/)).toBeInTheDocument();
   });
 
+  it("says the tab strip's arrows, Home and End move the focus, and Enter or Space switches (#1282)", () => {
+    render(<ShortcutSheet onClose={vi.fn()} apple={false} />);
+    const tabs = screen.getByRole("heading", { name: "Repository tabs" }).closest("section")!;
+    expect(within(tabs).getByText("Move to the previous / next tab")).toBeInTheDocument();
+    expect(within(tabs).getByText("Move to the first / last tab")).toBeInTheDocument();
+    expect(within(tabs).getByText("Switch to the focused tab")).toBeInTheDocument();
+    expect(within(tabs).getByText("Enter / Space")).toBeInTheDocument();
+    expect(within(tabs).queryByText(/^Switch to the (previous|first)/)).toBeNull();
+  });
+
   it("writes the keys for the platform in one notation (#683)", () => {
     const { unmount } = render(<ShortcutSheet onClose={vi.fn()} apple={false} />);
     expect(screen.getByText("Ctrl+Shift+Z / Ctrl+Y")).toBeInTheDocument();

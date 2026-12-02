@@ -226,3 +226,34 @@ describe("CoAuthorPicker placement", () => {
     expect(remove.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(["resize", "scroll"]));
   });
 });
+
+// #1283: the backend sends every author of the last 1,000 commits; the picker shows the newest
+// 20 until you type, then filters all of them.
+describe("CoAuthorPicker with many recent authors", () => {
+  const many: SignatureInput[] = Array.from({ length: 30 }, (_, index) => ({
+    name: `Author ${index + 1}`,
+    email: `author${index + 1}@example.com`,
+  }));
+
+  it("lists the newest 20 and says the others are found by typing", async () => {
+    render(<CoAuthorPicker load={async () => many} exclude={[]} onPick={vi.fn()} />);
+    fireEvent.click(stubButton({ top: 100, left: 20 }));
+    await screen.findByRole("option", { name: "Author 1 <author1@example.com>" });
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(20);
+    expect(options[19]).toHaveTextContent("Author 20 <author20@example.com>");
+    expect(screen.getByText("The newest 20 of 30 authors. Type to find the others.")).toBeInTheDocument();
+  });
+
+  it("filters every author, not only the 20 shown", async () => {
+    const onPick = vi.fn();
+    render(<CoAuthorPicker load={async () => many} exclude={[]} onPick={onPick} />);
+    fireEvent.click(stubButton({ top: 100, left: 20 }));
+    await screen.findByRole("option", { name: "Author 1 <author1@example.com>" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter authors" }), { target: { value: "author 27" } });
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Author 27 <author27@example.com>"]);
+    expect(screen.queryByText(/Type to find the others/)).toBeNull();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter authors" }), { key: "Enter" });
+    expect(onPick).toHaveBeenCalledWith({ name: "Author 27", email: "author27@example.com" });
+  });
+});

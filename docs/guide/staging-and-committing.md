@@ -85,7 +85,7 @@ as a tree** sets it too.
     shown…** (whose confirmations list exactly those files) and **Unstage 2 shown**. Ctrl+A (⌘A
     on macOS) selects the shown files, and a filter change drops hidden files from a selection,
     so no action ever reaches a file you can't see. The command palette's **Discard all
-    changes…** and **Delete untracked files…** still act on every file. **Save as patch…** saves
+    unstaged changes…** and **Delete untracked files…** still act on every file. **Save as patch…** saves
     every staged change, the hidden ones too.
 
     A rename you staged (`git mv`, or staging both the deletion and the new file) is one
@@ -116,7 +116,7 @@ Each hunk header has the buttons **Stage hunk** (or **Unstage hunk**) and **Disc
 which is red; their keys are `s` and `d`. Discard doesn't ask: the hunk goes at once, and the
 notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too).
 
-The options above the viewer (**Unified view** / **Split view**, the context lines, and in the
+The options above the viewer (**Unified view** / **Split view** / **Auto view**, the context lines, and in the
 **View** menu **Wrap lines**, **Show whole file**, **Ignore whitespace**, **Show whitespace** and
 **Show syntax highlighting**) apply to every file and are remembered; see
 [Diff options](history.md#diff-options).
@@ -209,8 +209,9 @@ Left as it is, the template counts as no message: **Commit** stays disabled unti
 The commit box sits below the working-tree changes. To have it above them, choose **Above the
 changes** for **Commit box** under **Preferences → Appearance → Layout**.
 
-**Add co-author…** in the menu of the arrow next to **Commit** lists the authors of the last
-1,000 commits on the current branch (newest first, without you); type to filter, or type a new
+**Add co-author…** in the menu of the arrow next to **Commit** offers the authors of the last
+1,000 commits on the current branch (newest first, without you). It lists the newest 20; type
+to filter all of them, or type a new
 `Name <email>` and press Enter. Each
 co-author shows as a chip (× removes it) and is added to the message as a `Co-authored-by: Name
 <email>` trailer when you commit.

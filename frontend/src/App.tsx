@@ -597,9 +597,7 @@ function AppContent({
                 content: (
                   <KeyboardShortcutsSection
                     vscode={toolHost === "vscode"}
-                    onOpenHostKeybindings={() => {
-                      client.openHostKeybindings().catch(() => {});
-                    }}
+                    onOpenHostKeybindings={() => client.openHostKeybindings()}
                   />
                 ),
               },

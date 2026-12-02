@@ -4172,6 +4172,19 @@ describe("App external tools", () => {
     expect(screen.queryByLabelText("Editor command")).toBeNull();
   });
 
+  it("says so in Preferences → Keyboard when VSCode's Keyboard Shortcuts don't open (#1281)", async () => {
+    const openHostKeybindings = vi.fn(async () => {
+      throw new Error("command not found");
+    });
+    render(<App client={toolsClient({ openHostKeybindings })} toolHost="vscode" />);
+    await screen.findByRole("tab", { name: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Preferences" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Keyboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Keyboard Shortcuts" }));
+    expect(openHostKeybindings).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't open VSCode's Keyboard Shortcuts: command not found");
+  });
+
   it("has no theme toggle or theme setting in VSCode, where the editor's theme decides (#676)", async () => {
     render(<App client={toolsClient()} toolHost="vscode" />);
     await screen.findByRole("tab", { name: "a" });

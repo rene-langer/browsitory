@@ -117,9 +117,10 @@ same contents.
 **Open in merge tool** on a conflicted file opens your tool with your version (`LOCAL`), the
 incoming version (`REMOTE`), their common ancestor (`BASE`) and the working tree file
 (`MERGED`) to save the result to. When both sides added the file (there is no ancestor),
-`BASE` is empty, except for `p4merge`, which gets git's virtual base as with `git mergetool`:
-your version without the lines the incoming version doesn't share (empty when less than half of
-it is shared). Other actions keep working while the tool is open. When it
+`BASE` is empty, as with `git mergetool`, except for two kinds of tools: `kdiff3` and Beyond
+Compare (`bc`, `bc3`, `bc4`) get no `BASE` file at all (a two-way merge), and `p4merge` gets
+git's virtual base: your version without the lines the incoming version doesn't share (empty
+when less than half of it is shared). Other actions keep working while the tool is open. When it
 closes, the file shows "The merge tool finished." or, when the tool reported no resolution, "The
 merge tool closed without resolving the conflict." With `mergetool.<name>.trustExitCode` set,
 the tool's exit code decides; otherwise any change to the file counts as finished. Both notices
