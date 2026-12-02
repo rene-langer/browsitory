@@ -19,8 +19,11 @@ const NO_TIME_BUDGET: PageLimits = PageLimits {
     ..PageLimits::DEFAULT
 };
 
+/// A name and an email.
+type Identity = (&'static str, &'static str);
+
 /// (author, committer) of each commit [`history`] makes, oldest first.
-const PEOPLE: [((&str, &str), (&str, &str)); 6] = [
+const PEOPLE: [(Identity, Identity); 6] = [
     (("A", "old@example.com"), ("A", "old@example.com")),
     (("A Person", "new@example.com"), ("A", "old@example.com")),
     (
