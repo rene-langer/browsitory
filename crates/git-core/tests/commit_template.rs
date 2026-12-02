@@ -212,3 +212,88 @@ fn a_template_that_is_not_utf8_is_read_as_latin1() {
     set(&repo, "commit.template", &file.to_string_lossy());
     assert_eq!(commit_template(&repo).as_deref(), Some("Gr\u{fc}\u{df}e"));
 }
+
+#[test]
+fn an_auto_comment_char_strips_nothing() {
+    let (dir, repo) = init_repo();
+    if !git_ready(&repo) {
+        return;
+    }
+    let file = dir.path().join("template.txt");
+    std::fs::write(&file, "# kept, git picks another comment character\nBody\n").unwrap();
+    set(&repo, "commit.template", &file.to_string_lossy());
+    set(&repo, "core.commentChar", "auto");
+
+    assert_eq!(
+        assert_matches_git(&repo, dir.path()),
+        "# kept, git picks another comment character\nBody"
+    );
+}
+
+#[test]
+fn core_comment_string_names_the_comment_lines() {
+    let (dir, repo) = init_repo();
+    if !git_ready(&repo) {
+        return;
+    }
+    let file = dir.path().join("template.txt");
+    std::fs::write(&file, "// a comment\n# not a comment\nBody\n").unwrap();
+    set(&repo, "commit.template", &file.to_string_lossy());
+    set(&repo, "core.commentString", "//");
+
+    assert_eq!(
+        assert_matches_git(&repo, dir.path()),
+        "# not a comment\nBody"
+    );
+}
+
+#[test]
+fn whitespace_cleanup_keeps_the_comment_lines() {
+    let (dir, repo) = init_repo();
+    if !git_ready(&repo) {
+        return;
+    }
+    let file = dir.path().join("template.txt");
+    std::fs::write(&file, "# kept\nBody  \n\n\n").unwrap();
+    set(&repo, "commit.template", &file.to_string_lossy());
+    set(&repo, "commit.cleanup", "whitespace");
+
+    assert_eq!(assert_matches_git(&repo, dir.path()), "# kept\nBody");
+}
+
+#[test]
+fn a_template_that_starts_with_the_scissors_line_is_cut_whole() {
+    let (dir, repo) = init_repo();
+    let file = dir.path().join("template.txt");
+    std::fs::write(
+        &file,
+        "; ------------------------ >8 ------------------------\nAll cut\n",
+    )
+    .unwrap();
+    set(&repo, "commit.template", &file.to_string_lossy());
+    set(&repo, "commit.cleanup", "scissors");
+    set(&repo, "core.commentChar", ";");
+    assert_eq!(commit_template(&repo), None);
+}
+
+#[test]
+fn a_scissors_line_of_another_comment_character_is_kept() {
+    let (dir, repo) = init_repo();
+    if !git_ready(&repo) {
+        return;
+    }
+    let file = dir.path().join("template.txt");
+    std::fs::write(
+        &file,
+        "Body\n# ------------------------ >8 ------------------------\nKept\n",
+    )
+    .unwrap();
+    set(&repo, "commit.template", &file.to_string_lossy());
+    set(&repo, "commit.cleanup", "scissors");
+    set(&repo, "core.commentChar", ";");
+
+    assert_eq!(
+        assert_matches_git(&repo, dir.path()),
+        "Body\n# ------------------------ >8 ------------------------\nKept"
+    );
+}
