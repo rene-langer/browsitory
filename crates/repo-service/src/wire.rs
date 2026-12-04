@@ -3426,6 +3426,80 @@ impl From<PatchSourceDto> for crate::worker::PatchSource {
     }
 }
 
+/// What "Export as archive…" writes (#1303): a commit, or one folder of it.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ArchiveRequest"))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveRequestDto {
+    /// Chosen by the frontend; the progress events carry it.
+    pub operation_id: String,
+    pub commit_id: String,
+    /// A folder of the commit, `null` for the whole tree.
+    pub folder: Option<String>,
+    /// The folder every path goes in, `""` for none.
+    pub prefix: String,
+    /// The format chosen; a picked name ending in `.zip`, `.tar.gz` or `.tgz` wins.
+    pub format: git_core::archive::ArchiveFormat,
+    /// The file name the save dialog offers.
+    pub suggested_name: String,
+}
+
+impl ArchiveRequestDto {
+    pub fn request(&self) -> git_core::archive::ArchiveRequest {
+        git_core::archive::ArchiveRequest {
+            commit_id: self.commit_id.clone(),
+            folder: self.folder.clone(),
+            prefix: self.prefix.clone(),
+            format: self.format,
+        }
+    }
+}
+
+/// A finished export (#1303): where it went, in which format, and how many files it holds.
+#[derive(Debug, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ArchiveOutcome"))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveOutcomeDto {
+    pub path: String,
+    pub format: git_core::archive::ArchiveFormat,
+    pub files: u64,
+}
+
+impl ArchiveOutcomeDto {
+    pub fn new(path: &std::path::Path, summary: git_core::archive::ArchiveSummary) -> Self {
+        Self {
+            path: path.display().to_string(),
+            format: summary.format,
+            files: summary.files,
+        }
+    }
+}
+
+/// An export's progress (#1303), the `archive-progress` event / `archiveProgress` notification.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ArchiveProgress"))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveProgressDto {
+    pub operation_id: String,
+    /// Files and symlinks written so far.
+    pub done: u64,
+    pub total: u64,
+}
+
+pub fn archive_progress_dto(
+    operation_id: &str,
+    progress: git_core::archive::ArchiveProgress,
+) -> ArchiveProgressDto {
+    ArchiveProgressDto {
+        operation_id: operation_id.to_string(),
+        done: progress.done,
+        total: progress.total,
+    }
+}
+
 /// A patch's bytes (#448), base64 because a patch may hold any bytes (file content in another
 /// encoding).
 #[derive(Serialize, Deserialize)]
@@ -4253,6 +4327,7 @@ mod ts_bindings {
             git_core::repo::TerminalRebaseKind,
             git_core::status::StatusKind,
             git_core::tree::TreeEntryKind,
+            git_core::archive::ArchiveFormat,
             git_core::user_command::Variable,
             ErrorKind,
             ErrorDto,
@@ -4388,6 +4463,9 @@ mod ts_bindings {
             CommitChangeRequestDto,
             PatchSourceDto,
             PatchContentDto,
+            ArchiveRequestDto,
+            ArchiveOutcomeDto,
+            ArchiveProgressDto,
             PatchApplyDto,
             PatchPreviewDto,
             PatchApplyOutcomeDto,

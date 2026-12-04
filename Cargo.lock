@@ -5227,6 +5227,7 @@ dependencies = [
  "tempfile",
  "test-support",
  "ts-rs",
+ "zip",
 ]
 
 [[package]]

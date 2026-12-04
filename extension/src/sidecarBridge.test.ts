@@ -700,6 +700,78 @@ describe("SidecarBridge", () => {
     ]);
   });
 
+
+  describe("export_archive (#1303)", () => {
+    const request = {
+      operationId: "export-1",
+      commitId: "abc",
+      folder: null,
+      prefix: "repo-abc1234/",
+      format: "Zip",
+      suggestedName: "repo-abc1234.zip",
+    };
+
+    it("writes the archive to the path picked in the save dialog", async () => {
+      const { bridge, child, postToWebview, showSaveDialog } = createBridge({ savePath: "/home/me/release.zip" });
+      const exported = bridge.handleWebviewMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "export_archive",
+        params: { repoPath: "/repos/a", request },
+      });
+      await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(1));
+      expect(showSaveDialog).toHaveBeenCalledWith("repo-abc1234.zip");
+      const write = writtenRequest(child, 0);
+      expect(write).toMatchObject({
+        method: "write_archive",
+        params: { repoPath: "/repos/a", request, destination: "/home/me/release.zip" },
+      });
+      const outcome = { path: "/home/me/release.zip", format: "Zip", files: 3 };
+      child.stdout.push(`${JSON.stringify({ jsonrpc: "2.0", id: write.id, result: outcome })}\n`);
+      await exported;
+      expect(postToWebview).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, result: outcome });
+    });
+
+    it("offers only the suggested name's last part, and writes nothing when cancelled", async () => {
+      const { bridge, spawn, postToWebview, showSaveDialog } = createBridge({ savePath: undefined });
+      await bridge.handleWebviewMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "export_archive",
+        params: { repoPath: "/repos/a", request: { ...request, suggestedName: "../up\\release.tar.gz" } },
+      });
+      expect(showSaveDialog).toHaveBeenCalledWith("release.tar.gz");
+      expect(spawn).not.toHaveBeenCalled();
+      expect(postToWebview).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, result: null });
+    });
+
+    it("refuses a request without the archive's details", async () => {
+      const { bridge, spawn, postToWebview, showSaveDialog } = createBridge({ savePath: "/home/me/x.zip" });
+      await bridge.handleWebviewMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "export_archive",
+        params: { repoPath: "/repos/a", request: "x" },
+      });
+      expect(showSaveDialog).not.toHaveBeenCalled();
+      expect(spawn).not.toHaveBeenCalled();
+      expect(postToWebview).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1, error: expect.objectContaining({ code: -32602 }) }),
+      );
+    });
+
+    it("never forwards the webview's write_archive to the sidecar", async () => {
+      const { bridge, spawn, postToWebview } = createBridge();
+      await bridge.handleWebviewMessage({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "write_archive",
+        params: { repoPath: "/repos/a", request, destination: "/etc/passwd" },
+      });
+      expect(spawn).not.toHaveBeenCalled();
+      expect(postToWebview).toHaveBeenCalledWith(expect.objectContaining({ id: 1, error: expect.anything() }));
+    });
+  });
   it("never forwards the webview's write_file_version to the sidecar", async () => {
     const { bridge, spawn, postToWebview } = createBridge();
     await bridge.handleWebviewMessage({

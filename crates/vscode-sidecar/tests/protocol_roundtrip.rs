@@ -4672,3 +4672,82 @@ fn graph_order_author_dates_and_stash_bases_round_trip_through_the_sidecar() {
         "{stashes}"
     );
 }
+
+/// The extension host's half of "Export as archive…" (#1303): after its save dialog it sends
+/// `write_archive` with the picked path; progress arrives as `archiveProgress` notifications
+/// before the answer.
+#[test]
+fn write_archive_writes_the_export_and_reports_progress_through_the_sidecar() {
+    let (_guard, config_dir) = ConfigDirGuard::new();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "initial");
+    let commit_id = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .id()
+        .to_string();
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let out = tempfile::TempDir::new().unwrap();
+    let destination = out.path().join("export.zip");
+    let mut sidecar = Sidecar::spawn_with_config_dir(&config_dir);
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+    let request = serde_json::json!({
+        "operationId": "export-1",
+        "commitId": commit_id,
+        "folder": null,
+        "prefix": "project/",
+        "format": "TarGz",
+        "suggestedName": "repo-abc1234.tar.gz",
+    });
+
+    let (response, notifications) = sidecar.call_and_collect_notifications(
+        2,
+        "write_archive",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "request": request,
+            "destination": destination.to_str().unwrap(),
+        }),
+        false,
+    );
+    assert_eq!(
+        response["result"],
+        serde_json::json!({
+            "path": destination.to_str().unwrap(),
+            "format": "Zip",
+            "files": 2,
+        }),
+        "{response}"
+    );
+    assert!(!notifications.is_empty());
+    assert!(notifications
+        .iter()
+        .all(|line| line["method"] == "archiveProgress"));
+    assert_eq!(
+        notifications.last().unwrap()["params"],
+        serde_json::json!({"operationId": "export-1", "done": 2, "total": 2})
+    );
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&destination).unwrap()).unwrap();
+    let names: Vec<String> = (0..archive.len())
+        .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["project/", "project/a.txt", "project/b.txt"]);
+
+    let relative = sidecar.call(
+        3,
+        "write_archive",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "request": request,
+            "destination": "export.zip",
+        }),
+    );
+    assert_eq!(
+        relative["error"]["message"],
+        "the save destination must be an absolute path"
+    );
+}
