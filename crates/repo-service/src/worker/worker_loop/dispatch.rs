@@ -320,13 +320,17 @@ where
                 url,
                 path,
                 branch,
+                https,
                 reply,
             } => submodule::add(
                 &self.repo,
                 &self.credential_service,
-                url,
-                path,
-                branch,
+                submodule::AddRequest {
+                    url,
+                    path,
+                    branch,
+                    https,
+                },
                 reply,
             ),
             Command::SyncSubmodules { recursive, reply } => {
