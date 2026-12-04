@@ -537,9 +537,9 @@ pub(crate) struct ConfigFile {
     // Set once `canonicalize_repo_paths` has moved the repository paths to canonical ones (#230).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     repo_paths_canonical: bool,
-    // `diff`, `tools`, `commit_message`, `fetch`, `appearance`, `updates` and `keybindings`
-    // serialize as TOML tables (`[diff]`, `[tools]`, `[commit_message]`, `[fetch]`,
-    // `[appearance]`, `[updates]`, `[keybindings]`).
+    // `diff`, `tools`, `ssh`, `commit_message`, `fetch`, `appearance`, `updates` and
+    // `keybindings` serialize as TOML tables (`[diff]`, `[tools]`, `[ssh]`, `[commit_message]`,
+    // `[fetch]`, `[appearance]`, `[updates]`, `[keybindings]`).
     // Tables must follow plain `key = value` lines, so they sit after the plain keys.
     // The fields after it serialize as TOML array-of-tables because their element type is a
     // struct. TOML requires plain `key = value` lines and tables to precede an array-of-tables
@@ -549,6 +549,8 @@ pub(crate) struct ConfigFile {
     diff: DiffSettings,
     #[serde(default)]
     tools: ExternalToolSettings,
+    #[serde(default)]
+    ssh: SshSettings,
     #[serde(default)]
     commit_message: CommitMessageSettings,
     #[serde(default)]
@@ -926,18 +928,34 @@ pub fn set_ssh_settings(settings: &SshSettings) -> Result<(), ConfigError> {
     set_ssh_settings_at(&config_file_path()?, settings)
 }
 
-pub fn get_ssh_settings_at(_config_file: &Path) -> Result<SshSettings, ConfigError> {
-    Ok(SshSettings::default())
+pub fn get_ssh_settings_at(config_file: &Path) -> Result<SshSettings, ConfigError> {
+    Ok(read_config(config_file)?.ssh)
 }
 
-pub fn set_ssh_settings_at(
-    _config_file: &Path,
-    _settings: &SshSettings,
-) -> Result<(), ConfigError> {
-    Ok(())
+/// Trims the program; a blank one is stored as unset. The hosts check it first
+/// (`git_core::ssh_program::check_ssh_program`).
+pub fn set_ssh_settings_at(config_file: &Path, settings: &SshSettings) -> Result<(), ConfigError> {
+    let program = settings
+        .program
+        .as_deref()
+        .map(str::trim)
+        .filter(|program| !program.is_empty())
+        .map(str::to_string);
+    update_config(config_file, |config| {
+        config.ssh = SshSettings { program };
+    })
 }
 
-pub fn use_ssh_program_setting() {}
+/// Makes every SSH connection of this process read the program from `config.toml` as it
+/// connects (#1264), so a change applies to the next transfer, in every running window. Both
+/// hosts call it at startup, right after `git_core::repo::configure_libgit2`.
+pub fn use_ssh_program_setting() {
+    git_core::ssh_program::set_program_source(|| {
+        get_ssh_settings()
+            .map(|settings| settings.program)
+            .map_err(|error| error.to_string())
+    });
+}
 
 pub fn list_workspaces() -> Result<Vec<Workspace>, ConfigError> {
     list_workspaces_at(&config_file_path()?)
