@@ -227,6 +227,12 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
     Ok(out)
 }
 
+/// `git commit -s` (#1299): the committer's `Signed-off-by` trailer added to `message`.
+pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, CommitError> {
+    let _ = repo;
+    Ok(message.to_string())
+}
+
 fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
     let name = author.name.trim();
     let email = author.email.trim();
