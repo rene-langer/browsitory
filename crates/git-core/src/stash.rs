@@ -2861,6 +2861,30 @@ pub fn pop_stash(
     Ok(outcome)
 }
 
+/// "Branch from stash" (#1300), its first part: creates `name` at the commit `stash@{index}`
+/// was made on and switches to it.
+pub fn branch_from_stash_checkout(
+    repo: &mut Repository,
+    index: usize,
+    expected: Option<&str>,
+    name: &str,
+) -> Result<(), crate::branch::BranchError> {
+    let _ = (repo, index, expected, name);
+    Err(git2::Error::from_str("not implemented").into())
+}
+
+/// `git stash branch <name> stash@{index}` (#1300): [`branch_from_stash_checkout`], then a pop
+/// with the staged changes restored.
+pub fn branch_from_stash(
+    repo: &mut Repository,
+    index: usize,
+    expected: Option<&str>,
+    name: &str,
+) -> Result<StashApplyOutcome, crate::branch::BranchError> {
+    branch_from_stash_checkout(repo, index, expected, name)?;
+    Ok(pop_stash(repo, index, expected, true)?)
+}
+
 /// The files of the stash whose commit is `commit_id`; `NotAStash` when no stash entry has that
 /// id (keyed by id, not index, because indices shift as stashes come and go).
 pub fn stash_files(repo: &mut Repository, commit_id: &str) -> Result<StashFiles, StashError> {
