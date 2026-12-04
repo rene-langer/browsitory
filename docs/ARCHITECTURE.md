@@ -2854,6 +2854,35 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
   first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
   git does and refuses a `file://` URL before writing it.
+- **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
+  checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
+  the configured URL, nested ones) asks the caller's provider through
+  `update_submodule_with_credentials` / `update_all_submodules_with_credentials`; the plain
+  `update_submodule` / `update_all_submodules` leave libgit2 without a callback. A clone's
+  submodules use the clone's provider. `add_submodule` takes a `credentials_for` callback, called
+  once with the URL the clone fetches from (a relative one resolved), so the caller can scope a
+  typed token to it. The provider's marker errors (`MISSING_CREDENTIAL_ERROR`,
+  `SSH_AGENT_FAILURE_ERROR`, `CREDENTIAL_STORE_FAILURE_ERROR`) become
+  `SubmoduleError::MissingCredential`, `SshAgentFailure` and `CredentialStoreFailure` (its
+  `From<git2::Error>`); the first two map to `ErrorKind::MissingCredential` and
+  `CredentialStoreFailure` in the reply. The worker's `SubmoduleCredentials` (repo-service)
+  authenticates like the remotes on the same host: an https URL gets the token saved for its
+  scheme, host and port under the user name of a remote there with an HTTPS token profile (each
+  checked-out submodule's `origin` first, then the superproject's remotes); anything else is
+  `RemoteCredentialProvider` without a profile (the SSH agent for SSH). Add submodule with a
+  typed token offers it as Clone does (`OneShotHttps`: once, to the resolved URL's origin);
+  once added, the submodule's `origin` gets the HTTPS profile and the token is saved under the
+  URL without user information, and the reply says whether saving failed.
+- **Relative URLs against a backslash remote (#1290).** libgit2's
+  `git_submodule_resolve_url` normalizes the relative URL's backslashes but not the remote's,
+  then joins with `/` only: against `C:\Users\…\upstream`, `../child` came out as a URL whose
+  `C:` read as an scp-like host ("failed to resolve address for C"). When the remote a relative
+  URL resolves against (HEAD's branch's remote, else `origin`, as libgit2 picks it) is a local
+  Windows path written with backslashes (a drive or a UNC path),
+  `resolve_against_backslash_path` resolves the URL first (`/`-separated, `..` never past the
+  drive or `//server/share`): libgit2's add setup gets the resolved URL, and `.gitmodules` the
+  relative one, as git keeps it. Every other remote is left to libgit2. Initialize and Sync of a
+  submodule whose `.gitmodules` holds a relative URL still resolve through libgit2.
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add

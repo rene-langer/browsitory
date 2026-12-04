@@ -46,7 +46,9 @@ the folder starts as the repository's name. Give a branch to check out that bran
 it in `.gitmodules`; leave it empty for the remote's default branch. Browsitory clones it, adds
 it to `.gitmodules` and stages `.gitmodules` and the submodule, as `git submodule add` does;
 commit them to record the submodule. The URL can be relative to this repository's remote, such
-as `../lib.git`.
+as `../lib.git`. For a private HTTPS repository, open **HTTPS credentials (optional)** and enter
+your username and a token, as in Clone; the dialog opens them when the repository asks for one.
+The token is saved to your system's credential store once the submodule is added.
 
 The section header's **…** acts on every submodule:
 
@@ -71,8 +73,19 @@ and the others are still done.
       case collision, or a link where the commit has a folder, refuses it. A refused or failed
       add puts `.gitmodules`, the repository's settings, the index and the folder back as they
       were and removes the clone.
-    - Signing in: an SSH URL uses your SSH agent, as Clone does. An HTTPS URL that needs a
-      token fails; clone a private HTTPS repository as a submodule with git for now.
+    - Signing in: an SSH URL uses your SSH agent, as Clone does. An HTTPS URL uses the token
+      typed in the dialog, offered only to that URL's server; without one, a token saved for a
+      remote on the same server (**Manage credentials…**) is used. A typed token is saved, and
+      the submodule's remote set to sign in with it, only when the server asked for it and the
+      submodule was added; if saving fails, the submodule is still added and Browsitory says so.
+    - Update, Update all and their recursive versions sign in the same way: an HTTPS submodule
+      gets the token saved for its server under the username of a remote there (the checked-out
+      submodule's own remote first, then this repository's remotes); an SSH one uses your SSH
+      agent. Without a saved token the update fails and says the repository needs a username and
+      token: save one with **Manage credentials…** on a remote on that server, or, once the
+      submodule is checked out, on its remote in its own tab.
+    - A relative URL resolves against this repository's remote also when the remote is a local
+      Windows path written with backslashes (`C:\Users\…\upstream`).
     - Add submodule, Sync, Initialize all and Update all record no undo entry, like Initialize
       and Update. **Undo** then applies to the action before them, and refuses it when the
       submodule changed what that undo would put back. To take an added submodule out again,
