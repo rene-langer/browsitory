@@ -2463,8 +2463,8 @@ describe("App", () => {
 
       const strip = await screen.findByRole("status", { name: "Operation status" });
       expect(strip).toHaveTextContent("Bisecting (started from main)");
-      expect(strip).toHaveTextContent("Use git bisect good, bad or reset in a terminal.");
-      expect(within(strip).queryByRole("button")).toBeNull();
+      expect(strip).toHaveTextContent("Mark a bad and a good commit in the graph.");
+      expect(within(strip).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reset bisect"]);
 
       fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
       expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).not.toHaveAttribute("aria-disabled");

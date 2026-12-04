@@ -459,22 +459,27 @@ describe("OperationStatusStrip", () => {
   });
 
   describe("a bisect started in a terminal (#250)", () => {
-    it("shows a bisect with no buttons", () => {
+    it("shows a bisect only a terminal continues with Reset only (#1278)", () => {
+      const onBisectReset = vi.fn();
       render(
         <OperationStatusStrip
           merging={false}
           operation={null}
           rebaseProgress={null}
-          bisect={{ startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: false }}
+          bisect={{ startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: true }}
           conflictCount={0}
           onAbortMerge={noop}
           onAbortRebase={noop}
+          onBisectMark={vi.fn()}
+          onBisectReset={onBisectReset}
         />,
       );
       const strip = screen.getByRole("status");
       expect(within(strip).getByText("Bisecting (started from main)")).toBeInTheDocument();
-      expect(strip).toHaveTextContent("Use git bisect good, bad or reset in a terminal.");
-      expect(within(strip).queryByRole("button")).toBeNull();
+      expect(strip).toHaveTextContent("Started with options only git bisect in a terminal continues.");
+      expect(within(strip).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reset bisect"]);
+      fireEvent.click(within(strip).getByRole("button", { name: "Reset bisect" }));
+      expect(onBisectReset).toHaveBeenCalled();
     });
 
     it("names a commit it started from by its short id", () => {
