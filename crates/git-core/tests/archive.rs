@@ -774,6 +774,8 @@ fn the_format_follows_the_picked_name_and_no_extension_is_added() {
         ("a.gz", zip, zip),
         ("a.tar", zip, zip),
         ("zip", tar, tar),
+        (".zip", tar, tar),
+        (".tgz", zip, zip),
     ] {
         assert_eq!(
             archive_format_for(Path::new(name), chosen),
@@ -835,4 +837,49 @@ fn progress_counts_files_up_to_the_total() {
             .all(|report| report.total == 12 && report.done <= 12));
         assert!(reports.windows(2).all(|pair| pair[0].done <= pair[1].done));
     }
+}
+
+/// A dozen small files take well under the 100 ms between reports: only the first and the last
+/// report go out, not one per file.
+#[test]
+fn progress_is_reported_at_most_every_100_ms() {
+    let (_dir, repo) = common::init_repo();
+    let id = commit(&repo, &varied_tree());
+    let out = tempfile::TempDir::new().unwrap();
+    let mut reports = 0;
+    write_archive(
+        &repo,
+        &request(id, None, "", ArchiveFormat::Zip),
+        &out.path().join("x.zip"),
+        &mut |_| reports += 1,
+    )
+    .unwrap();
+    assert!(reports < 12, "{reports} reports for 12 files");
+}
+
+/// The archive is written next to the destination (so the final rename stays on one file
+/// system), as a hidden `.partial` file while it grows.
+#[test]
+fn the_archive_grows_in_a_temporary_file_next_to_the_destination() {
+    let (_dir, repo) = common::init_repo();
+    let id = commit(&repo, &varied_tree());
+    let out = tempfile::TempDir::new().unwrap();
+    let folder = out.path().join("releases");
+    std::fs::create_dir(&folder).unwrap();
+    let destination = folder.join("x.tar.gz");
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    write_archive(
+        &repo,
+        &request(id, None, "", ArchiveFormat::TarGz),
+        &destination,
+        &mut |_| seen.push(names_in(&folder)),
+    )
+    .unwrap();
+    let first = &seen[0];
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].starts_with(".browsitory-archive-") && first[0].ends_with(".partial"),
+        "{first:?}"
+    );
+    assert_eq!(names_in(&folder), ["x.tar.gz"]);
 }
