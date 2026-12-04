@@ -134,6 +134,17 @@ fn a_continuation_line_belongs_to_its_trailer() {
     );
 }
 
+/// A continuation line counts neither as a trailer nor as other text towards the quarter:
+/// two trailers and six other lines are a trailer block, with a continuation line or without.
+#[test]
+fn a_continuation_line_counts_neither_way() {
+    let message = "Fix\n\nSigned-off-by: A <a@example.org>\n  continued\nSigned-off-by: B <b@example.org>\nn1\nn2\nn3\nn4\nn5\nn6\n";
+    assert_signed_off(message, &format!("{}\n{SOB}", message.trim_end()));
+    // One trailer, its continuation and five other lines: under a quarter.
+    let message = "Fix\n\nSigned-off-by: A <a@example.org>\n  continued\nn1\nn2\nn3\nn4\nn5\n";
+    assert_signed_off(message, &format!("{}\n\n{SOB}", message.trim_end()));
+}
+
 #[test]
 fn a_blank_message_is_refused() {
     let (_dir, repo) = init_repo();
