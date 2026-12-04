@@ -41,6 +41,7 @@ fn remote_and_current_upstream_round_trip_through_the_worker() {
         Some(git_core::remote::UpstreamInfo {
             local_branch: repo.head().unwrap().shorthand().unwrap().into(),
             remote_name: "origin".into(),
+            push_remote: "origin".into(),
             remote_branch: "main".into(),
             ahead: None,
             behind: None,

@@ -1620,6 +1620,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
             git_core::remote::UpstreamInfo {
                 local_branch: "main".to_string(),
                 remote_name: "origin".to_string(),
+                push_remote: "origin".to_string(),
                 remote_branch: "main".to_string(),
                 ahead: Some(1),
                 behind: Some(3),
@@ -1631,6 +1632,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
             git_core::remote::UpstreamInfo {
                 local_branch: "topic".to_string(),
                 remote_name: "origin".to_string(),
+                push_remote: "origin".to_string(),
                 remote_branch: "topic".to_string(),
                 ahead: None,
                 behind: None,
@@ -1878,6 +1880,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         head_id: None,
         detached_at: None,
         head_pushed: false,
+        auto_push_remote: None,
         operation: None,
         operation_leftover: false,
         squash_message: None,
@@ -1904,6 +1907,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 head_id: some("1212121212121212121212121212121212121212"),
                 detached_at: some("v1.0.0"),
                 head_pushed: true,
+                auto_push_remote: None,
                 operation: Some(OperationKind::Merge),
                 operation_leftover: true,
                 squash_message: some("Squashed commit of the following:\n"),

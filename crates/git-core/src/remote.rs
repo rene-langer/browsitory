@@ -327,7 +327,10 @@ pub struct UpstreamInfo {
     pub ahead: Option<usize>,
     /// Commits on the remote-tracking ref not on the local branch; `None` as for `ahead`.
     pub behind: Option<usize>,
-    /// Where pushing `local_branch` to `remote_name` lands under `push.default` (see
+    /// The remote Push sends `local_branch` to, git's `@{push}` remote: `branch.<name>.pushRemote`,
+    /// else `remote.pushDefault`, else `remote_name` (#1295).
+    pub push_remote: String,
+    /// Where pushing `local_branch` to `push_remote` lands under `push.default` (see
     /// `resolve_push_target`); `None` when that needs the user's choice.
     pub push_branch: Option<String>,
 }
@@ -1703,6 +1706,7 @@ pub fn current_upstream_cached(
     let push_branch = upstream_push_branch(&config, &local_branch, &remote_name, &remote_branch)?;
     Ok(Some(UpstreamInfo {
         local_branch,
+        push_remote: remote_name.clone(),
         remote_name,
         remote_branch,
         ahead,
@@ -1781,6 +1785,7 @@ pub fn remote_upstreams_cached(
         upstreams.push(UpstreamInfo {
             local_branch: local_branch.to_string(),
             remote_name: remote_name.to_string(),
+            push_remote: remote_name.to_string(),
             remote_branch,
             ahead,
             behind,

@@ -101,6 +101,9 @@ pub struct HeadInfo {
     pub head_id: Option<String>,
     pub detached_at: Option<String>,
     pub head_pushed: bool,
+    /// With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+    /// upstream, while it has none (#1296); `None` when Push must ask where.
+    pub auto_push_remote: Option<String>,
     pub operation: Option<OperationKind>,
     /// `operation`'s changes are already in HEAD and only git's state files are left: its own
     /// commit's cleanup failed, or a duplicate pick stopped as empty (`commit::leftover_operation`,
@@ -806,6 +809,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 head_id: None,
                 detached_at: None,
                 head_pushed: false,
+                auto_push_remote: None,
                 operation,
                 operation_leftover,
                 squash_message: crate::merge::squash_message(repo),
@@ -830,6 +834,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         head_id: Some(head_oid.to_string()),
         detached_at,
         head_pushed,
+        auto_push_remote: None,
         operation,
         operation_leftover,
         squash_message: crate::merge::squash_message(repo),
