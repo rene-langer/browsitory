@@ -41,7 +41,7 @@ reverse: boolean,
  */
 stage: boolean, };
 
-export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, };
+export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, notes: Array<CommitNote>, };
 
 export type CommitFiles = { files: Array<ChangedFile>, 
 /**
@@ -57,7 +57,9 @@ export type CommitLocation = { commitId: string, position: number | null, branch
  */
 merge?: CollapsedMerge, };
 
-export type CommitMessageSettings = { summaryLimit: number, bodyRuler: number, showRuler: boolean, };
+export type CommitMessageSettings = { summaryLimit: number, bodyRulers: Array<number>, showRuler: boolean, spellCheck: boolean, };
+
+export type CommitNote = { notesRef: string, message: string, };
 
 export type CommitOutcome = { "kind": "Committed", commitId: string, } | { "kind": "HookFailed", hook: string, output: string, };
 
@@ -100,7 +102,12 @@ export type DiffOptions = { ignoreWhitespace: boolean, contextLines: number, alg
  */
 noSizeLimit?: boolean, };
 
-export type DiffSettings = { ignoreWhitespace: boolean, contextLines: number, syntaxHighlight: boolean, wordWrap: WordWrap, algorithm: DiffAlgorithm, showWhitespace: boolean, expandUntracked: boolean, };
+export type DiffSettings = { ignoreWhitespace: boolean, contextLines: number, syntaxHighlight: boolean, wordWrap: WordWrap, algorithm: DiffAlgorithm, showWhitespace: boolean, expandUntracked: boolean, 
+/**
+ * The width from which the diff view's Auto layout shows split (#1256), in pixels; clamped
+ * to `AUTO_SPLIT_WIDTHS`.
+ */
+autoSplitWidth: number, };
 
 export type DiffSource = { "kind": "Unstaged" } | { "kind": "Staged", oldPath: string | null, } | { "kind": "Commit", commitId: string, oldPath: string | null, } | { "kind": "Range", fromId: string, toId: string | null, oldPath: string | null, };
 

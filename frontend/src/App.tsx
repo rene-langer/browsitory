@@ -32,6 +32,7 @@ import {
   ExternalToolsSection,
   FetchSection,
   GraphSection,
+  LayoutSection,
   PreferencesDialog,
   UpdatesSection,
 } from "./components/PreferencesDialog";
@@ -577,9 +578,12 @@ function AppContent({
                 id: "appearance",
                 label: "Appearance",
                 content: (
-                  <AppearanceSection
-                    theme={themeControls ? { preference: themePreference, onChange: setThemePreference } : undefined}
-                  />
+                  <>
+                    <AppearanceSection
+                      theme={themeControls ? { preference: themePreference, onChange: setThemePreference } : undefined}
+                    />
+                    <LayoutSection />
+                  </>
                 ),
               },
               { id: "graph", label: "Graph", content: <GraphSection /> },
@@ -593,9 +597,7 @@ function AppContent({
                 content: (
                   <KeyboardShortcutsSection
                     vscode={toolHost === "vscode"}
-                    onOpenHostKeybindings={() => {
-                      client.openHostKeybindings().catch(() => {});
-                    }}
+                    onOpenHostKeybindings={() => client.openHostKeybindings()}
                   />
                 ),
               },

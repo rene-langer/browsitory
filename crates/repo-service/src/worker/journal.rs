@@ -185,9 +185,11 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetGitTools { .. }
         | Command::GetFileSides { .. }
         | Command::ListRecentAuthors { .. }
+        | Command::GetCommitTemplate { .. }
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }
+        | Command::ReadStagedText { .. }
         | Command::GetCommitTree { .. }
         | Command::GetFileAtCommit { .. }
         | Command::CommitsSince { .. }
@@ -219,6 +221,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         } => on("Unstage hunk", path)
             .param("Lines", lines(*old_start, *new_start))
             .reply(),
+        Command::WriteStagedText { path, .. } => on("Edit staged version", path).reply(),
         Command::DiscardHunk {
             path,
             old_start,
@@ -330,6 +333,25 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::UpdateSubmodule {
             path, recursive, ..
         } => on("Update submodule", path)
+            .flag("Recursive", *recursive)
+            .reply(),
+        Command::AddSubmodule {
+            url, path, branch, ..
+        } => {
+            let start = on("Add submodule", path).param("URL", url.clone());
+            match branch {
+                Some(branch) => start.param("Branch", branch.clone()),
+                None => start,
+            }
+            .reply()
+        }
+        Command::SyncSubmodules { recursive, .. } => entry("Sync submodules")
+            .flag("Recursive", *recursive)
+            .reply(),
+        Command::InitAllSubmodules { recursive, .. } => entry("Initialize all submodules")
+            .flag("Recursive", *recursive)
+            .reply(),
+        Command::UpdateAllSubmodules { recursive, .. } => entry("Update all submodules")
             .flag("Recursive", *recursive)
             .reply(),
         Command::RestoreReflogEntry {

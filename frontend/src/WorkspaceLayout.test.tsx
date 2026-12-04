@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { RepoError, type FileDropEvent, type RepoClient } from "./ipc/RepoClient";
 import { EMPTY_RESULTS, fakeRepoClient, graphPage } from "./test/fakeRepoClient";
+import { writeDetailsPosition } from "./lib/layoutPreferences";
 
 // Whole-App renders, like App.test.tsx (#217's slow-machine budget).
 vi.setConfig({ testTimeout: 20_000 });
@@ -403,6 +404,46 @@ describe("the history column (#1004)", () => {
     setWindowWidth(1600);
     await renderApp(layoutClient());
     expect(screen.getByRole("separator", { name: "History and diff width" })).toHaveAttribute("aria-valuenow", "640");
+  });
+});
+
+// #1263: Preferences → Appearance → Layout puts the commit details below the graph.
+describe("the commit details below the graph (#1263)", () => {
+  const historyHeight = () => screen.getByRole("separator", { name: "History and diff height" });
+
+  it("stacks the history above the diff with a divider that resizes its height", async () => {
+    localStorage.setItem("layout-details", "below");
+    await renderApp(layoutClient());
+    const divider = historyHeight();
+    expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+    expect(screen.queryByRole("separator", { name: "History and diff width" })).toBeNull();
+    const history = screen.getByRole("region", { name: "History" });
+    const diff = screen.getByRole("region", { name: "Diff" });
+    expect(history.compareDocumentPosition(diff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.previousElementSibling).toBe(history);
+    expect(divider.nextElementSibling).toBe(diff);
+    // 40% of the window's height until dragged (jsdom's window is 768 px high).
+    const start = Math.round(window.innerHeight * 0.4);
+    expect(divider).toHaveAttribute("aria-valuenow", String(start));
+    expect(history.style.height).toBe(`${start}px`);
+
+    fireEvent.keyDown(divider, { key: "ArrowDown" });
+    expect(divider).toHaveAttribute("aria-valuenow", String(start + 16));
+    expect(localStorage.getItem("history-diff-height")).toBe(String(start + 16));
+    fireEvent.keyDown(divider, { key: "ArrowUp" });
+    fireEvent.keyDown(divider, { key: "ArrowUp" });
+    expect(divider).toHaveAttribute("aria-valuenow", String(start - 16));
+  });
+
+  it("keeps a stored height and switches when the preference changes", async () => {
+    localStorage.setItem("history-diff-height", "250");
+    await renderApp(layoutClient());
+    expect(screen.getByRole("separator", { name: "History and diff width" })).toBeInTheDocument();
+    act(() => writeDetailsPosition("below"));
+    expect(historyHeight()).toHaveAttribute("aria-valuenow", "250");
+    act(() => writeDetailsPosition("beside"));
+    expect(screen.queryByRole("separator", { name: "History and diff height" })).toBeNull();
+    expect(screen.getByRole("separator", { name: "History and diff width" })).toBeInTheDocument();
   });
 });
 

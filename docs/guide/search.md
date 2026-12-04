@@ -25,6 +25,8 @@ graph or the list.
 | `message:TEXT` | Anywhere in the full message |
 | `commit:SHA` | SHA starts with it |
 | `path:PATTERN` | Changes a matching path (`src/`, `*.md`) |
+| `file:PATH` | Changes exactly that file |
+| `tree:PATTERN` | Its files include a matching path (`src/`, `*.md`) |
 | `contents:TEXT` | An added or removed line contains it |
 | `line:PATH:FROM-TO` | Changed those lines of the file at HEAD, followed back |
 | `after:YYYY-MM-DD` | Committed on or after that day |
@@ -36,13 +38,24 @@ graph or the list.
 | `-word` | Leaves out what matches it; also `not word` |
 | `(a or b) c` | Parentheses group terms |
 
-- Terms side by side combine with AND. Case is ignored except in `path:`.
+- Terms side by side combine with AND. Case is ignored except in `path:`, `file:` and `tree:`.
 - Quote text with spaces or a colon (`"fix: crash"`). An unquoted `word:` that is not one of the
   keys above is an error, so a conventional-commit prefix like `fix:` needs quotes.
 - A merge commit is one with two or more parents.
+- `author:` and `committer:` match the names and email addresses as the graph shows them, with
+  the repository's `.mailmap` applied (see [Authors and `.mailmap`](history.md)), as
+  `git log --author` does.
 - Dates are whole days in the commit's own timezone, inclusive.
-- `path:` and `contents:` look at what a commit changed compared with its first parent, so a
-  merge counts as the changes it brought in.
+- `path:`, `file:` and `contents:` look at what a commit changed compared with its first parent,
+  so a merge counts as the changes it brought in.
+- `path:` takes a pattern: `path:src` covers everything in the `src` folder, `path:*.md` every
+  Markdown file, and `[`, `]`, `*` and `?` are wildcards. `file:` takes one file's path from the
+  repository root, as it is: `file:src/main.rs` finds the commits that added, changed or removed
+  exactly that file (a mode change counts), never one of the same name elsewhere or a folder.
+  `file:pages/[id].tsx` is that file, not a pattern.
+- `tree:` finds the commits that contain a matching file, whether or not they changed it:
+  `tree:Cargo.toml` lists the commits from the one that added `Cargo.toml` until one removed it,
+  `-tree:LICENSE` the commits without one. It takes the same patterns as `path:`.
 - Without `branch:`, the search covers the commits the graph shows (see
   [Which branches the graph shows](history.md#which-branches-the-graph-shows)), remote branches
   you added to the graph included; with a single branch in the graph, only that branch's own
@@ -89,6 +102,7 @@ too). Without an operator, terms side by side must all match, so `fix login` and
   no quotes.
 - `branch:` sets where the search starts rather than testing each commit, so it can't be
   negated or used with `or`, and appears at most once.
-- `contents:` looks only at the files of the `path:` terms that are joined to the whole search
-  by AND. In `path:src (contents:a or contents:b)` both look only in `src`; in
-  `path:docs or contents:x` the `contents:` term looks at every file.
+- `contents:` looks only at the files of the `path:` and `file:` terms that are joined to the
+  whole search by AND. In `path:src (contents:a or contents:b)` both look only in `src`, in
+  `file:src/main.rs contents:todo` only in that file; in `path:docs or contents:x` the
+  `contents:` term looks at every file.

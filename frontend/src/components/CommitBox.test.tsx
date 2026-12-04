@@ -607,7 +607,7 @@ describe("CommitBox message aids", () => {
           onCommit={onCommit}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 10, bodyRuler: 72, showRuler: true }}
+          messageSettings={{ summaryLimit: 10, bodyRulers: [72], showRuler: true, spellCheck: true }}
         />,
       );
       const box = screen.getByRole("textbox", { name: "Commit message" });
@@ -642,23 +642,69 @@ describe("CommitBox message aids", () => {
           onCommit={vi.fn(async () => true)}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 50, bodyRuler: 80, showRuler: true }}
+          messageSettings={{ summaryLimit: 50, bodyRulers: [80], showRuler: true, spellCheck: true }}
         />,
       );
       const box = screen.getByRole("textbox", { name: "Commit message" });
       expect(box).toHaveAttribute("data-ruler", "true");
-      expect(box.style.getPropertyValue("--ruler-column")).toBe("80");
+      expect(box).toHaveAttribute("data-ruler-columns", "80");
       rerender(
         <CommitBox
           onCommit={vi.fn(async () => true)}
           disabled={false}
          
-          messageSettings={{ summaryLimit: 50, bodyRuler: 80, showRuler: false }}
+          messageSettings={{ summaryLimit: 50, bodyRulers: [80], showRuler: false, spellCheck: true }}
         />,
       );
       expect(box).not.toHaveAttribute("data-ruler");
-      expect(box.style.getPropertyValue("--ruler-column")).toBe("");
+      expect(box).not.toHaveAttribute("data-ruler-columns");
     });
+  });
+
+  // #1259: each column its own line.
+  it("draws one ruler line per configured column", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [50, 72], showRuler: true, spellCheck: true }}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).toHaveAttribute("data-ruler", "true");
+    expect(box).toHaveAttribute("data-ruler-columns", "50 72");
+    expect(box.style.getPropertyValue("--ruler-lines").split("linear-gradient(")).toHaveLength(3);
+    expect(box.style.getPropertyValue("--ruler-positions")).toBe(
+      "calc(var(--space-2) + 50ch) 0, calc(var(--space-2) + 72ch) 0",
+    );
+  });
+
+  it("draws no ruler line without a column", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [], showRuler: true, spellCheck: true }}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).not.toHaveAttribute("data-ruler");
+    expect(box).not.toHaveAttribute("data-ruler-columns");
+  });
+
+  // #1259: the webview's spell checker, on unless Preferences turns it off.
+  it("asks the webview to check spelling unless turned off", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    const box = screen.getByRole("textbox", { name: "Commit message" });
+    expect(box).toHaveAttribute("spellcheck", "true");
+    rerender(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        messageSettings={{ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: false }}
+      />,
+    );
+    expect(box).toHaveAttribute("spellcheck", "false");
   });
 
   describe("co-authors", () => {
@@ -1242,5 +1288,109 @@ describe("compact commit box (#1003, #1005)", () => {
     expect(reason).toHaveClass(boxStyles.hint);
     expect(reason).not.toHaveClass(boxStyles.reason);
     expect(screen.getByRole("button", { name: "Commit" })).toHaveAccessibleDescription("Nothing to commit.");
+  });
+});
+
+// #1276: `commit.template` starts an empty box, as it starts `git commit`'s editor.
+describe("commit template", () => {
+  const TEMPLATE = "\nWhy:\n\nRefs: #";
+  const commitButton = () => screen.getByRole("button", { name: "Commit" });
+  const box = () => screen.getByRole("textbox", { name: "Commit message" });
+
+  it("fills an empty box with the template and treats it unchanged as no message", () => {
+    const onCommit = vi.fn(async () => true);
+    render(<CommitBox onCommit={onCommit} disabled={false} template={TEMPLATE} />);
+
+    expect(box()).toHaveValue(TEMPLATE);
+    expect(commitButton()).toBeDisabled();
+    expect(screen.getByText("Write a commit message to commit.")).toBeInTheDocument();
+
+    // Only whitespace added: still the template, as git compares it after its cleanup.
+    fireEvent.change(box(), { target: { value: `${TEMPLATE}\n  ` } });
+    expect(commitButton()).toBeDisabled();
+    fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("commits an edited template and starts the next message from the template again", async () => {
+    const onCommit = vi.fn(async () => true);
+    render(<CommitBox onCommit={onCommit} disabled={false} template={TEMPLATE} />);
+
+    fireEvent.change(box(), { target: { value: `Fix the thing${TEMPLATE}` } });
+    expect(commitButton()).toBeEnabled();
+    fireEvent.click(commitButton());
+
+    expect(onCommit).toHaveBeenCalledWith(`Fix the thing${TEMPLATE}`, []);
+    await waitFor(() => expect(box()).toHaveValue(TEMPLATE));
+  });
+
+  it("keeps a message the user typed before, restored from the draft", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        template={TEMPLATE}
+        initialDraft={{ message: "half-typed", lastSeeded: "" }}
+      />,
+    );
+    expect(box()).toHaveValue("half-typed");
+  });
+
+  it("fills an empty box when the template arrives later", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    expect(box()).toHaveValue("");
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue(TEMPLATE);
+  });
+
+  it("doesn't put a template that arrives later over typed text", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} />);
+    fireEvent.change(box(), { target: { value: "my own" } });
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("my own");
+  });
+
+  it("doesn't fill the box again after the user emptied it", () => {
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    fireEvent.change(box(), { target: { value: "" } });
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("");
+  });
+
+  it("gives way to a merge message, and comes back when the merge ends", () => {
+    const merge = "Merge branch 'feature'";
+    const { rerender } = render(
+      <CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} initialMessage={merge} />,
+    );
+    expect(box()).toHaveValue(merge);
+    // The merge message isn't the template: it commits as it is.
+    expect(commitButton()).toBeEnabled();
+
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue(TEMPLATE);
+  });
+
+  it("keeps a typed message when a merge starts and ends", () => {
+    const merge = "Merge branch 'feature'";
+    const { rerender } = render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    fireEvent.change(box(), { target: { value: "mine" } });
+    rerender(
+      <CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} initialMessage={merge} />,
+    );
+    expect(box()).toHaveValue("mine");
+    rerender(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} template={TEMPLATE} />);
+    expect(box()).toHaveValue("mine");
+  });
+
+  it("still offers co-authors with a template", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        template={TEMPLATE}
+        loadRecentAuthors={vi.fn(async () => [])}
+      />,
+    );
+    expect(commitMenuItems()).toContain("Add co-author…");
   });
 });

@@ -137,6 +137,14 @@ export const failedOperation = {
     op(`Couldn't initialize submodule ${path}`, "Check the submodule's entry in .gitmodules, then initialize it again."),
   updateSubmodule: (path: string) =>
     op(`Couldn't update submodule ${path}`, "Check the submodule's URL and your connection, then update it again."),
+  addSubmodule: (path: string) =>
+    op(`Couldn't add submodule ${path}`, "Check the URL, the folder and your connection, then add it again."),
+  syncSubmodules: () =>
+    op("Couldn't sync submodules", "Check the URLs in .gitmodules, then sync again."),
+  initAllSubmodules: () =>
+    op("Couldn't initialize submodules", "Check the submodules' entries in .gitmodules, then initialize them again."),
+  updateAllSubmodules: () =>
+    op("Couldn't update submodules", "Check the submodules' URLs and your connection, then update them again."),
   /** A commit's file or hunk applied or reverted in the working tree (#448). */
   commitChange: (change: { commitId: string; path: string; hunk: unknown; reverse: boolean }) => {
     const what = change.hunk === null ? change.path : `the hunk in ${change.path}`;
@@ -165,6 +173,8 @@ export const failedOperation = {
   stageHunk: (path: string) => op(`Couldn't stage the hunk in ${path}`, unchanged("stage it again")),
   unstageHunk: (path: string) => op(`Couldn't unstage the hunk in ${path}`, unchanged("unstage it again")),
   discardHunk: (path: string) => op(`Couldn't discard the hunk in ${path}`, unchanged("discard it again")),
+  editStaged: (path: string) =>
+    op(`Couldn't save the staged version of ${path}`, "Close the editor, open the staged version again, then redo the edit."),
   stageLines: (path: string) => op(`Couldn't stage the selected lines in ${path}`, unchanged("stage them again")),
   unstageLines: (path: string) => op(`Couldn't unstage the selected lines in ${path}`, unchanged("unstage them again")),
   discardLines: (path: string) => op(`Couldn't discard the selected lines in ${path}`, unchanged("discard them again")),

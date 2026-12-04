@@ -79,18 +79,19 @@ fn commit_inputs_and_settings_dtos_are_camel_case() {
     .unwrap();
     assert_eq!(
         settings,
-        serde_json::json!({ "summaryLimit": 50, "bodyRuler": 72, "showRuler": true })
+        serde_json::json!({ "summaryLimit": 50, "bodyRulers": [72], "showRuler": true, "spellCheck": true })
     );
     let back: CommitMessageSettingsDto = serde_json::from_value(
-        serde_json::json!({ "summaryLimit": 60, "bodyRuler": 80, "showRuler": false }),
+        serde_json::json!({ "summaryLimit": 60, "bodyRulers": [80], "showRuler": false, "spellCheck": true }),
     )
     .unwrap();
     assert_eq!(
         config::CommitMessageSettings::from(back),
         config::CommitMessageSettings {
             summary_limit: 60,
-            body_ruler: 80,
-            show_ruler: false
+            body_rulers: vec![80],
+            show_ruler: false,
+            spell_check: true
         }
     );
 }
@@ -293,11 +294,12 @@ fn diff_settings_dto_round_trips_camel_case() {
         algorithm: config::DiffAlgorithm::Minimal,
         show_whitespace: true,
         expand_untracked: false,
+        auto_split_width: 1600,
     });
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({"ignoreWhitespace": false, "contextLines": 3, "syntaxHighlight": true, "wordWrap": "Off", "algorithm": "Minimal", "showWhitespace": true, "expandUntracked": false})
+        serde_json::json!({"ignoreWhitespace": false, "contextLines": 3, "syntaxHighlight": true, "wordWrap": "Off", "algorithm": "Minimal", "showWhitespace": true, "expandUntracked": false, "autoSplitWidth": 1600})
     );
     let back: DiffSettingsDto = serde_json::from_value(json).unwrap();
     let back = config::DiffSettings::from(back);
@@ -306,6 +308,7 @@ fn diff_settings_dto_round_trips_camel_case() {
     assert_eq!(back.algorithm, config::DiffAlgorithm::Minimal);
     assert!(back.show_whitespace);
     assert!(!back.expand_untracked);
+    assert_eq!(back.auto_split_width, 1600);
 }
 
 #[test]

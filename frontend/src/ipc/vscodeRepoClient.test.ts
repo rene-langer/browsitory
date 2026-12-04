@@ -160,6 +160,8 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.getCommitDiff("/repo", "abc", "f.txt", { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }), "get_commit_diff", { repoPath: "/repo", commitId: "abc", path: "f.txt", opts: { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" } }, []],
       [() => vscodeRepoClient.stageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
       [() => vscodeRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
+      [() => vscodeRepoClient.readStagedText("/repo", "f.txt"), "read_staged_text", { repoPath: "/repo", path: "f.txt" }, "staged\n"],
+      [() => vscodeRepoClient.writeStagedText("/repo", "f.txt", "old\n", "new\n"), "write_staged_text", { repoPath: "/repo", path: "f.txt", expected: "old\n", text: "new\n" }, null],
       [() => vscodeRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
       [() => vscodeRepoClient.stageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]), "stage_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3], expectedLines: ["x\n"] }, null],
       [() => vscodeRepoClient.unstageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]), "unstage_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3], expectedLines: ["x\n"] }, null],
@@ -197,14 +199,14 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.listRepoAliases(), "list_repo_aliases", {}, [{ repoPath: "/r", alias: "app" }]],
       [() => vscodeRepoClient.setRepoAlias("/r", "app"), "set_repo_alias", { repoPath: "/r", alias: "app" }, null],
       [() => vscodeRepoClient.setRepoAlias("/r", null), "set_repo_alias", { repoPath: "/r", alias: null }, null],
-      [() => vscodeRepoClient.getCommitMessageSettings(), "get_commit_message_settings", {}, { summaryLimit: 50, bodyRuler: 72, showRuler: true }],
-      [() => vscodeRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRuler: 80, showRuler: false }), "set_commit_message_settings", { settings: { summaryLimit: 60, bodyRuler: 80, showRuler: false } }, null],
+      [() => vscodeRepoClient.getCommitMessageSettings(), "get_commit_message_settings", {}, { summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }],
+      [() => vscodeRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true }), "set_commit_message_settings", { settings: { summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true } }, null],
       [() => vscodeRepoClient.commit("/r", "m", false, [{ key: "Co-authored-by", value: "Ada <ada@x.org>" }]), "commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [{ key: "Co-authored-by", value: "Ada <ada@x.org>" }] }, { kind: "Committed", commitId: "c" }],
       [() => vscodeRepoClient.amendCommit("/r", "m", true, { author: { name: "Ada", email: "ada@x.org" }, trailers: [] }), "amend_commit", { repoPath: "/r", message: "m", noVerify: true, author: { name: "Ada", email: "ada@x.org" }, trailers: [] }, { kind: "Committed", commitId: "c" }],
       // Reword… on HEAD (#981).
       [() => vscodeRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], messageOnly: true }), "amend_commit", { repoPath: "/r", message: "m", noVerify: false, author: null, trailers: [], messageOnly: true }, { kind: "Committed", commitId: "c" }],
       [() => vscodeRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], messageOnly: false }), "amend_commit", { repoPath: "/r", message: "m", noVerify: false, author: null, trailers: [] }, { kind: "Committed", commitId: "c" }],
-      [() => vscodeRepoClient.getDiffSettings(), "get_diff_settings", {}, { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true }],
+      [() => vscodeRepoClient.getDiffSettings(), "get_diff_settings", {}, { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }],
       [() => vscodeRepoClient.getFetchSettings(), "get_fetch_settings", {}, { autoFetchMinutes: 0 }],
       [() => vscodeRepoClient.setFetchSettings({ autoFetchMinutes: 10 }), "set_fetch_settings", { settings: { autoFetchMinutes: 10 } }, null],
       [() => vscodeRepoClient.getKeybindingSettings(), "get_keybinding_settings", {}, { overrides: {} }],
@@ -216,7 +218,7 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.setUpdateSettings({ checkAutomatically: false }), "set_update_settings", { settings: { checkAutomatically: false } }, null],
       [() => vscodeRepoClient.backgroundFetch("/r", null, 5), "background_fetch", { repoPath: "/r", prune: null, intervalMinutes: 5 }, "background-fetch-1"],
       [() => vscodeRepoClient.backgroundFetch("/r", true, 60), "background_fetch", { repoPath: "/r", prune: true, intervalMinutes: 60 }, null],
-      [() => vscodeRepoClient.setDiffSettings({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true }), "set_diff_settings", { settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true } }, null],
+      [() => vscodeRepoClient.setDiffSettings({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }), "set_diff_settings", { settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 } }, null],
     ] as const;
 
     for (const [index, [call, method, params, result]] of methods.entries()) {
@@ -771,6 +773,36 @@ describe("vscodeRepoClient", () => {
     });
     respond(3, null);
     await expect(updatePromise).resolves.toBeNull();
+  });
+
+  it("wires addSubmodule and the Submodules section's actions (#1258, #1262)", async () => {
+    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null);
+    expect(postMessage).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "add_submodule",
+      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null },
+    });
+    respond(1, null);
+    await expect(addPromise).resolves.toBeNull();
+
+    const calls = [
+      ["sync_submodules", () => vscodeRepoClient.syncSubmodules("/repo", false)],
+      ["init_all_submodules", () => vscodeRepoClient.initAllSubmodules("/repo", true)],
+      ["update_all_submodules", () => vscodeRepoClient.updateAllSubmodules("/repo", false)],
+    ] as const;
+    for (const [index, [method, call]] of calls.entries()) {
+      const id = index + 2;
+      const promise = call();
+      expect(postMessage).toHaveBeenCalledWith({
+        jsonrpc: "2.0",
+        id,
+        method,
+        params: { repoPath: "/repo", recursive: method === "init_all_submodules" },
+      });
+      respond(id, null);
+      await expect(promise).resolves.toBeNull();
+    }
   });
 
   it("wires listReflogRefs, getReflog, and restoreReflogEntry", async () => {

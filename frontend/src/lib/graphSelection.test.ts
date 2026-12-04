@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { coversEveryBranch, withRenamedBranch, withoutBranch } from "./graphSelection";
+import {
+  branchesAt,
+  coversEveryBranch,
+  hidingBranchesAt,
+  showingOnlyBranchesAt,
+  withRenamedBranch,
+  withoutBranch,
+} from "./graphSelection";
 
 describe("withoutBranch", () => {
   it("needs no write when nothing is selected or the branch is not in the selection", () => {
@@ -29,5 +36,79 @@ describe("coversEveryBranch", () => {
   });
   it("is false when a branch is missing", () => {
     expect(coversEveryBranch(["a"], ["a", "b"])).toBe(false);
+  });
+});
+
+// #1260: "Hide branches at this commit" and "Show only branches at this commit".
+describe("branchesAt", () => {
+  it("lists the commit's local and remote branches", () => {
+    expect(branchesAt({ branchRefs: ["main", "topic"], remoteBranchRefs: ["origin/main"] })).toEqual({
+      local: ["main", "topic"],
+      remote: ["origin/main"],
+    });
+  });
+});
+
+describe("hidingBranchesAt", () => {
+  const allLocal = ["main", "topic", "fix"];
+  const remoteInGraph = ["origin/main", "origin/fix"];
+
+  it("hides the commit's local branches from every local branch when nothing is saved", () => {
+    expect(
+      hidingBranchesAt({ local: null, remote: null }, { local: ["main", "topic"], remote: [] }, allLocal, remoteInGraph),
+    ).toEqual({ local: ["fix"], remote: null });
+  });
+
+  it("hides them from a saved selection, keeping its order", () => {
+    expect(
+      hidingBranchesAt({ local: ["fix", "main"], remote: null }, { local: ["main"], remote: [] }, allLocal, remoteInGraph),
+    ).toEqual({ local: ["fix"], remote: null });
+  });
+
+  it("hides remote branches from those in the graph when no remote selection is saved", () => {
+    expect(
+      hidingBranchesAt({ local: null, remote: null }, { local: [], remote: ["origin/main"] }, allLocal, remoteInGraph),
+    ).toEqual({ local: null, remote: ["origin/fix"] });
+  });
+
+  it("hides remote branches from a saved remote selection", () => {
+    expect(
+      hidingBranchesAt(
+        { local: ["main"], remote: ["origin/main", "origin/topic"] },
+        { local: ["main"], remote: ["origin/main"] },
+        allLocal,
+        remoteInGraph,
+      ),
+    ).toEqual({ local: [], remote: ["origin/topic"] });
+  });
+});
+
+describe("showingOnlyBranchesAt", () => {
+  it("shows only the commit's local and remote branches", () => {
+    expect(showingOnlyBranchesAt({ local: null, remote: null }, { local: ["main"], remote: ["origin/main"] })).toEqual({
+      local: ["main"],
+      remote: ["origin/main"],
+    });
+  });
+
+  it("keeps a never-saved remote selection when the commit has no remote branch, as Isolate branch does", () => {
+    expect(showingOnlyBranchesAt({ local: null, remote: null }, { local: ["main"], remote: [] })).toEqual({
+      local: ["main"],
+      remote: null,
+    });
+  });
+
+  it("empties a saved remote selection when the commit has no remote branch, so none joins the walk", () => {
+    expect(showingOnlyBranchesAt({ local: null, remote: ["origin/fix"] }, { local: ["main"], remote: [] })).toEqual({
+      local: ["main"],
+      remote: [],
+    });
+  });
+
+  it("shows no local branch when the commit has only remote ones", () => {
+    expect(showingOnlyBranchesAt({ local: ["main"], remote: null }, { local: [], remote: ["origin/fix"] })).toEqual({
+      local: [],
+      remote: ["origin/fix"],
+    });
   });
 });

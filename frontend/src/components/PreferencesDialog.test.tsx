@@ -21,7 +21,8 @@ import { DiffSettingsProvider } from "../state/DiffSettingsProvider";
 import { within } from "@testing-library/react";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { AppearanceSettingsProvider } from "../state/AppearanceSettingsProvider";
-import { AppearanceSection, GraphSection } from "./PreferencesDialog";
+import { AppearanceSection, GraphSection, LayoutSection } from "./PreferencesDialog";
+import { readCommitBoxPosition, readDetailsPosition } from "../lib/layoutPreferences";
 import { readGraphDateColumn, readGraphOrder, readShowGraphStashes } from "../lib/graphPreferences";
 
 function renderTools(client: Partial<RepoClient>, toolHost: "desktop" | "vscode" = "desktop", repoPath: string | null = "/r") {
@@ -204,7 +205,7 @@ describe("Commit message preferences", () => {
   it("edits the commit message settings, clamping numbers on blur", async () => {
     const setCommitMessageSettings = vi.fn(async () => {});
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings,
     });
     const group = await screen.findByRole("group", { name: "Commit message" });
@@ -217,25 +218,25 @@ describe("Commit message preferences", () => {
     expect(setCommitMessageSettings).not.toHaveBeenCalled();
     fireEvent.blur(summary);
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 72, showRuler: true }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [72], showRuler: true, spellCheck: true }),
     );
     fireEvent.click(within(group).getByRole("checkbox", { name: "Show ruler" }));
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 72, showRuler: false }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [72], showRuler: false, spellCheck: true }),
     );
-    const ruler = within(group).getByRole("spinbutton", { name: "Ruler column" });
+    const ruler = within(group).getByRole("textbox", { name: "Ruler columns" });
     fireEvent.change(ruler, { target: { value: "500" } });
     fireEvent.blur(ruler);
     await waitFor(() =>
-      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRuler: 200, showRuler: false }),
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [200], showRuler: false, spellCheck: true }),
     );
-    expect(ruler).toHaveValue(200);
+    expect(ruler).toHaveValue("200");
   });
 
   it("puts back the saved value for an empty or unchanged field", async () => {
     const setCommitMessageSettings = vi.fn(async () => {});
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings,
     });
     const summary = await screen.findByRole("spinbutton", { name: "Summary length limit" });
@@ -247,9 +248,60 @@ describe("Commit message preferences", () => {
     expect(setCommitMessageSettings).not.toHaveBeenCalled();
   });
 
+  // #1259: several ruler columns in one field, and the spell check switch.
+  it("saves a list of ruler columns, in order, and puts back the saved list for one it can't read", async () => {
+    const setCommitMessageSettings = vi.fn(async () => {});
+    renderCommitMessage({
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
+      setCommitMessageSettings,
+    });
+    const group = await screen.findByRole("group", { name: "Commit message" });
+    const ruler = within(group).getByRole("textbox", { name: "Ruler columns" });
+    await waitFor(() => expect(ruler).toHaveValue("72"));
+    fireEvent.change(ruler, { target: { value: "72, 50" } });
+    fireEvent.keyDown(ruler, { key: "Enter" });
+    await waitFor(() =>
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({
+        summaryLimit: 50,
+        bodyRulers: [50, 72],
+        showRuler: true,
+        spellCheck: true,
+      }),
+    );
+    expect(ruler).toHaveValue("50, 72");
+    fireEvent.change(ruler, { target: { value: "wide" } });
+    fireEvent.blur(ruler);
+    expect(ruler).toHaveValue("50, 72");
+    fireEvent.change(ruler, { target: { value: "" } });
+    fireEvent.blur(ruler);
+    expect(ruler).toHaveValue("50, 72");
+    expect(setCommitMessageSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns spell checking off and on", async () => {
+    const setCommitMessageSettings = vi.fn(async () => {});
+    renderCommitMessage({
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
+      setCommitMessageSettings,
+    });
+    const group = await screen.findByRole("group", { name: "Commit message" });
+    const spelling = within(group).getByRole("checkbox", { name: "Check spelling" });
+    expect(spelling).toBeChecked();
+    fireEvent.click(spelling);
+    await waitFor(() =>
+      expect(setCommitMessageSettings).toHaveBeenLastCalledWith({
+        summaryLimit: 50,
+        bodyRulers: [72],
+        showRuler: true,
+        spellCheck: false,
+      }),
+    );
+    expect(spelling).not.toBeChecked();
+  });
+
   it("shows a failed save", async () => {
     renderCommitMessage({
-      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRuler: 72, showRuler: true }),
+      getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
       setCommitMessageSettings: async () => {
         throw new Error("read-only config");
       },
@@ -263,7 +315,7 @@ describe("DiffSection", () => {
   it("loads and saves the word wrap setting with the other diff settings", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: true, contextLines: 5, syntaxHighlight: true, wordWrap: "Off" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -288,6 +340,7 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
@@ -295,7 +348,7 @@ describe("DiffSection", () => {
   it("loads and saves the diff algorithm (#469)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Patience" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -323,13 +376,14 @@ describe("DiffSection", () => {
         algorithm: "Minimal",
         showWhitespace: false,
         expandUntracked: true,
+        autoSplitWidth: 1000,
       }),
     );
   });
   it("loads and saves Expand untracked files (#623)", async () => {
     const setDiffSettings = vi.fn(async () => {});
     const client = fakeRepoClient({
-      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true }),
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }),
       setDiffSettings,
     });
     render(
@@ -352,9 +406,44 @@ describe("DiffSection", () => {
         algorithm: "Default",
         showWhitespace: false,
         expandUntracked: false,
+        autoSplitWidth: 1000,
       }),
     );
     expect(expand).not.toBeChecked();
+  });
+
+  it("loads and saves the width from which Auto shows the split view, clamped (#1256)", async () => {
+    const setDiffSettings = vi.fn(async () => {});
+    const client = fakeRepoClient({
+      getDiffSettings: async () => ({ ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1200 }),
+      setDiffSettings,
+    });
+    render(
+      <DiffSettingsProvider client={client}>
+        <PreferencesDialog
+          onClose={vi.fn()}
+          groups={[{ id: "diff", label: "Diff", content: <DiffSection /> }]}
+        />
+      </DiffSettingsProvider>,
+    );
+    const group = screen.getByRole("group", { name: "Diff" });
+    const width = within(group).getByRole("spinbutton", { name: "Auto split width (px)" });
+    await waitFor(() => expect(width).toHaveValue(1200));
+    expect(width).toHaveAttribute("min", "400");
+    expect(width).toHaveAttribute("max", "4000");
+    fireEvent.change(width, { target: { value: "1400" } });
+    fireEvent.keyDown(width, { key: "Enter" });
+    await waitFor(() => expect(setDiffSettings).toHaveBeenLastCalledWith(expect.objectContaining({ autoSplitWidth: 1400 })));
+    fireEvent.change(width, { target: { value: "99999" } });
+    fireEvent.blur(width);
+    await waitFor(() => expect(setDiffSettings).toHaveBeenLastCalledWith(expect.objectContaining({ autoSplitWidth: 4000 })));
+    expect(width).toHaveValue(4000);
+
+    setDiffSettings.mockClear();
+    fireEvent.change(width, { target: { value: "" } });
+    fireEvent.blur(width);
+    expect(width).toHaveValue(4000);
+    expect(setDiffSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -951,6 +1040,10 @@ describe("Updates preferences (#630)", () => {
     fireEvent.click(button);
     answer({ kind: "ready", version: "1.2.3" });
     await waitFor(() => expect(within(group).getByRole("status")).toHaveTextContent("Update v1.2.3 is ready."));
+    // #1284: the update notice is with the notifications, not a banner at the top.
+    expect(within(group).getByRole("status")).toHaveTextContent(
+      "Update v1.2.3 is ready. To install it, use Restart to update in the update notice with the notifications.",
+    );
 
     fireEvent.click(button);
     answer({ kind: "failed", message: "no endpoint answered" });
@@ -1195,5 +1288,43 @@ describe("GraphSection", () => {
 
     expect(readShowGraphStashes()).toBe(false);
     expect(stashes).not.toBeChecked();
+  });
+});
+
+// #1263: the main view's columns and where the commit box sits, kept on this computer.
+describe("LayoutSection", () => {
+  afterEach(() => localStorage.clear());
+
+  function renderLayout() {
+    render(
+      <PreferencesDialog onClose={() => {}} groups={[{ id: "appearance", label: "Appearance", content: <LayoutSection /> }]} />,
+    );
+    return screen.getByRole("group", { name: "Layout" });
+  }
+
+  it("shows the commit details beside the graph by default, or below it", () => {
+    const group = renderLayout();
+    const details = within(group).getByRole("combobox", { name: "Commit details" });
+    expect(details).toHaveValue("beside");
+    expect(within(details).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Beside the graph",
+      "Below the graph",
+    ]);
+    fireEvent.change(details, { target: { value: "below" } });
+    expect(readDetailsPosition()).toBe("below");
+    expect(details).toHaveValue("below");
+  });
+
+  it("puts the commit box below the working-tree changes by default, or above them", () => {
+    const group = renderLayout();
+    const box = within(group).getByRole("combobox", { name: "Commit box" });
+    expect(box).toHaveValue("bottom");
+    expect(within(box).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Below the changes",
+      "Above the changes",
+    ]);
+    fireEvent.change(box, { target: { value: "top" } });
+    expect(readCommitBoxPosition()).toBe("top");
+    expect(box).toHaveValue("top");
   });
 });

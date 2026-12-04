@@ -85,7 +85,7 @@ as a tree** sets it too.
     shown…** (whose confirmations list exactly those files) and **Unstage 2 shown**. Ctrl+A (⌘A
     on macOS) selects the shown files, and a filter change drops hidden files from a selection,
     so no action ever reaches a file you can't see. The command palette's **Discard all
-    changes…** and **Delete untracked files…** still act on every file. **Save as patch…** saves
+    unstaged changes…** and **Delete untracked files…** still act on every file. **Save as patch…** saves
     every staged change, the hidden ones too.
 
     A rename you staged (`git mv`, or staging both the deletion and the new file) is one
@@ -116,7 +116,7 @@ Each hunk header has the buttons **Stage hunk** (or **Unstage hunk**) and **Disc
 which is red; their keys are `s` and `d`. Discard doesn't ask: the hunk goes at once, and the
 notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too).
 
-The options above the viewer (**Unified view** / **Split view**, the context lines, and in the
+The options above the viewer (**Unified view** / **Split view** / **Auto view**, the context lines, and in the
 **View** menu **Wrap lines**, **Show whole file**, **Ignore whitespace**, **Show whitespace** and
 **Show syntax highlighting**) apply to every file and are remembered; see
 [Diff options](history.md#diff-options).
@@ -191,11 +191,27 @@ working tree and puts the cursor in the message from anywhere outside a text fie
 Below the message (once the box is open), **Summary 42/50** counts the characters of the first
 line. Past the limit it
 turns to a warning color, because many tools cut longer summaries; it never stops a commit. A
-faint dotted ruler marks column 72 for wrapping the body. Change the limit, the ruler column
-(both 10 to 200) or turn the ruler off under **Preferences → Commit message**.
+faint dotted ruler marks column 72 for wrapping the body. Change the limit or the ruler columns
+(each 10 to 200), or turn the ruler off, under **Preferences → Commit message**. **Ruler
+columns** takes one column or several, separated by commas (for example `50, 72`, at most
+eight); each gets its own line.
 
-**Add co-author…** in the menu of the arrow next to **Commit** lists the authors of the last
-1,000 commits on the current branch (newest first, without you); type to filter, or type a new
+Misspelled words in the message are underlined where the window has a spell checker; turn it
+off with **Check spelling** under **Preferences → Commit message**. It uses your system's
+dictionaries and languages.
+
+When your git config sets `commit.template`, an empty commit box starts with that file's text,
+as `git commit` starts its editor with it, and again after each commit. Comment lines (starting
+with `#`) are left out, as git leaves them out of the commit. The box never replaces a message
+you typed, and a merge, cherry-pick, revert or squash message takes the template's place.
+Left as it is, the template counts as no message: **Commit** stays disabled until you write one.
+
+The commit box sits below the working-tree changes. To have it above them, choose **Above the
+changes** for **Commit box** under **Preferences → Appearance → Layout**.
+
+**Add co-author…** in the menu of the arrow next to **Commit** offers the authors of the last
+1,000 commits on the current branch (newest first, without you). It lists the newest 20; type
+to filter all of them, or type a new
 `Name <email>` and press Enter. Each
 co-author shows as a chip (× removes it) and is added to the message as a `Co-authored-by: Name
 <email>` trailer when you commit.
@@ -210,7 +226,23 @@ and Enter, or click, to put that full message in the box; it replaces what was t
 edit the field.
 
 ??? note "Details"
-    The field uses a monospace font while the ruler is shown, so the column lines up.
+    The field uses a monospace font while the ruler is shown, so the columns line up. A list
+    with a part that isn't a number isn't saved; the field shows the saved columns again.
+
+    Spell checking depends on where Browsitory runs. In the desktop app on macOS and Windows,
+    the system's spell checker underlines misspelled words, with its suggestions in the
+    right-click menu. In the desktop app on Linux, the window checks spelling in the languages
+    of your locale (`LANGUAGE`, else `LANG`) with the dictionaries installed for them (Enchant:
+    Hunspell, for example the `hunspell-de` package); **Check spelling** turns it on and off
+    for the whole window. In VS Code nothing is underlined: VS Code turns spell checking off
+    for its whole window.
+
+    A `commit.template` path starting with `~/` is in your home folder, and a relative one is
+    read from the top of the work tree, as git reads them. With `core.commentChar` (or
+    `core.commentString`) set, lines starting with that are the comment lines; with
+    `commit.cleanup` set to `verbatim` or `whitespace` they stay, and with `scissors` the
+    scissors line and everything below it go. A template that is only comments leaves the box
+    empty, and one that can't be read is skipped without a message.
 
     Co-author trailers go after any trailers the message already ends with, and never twice. The
     chips stay until the commit lands, so a failed hook keeps them, and **Commit without hooks**
@@ -249,6 +281,28 @@ hunk when nothing is selected.
     of an untracked file empties the file rather than deleting it. Staging, unstaging or
     discarding a hunk or lines keeps the file's mode (such as the executable bit), as `git add
     -p` does, and doesn't stage or undo a mode change; stage or discard the whole file for that.
+
+## Editing the staged version
+
+To stage a version of a file that differs from the one in the working tree (for example a fixed-up
+line while the file keeps other edits), open a staged file's **⋯** menu (or right-click it) and
+choose **Edit staged version…**. The dialog shows the file as it is staged. Edit it and choose
+**Save to index**: the text becomes the file's staged version, and the file in the working tree
+stays as it is, so both its staged and its unstaged diff change. **Undo** brings back the version
+staged before (see [Undo and redo](undo-redo.md)).
+
+??? note "Details"
+    The save writes a new blob in the index with the file's mode (an executable file stays
+    executable), as `git update-index --cacheinfo` does; the clean filters and line ending
+    conversions that staging a working tree file runs don't apply. A staged version with Windows
+    line endings (CRLF) is shown with plain line breaks and saved with CRLF again.
+
+    The dialog says why it can't open a file whose staged version is binary, isn't UTF-8 text,
+    mixes line endings or is over 2 MB, and the same for a symbolic link, a submodule, a file
+    with merge conflicts, a file only marked intent-to-add (`git add -N`) and one outside the
+    sparse checkout (skip-worktree). A file staged as deleted has the item disabled. If the
+    staged version changed after the dialog opened (staged again elsewhere), **Save to index**
+    saves nothing and says so; open the dialog again.
 
 ## Discarding and ignoring files
 

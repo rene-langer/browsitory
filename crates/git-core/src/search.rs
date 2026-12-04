@@ -2,8 +2,8 @@
 //! over per-commit terms, and a paged, cancellable revwalk over it (`search_commits`).
 
 use git2::{DiffLineType, DiffOptions, ErrorCode, Oid, Repository};
-use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -26,6 +26,10 @@ pub enum SearchTerm {
     Commit(String),
     /// libgit2 pathspec pattern.
     Path(String),
+    /// The commit changed the file at exactly this path (#1257): no pattern, never a folder.
+    File(String),
+    /// The commit's tree holds a file the libgit2 pathspec pattern matches (#1257).
+    Tree(String),
     /// An added or removed line contains it.
     Contents(String),
     /// Days since 1970-01-01, inclusive.
@@ -132,12 +136,14 @@ fn invalid(message: impl Into<String>) -> SearchError {
 
 /// The keys a `key:value` term can use (#450). The frontend's search help is checked against
 /// them through `frontend/src/ipc/generated/wire-constants.ts` (#497).
-pub const KEYS: [&str; 11] = [
+pub const KEYS: [&str; 13] = [
     "author",
     "committer",
     "message",
     "commit",
     "path",
+    "file",
+    "tree",
     "contents",
     "after",
     "before",
@@ -381,6 +387,16 @@ fn term(key: Option<&str>, value: String) -> Result<SearchTerm, SearchError> {
             SearchTerm::Commit(value.to_lowercase())
         }
         Some("path") => SearchTerm::Path(value),
+        Some("file") => SearchTerm::File(
+            plain_path(&value)
+                .ok_or_else(|| {
+                    invalid(
+                        "file: expects a file's path from the repository root, like src/main.rs.",
+                    )
+                })?
+                .to_string(),
+        ),
+        Some("tree") => SearchTerm::Tree(value),
         Some("contents") => SearchTerm::Contents(value),
         Some("after") => SearchTerm::After(
             parse_day(&value).ok_or_else(|| invalid("after: expects a date like 2026-01-31."))?,
@@ -644,9 +660,10 @@ pub fn search_commits_cached(
     };
     let decorations = cache.decorations(repo)?;
     let mut commits = Vec::new();
-    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |commit| {
-        commits.push(decorations.graph_commit(commit));
-    })?;
+    let (scanned, next_cursor) =
+        walk.scan(repo, &decorations.mailmap, limits, cancel, &mut |commit| {
+            commits.push(decorations.graph_commit(commit));
+        })?;
     Ok(SearchPage {
         commits,
         next_cursor,
@@ -706,7 +723,9 @@ pub fn count_search_matches_cached(
         });
     };
     let mut matches = 0;
-    let (scanned, next_cursor) = walk.scan(repo, limits, cancel, &mut |_| matches += 1)?;
+    let mailmap = crate::mailmap::Mailmap::load(repo);
+    let (scanned, next_cursor) =
+        walk.scan(repo, &mailmap, limits, cancel, &mut |_| matches += 1)?;
     Ok(SearchCount {
         matches,
         next_cursor,
@@ -717,8 +736,10 @@ pub fn count_search_matches_cached(
 /// A search's walk standing at its cursor, ready to test commits.
 struct PreparedWalk<'q> {
     node: Node,
-    /// `contents:` looks only at the files of the `path:` terms ANDed at the top level.
+    /// `contents:` looks only at the files of the `path:` and `file:` terms ANDed at the top
+    /// level.
     paths: Vec<&'q str>,
+    files: Vec<&'q str>,
     order: std::sync::Arc<[Oid]>,
     offset: usize,
     fingerprint: String,
@@ -765,6 +786,14 @@ fn prepare_walk<'q>(
             _ => None,
         })
         .collect();
+    let files: Vec<&str> = query
+        .top_level()
+        .iter()
+        .filter_map(|part| match part {
+            SearchExpr::Term(SearchTerm::File(p)) => Some(p.as_str()),
+            _ => None,
+        })
+        .collect();
 
     let Some(order) = cache.sorted(repo, &starts, first_parent, selection.order, cancel)? else {
         return Err(SearchError::Cancelled);
@@ -772,6 +801,7 @@ fn prepare_walk<'q>(
     Ok(Some(PreparedWalk {
         node,
         paths,
+        files,
         order,
         offset,
         fingerprint,
@@ -784,6 +814,7 @@ impl PreparedWalk<'_> {
     fn scan(
         &self,
         repo: &Repository,
+        mailmap: &crate::mailmap::Mailmap,
         limits: PageLimits,
         cancel: &dyn Fn() -> bool,
         on_match: &mut dyn FnMut(&git2::Commit),
@@ -808,7 +839,12 @@ impl PreparedWalk<'_> {
             let commit = repo.find_commit(oid)?;
             position += 1;
             scanned_here += 1;
-            if Subject::new(repo, &commit, &self.paths, &mut trees).eval(&self.node)? {
+            let scope = Scope {
+                paths: &self.paths,
+                files: &self.files,
+                mailmap,
+            };
+            if Subject::new(repo, &commit, scope, &mut trees).eval(&self.node)? {
                 found += 1;
                 on_match(&commit);
             }
@@ -858,7 +894,24 @@ enum Prepared {
         /// entries instead of a diff (#848).
         literal: Option<String>,
     },
+    File(String),
+    Tree(TreePattern),
     Contents(String),
+}
+
+/// A `tree:` pattern ready for matching.
+struct TreePattern {
+    /// The pattern as a plain path ([`literal_path`]): looked up in the tree, file or folder.
+    literal: Option<String>,
+    spec: git2::Pathspec,
+    /// Whether a folder (by its tree id and path) holds a matching file, for the folders the
+    /// scan has read: from one commit to the next most folders are the same.
+    folders: RefCell<HashMap<(Oid, String), bool>>,
+}
+
+impl TreePattern {
+    /// Folders remembered at most; a scan that reads more starts over.
+    const KEPT_FOLDERS: usize = 100_000;
 }
 
 impl Prepared {
@@ -868,7 +921,7 @@ impl Prepared {
             Prepared::After(_) | Prepared::Before(_) => 1,
             Prepared::Author(_) | Prepared::Committer(_) => 2,
             Prepared::Text { .. } | Prepared::Message(_) => 3,
-            Prepared::Path { .. } => 4,
+            Prepared::Path { .. } | Prepared::File(_) | Prepared::Tree(_) => 4,
             Prepared::Contents(_) => 5,
         }
     }
@@ -958,6 +1011,12 @@ impl PrepareContext<'_> {
                 pattern: t.clone(),
                 literal: literal_path(t).map(str::to_string),
             },
+            SearchTerm::File(t) => Prepared::File(t.clone()),
+            SearchTerm::Tree(t) => Prepared::Tree(TreePattern {
+                literal: literal_path(t).map(str::to_string),
+                spec: git2::Pathspec::new([t.as_str()])?,
+                folders: RefCell::new(HashMap::new()),
+            }),
             SearchTerm::Contents(t) => Prepared::Contents(t.to_lowercase()),
             SearchTerm::After(d) => Prepared::After(*d),
             SearchTerm::Before(d) => Prepared::Before(*d),
@@ -1007,9 +1066,14 @@ fn line_term_commits(
     }
 }
 
-fn signature_contains(commit: &git2::Commit, signature: &git2::Signature, needle: &str) -> bool {
-    contains_ignoring_case(&crate::message_text::name(commit, signature), needle)
-        || contains_ignoring_case(&crate::message_text::email(commit, signature), needle)
+fn signature_contains(
+    mailmap: &crate::mailmap::Mailmap,
+    commit: &git2::Commit,
+    signature: &git2::Signature,
+    needle: &str,
+) -> bool {
+    let (name, email) = mailmap.identity(commit, signature);
+    contains_ignoring_case(&name, needle) || contains_ignoring_case(&email, needle)
 }
 
 /// Whether `haystack` lowercased contains `needle` (already lowercased), as
@@ -1070,6 +1134,84 @@ fn literal_path(pattern: &str) -> Option<&str> {
     plain.then_some(path)
 }
 
+/// `value` when it is a plain path from the repository root, as a `file:` term takes it (#1257):
+/// not empty, no leading or trailing `/`, no empty, `.` or `..` component. Any other character
+/// is part of a name.
+fn plain_path(value: &str) -> Option<&str> {
+    value
+        .split('/')
+        .all(|component| !matches!(component, "" | "." | ".."))
+        .then_some(value)
+}
+
+/// The entry at exactly `path` in `tree` when it isn't a folder: a file, a link or a
+/// submodule, with its id and (normalized) mode.
+fn file_entry(tree: &git2::Tree, path: &str) -> Result<Option<(Oid, i32)>, git2::Error> {
+    match tree.get_path(std::path::Path::new(path)) {
+        Ok(entry) if entry.kind() == Some(git2::ObjectType::Tree) => Ok(None),
+        Ok(entry) => Ok(Some((entry.id(), entry.filemode()))),
+        Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether the commit with tree `new` changes the file at exactly `path` against its first
+/// parent's tree `old` (`None` for a root commit): the file is added, removed, or its content
+/// or mode differs. A folder at `path` counts as no file, as in `git diff-tree -r`.
+fn file_changed(
+    new: &git2::Tree,
+    old: Option<&git2::Tree>,
+    path: &str,
+) -> Result<bool, git2::Error> {
+    if old.map(git2::Tree::id) == Some(new.id()) {
+        return Ok(false);
+    }
+    let before = match old {
+        Some(tree) => file_entry(tree, path)?,
+        None => None,
+    };
+    Ok(file_entry(new, path)? != before)
+}
+
+/// Whether `tree` (at `prefix`, `""` or a folder's path ending in `/`) holds a file `pattern`
+/// matches. Each folder's answer is kept in `pattern.folders`, so a later commit reads only the
+/// folders it changed.
+fn tree_holds(
+    repo: &Repository,
+    tree: &git2::Tree,
+    prefix: &str,
+    pattern: &TreePattern,
+) -> Result<bool, git2::Error> {
+    for entry in tree.iter() {
+        let path = format!("{prefix}{}", String::from_utf8_lossy(entry.name_bytes()));
+        let found = if entry.kind() == Some(git2::ObjectType::Tree) {
+            let key = (entry.id(), path);
+            let known = pattern.folders.borrow().get(&key).copied();
+            match known {
+                Some(found) => found,
+                None => {
+                    let folder = repo.find_tree(key.0)?;
+                    let found = tree_holds(repo, &folder, &format!("{}/", key.1), pattern)?;
+                    let mut folders = pattern.folders.borrow_mut();
+                    if folders.len() >= TreePattern::KEPT_FOLDERS {
+                        folders.clear();
+                    }
+                    folders.insert(key, found);
+                    found
+                }
+            }
+        } else {
+            pattern
+                .spec
+                .matches_path(std::path::Path::new(&path), git2::PathspecFlags::DEFAULT)
+        };
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether `commit` changes `path` (a [`literal_path`]) against its first parent (the empty
 /// tree for a root commit), read from the tree entries at `path` on both sides; `None` when
 /// they can't tell without a diff. The same entry on both sides, or no entry on either, is no
@@ -1106,12 +1248,14 @@ fn path_changed(new: &git2::Tree, old: Option<&git2::Tree>, path: &str) -> Optio
 }
 
 /// Diff of a commit's tree `new` against its first parent's `old` (`None`, the empty tree, for
-/// a root commit), limited to `paths` when non-empty.
+/// a root commit), limited to `paths` when non-empty: patterns, or with `literal` plain paths
+/// (each also takes in what is under a folder of that name).
 fn first_parent_diff<'r>(
     repo: &'r Repository,
     new: &git2::Tree,
     old: Option<&git2::Tree>,
     paths: &[&str],
+    literal: bool,
 ) -> Result<git2::Diff<'r>, git2::Error> {
     #[cfg(test)]
     tests::DIFFS_BUILT.with(|count| count.set(count.get() + 1));
@@ -1119,6 +1263,7 @@ fn first_parent_diff<'r>(
     for path in paths {
         opts.pathspec(path);
     }
+    opts.disable_pathspec_match(literal);
     repo.diff_tree_to_tree(old, Some(new), Some(&mut opts))
 }
 
@@ -1145,6 +1290,16 @@ impl<'r> TreeCache<'r> {
     }
 }
 
+/// The files `contents:` looks at: those of the top-level `path:` patterns and `file:` paths, or
+/// every file when there are none.
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    paths: &'a [&'a str],
+    files: &'a [&'a str],
+    /// `author:` and `committer:` match the identities the rows show (#1275).
+    mailmap: &'a crate::mailmap::Mailmap,
+}
+
 /// One commit being matched, with what several terms share computed at most once.
 struct Subject<'a, 'r> {
     repo: &'r Repository,
@@ -1152,10 +1307,16 @@ struct Subject<'a, 'r> {
     /// The message lowercased, for a message that isn't ASCII; built at most once.
     message: OnceCell<String>,
     day: i64,
-    /// The top-level `path:` patterns; `contents:` looks only at their files.
+    /// The top-level `path:` patterns; `contents:` looks only at their files (and the
+    /// top-level `file:` terms' files).
     paths: &'a [&'a str],
+    /// The top-level `file:` paths.
+    files: &'a [&'a str],
+    mailmap: &'a crate::mailmap::Mailmap,
     /// Diff against the first parent limited to `paths`; built at most once.
     scoped: Option<git2::Diff<'r>>,
+    /// Diff against the first parent limited to `files`; built at most once.
+    file_scoped: Option<git2::Diff<'r>>,
     trees: &'a mut TreeCache<'r>,
     /// The commit's tree and its first parent's (`None` for a root commit); read at most once.
     sides: Option<(git2::Tree<'r>, Option<git2::Tree<'r>>)>,
@@ -1165,7 +1326,7 @@ impl<'a, 'r> Subject<'a, 'r> {
     fn new(
         repo: &'r Repository,
         commit: &'a git2::Commit<'r>,
-        paths: &'a [&'a str],
+        scope: Scope<'a>,
         trees: &'a mut TreeCache<'r>,
     ) -> Self {
         let when = commit.time();
@@ -1174,8 +1335,11 @@ impl<'a, 'r> Subject<'a, 'r> {
             commit,
             message: OnceCell::new(),
             day: (when.seconds() + i64::from(when.offset_minutes()) * 60).div_euclid(86_400),
-            paths,
+            paths: scope.paths,
+            files: scope.files,
+            mailmap: scope.mailmap,
             scoped: None,
+            file_scoped: None,
             trees,
             sides: None,
         }
@@ -1215,9 +1379,38 @@ impl<'a, 'r> Subject<'a, 'r> {
                 &new,
                 old.as_ref(),
                 self.paths,
+                false,
             )?);
         }
         Ok(self.scoped.as_ref().expect("diff just built"))
+    }
+
+    fn file_scoped_diff(&mut self) -> Result<&git2::Diff<'r>, git2::Error> {
+        if self.file_scoped.is_none() {
+            let (new, old) = self.sides()?;
+            self.file_scoped = Some(first_parent_diff(
+                self.repo,
+                &new,
+                old.as_ref(),
+                self.files,
+                true,
+            )?);
+        }
+        Ok(self.file_scoped.as_ref().expect("diff just built"))
+    }
+
+    /// `contents:`: an added or removed line of the files in scope contains `needle`.
+    fn contents(&mut self, needle: &str) -> Result<bool, git2::Error> {
+        if (!self.paths.is_empty() || self.files.is_empty())
+            && diff_lines_contain(self.scoped_diff()?, needle, None)?
+        {
+            return Ok(true);
+        }
+        if self.files.is_empty() {
+            return Ok(false);
+        }
+        let files = self.files;
+        diff_lines_contain(self.file_scoped_diff()?, needle, Some(files))
     }
 
     fn eval(&mut self, node: &Node) -> Result<bool, git2::Error> {
@@ -1252,8 +1445,10 @@ impl<'a, 'r> Subject<'a, 'r> {
             Prepared::Merges(MergeFilter::NoMerges) => commit.parent_count() <= 1,
             Prepared::After(d) => self.day >= *d,
             Prepared::Before(d) => self.day <= *d,
-            Prepared::Author(n) => signature_contains(commit, &commit.author(), n),
-            Prepared::Committer(n) => signature_contains(commit, &commit.committer(), n),
+            Prepared::Author(n) => signature_contains(self.mailmap, commit, &commit.author(), n),
+            Prepared::Committer(n) => {
+                signature_contains(self.mailmap, commit, &commit.committer(), n)
+            }
             Prepared::Text { needle, sha } => {
                 (*sha && id_starts_with(commit.id(), needle)) || self.message_contains(needle)
             }
@@ -1268,32 +1463,64 @@ impl<'a, 'r> Subject<'a, 'r> {
                 } else if self.paths == [pattern.as_str()] {
                     self.scoped_diff()?.deltas().len() > 0
                 } else {
-                    first_parent_diff(self.repo, &new, old.as_ref(), &[pattern.as_str()])?
+                    first_parent_diff(self.repo, &new, old.as_ref(), &[pattern.as_str()], false)?
                         .deltas()
                         .len()
                         > 0
                 }
             }
-            Prepared::Contents(needle) => diff_lines_contain(self.scoped_diff()?, needle)?,
+            Prepared::File(path) => {
+                let (new, old) = self.sides()?;
+                file_changed(&new, old.as_ref(), path)?
+            }
+            Prepared::Tree(pattern) => {
+                let tree = self.trees.tree(self.repo, commit.tree_id())?;
+                match &pattern.literal {
+                    Some(path) => match tree.get_path(std::path::Path::new(path)) {
+                        Ok(_) => true,
+                        Err(error) if error.code() == ErrorCode::NotFound => false,
+                        Err(error) => return Err(error),
+                    },
+                    None => tree_holds(self.repo, &tree, "", pattern)?,
+                }
+            }
+            Prepared::Contents(needle) => self.contents(needle)?,
         })
     }
 }
 
-/// True when an added or removed line of `diff` contains `needle` (already lowercased).
-/// Binary deltas yield no lines, so they never match.
-fn diff_lines_contain(diff: &git2::Diff, needle: &str) -> Result<bool, git2::Error> {
+/// True when an added or removed line of `diff` contains `needle` (already lowercased), in a
+/// file whose old or new path is one of `files` when given. Binary deltas yield no lines, so
+/// they never match.
+fn diff_lines_contain(
+    diff: &git2::Diff,
+    needle: &str,
+    files: Option<&[&str]>,
+) -> Result<bool, git2::Error> {
     let mut found = false;
+    // Set for each file before its lines: whether they count.
+    let in_scope = std::cell::Cell::new(true);
     let result = diff.foreach(
-        &mut |_, _| true,
+        &mut |delta, _| {
+            let named = |file: git2::DiffFile| {
+                file.path_bytes().is_some_and(|path| {
+                    files.is_some_and(|files| files.iter().any(|f| f.as_bytes() == path))
+                })
+            };
+            in_scope.set(files.is_none() || named(delta.old_file()) || named(delta.new_file()));
+            true
+        },
         None,
         None,
         Some(&mut |_, _, line| {
-            if matches!(
-                line.origin_value(),
-                DiffLineType::Addition | DiffLineType::Deletion
-            ) && String::from_utf8_lossy(line.content())
-                .to_lowercase()
-                .contains(needle)
+            if in_scope.get()
+                && matches!(
+                    line.origin_value(),
+                    DiffLineType::Addition | DiffLineType::Deletion
+                )
+                && String::from_utf8_lossy(line.content())
+                    .to_lowercase()
+                    .contains(needle)
             {
                 found = true;
                 return false; // stop the walk

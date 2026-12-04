@@ -60,8 +60,9 @@ export function shortcutGroups(apple: boolean = isApplePlatform(), vscode: boole
     {
       title: "Repository tabs",
       shortcuts: [
-        row([LEFT, RIGHT], "Switch to the previous / next tab"),
-        row([k("Home"), k("End")], "Switch to the first / last tab"),
+        row([LEFT, RIGHT], "Move to the previous / next tab"),
+        row([k("Home"), k("End")], "Move to the first / last tab"),
+        row([k("Enter"), k(" ")], "Switch to the focused tab"),
         row([k("Delete")], apple ? "Close the focused tab (Fn+⌫ on a laptop)" : "Close the focused tab"),
         row([k("F2")], "Rename the focused tab"),
       ],

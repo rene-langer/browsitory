@@ -1346,6 +1346,16 @@ fn commit_details_round_trip_through_the_sidecar() {
     let id = head.target().unwrap().to_string();
     let branch = head.shorthand().unwrap().to_string();
     let commit = repo.find_commit(head.target().unwrap()).unwrap();
+    let signature = repo.signature().unwrap();
+    repo.note(
+        &signature,
+        &signature,
+        None,
+        commit.id(),
+        "Reviewed\n",
+        false,
+    )
+    .unwrap();
     let repo_path = dir.path().to_str().unwrap().to_string();
     let mut sidecar = Sidecar::spawn();
     sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
@@ -1370,6 +1380,7 @@ fn commit_details_round_trip_through_the_sidecar() {
             "remoteBranches": [],
             "tags": [],
             "complete": true,
+            "notes": [{"notesRef": "refs/notes/commits", "message": "Reviewed"}],
         }),
         "{details}"
     );
@@ -1520,6 +1531,39 @@ fn stage_unstage_and_discard_hunk_round_trip_through_the_sidecar() {
     assert_eq!(discarded["result"], serde_json::Value::Null);
     let on_disk = std::fs::read_to_string(dir.path().join("tracked.txt")).unwrap();
     assert_eq!(on_disk.replace("\r\n", "\n"), "line one\nline two\n");
+}
+
+/// #1261: "Edit staged version…" reads the staged text and saves a new one over the sidecar.
+#[test]
+fn read_and_write_staged_text_round_trip_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "tracked.txt", "line one\n");
+    commit_all(&repo, "initial commit");
+    write_file(dir.path(), "tracked.txt", "work tree\n");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let read = sidecar.call(
+        2,
+        "read_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt"}),
+    );
+    assert_eq!(read["result"], "line one\n");
+    let written = sidecar.call(
+        3,
+        "write_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "expected": "line one\n", "text": "line ONE\n"}),
+    );
+    assert_eq!(written["result"], serde_json::Value::Null);
+    let again = sidecar.call(
+        4,
+        "read_staged_text",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt"}),
+    );
+    assert_eq!(again["result"], "line ONE\n");
+    let on_disk = std::fs::read_to_string(dir.path().join("tracked.txt")).unwrap();
+    assert_eq!(on_disk, "work tree\n");
 }
 
 #[test]
@@ -1704,6 +1748,59 @@ fn submodule_lifecycle_round_trips_through_the_sidecar() {
         "list_submodules",
         serde_json::json!({"repoPath": repo_path}),
     );
+    assert_eq!(after["result"][0]["initialized"], true);
+}
+
+/// #1258, #1262: Add submodule, then the Submodules section's Sync, Initialize all and Update
+/// all, with their parameters as the webview sends them.
+#[test]
+fn submodule_add_and_section_actions_through_the_sidecar() {
+    let (child_dir, child) = init_repo();
+    write_file(child_dir.path(), "child.txt", "hello");
+    commit_all(&child, "child commit");
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "base");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let added = sidecar.call(
+        2,
+        "add_submodule",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "url": child_dir.path().to_str().unwrap(),
+            "path": "deps/child",
+            "branch": null,
+        }),
+    );
+    assert!(added.get("error").is_none(), "{added}");
+    assert_eq!(added["result"], serde_json::Value::Null, "{added}");
+    for (id, method) in [
+        (3, "sync_submodules"),
+        (4, "init_all_submodules"),
+        (5, "update_all_submodules"),
+    ] {
+        let reply = sidecar.call(
+            id,
+            method,
+            serde_json::json!({"repoPath": repo_path, "recursive": true}),
+        );
+        assert!(reply.get("error").is_none(), "{method}: {reply}");
+        assert_eq!(
+            reply["result"],
+            serde_json::Value::Null,
+            "{method}: {reply}"
+        );
+    }
+
+    let after = sidecar.call(
+        6,
+        "list_submodules",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(after["result"][0]["path"], "deps/child");
     assert_eq!(after["result"][0]["initialized"], true);
 }
 
@@ -3044,14 +3141,14 @@ fn diff_settings_round_trip_through_the_sidecar() {
         1,
         "set_diff_settings",
         serde_json::json!({
-            "settings": {"ignoreWhitespace": true, "contextLines": 6, "algorithm": "Default", "syntaxHighlight": false, "wordWrap": "Off", "showWhitespace": true, "expandUntracked": false}
+            "settings": {"ignoreWhitespace": true, "contextLines": 6, "algorithm": "Default", "syntaxHighlight": false, "wordWrap": "Off", "showWhitespace": true, "expandUntracked": false, "autoSplitWidth": 5000}
         }),
     );
     assert_eq!(set["result"], serde_json::Value::Null, "{set}");
     let got = sidecar.call(2, "get_diff_settings", serde_json::json!({}));
     assert_eq!(
         got["result"],
-        serde_json::json!({"ignoreWhitespace": true, "contextLines": 6, "algorithm": "Default", "syntaxHighlight": false, "wordWrap": "Off", "showWhitespace": true, "expandUntracked": false})
+        serde_json::json!({"ignoreWhitespace": true, "contextLines": 6, "algorithm": "Default", "syntaxHighlight": false, "wordWrap": "Off", "showWhitespace": true, "expandUntracked": false, "autoSplitWidth": 4000})
     );
 }
 
@@ -3832,17 +3929,17 @@ fn file_sides_trailers_and_commit_message_settings_round_trip_through_the_sideca
     let settings = sidecar.call(9, "get_commit_message_settings", serde_json::json!({}));
     assert_eq!(
         settings["result"],
-        serde_json::json!({"summaryLimit": 50, "bodyRuler": 72, "showRuler": true})
+        serde_json::json!({"summaryLimit": 50, "bodyRulers": [72], "showRuler": true, "spellCheck": true})
     );
     sidecar.call(
         10,
         "set_commit_message_settings",
-        serde_json::json!({"settings": {"summaryLimit": 5, "bodyRuler": 80, "showRuler": false}}),
+        serde_json::json!({"settings": {"summaryLimit": 5, "bodyRulers": [80], "showRuler": false, "spellCheck": true}}),
     );
     let settings = sidecar.call(11, "get_commit_message_settings", serde_json::json!({}));
     assert_eq!(
         settings["result"],
-        serde_json::json!({"summaryLimit": 10, "bodyRuler": 80, "showRuler": false})
+        serde_json::json!({"summaryLimit": 10, "bodyRulers": [80], "showRuler": false, "spellCheck": true})
     );
 }
 

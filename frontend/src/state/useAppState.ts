@@ -921,7 +921,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     state.worktrees,
   );
 
-  const submodules = useSubmoduleActions(client, repoPath, runMutation);
+  const submodules = useSubmoduleActions(client, repoPath, runMutation, mutationRunner.runMutationWithMessage);
 
   const reflog = useReflogActions(
     client,

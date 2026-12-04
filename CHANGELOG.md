@@ -6,11 +6,106 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.21.0] - 2026-11-30
+## [0.22.0] - 2026-12-02
+
+0.22.0 adds submodules from the app, editing of the staged version of a file, branch filters
+from a commit, several ruler columns and layout choices, and reads `.mailmap`, git notes and
+`commit.template` as git does. Changes in behaviour to know about:
+
+- Authors and committers show with the repository's `.mailmap` applied, in the history, the
+  commit details, blame and search; `author:` and `committer:` match the mapped names.
+- An empty commit box starts with the `commit.template` text when one is set; left unchanged, it
+  counts as no message.
+- `HEAD` and branch names with a part starting with `.` or ending in `.lock` are refused, as git
+  refuses them.
+
+### Submodules: add, sync, initialize all, update all
+
+- Added: **Add submodule…** in the Submodules section's header (+) and the command palette: a
+  URL, a folder and an optional branch. It clones the repository, writes `.gitmodules` and
+  stages it with the gitlink, as `git submodule add [-b <branch>]` does. It refuses `file://`
+  URLs, URLs holding a password, a folder that's taken or not inside the repository, and a
+  folder beneath a symbolic link; a clone whose commit has a case collision or a link where it
+  has folders is refused too, and a refused or failed add leaves the repository as it was. It
+  records no undo entry (#1258).
+- Added: the Submodules section's header menu (…) has **Sync**, **Initialize all** and **Update
+  all**, each also recursively, and so does the command palette. Sync copies the URLs from
+  `.gitmodules` into the configuration and the checked-out submodules' remotes, as `git
+  submodule sync` does; Update all updates the initialized submodules, as `git submodule
+  update` does. A submodule that fails is named, and the others are still done (#1262).
+
+### Edit the staged version, hide branches at a commit
+
+- Added: "Edit staged version…" in a staged file's menu opens its staged text; Save to index
+  writes it as the file's new staged version with the same mode, leaves the working tree as it
+  is and is one undo step. Binary, non-UTF-8, mixed line ending and over 2 MB files, symbolic
+  links, submodules, conflicted, intent-to-add and skip-worktree entries are refused with the
+  reason (#1261).
+- Added: "Hide branches at this commit" and "Show only branches at this commit" in a commit's
+  menu (and its branch badges') and in the command palette, for the local and remote branches
+  whose tip it is. The filter strip also names hidden remote branches, and "Show all branches"
+  undoes either (#1260).
+
+### Commit message and layout
+
+- Added: several ruler columns in the commit message field, for example `50, 72`, each drawn as
+  its own line (Preferences → Commit message → Ruler columns). A single ruler column from an
+  earlier version reads back unchanged, and earlier versions still see the widest column (#1259).
+- Added: Check spelling in Preferences → Commit message (on by default): the message field asks
+  the window to underline misspelled words. The desktop app on macOS and Windows uses the
+  system's spell checker; the desktop app on Linux and VS Code show no underlines yet (#1259).
+- Added: Preferences → Appearance → Layout: the commit details beside the graph (as before) or
+  below it, with a divider for the graph's height, and the commit box below the working-tree
+  changes (as before) or above them. Kept per computer, so the desktop app and VS Code can each
+  have their own (#1263).
+
+### Authors, notes, commit template and spell checking
+
+- Changed: authors and committers show with the repository's `.mailmap` applied, as `git log` and
+  `git blame` show them: in the graph, file and line history, search results, the commit
+  details, blame and the rebase list, so names and email addresses can differ from before. The
+  `author:` and `committer:` search terms match the names shown. Like git, Browsitory reads the
+  work tree's `.mailmap`, `mailmap.blob` and `mailmap.file`, and matches names and addresses
+  whatever their case (#1275).
+- Added: the commit details show a commit's git notes below the message, as `git show` does,
+  from `refs/notes/commits` (or `core.notesRef`) and the refs `notes.displayRef` adds (#1277).
+- Added: an empty commit box starts with the `commit.template` file's text, without its comment
+  lines, as `git commit` does; an unchanged template counts as no message, and a typed message or
+  a merge, cherry-pick, revert or squash message is never replaced (#1276).
+- Added: the desktop app on Linux underlines misspelled words in the commit message, in the
+  languages of your locale; **Check spelling** turns it off (#1291).
+
+### Small fixes
+
+- Fixed: the branch name check accepted names git refuses, such as `.wip`, `feat/.wip`,
+  `a.lock/b` and `HEAD`; the New branch, Rename branch and Push to… forms now say why before you
+  submit (#1279).
+- Fixed: a failed **Save as…** in Files at a commit showed nothing while comparing with the
+  working tree, and otherwise replaced the file with a Retry that reloaded it; it now shows its
+  own error above the file in both modes (#1280).
+- Fixed: the Clone dialog's **Browse…** and, in VSCode, Preferences → Keyboard → **Open Keyboard
+  Shortcuts** did nothing visible when they failed; they now say why (#1281).
+- Fixed: the user guide and the shortcut sheet disagreed with the app: `d` (not `d d`) discards
+  the selected lines or hunk, the palette command is **Discard all unstaged changes…**, the diff
+  toolbar also has **Auto view**, `kdiff3` and Beyond Compare get no `BASE` when a conflict has no
+  ancestor, and the tab strip's arrow keys move the focus while Enter or Space switches (#1282).
+- Fixed: **Add co-author…** offered only the 20 most recent authors; it now finds every author of
+  the last 1,000 commits as you type, and lists the newest 20 before you do (#1283).
+- Fixed: after **Check for updates**, Preferences pointed to a banner at the top; the update notice
+  is with the notifications (#1284).
+
+### Internal
+
+- Internal: the remote-transfer and stash E2E specs click a context-menu item only once it is
+  available, `aria-disabled` included (#1273).
+
+## [0.21.0] - 2026-12-01
 
 0.21.0 gives each repository one identity, whatever path opens it, and keeps two windows on one
 repository (two VSCode windows, or VSCode and the desktop app) from running changes into each
-other. Changes in behaviour to know about:
+other. The graph shows stashes and can order and date commits by commit or author date, diffs
+can pick split or unified by width, and commit search gains `file:` and `tree:`. Changes in
+behaviour to know about:
 
 - Opening a repository by another path (a subfolder, a symbolic link, another letter case)
   switches to its existing tab. The first start after the update merges tabs, recent entries,
@@ -19,6 +114,8 @@ other. Changes in behaviour to know about:
   passphrase prompt), a change in this window waits for it and, if it takes too long, is refused
   with "Another Browsitory window (VSCode or the desktop app) is busy with this repository. Try
   again when it finishes." Before, it ran anyway after 10 seconds, without an undo step.
+- A settings file that exists but can't be read (no permission, for example) now shows "failed
+  to read config file: …" instead of silently using the default settings.
 
 ### One tab per repository
 
@@ -46,11 +143,56 @@ other. Changes in behaviour to know about:
 - Fixed: a fetch that met a fetch in the other window sometimes failed with a general error
   instead of "Another Git program held a lock file" (#1248).
 
+### Faster Stash all in large repositories
+
+- Changed: Stash all with untracked files (the default) reads only the files it stashes. Before,
+  it read every file of the repository, changed or not: seconds on a large one, during which
+  the same repository's other window (VSCode or the desktop app) had to wait, and past 10
+  seconds its changes were refused. In a repository of 150,000 files with 10 changed, a stash
+  now takes about half a second instead of four and a half (#1243).
+- Fixed: Stash all with untracked files failed when an unchanged file couldn't be read
+  ("Permission denied"); like `git stash push -u`, it now leaves such a file alone (#1243).
+
+### Graph: stashes, order and dates
+
+- Added: the graph draws each stash as a row beside the commit it was made from, with Show
+  changes, Apply, Pop and Drop… in its menu (Enter, the Menu key or a right-click), once that
+  commit is loaded and shown; **Preferences → Graph → Show stashes in the graph** hides them
+  (#1254).
+- Added: **Preferences → Graph → Commit order**: the order the graph always had, or by commit or
+  author date as `git log --date-order` and `--author-date-order` list them; Go to and commit
+  search follow it (#1255).
+- Added: **Preferences → Graph → Date column** shows the commit date (as before) or the author
+  date in the graph's rows (#1255).
+- Added: **Preferences → Appearance → Time**: 12-hour or 24-hour times everywhere; System, the
+  default, keeps today's times (#1255).
+
+### Diff layout by width and more search keys
+
+- Added: the diff toolbar's layout choice has a third option, **Auto**: each diff shows split
+  while it is at least **Preferences → Diff → Auto split width** wide (1000 px by default) and
+  unified when narrower, switching as you resize, in every pane and the stacked view. It switches
+  back only 64 px below the width, so it doesn't flicker there. Picking Unified or Split keeps
+  that layout; the choice is remembered on this computer as before (#1256).
+- Added: the commit search keys `file:PATH`, the commits that added, changed or removed exactly
+  that file (no pattern, never a folder), and `tree:PATTERN`, the commits whose files include a
+  matching path, changed or not (`tree:Cargo.toml`, `-tree:LICENSE`). `contents:` also looks only
+  at the files of `file:` terms joined by AND (#1257).
+
+### Settings file on Windows
+
+- Fixed: reading the settings while another window saved them, or while another program (a
+  virus scanner, a backup tool) had the file open, could fail on Windows with "Access is
+  denied": reads now wait for the file, up to two seconds, as saves already did (#1268).
+
 ### Internal
 
 - Internal: `open_repo` answers the repository's display path (canonical, without Windows'
   `\\?\` prefix); new `canonical_repo_paths`; `config::canonicalize_repo_paths` runs once at
   startup of the app and the sidecar (#230).
+- Internal: the commit-menu helper of the Tauri E2E specs clicked a menu item that was still
+  unavailable (`aria-disabled`) while the previous action refreshed, and the history-rewrite
+  spec then waited for a revert that never started (#1269).
 
 ## [0.20.0] - 2026-11-29
 

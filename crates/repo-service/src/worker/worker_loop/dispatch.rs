@@ -84,9 +84,11 @@ where
             | Command::GetGitTools { .. }
             | Command::GetFileSides { .. }
             | Command::ListRecentAuthors { .. }
+            | Command::GetCommitTemplate { .. }
             | Command::CheckMergeTarget { .. }
             | Command::UserCommandValues { .. }
             | Command::ReadFileVersion { .. }
+            | Command::ReadStagedText { .. }
             | Command::GetCommitTree { .. }
             | Command::GetFileAtCommit { .. }
             | Command::SaveFileVersion { .. }
@@ -122,6 +124,12 @@ where
                 hunk,
                 reply,
             } => status::unstage_hunk(&self.repo, path, old_start, new_start, hunk, reply),
+            Command::WriteStagedText {
+                path,
+                expected,
+                text,
+                reply,
+            } => status::write_staged_text(&self.repo, path, expected, text, reply),
             Command::DiscardHunk {
                 path,
                 old_start,
@@ -308,6 +316,28 @@ where
                 recursive,
                 reply,
             } => submodule::update(&self.repo, path, recursive, reply),
+            Command::AddSubmodule {
+                url,
+                path,
+                branch,
+                reply,
+            } => submodule::add(
+                &self.repo,
+                &self.credential_service,
+                url,
+                path,
+                branch,
+                reply,
+            ),
+            Command::SyncSubmodules { recursive, reply } => {
+                submodule::sync(&self.repo, recursive, reply)
+            }
+            Command::InitAllSubmodules { recursive, reply } => {
+                submodule::init_all(&self.repo, recursive, reply)
+            }
+            Command::UpdateAllSubmodules { recursive, reply } => {
+                submodule::update_all(&self.repo, recursive, reply)
+            }
             Command::RestoreReflogEntry {
                 reference,
                 new_id,

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import {
+  AUTO_SPLIT_WIDTHS,
   CODE_FONT_SIZES,
   COMMIT_MESSAGE_COLUMNS,
   DATE_FORMAT_VALUES,
   DIFF_ALGORITHM_VALUES,
+  MAX_BODY_RULERS,
   TAB_SIZES,
   TIME_FORMAT_VALUES,
   UI_SIZE_VALUES,
@@ -31,6 +33,16 @@ import {
   writeShowGraphStashes,
   type GraphDateColumn,
 } from "../lib/graphPreferences";
+import {
+  COMMIT_BOX_POSITIONS,
+  DETAILS_POSITIONS,
+  useCommitBoxPosition,
+  useDetailsPosition,
+  writeCommitBoxPosition,
+  writeDetailsPosition,
+  type CommitBoxPosition,
+  type DetailsPosition,
+} from "../lib/layoutPreferences";
 import { useAppearanceSettingsContext } from "../state/useAppearanceSettings";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
@@ -286,7 +298,15 @@ function ColumnField({ label, value, onCommit }: { label: string; value: number;
   );
 }
 
-/** "Commit message": the summary length counter's limit and the body ruler. */
+/** Columns typed as "50, 72" (commas or spaces), or `null` when a part is no number or none is given. */
+function parseColumns(text: string): number[] | null {
+  const parts = text.split(/[\s,;]+/).filter((part) => part !== "");
+  const columns = parts.map(Number);
+  if (columns.length === 0 || columns.some((column) => !Number.isFinite(column))) return null;
+  return columns;
+}
+
+/** "Commit message": the summary length counter's limit, the body rulers and spell checking (#1259). */
 export function CommitMessageSection() {
   const { settings, update, error, dismissError } = useCommitMessageSettingsContext();
   return (
@@ -296,7 +316,16 @@ export function CommitMessageSection() {
         value={settings.summaryLimit}
         onCommit={(summaryLimit) => update({ summaryLimit })}
       />
-      <ColumnField label="Ruler column" value={settings.bodyRuler} onCommit={(bodyRuler) => update({ bodyRuler })} />
+      <CommitOnBlurField
+        label="Ruler columns"
+        hint={`One column or several, separated by commas, for example 50, 72 (at most ${MAX_BODY_RULERS}).`}
+        type="text"
+        value={settings.bodyRulers.join(", ")}
+        onCommit={(text) => {
+          const columns = parseColumns(text);
+          if (columns !== null) update({ bodyRulers: columns });
+        }}
+      />
       <label className={styles.checkbox}>
         <input
           type="checkbox"
@@ -306,6 +335,18 @@ export function CommitMessageSection() {
         Show ruler
       </label>
       <p className={styles.hint}>The message field uses a monospace font while the ruler is shown.</p>
+      <label className={styles.checkbox}>
+        <input
+          type="checkbox"
+          checked={settings.spellCheck}
+          onChange={(event) => update({ spellCheck: event.target.checked })}
+        />
+        Check spelling
+      </label>
+      <p className={styles.hint}>
+        Underlines misspelled words with your system's dictionaries, where the window offers a spell checker: not in
+        the Linux desktop app, nor in VS Code, which turns spell checking off.
+      </p>
       {error !== null && (
         <p role="alert" className={styles.problem}>
           {error}{" "}
@@ -327,8 +368,9 @@ const DIFF_ALGORITHM_LABEL: Record<DiffAlgorithm, string> = {
 
 /**
  * "Diff": wrapping long lines (#444; the diff toolbar's "Wrap lines" sets the same value, #640),
- * the diff algorithm every diff uses (#469), whether untracked files load at once (#623), and the
- * working tree's file list layout (#729, a per-machine preference, not a diff setting).
+ * the diff algorithm every diff uses (#469), whether untracked files load at once (#623), the width
+ * from which the diff toolbar's Auto shows split (#1256), and the working tree's file list layout
+ * (#729, a per-machine preference, not a diff setting).
  */
 export function DiffSection() {
   const { settings, update, error, dismissError } = useDiffSettingsContext();
@@ -386,6 +428,18 @@ export function DiffSection() {
         Off, an untracked file's contents load only when you ask for them in its diff. Changes to
         tracked files always load at once.
       </p>
+      <CommitOnBlurField
+        label="Auto split width (px)"
+        hint="With Auto chosen in the diff toolbar, a diff at least this wide shows the split view, a narrower one the unified view."
+        type="number"
+        min={AUTO_SPLIT_WIDTHS.min}
+        max={AUTO_SPLIT_WIDTHS.max}
+        value={String(settings.autoSplitWidth)}
+        onCommit={(text) => {
+          const width = Number(text);
+          if (text !== "" && Number.isFinite(width)) update({ autoSplitWidth: width });
+        }}
+      />
       <label className={styles.checkbox}>
         <input
           type="checkbox"
@@ -681,6 +735,59 @@ export function AppearanceSection({
   );
 }
 
+const DETAILS_POSITION_LABEL: Record<DetailsPosition, string> = { beside: "Beside the graph", below: "Below the graph" };
+const COMMIT_BOX_POSITION_LABEL: Record<CommitBoxPosition, string> = {
+  bottom: "Below the changes",
+  top: "Above the changes",
+};
+
+/**
+ * "Layout" (#1263): the main view's columns (the commit details beside the graph or below it)
+ * and where the commit box sits in the working-tree changes. Kept on this computer
+ * (`layoutPreferences.ts`), so a narrow VS Code panel and a wide desktop window each keep theirs.
+ */
+export function LayoutSection() {
+  const details = useDetailsPosition();
+  const commitBox = useCommitBoxPosition();
+  return (
+    <PreferencesSection title="Layout">
+      <Field
+        label="Commit details"
+        hint="Below the graph gives the history and the diff the whole width, for narrow windows and panels."
+      >
+        {(props) => (
+          <select
+            {...props}
+            value={details}
+            onChange={(event) => writeDetailsPosition(event.target.value as DetailsPosition)}
+          >
+            {DETAILS_POSITIONS.map((value) => (
+              <option key={value} value={value}>
+                {DETAILS_POSITION_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Commit box" hint="Where the commit message and Commit sit in the working-tree changes.">
+        {(props) => (
+          <select
+            {...props}
+            value={commitBox}
+            onChange={(event) => writeCommitBoxPosition(event.target.value as CommitBoxPosition)}
+          >
+            {COMMIT_BOX_POSITIONS.map((value) => (
+              <option key={value} value={value}>
+                {COMMIT_BOX_POSITION_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </PreferencesSection>
+  );
+}
+
 const GRAPH_ORDER_LABEL: Record<GraphOrder, string> = {
   Default: "Default",
   CommitDate: "Commit date",
@@ -746,7 +853,7 @@ function updateCheckText(check: UpdateCheckOutcome | "checking"): string {
     case "none":
       return "Browsitory is up to date.";
     case "ready":
-      return `Update v${check.version} is ready. Restart from the banner at the top to install it.`;
+      return `Update v${check.version} is ready. To install it, use Restart to update in the update notice with the notifications.`;
     case "failed":
       return `Couldn't check for updates: ${check.message}`;
   }

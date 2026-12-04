@@ -8,6 +8,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { CommitDraft } from "./components/CommitBox";
 import { CommitGraph } from "./components/CommitGraph";
 import { GraphFilterStrip } from "./components/GraphFilterStrip";
+import { remoteBranchesAt } from "./lib/graphSelection";
 import { CommitSearchBar } from "./components/CommitSearchBar";
 import { CommitSearchResults } from "./components/CommitSearchResults";
 import { CompareDiffPane } from "./components/CompareDiffPane";
@@ -16,6 +17,8 @@ import { FileHistoryList } from "./components/FileHistoryList";
 import { GoToNotice } from "./components/GoToNotice";
 import { SkeletonRows } from "./components/primitives/SkeletonRows";
 import { SplitView } from "./components/primitives/SplitView";
+import { StackedSplitView } from "./components/primitives/StackedSplitView";
+import { useDetailsPosition } from "./lib/layoutPreferences";
 import type { RepoClient } from "./ipc/RepoClient";
 import { issueForgeRepository } from "./lib/messageLinks";
 import { sequenceToast, sequenceUndoable } from "./lib/operationStatus";
@@ -34,7 +37,7 @@ import { useShowLineStats, writeShowLineStats } from "./lib/lineStatsPreference"
 
 /**
  * `RepoWorkspace`'s main area (#491): the commit list (the graph, search results or a file's
- * history) beside the diff pane (or a compare). The sync actions are in `RepoToolbar` (#637). The diff pane's actions come from
+ * history) beside the diff pane (or a compare), or above it (Preferences → Layout, #1263). The sync actions are in `RepoToolbar` (#637). The diff pane's actions come from
  * `WorkspaceActionsContext`.
  */
 export function WorkspaceMain({
@@ -117,6 +120,8 @@ export function WorkspaceMain({
   onDropStash: (index: number) => Promise<void>;
 }) {
   const searchResultsRef = useRef<HTMLUListElement>(null);
+  // #1263: the commit details beside the commit list, or below it (Preferences → Layout).
+  const detailsPosition = useDetailsPosition();
   // A conflicted file is open in the merge editor (#980): the history column narrows meanwhile.
   const [conflictFileOpen, setConflictFileOpen] = useState(false);
   // #620: the commit list's lines-changed badges, counted as rows come into view.
@@ -133,6 +138,9 @@ export function WorkspaceMain({
   const searchView = useSearchView();
   const searchInGraph = commitSearch.results !== null && searchView === "graph";
   const graphCommits = appState.state.commits;
+  // The remote branches whose tip is a loaded commit (#1260): the shown remote ones while no
+  // remote selection is saved, and the ones the filter strip can say are hidden.
+  const remoteInGraph = useMemo(() => remoteBranchesAt(graphCommits), [graphCommits]);
   const diffPaneCommits = useMemo(() => {
     if (historyEntries !== undefined) return historyEntries.map((e) => e.commit);
     if (searchCommits === undefined) return graphCommits;
@@ -167,6 +175,204 @@ export function WorkspaceMain({
   // #448: "Save as patch…" for commits (oldest first).
   const savePatchOfCommits = (commitIds: string[]) =>
     void appState.savePatch({ kind: "Commits", commitIds }, commitsPatchName(commitIds, appState.state.commits));
+  const history = (
+    <>
+    {goTo.notice !== null && <GoToNotice notice={goTo.notice} onDismiss={goTo.dismissNotice} />}
+    {fileHistory.history !== null ? (
+      <FileHistoryList
+        history={fileHistory.history}
+        selectedRow={appState.state.selectedRow}
+        onSelectRow={selectRowClosingCompare}
+        onClose={fileHistory.close}
+        onLoadMore={fileHistory.loadMore}
+        onRetry={fileHistory.retry}
+      />
+    ) : (
+      <>
+        <CommitSearchBar
+          query={commitSearch.query}
+          onQueryChange={commitSearch.setQuery}
+          onClose={commitSearch.close}
+          onFocusResults={() => searchResultsRef.current?.focus()}
+          focusRequested={searchFocusRequested}
+          onFocusHandled={clearSearchFocusRequest}
+          error={commitSearch.results?.queryError ?? null}
+          recentSearches={commitSearch.recentSearches}
+          onRemoveRecentSearch={commitSearch.removeRecentSearch}
+          showLineStats={showLineStats}
+          onToggleLineStats={() => writeShowLineStats(!showLineStats)}
+          collapseMerges={appState.state.collapseMerges}
+          onToggleCollapseMerges={() => void appState.setCollapseMerges(!appState.state.collapseMerges)}
+          onStepMatch={commitSearch.results === null ? undefined : stepMatch}
+        />
+        {commitSearch.results !== null && (
+          <SearchMatchBar
+            matches={searchMatches}
+            view={searchView}
+            onToggleList={() => writeSearchView(searchView === "list" ? "graph" : "list")}
+          />
+        )}
+        <GraphFilterStrip
+          selection={appState.state.graphSelection}
+          remoteInGraph={remoteInGraph}
+          onShowAll={() => void appState.showAllGraphBranches()}
+        />
+        {commitSearch.results !== null && !searchInGraph ? (
+          <CommitSearchResults
+            results={commitSearch.results}
+            selectedRow={appState.state.selectedRow}
+            onSelectRow={selectRowClosingCompare}
+            onClose={commitSearch.close}
+            onLoadMore={commitSearch.loadMore}
+            onRetry={commitSearch.retry}
+            onRequestSearch={requestSearchFocus}
+            listRef={searchResultsRef}
+            onStepMatch={stepMatch}
+          />
+        ) : !appState.state.loaded ? (
+          // The first reads are still out (#660): placeholder rows, not an empty history.
+          <SkeletonRows label="Loading history…" rows={12} />
+        ) : (
+          <CommitGraph
+            onRequestSearch={requestSearchFocus}
+            onCompareCommits={compare.compareCommits}
+            onCompareWithWorkingTree={compare.compareWorkingTree}
+            onSavePatch={savePatchOfCommits}
+            hasMore={appState.state.hasMoreHistory}
+            loadingMore={appState.state.loadingMoreHistory}
+            onLoadMore={() => void appState.loadMoreHistory()}
+            status={appState.state.status}
+            commits={graphRows.commits}
+            stashRows={graphRows.stashes}
+            stashBlockers={stashBlockers}
+            onApplyStash={(index, restoreIndex) => void appState.applyStash(index, restoreIndex)}
+            onPopStash={(index, restoreIndex) => void appState.popStash(index, restoreIndex)}
+            onDropStash={onDropStash}
+            selectedRow={appState.state.selectedRow}
+            operationsBlocked={repositoryOperationDisabled}
+            operationsBlockedReason={operationDisabledReason}
+            onSelectRow={selectRowClosingCompare}
+            onGoToCommit={(commitId) => void goTo.goToRevision(commitId)}
+            onBranchFromCommit={appState.openCreateBranchDraft}
+            onRebaseFromCommit={appState.openRebasePlanner}
+            onRebaseSelection={appState.openRebaseSelection}
+            headInfo={appState.state.headInfo}
+            currentBranch={currentBranch}
+            currentBranchShown={
+              currentBranch === null ||
+              appState.state.graphSelection.local === null ||
+              appState.state.graphSelection.local.includes(currentBranch)
+            }
+            onCherryPick={cherryPickCommit}
+            onRevert={revertCommit}
+            onCherryPickMany={(ids) =>
+              void runPickAction(
+                () => appState.cherryPickMany(ids),
+                (outcome) => sequenceToast("CherryPick", outcome),
+                sequenceUndoable,
+              )
+            }
+            onRevertMany={(ids) =>
+              void runPickAction(
+                () => appState.revertMany(ids),
+                (outcome) => sequenceToast("Revert", outcome),
+                sequenceUndoable,
+              )
+            }
+            onCheckoutCommit={announce((commitId) => `Checked out ${commitId.slice(0, 7)}`, appState.checkoutCommit, { undoable: true })}
+            onChooseParent={openCommitDialog}
+            onRequestReset={(commitId, returnFocusTo) => openCommitDialog("Reset", commitId, returnFocusTo)}
+            onEditHeadMessage={onEditHeadMessage}
+            onEditHistory={(commitId, onto, request) => void appState.editHistory(commitId, onto, request)}
+            onFoldStaged={(commitId) => void appState.foldStaged(commitId)}
+            onRewordCommit={(commitId, onto) => appState.openDialog({ kind: "reword", commitId, onto })}
+            graphRemoteBranchSelection={appState.state.graphSelection.remote}
+            onHideBranchesAt={(at) => void appState.hideGraphBranchesAt(at, remoteInGraph)}
+            onShowOnlyBranchesAt={(at) => void appState.showOnlyGraphBranchesAt(at)}
+            remotes={appState.state.remotes}
+            onPushTag={(remoteName, tag) => void appState.pushTags(remoteName, [tag])}
+            onDeleteTag={appState.deleteTag}
+            onCreateTag={(commitId) => appState.openDialog({ kind: "createTag", commitId })}
+            onDeleteTagFromRemote={(tagName) => appState.openDialog({ kind: "deleteRemoteTag", tagName })}
+            onCompareTag={compare.compareBranch}
+            revealRequest={revealRequest}
+            lineStats={showLineStats ? lineStats.stats : undefined}
+            onCommitsVisible={showLineStats ? lineStats.request : undefined}
+            expandedMerges={appState.state.expandedMerges}
+            onExpandMerge={(mergeId, atLeast) => void appState.expandMerge(mergeId, atLeast)}
+            onCollapseMerge={appState.collapseMerge}
+            layout={graphLayout}
+            searchMatches={searchInGraph ? searchMatches.ids : null}
+            listRef={searchResultsRef}
+            onStepMatch={stepMatch}
+          />
+        )}
+      </>
+    )}
+    </>
+  );
+  const details =
+    compare.compare !== null ? (
+      <CompareDiffPane
+        repoPath={repoPath}
+        client={client}
+        compare={compare.compare}
+        commits={diffPaneCommits}
+        refreshGeneration={appState.state.refreshGeneration}
+        onSwap={compare.swap}
+        onClose={compare.close}
+        onRetry={compare.retry}
+        onSelectRow={selectRowClosingCompare}
+        onOpenFileHistory={fileHistory.open}
+        onOpenLineHistory={fileHistory.openLines}
+        onOpenFolderHistory={openFolderHistory}
+        externalTools={externalTools}
+      />
+    ) : (
+      <DiffPane
+        repoPath={repoPath}
+        client={client}
+        selectedRow={appState.state.selectedRow}
+        commits={diffPaneCommits}
+        branchCommits={appState.state.commits}
+        fileHistoryFocus={historyEntry === null ? null : { path: historyEntry.path, oldPath: historyEntry.oldPath }}
+        stashes={appState.state.stashes}
+        restoreBlockedReason={operationDisabledReason}
+        issueForge={issueForge}
+        status={appState.state.status}
+        refreshGeneration={appState.state.refreshGeneration}
+        discardRequest={discardRequest}
+        onDiscardRequestChange={setDiscardRequest}
+        conflictRequest={conflictRequest}
+        onConflictRequestHandled={onConflictRequestHandled}
+        statusLoaded={appState.state.loaded}
+        initialCommitDraft={initialCommitDraft}
+        discardBlockedReason={discardDropBlockedReason}
+        selectionBusyReason={appState.state.pending ? "Another action is in progress." : null}
+        mergeMessage={appState.state.mergeMessage}
+        amendMode={appState.state.amendMode}
+        headInfo={appState.state.headInfo}
+        focusCommitMessage={focusCommitMessage}
+        clearCommitMessage={appState.state.clearCommitMessage}
+        rebaseProgress={appState.state.rebaseProgress}
+        onConflictFileOpenChange={setConflictFileOpen}
+      />
+    );
+  if (detailsPosition === "below") {
+    return (
+      <StackedSplitView
+        storageKey="history-diff-height"
+        defaultHeight={defaultHistoryHeight()}
+        minHeight={HISTORY_MIN_HEIGHT}
+        maxHeight={HISTORY_MAX_HEIGHT}
+        label="History and diff height"
+        topRegion="History"
+        bottomRegion="Diff"
+        top={history}
+        bottom={details}
+      />
+    );
+  }
   return (
     <SplitView
       storageKey="history-diff-width"
@@ -177,187 +383,8 @@ export function WorkspaceMain({
       label="History and diff width"
       leftRegion="History"
       rightRegion="Diff"
-      left={
-        <>
-        {goTo.notice !== null && <GoToNotice notice={goTo.notice} onDismiss={goTo.dismissNotice} />}
-        {fileHistory.history !== null ? (
-          <FileHistoryList
-            history={fileHistory.history}
-            selectedRow={appState.state.selectedRow}
-            onSelectRow={selectRowClosingCompare}
-            onClose={fileHistory.close}
-            onLoadMore={fileHistory.loadMore}
-            onRetry={fileHistory.retry}
-          />
-        ) : (
-          <>
-            <CommitSearchBar
-              query={commitSearch.query}
-              onQueryChange={commitSearch.setQuery}
-              onClose={commitSearch.close}
-              onFocusResults={() => searchResultsRef.current?.focus()}
-              focusRequested={searchFocusRequested}
-              onFocusHandled={clearSearchFocusRequest}
-              error={commitSearch.results?.queryError ?? null}
-              recentSearches={commitSearch.recentSearches}
-              onRemoveRecentSearch={commitSearch.removeRecentSearch}
-              showLineStats={showLineStats}
-              onToggleLineStats={() => writeShowLineStats(!showLineStats)}
-              collapseMerges={appState.state.collapseMerges}
-              onToggleCollapseMerges={() => void appState.setCollapseMerges(!appState.state.collapseMerges)}
-              onStepMatch={commitSearch.results === null ? undefined : stepMatch}
-            />
-            {commitSearch.results !== null && (
-              <SearchMatchBar
-                matches={searchMatches}
-                view={searchView}
-                onToggleList={() => writeSearchView(searchView === "list" ? "graph" : "list")}
-              />
-            )}
-            <GraphFilterStrip
-              selection={appState.state.graphSelection}
-              onShowAll={() => void appState.showAllGraphBranches()}
-            />
-            {commitSearch.results !== null && !searchInGraph ? (
-              <CommitSearchResults
-                results={commitSearch.results}
-                selectedRow={appState.state.selectedRow}
-                onSelectRow={selectRowClosingCompare}
-                onClose={commitSearch.close}
-                onLoadMore={commitSearch.loadMore}
-                onRetry={commitSearch.retry}
-                onRequestSearch={requestSearchFocus}
-                listRef={searchResultsRef}
-                onStepMatch={stepMatch}
-              />
-            ) : !appState.state.loaded ? (
-              // The first reads are still out (#660): placeholder rows, not an empty history.
-              <SkeletonRows label="Loading history…" rows={12} />
-            ) : (
-              <CommitGraph
-                onRequestSearch={requestSearchFocus}
-                onCompareCommits={compare.compareCommits}
-                onCompareWithWorkingTree={compare.compareWorkingTree}
-                onSavePatch={savePatchOfCommits}
-                hasMore={appState.state.hasMoreHistory}
-                loadingMore={appState.state.loadingMoreHistory}
-                onLoadMore={() => void appState.loadMoreHistory()}
-                status={appState.state.status}
-                commits={graphRows.commits}
-                stashRows={graphRows.stashes}
-                stashBlockers={stashBlockers}
-                onApplyStash={(index, restoreIndex) => void appState.applyStash(index, restoreIndex)}
-                onPopStash={(index, restoreIndex) => void appState.popStash(index, restoreIndex)}
-                onDropStash={onDropStash}
-                selectedRow={appState.state.selectedRow}
-                operationsBlocked={repositoryOperationDisabled}
-                operationsBlockedReason={operationDisabledReason}
-                onSelectRow={selectRowClosingCompare}
-                onGoToCommit={(commitId) => void goTo.goToRevision(commitId)}
-                onBranchFromCommit={appState.openCreateBranchDraft}
-                onRebaseFromCommit={appState.openRebasePlanner}
-                onRebaseSelection={appState.openRebaseSelection}
-                headInfo={appState.state.headInfo}
-                currentBranch={currentBranch}
-                currentBranchShown={
-                  currentBranch === null ||
-                  appState.state.graphSelection.local === null ||
-                  appState.state.graphSelection.local.includes(currentBranch)
-                }
-                onCherryPick={cherryPickCommit}
-                onRevert={revertCommit}
-                onCherryPickMany={(ids) =>
-                  void runPickAction(
-                    () => appState.cherryPickMany(ids),
-                    (outcome) => sequenceToast("CherryPick", outcome),
-                    sequenceUndoable,
-                  )
-                }
-                onRevertMany={(ids) =>
-                  void runPickAction(
-                    () => appState.revertMany(ids),
-                    (outcome) => sequenceToast("Revert", outcome),
-                    sequenceUndoable,
-                  )
-                }
-                onCheckoutCommit={announce((commitId) => `Checked out ${commitId.slice(0, 7)}`, appState.checkoutCommit, { undoable: true })}
-                onChooseParent={openCommitDialog}
-                onRequestReset={(commitId, returnFocusTo) => openCommitDialog("Reset", commitId, returnFocusTo)}
-                onEditHeadMessage={onEditHeadMessage}
-                onEditHistory={(commitId, onto, request) => void appState.editHistory(commitId, onto, request)}
-                onFoldStaged={(commitId) => void appState.foldStaged(commitId)}
-                onRewordCommit={(commitId, onto) => appState.openDialog({ kind: "reword", commitId, onto })}
-                graphRemoteBranchSelection={appState.state.graphSelection.remote}
-                remotes={appState.state.remotes}
-                onPushTag={(remoteName, tag) => void appState.pushTags(remoteName, [tag])}
-                onDeleteTag={appState.deleteTag}
-                onCreateTag={(commitId) => appState.openDialog({ kind: "createTag", commitId })}
-                onDeleteTagFromRemote={(tagName) => appState.openDialog({ kind: "deleteRemoteTag", tagName })}
-                onCompareTag={compare.compareBranch}
-                revealRequest={revealRequest}
-                lineStats={showLineStats ? lineStats.stats : undefined}
-                onCommitsVisible={showLineStats ? lineStats.request : undefined}
-                expandedMerges={appState.state.expandedMerges}
-                onExpandMerge={(mergeId, atLeast) => void appState.expandMerge(mergeId, atLeast)}
-                onCollapseMerge={appState.collapseMerge}
-                layout={graphLayout}
-                searchMatches={searchInGraph ? searchMatches.ids : null}
-                listRef={searchResultsRef}
-                onStepMatch={stepMatch}
-              />
-            )}
-          </>
-        )}
-        </>
-      }
-      right={
-        compare.compare !== null ? (
-          <CompareDiffPane
-            repoPath={repoPath}
-            client={client}
-            compare={compare.compare}
-            commits={diffPaneCommits}
-            refreshGeneration={appState.state.refreshGeneration}
-            onSwap={compare.swap}
-            onClose={compare.close}
-            onRetry={compare.retry}
-            onSelectRow={selectRowClosingCompare}
-            onOpenFileHistory={fileHistory.open}
-            onOpenLineHistory={fileHistory.openLines}
-            onOpenFolderHistory={openFolderHistory}
-            externalTools={externalTools}
-          />
-        ) : (
-          <DiffPane
-            repoPath={repoPath}
-            client={client}
-            selectedRow={appState.state.selectedRow}
-            commits={diffPaneCommits}
-            branchCommits={appState.state.commits}
-            fileHistoryFocus={historyEntry === null ? null : { path: historyEntry.path, oldPath: historyEntry.oldPath }}
-            stashes={appState.state.stashes}
-            restoreBlockedReason={operationDisabledReason}
-            issueForge={issueForge}
-            status={appState.state.status}
-            refreshGeneration={appState.state.refreshGeneration}
-            discardRequest={discardRequest}
-            onDiscardRequestChange={setDiscardRequest}
-            conflictRequest={conflictRequest}
-            onConflictRequestHandled={onConflictRequestHandled}
-            statusLoaded={appState.state.loaded}
-            initialCommitDraft={initialCommitDraft}
-            discardBlockedReason={discardDropBlockedReason}
-            selectionBusyReason={appState.state.pending ? "Another action is in progress." : null}
-            mergeMessage={appState.state.mergeMessage}
-            amendMode={appState.state.amendMode}
-            headInfo={appState.state.headInfo}
-            focusCommitMessage={focusCommitMessage}
-            clearCommitMessage={appState.state.clearCommitMessage}
-            rebaseProgress={appState.state.rebaseProgress}
-            onConflictFileOpenChange={setConflictFileOpen}
-          />
-        )
-      }
+      left={history}
+      right={details}
     />
   );
 }
@@ -370,6 +397,14 @@ const HISTORY_MAX_WIDTH = 1200;
  * (680). Below the 280 px a drag can reach; a drag or arrow key during it ends it.
  */
 const MERGE_EDITOR_HISTORY_WIDTH = 240;
+
+const HISTORY_MIN_HEIGHT = 120;
+const HISTORY_MAX_HEIGHT = 2000;
+
+/** The history's height with the details below it (#1263) until the user drags it: about 40% of the window. */
+function defaultHistoryHeight(): number {
+  return Math.min(HISTORY_MAX_HEIGHT, Math.max(HISTORY_MIN_HEIGHT, Math.round(window.innerHeight * 0.4)));
+}
 
 /**
  * The history column's width until the user drags it (#1004): about 40% of the window it opens

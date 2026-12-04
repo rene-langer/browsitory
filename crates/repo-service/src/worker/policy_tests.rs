@@ -267,6 +267,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(RefsAndIndex, Unstage hunk in a.txt) lock busy=Repository hold",
         ),
         (
+            cmd!(WriteStagedText {
+                path: s("a.txt"),
+                expected: s("old\n"),
+                text: s("new\n")
+            }),
+            "undo(RefsAndIndex, Edit staged version of a.txt) lock busy=Repository hold",
+        ),
+        (
             cmd!(DiscardHunk {
                 path: s("a.txt"),
                 old_start: 1,
@@ -488,6 +496,26 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "lock busy=Repository",
         ),
+        (
+            cmd!(AddSubmodule {
+                url: s("https://example.test/r.git"),
+                path: s("sub"),
+                branch: None
+            }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(SyncSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(InitAllSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(UpdateAllSubmodules { recursive: true }),
+            "lock busy=Repository",
+        ),
         (cmd!(ListReflogRefs), "read"),
         (
             cmd!(GetReflog {
@@ -692,6 +720,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "read",
         ),
         (cmd!(ListRecentAuthors), "read"),
+        (cmd!(GetCommitTemplate), "read"),
         (cmd!(CheckMergeTarget { path: s("a.txt") }), "read"),
         (
             cmd!(UserCommandValues {
@@ -699,6 +728,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "read",
         ),
+        (cmd!(ReadStagedText { path: s("a.txt") }), "read"),
         (
             cmd!(ReadFileVersion {
                 path: s("a.txt"),

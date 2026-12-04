@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CloneOutcome, RepoClient } from "../ipc/RepoClient";
 import { CloneError } from "../ipc/RepoClient";
 import { deriveRepoName, joinPath, looksLikeToken, splitHttpsUserName } from "../lib/cloneNames";
+import { describeError } from "../lib/errorMessages";
 import { FormDialog } from "./primitives/FormDialog";
 import { InlineError } from "./primitives/InlineError";
 import { DialogActions } from "./primitives/DialogActions";
@@ -83,9 +84,12 @@ export function CloneDialog({
   };
 
   const browse = () => {
-    void client.pickRepoFolder().then((path) => {
-      if (path !== null) setParent(path);
-    });
+    client.pickRepoFolder().then(
+      (path) => {
+        if (path !== null) setParent(path);
+      },
+      (err: unknown) => setError(`Couldn't open the folder picker: ${describeError(err).message}`),
+    );
   };
 
   const submit = () => {

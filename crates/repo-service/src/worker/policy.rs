@@ -264,9 +264,11 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetGitTools { .. }
         | Command::GetFileSides { .. }
         | Command::ListRecentAuthors { .. }
+        | Command::GetCommitTemplate { .. }
         | Command::CheckMergeTarget { .. }
         | Command::UserCommandValues { .. }
         | Command::ReadFileVersion { .. }
+        | Command::ReadStagedText { .. }
         | Command::GetCommitTree { .. }
         | Command::GetFileAtCommit { .. }
         // Writes only outside the repository, to a path the user picked.
@@ -290,11 +292,17 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // time with the other window's commands and never inside one of its operations (#233):
         // worktrees and submodules, dropping a stash (its check of which stash sits at the index
         // runs under the lock), conflict resolution (the paused operation's entry covers it), and
-        // an empty new file the user then edits, with nothing in it to undo (#624).
+        // an empty new file the user then edits, with nothing in it to undo (#624). Add submodule
+        // isn't recorded either (#1258): its clone, `.git/modules` and config lie outside the
+        // snapshots, so an undo would only unstage the gitlink and leave the rest.
         Command::RemoveWorktree { .. }
         | Command::PruneWorktrees { .. }
         | Command::InitSubmodule { .. }
         | Command::UpdateSubmodule { .. }
+        | Command::AddSubmodule { .. }
+        | Command::SyncSubmodules { .. }
+        | Command::InitAllSubmodules { .. }
+        | Command::UpdateAllSubmodules { .. }
         | Command::DropStash { .. }
         | Command::ResolveConflict { .. }
         | Command::ResolveAddDeleteConflict { .. }
@@ -343,6 +351,10 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::StageLines { path, .. } => {
             P::recorded(with_path("Stage lines in ", path, ""), RefsAndIndex)
         }
+        Command::WriteStagedText { path, .. } => P::recorded(
+            with_path("Edit staged version of ", path, ""),
+            RefsAndIndex,
+        ),
         Command::UnstageLines { path, .. } => {
             P::recorded(with_path("Unstage lines in ", path, ""), RefsAndIndex)
         }
@@ -663,6 +675,10 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ListSubmodules,
         InitSubmodule,
         UpdateSubmodule,
+        AddSubmodule,
+        SyncSubmodules,
+        InitAllSubmodules,
+        UpdateAllSubmodules,
         ListReflogRefs,
         GetReflog,
         RestoreReflogEntry,
@@ -704,9 +720,12 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetGitTools,
         GetFileSides,
         ListRecentAuthors,
+        GetCommitTemplate,
         CheckMergeTarget,
         UserCommandValues,
         ReadFileVersion,
+        ReadStagedText,
+        WriteStagedText,
         GetCommitTree,
         GetFileAtCommit,
         SaveFileVersion,

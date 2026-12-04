@@ -803,7 +803,7 @@ pub fn commit_stats_entries() -> Cases<git_core::commit_stats::CommitStatsEntry>
 /// `getCommitDetails` answers (#641): a commit applied by someone else and on refs, and one
 /// whose ref scan ran out of time.
 pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
-    use git_core::commit_details::{CommitDetails, Person};
+    use git_core::commit_details::{CommitDetails, CommitNote, Person};
     let ada = Person {
         name: "Ada Lovelace".to_string(),
         email: "ada@example.com".to_string(),
@@ -823,6 +823,10 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                 remote_branches: vec!["origin/main".to_string()],
                 tags: vec!["v1.0".to_string()],
                 complete: true,
+                notes: vec![CommitNote {
+                    notes_ref: "refs/notes/commits".to_string(),
+                    message: "Reviewed by CI: green".to_string(),
+                }],
             },
         ),
         case(
@@ -834,6 +838,7 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                 remote_branches: Vec::new(),
                 tags: Vec::new(),
                 complete: false,
+                notes: Vec::new(),
             },
         ),
     ]
@@ -910,6 +915,7 @@ pub fn diff_settings() -> Cases<config::DiffSettings> {
             algorithm: config::DiffAlgorithm::Patience,
             show_whitespace: true,
             expand_untracked: false,
+            auto_split_width: 1400,
         },
     )];
     use config::{DiffAlgorithm, WordWrap};
@@ -1061,14 +1067,26 @@ pub fn user_command_runs() -> Cases<Option<git_core::user_command::RunOutcome>> 
 }
 
 pub fn commit_message_settings() -> Cases<config::CommitMessageSettings> {
-    vec![case(
-        "plain",
-        config::CommitMessageSettings {
-            summary_limit: 50,
-            body_ruler: 72,
-            show_ruler: true,
-        },
-    )]
+    vec![
+        case(
+            "plain",
+            config::CommitMessageSettings {
+                summary_limit: 50,
+                body_rulers: vec![72],
+                show_ruler: true,
+                spell_check: true,
+            },
+        ),
+        case(
+            "several-rulers-no-spell-check",
+            config::CommitMessageSettings {
+                summary_limit: 50,
+                body_rulers: vec![50, 72],
+                show_ruler: true,
+                spell_check: false,
+            },
+        ),
+    ]
 }
 
 pub fn fetch_settings() -> Cases<config::FetchSettings> {

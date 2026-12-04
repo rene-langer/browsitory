@@ -69,6 +69,17 @@ pub async fn list_recent_authors(
         .collect())
 }
 
+/// The commit box's starting text from `commit.template` (#1276); `null` without one.
+#[tauri::command]
+pub async fn get_commit_template(
+    repo_path: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .read(move |w| w.get_commit_template())
+        .await
+}
+
 /// A clean pick's `prepare-commit-msg`/`post-commit` are reported as `hook-progress` events
 /// with `source: "Pick"` (#183).
 #[tauri::command]

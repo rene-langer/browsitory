@@ -1161,6 +1161,16 @@ impl From<git_core::commit_details::Person> for CommitPersonDto {
     }
 }
 
+/// A git note on a commit (#1277): see `git_core::commit_details::CommitNote`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "CommitNote"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitNoteDto {
+    pub notes_ref: String,
+    pub message: String,
+}
+
 /// `getCommitDetails` (#641): see `git_core::commit_details::CommitDetails`.
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -1173,6 +1183,7 @@ pub struct CommitDetailsDto {
     pub remote_branches: Vec<String>,
     pub tags: Vec<String>,
     pub complete: bool,
+    pub notes: Vec<CommitNoteDto>,
 }
 
 impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
@@ -1184,6 +1195,14 @@ impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
             remote_branches: d.remote_branches,
             tags: d.tags,
             complete: d.complete,
+            notes: d
+                .notes
+                .into_iter()
+                .map(|note| CommitNoteDto {
+                    notes_ref: note.notes_ref,
+                    message: note.message,
+                })
+                .collect(),
         }
     }
 }
@@ -3565,6 +3584,9 @@ pub struct DiffSettingsDto {
     pub algorithm: DiffAlgorithmDto,
     pub show_whitespace: bool,
     pub expand_untracked: bool,
+    /// The width from which the diff view's Auto layout shows split (#1256), in pixels; clamped
+    /// to `AUTO_SPLIT_WIDTHS`.
+    pub auto_split_width: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3606,6 +3628,7 @@ impl From<config::DiffSettings> for DiffSettingsDto {
             algorithm: s.algorithm.into(),
             show_whitespace: s.show_whitespace,
             expand_untracked: s.expand_untracked,
+            auto_split_width: s.auto_split_width,
         }
     }
 }
@@ -3620,6 +3643,7 @@ impl From<DiffSettingsDto> for config::DiffSettings {
             algorithm: d.algorithm.into(),
             show_whitespace: d.show_whitespace,
             expand_untracked: d.expand_untracked,
+            auto_split_width: d.auto_split_width,
         }
     }
 }
@@ -3630,16 +3654,18 @@ impl From<DiffSettingsDto> for config::DiffSettings {
 #[serde(rename_all = "camelCase")]
 pub struct CommitMessageSettingsDto {
     pub summary_limit: u32,
-    pub body_ruler: u32,
+    pub body_rulers: Vec<u32>,
     pub show_ruler: bool,
+    pub spell_check: bool,
 }
 
 impl From<config::CommitMessageSettings> for CommitMessageSettingsDto {
     fn from(s: config::CommitMessageSettings) -> Self {
         Self {
             summary_limit: s.summary_limit,
-            body_ruler: s.body_ruler,
+            body_rulers: s.body_rulers,
             show_ruler: s.show_ruler,
+            spell_check: s.spell_check,
         }
     }
 }
@@ -3648,8 +3674,9 @@ impl From<CommitMessageSettingsDto> for config::CommitMessageSettings {
     fn from(d: CommitMessageSettingsDto) -> Self {
         Self {
             summary_limit: d.summary_limit,
-            body_ruler: d.body_ruler,
+            body_rulers: d.body_rulers,
             show_ruler: d.show_ruler,
+            spell_check: d.spell_check,
         }
     }
 }
@@ -4250,6 +4277,7 @@ mod ts_bindings {
             CommitStatsDto,
             CommitStatsEntryDto,
             CommitPersonDto,
+            CommitNoteDto,
             CommitDetailsDto,
             HeadInfoDto,
             TerminalRebaseDto,
@@ -4376,6 +4404,7 @@ mod ts_bindings {
         let columns = config::COMMIT_MESSAGE_COLUMNS;
         let font_sizes = config::CODE_FONT_SIZES;
         let tab_sizes = config::TAB_SIZES;
+        let split_widths = config::AUTO_SPLIT_WIDTHS;
         let lines = [
             "// Generated from the backend's limits and defaults (crates/repo-service/src/wire.rs).".to_string(),
             "// Do not edit. Regenerate: UPDATE_TRANSPORT_METHODS=1 cargo test -p repo-service wire_bindings_are_current".to_string(),
@@ -4397,10 +4426,21 @@ mod ts_bindings {
                 columns.start(),
                 columns.end()
             ),
+            "/** `config::MAX_BODY_RULERS`: the most commit message ruler columns kept. */".to_string(),
+            format!(
+                "export const MAX_BODY_RULERS = {};",
+                config::MAX_BODY_RULERS
+            ),
             "/** `config::DiffSettings::default()`. */".to_string(),
             format!(
                 "export const DEFAULT_DIFF_SETTINGS: DiffSettings = {};",
                 json(DiffSettingsDto::from(config::DiffSettings::default()))
+            ),
+            "/** `config::AUTO_SPLIT_WIDTHS`: the range the diff's Auto split width is clamped to, in px. */".to_string(),
+            format!(
+                "export const AUTO_SPLIT_WIDTHS = {{ min: {}, max: {} }} as const;",
+                split_widths.start(),
+                split_widths.end()
             ),
             "/** `config::CommitMessageSettings::default()`. */".to_string(),
             format!(
@@ -4523,6 +4563,30 @@ mod graph_order_and_time_format_conversion {
             assert_eq!(settings.code_font.as_deref(), Some("Mono"));
             assert_eq!(settings.tab_size, 2);
         }
+    }
+}
+
+/// #1259: saved commit message settings reach `config` as sent: every ruler column and the spell
+/// check choice.
+#[cfg(test)]
+mod commit_message_settings_conversion {
+    use super::CommitMessageSettingsDto;
+
+    #[test]
+    fn saved_settings_reach_config_unchanged() {
+        let dto: CommitMessageSettingsDto = serde_json::from_value(serde_json::json!({
+            "summaryLimit": 60, "bodyRulers": [50, 72], "showRuler": false, "spellCheck": false,
+        }))
+        .unwrap();
+        assert_eq!(
+            config::CommitMessageSettings::from(dto),
+            config::CommitMessageSettings {
+                summary_limit: 60,
+                body_rulers: vec![50, 72],
+                show_ruler: false,
+                spell_check: false,
+            }
+        );
     }
 }
 

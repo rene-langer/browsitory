@@ -288,6 +288,18 @@ pub(crate) enum Command {
         hunk: git_core::diff::HunkOptions,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// #1261: the staged text of `path`, for "Edit staged version…".
+    ReadStagedText {
+        path: String,
+        reply: Sender<Result<String, ErrorDto>>,
+    },
+    /// #1261: saves `text` as `path`'s staged version when it is still `expected`.
+    WriteStagedText {
+        path: String,
+        expected: String,
+        text: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     DiscardHunk {
         path: String,
         old_start: u32,
@@ -463,6 +475,24 @@ pub(crate) enum Command {
     },
     UpdateSubmodule {
         path: String,
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    AddSubmodule {
+        url: String,
+        path: String,
+        branch: Option<String>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    SyncSubmodules {
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    InitAllSubmodules {
+        recursive: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    UpdateAllSubmodules {
         recursive: bool,
         reply: Sender<Result<(), ErrorDto>>,
     },
@@ -654,6 +684,10 @@ pub(crate) enum Command {
     },
     ListRecentAuthors {
         reply: Sender<Result<Vec<git_core::commit::SignatureInput>, ErrorDto>>,
+    },
+    /// The commit box's starting text from `commit.template` (#1276).
+    GetCommitTemplate {
+        reply: Sender<Result<Option<String>, ErrorDto>>,
     },
     CheckMergeTarget {
         path: String,

@@ -1909,7 +1909,7 @@ describe("DiffPane line staging", () => {
   const TestDiffSettings = ({ ignoreWhitespace, children }: { ignoreWhitespace: boolean; children: ReactNode }) => (
     <DiffSettingsContext.Provider
       value={{
-        settings: { ignoreWhitespace, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true },
+        settings: { ignoreWhitespace, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
         update: () => {},
         error: null,
         dismissError: () => {},
@@ -2072,7 +2072,7 @@ describe("DiffPane diff options contract", () => {
   ) {
     return (
       <DiffSettingsContext.Provider
-        value={{ settings: { algorithm: "Default", ...settings, syntaxHighlight: false, wordWrap: "Auto", showWhitespace: false, expandUntracked: true }, update: () => {}, error: null, dismissError: () => {} }}
+        value={{ settings: { algorithm: "Default", ...settings, syntaxHighlight: false, wordWrap: "Auto", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }, update: () => {}, error: null, dismissError: () => {} }}
       >
         <DiffPane
           repoPath={TEST_REPO_PATH}
@@ -3035,7 +3035,7 @@ describe("DiffPane commit message settings", () => {
   it("hands the Preferences counter limit and ruler to the commit box", () => {
     rtlRender(
       <CommitMessageSettingsContext.Provider
-        value={{ settings: { summaryLimit: 60, bodyRuler: 80, showRuler: true }, update: vi.fn(), error: null, dismissError: vi.fn() }}
+        value={{ settings: { summaryLimit: 60, bodyRulers: [80], showRuler: true, spellCheck: true }, update: vi.fn(), error: null, dismissError: vi.fn() }}
       >
         <DiffPane
           repoPath={TEST_REPO_PATH}
@@ -3050,7 +3050,7 @@ describe("DiffPane commit message settings", () => {
     );
     fireEvent.focus(screen.getByLabelText("Commit message"));
     expect(screen.getByLabelText("Summary length")).toHaveTextContent("Summary 0/60");
-    expect(screen.getByRole("textbox", { name: "Commit message" }).style.getPropertyValue("--ruler-column")).toBe("80");
+    expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveAttribute("data-ruler-columns", "80");
   });
 });
 
@@ -3367,5 +3367,26 @@ describe("commit dock height (#1003)", () => {
     const dock = rulesOf(diffPaneCss).filter(({ selector }) => subjectOf(selector) === ".commitDock");
     expect(cascadedValue(dock, "max-height")).toBe("50vh");
     expect(cascadedValue(dock, "overflow-y")).toBe("auto");
+  });
+});
+
+// #1276: the commit dock reads `commit.template` and hands it to the commit box.
+describe("DiffPane commit template", () => {
+  it("starts the commit box with the repository's commit template", async () => {
+    const getCommitTemplate = vi.fn(async () => "Ticket:");
+    renderUncommitted(fakeClient({ getCommitTemplate }), [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }]);
+
+    await waitFor(() => expect(screen.getByLabelText("Commit message")).toHaveValue("Ticket:"));
+    expect(getCommitTemplate).toHaveBeenCalledWith(TEST_REPO_PATH);
+    expect(screen.getByRole("button", { name: "Commit 1 file" })).toBeDisabled();
+  });
+
+  it("leaves the box empty without a template or when it can't be read", async () => {
+    const getCommitTemplate = vi.fn(async () => {
+      throw new Error("unreadable");
+    });
+    renderUncommitted(fakeClient({ getCommitTemplate }), []);
+    await waitFor(() => expect(getCommitTemplate).toHaveBeenCalled());
+    expect(screen.getByLabelText("Commit message")).toHaveValue("");
   });
 });

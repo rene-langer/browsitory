@@ -2521,3 +2521,66 @@ describe("CommitGraph rows: compact date and collapsed badges (#1004)", () => {
     expect(screen.queryByText(/^\+\d+$/)).toBeNull();
   });
 });
+
+// #1260: hide or show only the branches whose tip is a commit, from its menu and its badges' menu.
+describe("CommitGraph — branches at a commit", () => {
+  const withBranches: GraphCommit[] = [
+    { ...commits[0], branchRefs: ["main", "topic"], remoteBranchRefs: ["origin/main"], tags: ["v1.0"] },
+    ...commits.slice(1),
+  ];
+
+  function renderGraph(overrides: Partial<ComponentProps<typeof CommitGraph>> = {}) {
+    const onHideBranchesAt = vi.fn();
+    const onShowOnlyBranchesAt = vi.fn();
+    render(
+      <CommitGraph
+        {...historyProps}
+        status={status}
+        commits={withBranches}
+        selectedRow="uncommitted"
+        operationsBlocked={false}
+        onSelectRow={vi.fn()}
+        onBranchFromCommit={vi.fn()}
+        onRebaseFromCommit={vi.fn()}
+        onPushTag={vi.fn()}
+        remotes={[]}
+        onHideBranchesAt={onHideBranchesAt}
+        onShowOnlyBranchesAt={onShowOnlyBranchesAt}
+        {...overrides}
+      />,
+    );
+    return { onHideBranchesAt, onShowOnlyBranchesAt };
+  }
+  const at = { local: ["main", "topic"], remote: ["origin/main"] };
+
+  it("hides the commit's local and remote branches from its menu", () => {
+    const { onHideBranchesAt } = renderGraph();
+    fireEvent.contextMenu(screen.getByText(/second commit/).closest("li")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide branches at this commit" }));
+    expect(onHideBranchesAt).toHaveBeenCalledWith(at);
+  });
+
+  it("shows only the commit's branches from its menu", () => {
+    const { onShowOnlyBranchesAt } = renderGraph();
+    fireEvent.contextMenu(screen.getByText(/second commit/).closest("li")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show only branches at this commit" }));
+    expect(onShowOnlyBranchesAt).toHaveBeenCalledWith(at);
+  });
+
+  it("offers both from a branch badge's menu", () => {
+    const { onHideBranchesAt, onShowOnlyBranchesAt } = renderGraph();
+    fireEvent.contextMenu(screen.getByText("main", { selector: "span" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide branches at this commit" }));
+    expect(onHideBranchesAt).toHaveBeenCalledWith(at);
+    fireEvent.contextMenu(screen.getByText("main", { selector: "span" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show only branches at this commit" }));
+    expect(onShowOnlyBranchesAt).toHaveBeenCalledWith(at);
+  });
+
+  it("offers neither on a commit without branches", () => {
+    renderGraph();
+    fireEvent.contextMenu(screen.getByText(/first commit/).closest("li")!);
+    expect(screen.queryByRole("menuitem", { name: "Hide branches at this commit" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Show only branches at this commit" })).toBeNull();
+  });
+});

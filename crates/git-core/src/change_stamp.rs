@@ -9,8 +9,9 @@
 //!   modified changes the stamp too;
 //! - the index's entries (path, id, mode, flags), not the file's time stamps: `git status` in a
 //!   terminal may rewrite the index only to refresh its stat cache, which shows nothing new;
-//! - HEAD, every reference, the stash list, the configuration (remotes, upstreams) and the
-//!   files that mark a merge, cherry-pick, revert, rebase or bisect in progress;
+//! - HEAD, every reference, the stash list, the configuration (remotes, upstreams), the
+//!   mailmap's sources (#1275) and the files that mark a merge, cherry-pick, revert, rebase or
+//!   bisect in progress;
 //! - each linked worktree's HEAD, for the worktree list.
 //!
 //! Left out: objects, reflogs other than the stash's, `FETCH_HEAD`, `ORIG_HEAD` and the rest of
@@ -108,6 +109,8 @@ fn refs_stamp(repo: &git2::Repository) -> Result<String, git2::Error> {
     }
     read_optional(&common_dir.join("config")).hash(&mut hasher);
     read_optional(&git_dir.join("config.worktree")).hash(&mut hasher);
+    // A `.mailmap` edit changes the authors the history shows (#1275).
+    crate::mailmap::sources(repo).hash(&mut hasher);
 
     let mut references = Vec::new();
     for reference in repo.references()? {

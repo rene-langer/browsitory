@@ -227,6 +227,25 @@ describe("tauriRepoClient submodules", () => {
       recursive: true,
     });
   });
+
+  it("maps Add submodule and the section's actions to their Tauri commands (#1258, #1262)", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+
+    await tauriRepoClient.addSubmodule(TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev");
+    await tauriRepoClient.syncSubmodules(TEST_REPO_PATH, true);
+    await tauriRepoClient.initAllSubmodules(TEST_REPO_PATH, false);
+    await tauriRepoClient.updateAllSubmodules(TEST_REPO_PATH, true);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, "add_submodule", {
+      repoPath: TEST_REPO_PATH,
+      url: "https://example.test/lib.git",
+      path: "libs/lib",
+      branch: "dev",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, "sync_submodules", { repoPath: TEST_REPO_PATH, recursive: true });
+    expect(invoke).toHaveBeenNthCalledWith(3, "init_all_submodules", { repoPath: TEST_REPO_PATH, recursive: false });
+    expect(invoke).toHaveBeenNthCalledWith(4, "update_all_submodules", { repoPath: TEST_REPO_PATH, recursive: true });
+  });
 });
 
 describe("tauriRepoClient reflog", () => {
@@ -460,9 +479,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("get_update_settings", undefined);
     await tauriRepoClient.setUpdateSettings({ checkAutomatically: false });
     expect(invoke).toHaveBeenLastCalledWith("set_update_settings", { settings: { checkAutomatically: false } });
-    await tauriRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRuler: 80, showRuler: false });
+    await tauriRepoClient.setCommitMessageSettings({ summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true });
     expect(invoke).toHaveBeenLastCalledWith("set_commit_message_settings", {
-      settings: { summaryLimit: 60, bodyRuler: 80, showRuler: false },
+      settings: { summaryLimit: 60, bodyRulers: [80], showRuler: false, spellCheck: true },
     });
   });
 
@@ -773,6 +792,10 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
     await tauriRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
     expect(invoke).toHaveBeenLastCalledWith("unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
+    await tauriRepoClient.readStagedText("/repo", "f.txt");
+    expect(invoke).toHaveBeenLastCalledWith("read_staged_text", { repoPath: "/repo", path: "f.txt" });
+    await tauriRepoClient.writeStagedText("/repo", "f.txt", "old\n", "new\n");
+    expect(invoke).toHaveBeenLastCalledWith("write_staged_text", { repoPath: "/repo", path: "f.txt", expected: "old\n", text: "new\n" });
     await tauriRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
     expect(invoke).toHaveBeenLastCalledWith("discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
     await tauriRepoClient.stageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3, 4], ["a\n", "+b\n"]);
@@ -799,7 +822,7 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("create_root_file", { repoPath: "/repo", name: ".gitignore" });
     await tauriRepoClient.getDiffSettings();
     expect(invoke).toHaveBeenLastCalledWith("get_diff_settings", undefined);
-    const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true };
+    const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 };
     await tauriRepoClient.setDiffSettings(settings);
     expect(invoke).toHaveBeenLastCalledWith("set_diff_settings", { settings });
   });

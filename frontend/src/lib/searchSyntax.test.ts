@@ -34,4 +34,15 @@ describe("SEARCH_SYNTAX", () => {
     const shown = SEARCH_SYNTAX.flatMap(({ syntax }) => /^([a-z]+):/.exec(syntax)?.[1] ?? []);
     expect([...new Set(shown)].sort()).toEqual([...SEARCH_KEYS].sort());
   });
+
+  it("explains the exact file key and the tree key (#1257)", () => {
+    expect(SEARCH_SYNTAX).toContainEqual({ syntax: "file:PATH", meaning: "Changes exactly that file" });
+    expect(SEARCH_SYNTAX).toContainEqual({
+      syntax: "tree:PATTERN",
+      meaning: "Its files include a matching path (src/, *.md)",
+    });
+    expect(SEARCH_SYNTAX_FOOTER).toBe(
+      "Terms side by side combine with AND. Case is ignored except in path:, file: and tree:.",
+    );
+  });
 });

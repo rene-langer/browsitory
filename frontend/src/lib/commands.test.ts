@@ -129,6 +129,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     unstageAllFiles: vi.fn(),
     stageHunk: vi.fn(),
     unstageHunk: vi.fn(),
+    readStagedText: vi.fn(),
+    writeStagedText: vi.fn(),
     discardHunk: vi.fn(),
     stageLines: vi.fn(),
     unstageLines: vi.fn(),
@@ -149,6 +151,10 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     pruneWorktrees: vi.fn(),
     initSubmodule: vi.fn(),
     updateSubmodule: vi.fn(),
+    addSubmodule: vi.fn(),
+    syncSubmodules: vi.fn(),
+    initAllSubmodules: vi.fn(),
+    updateAllSubmodules: vi.fn(),
     selectReflogReference: vi.fn(),
     clearHistory: vi.fn(),
     loadMoreReflog: vi.fn(),
@@ -240,6 +246,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     clearGraphBranchSelection: vi.fn(),
     showAllGraphBranches: vi.fn(),
     isolateGraphBranch: vi.fn(),
+    hideGraphBranchesAt: vi.fn(),
+    showOnlyGraphBranchesAt: vi.fn(),
     loadMoreHistory: vi.fn(),
     loadHistoryThrough: vi.fn(),
     setCollapseMerges: vi.fn(),
@@ -877,6 +885,48 @@ describe("buildCommands", () => {
     expect(commands.some((c) => c.id === "update-submodule:libs/a")).toBe(false);
   });
 
+  it("offers Add submodule… and the Submodules section's actions, plain and recursive (#1258, #1262)", () => {
+    const appState = makeAppState();
+    const commands = commandsFor(appState);
+
+    const add = commands.find((c) => c.id === "add-submodule");
+    expect(add?.label).toBe("Add submodule…");
+    add?.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "addSubmodule" });
+
+    const actions = [
+      ["sync-submodules", "Sync submodules", appState.syncSubmodules, false],
+      ["sync-submodules-recursively", "Sync submodules recursively", appState.syncSubmodules, true],
+      ["init-all-submodules", "Initialize all submodules", appState.initAllSubmodules, false],
+      ["init-all-submodules-recursively", "Initialize all submodules recursively", appState.initAllSubmodules, true],
+      ["update-all-submodules", "Update all submodules", appState.updateAllSubmodules, false],
+      ["update-all-submodules-recursively", "Update all submodules recursively", appState.updateAllSubmodules, true],
+    ] as const;
+    for (const [id, label, action, recursive] of actions) {
+      const command = commands.find((c) => c.id === id);
+      expect(command?.label).toBe(label);
+      expect(command?.keywords).toEqual(expect.arrayContaining(["submodule"]));
+      command?.run();
+      expect(action).toHaveBeenLastCalledWith(recursive);
+    }
+  });
+
+  it("offers Add submodule… but no section action while there are no submodules (#1262)", () => {
+    const ids = commandsFor(makeAppState({ submodules: [] })).map((c) => c.id);
+    expect(ids).toContain("add-submodule");
+    expect(ids.some((id) => /^(sync|init-all|update-all)-submodules/.test(id))).toBe(false);
+  });
+
+  it.each([
+    ["pending", { pending: true }],
+    ["merge in progress", { mergeMessage: "Merge branch" }],
+  ] as const)("offers no submodule action while %s (#1258, #1262)", (_label, overrides) => {
+    const ids = commandsFor(makeAppState(overrides)).map((c) => c.id);
+    expect(ids.some((id) => /^(add-submodule|sync-submodules|init-all-submodules|update-all-submodules)/.test(id))).toBe(
+      false,
+    );
+  });
+
   it("opens a checked-out submodule's folder in a new tab, and offers nothing to open for one that isn't", () => {
     const onOpenRepoTab = vi.fn();
     const commands = commandsFor(makeAppState(), { tabs: tabs({ onOpenRepoTab: onOpenRepoTab, onSwitchRepoTab: vi.fn() }) });
@@ -1071,7 +1121,7 @@ describe("buildCommands", () => {
       ],
     ])("omits the stash commands while %s, like DiffPane's Stash button", (_label, overrides) => {
       const ids = commandsFor(makeAppState(overrides), { diff: {
-        settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true },
+        settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
         update: vi.fn(),
         currentFile: "a.txt",
         requestDiscardCurrentFile: vi.fn(),
@@ -1279,6 +1329,38 @@ describe("history commands", () => {
     onCloseActiveRepoTab?: () => void,
   ) =>
     commandsFor(appState, { tabs: tabs({ onCloseActiveRepoTab: onCloseActiveRepoTab }), commit: commitCommands });
+
+  // #1260: the commit menu's "Hide branches at this commit" / "Show only branches at this commit".
+  it("hides or shows only the selected commit's branches, and shows all again", () => {
+    const tip = { ...graphCommit("c2", []), branchRefs: ["topic"], remoteBranchRefs: ["origin/topic"] };
+    const other = { ...graphCommit("c1", ["c2"]), remoteBranchRefs: ["origin/main"] };
+    const appState = makeAppState({ ...historyState, commits: [other, tip] });
+    const commands = commandsFor(appState);
+    const find = (id: string) => commands.find((command) => command.id === id);
+
+    expect(find("hide-branches-selected")?.label).toBe("Hide branches at this commit");
+    expect(find("show-only-branches-selected")?.label).toBe("Show only branches at this commit");
+    expect(find("show-all-branches")).toBeUndefined();
+    find("hide-branches-selected")!.run();
+    expect(appState.hideGraphBranchesAt).toHaveBeenCalledWith(
+      { local: ["topic"], remote: ["origin/topic"] },
+      ["origin/main", "origin/topic"],
+    );
+    find("show-only-branches-selected")!.run();
+    expect(appState.showOnlyGraphBranchesAt).toHaveBeenCalledWith({ local: ["topic"], remote: ["origin/topic"] });
+
+    const filtered = makeAppState({ ...historyState, graphSelection: { local: ["main"], remote: null } });
+    const showAll = commandsFor(filtered).find((command) => command.id === "show-all-branches");
+    expect(showAll?.label).toBe("Show all branches");
+    showAll!.run();
+    expect(filtered.showAllGraphBranches).toHaveBeenCalled();
+  });
+
+  it("offers no branch filter for a selected commit without branches", () => {
+    const ids = commandsFor(makeAppState(historyState)).map((command) => command.id);
+    expect(ids).not.toContain("hide-branches-selected");
+    expect(ids).not.toContain("show-only-branches-selected");
+  });
 
   it("offers the history commands when a commit is selected and nothing is running", () => {
     const ids = buildWithCommitCommands(makeAppState(historyState)).map((command) => command.id);
@@ -1622,7 +1704,7 @@ describe("history commands", () => {
 });
 
 describe("diff option and discard commands", () => {
-  const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true };
+  const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 };
   const build = (state: ReturnType<typeof makeAppState>, extra: Record<string, unknown> = {}) => {
     const diffCommands = {
       settings,
@@ -1951,7 +2033,7 @@ describe("preferences and external tool commands", () => {
     onOpenCurrentFileInDiffTool: vi.fn(),
   });
   const diffCommands = (currentFile: string | null) => ({
-    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true },
+    settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
     update: vi.fn(),
     currentFile,
     requestDiscardCurrentFile: vi.fn(),
@@ -2625,7 +2707,7 @@ const allFamilies = (appState: UseAppStateResult) =>
     tabs: tabs({ otherOpenRepos: [{ path: "/other", displayName: "other" } as OpenRepo] }),
     sidebar: sidebar(),
     diff: {
-      settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true },
+      settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
       update: noop,
       currentFile: "b.txt",
       requestDiscardCurrentFile: noop,
@@ -2700,6 +2782,13 @@ describe("command ids and groups", () => {
       ["go-to:Worktrees", "Go to"],
       ["increase-context-lines", "Diff"],
       ["init-submodule:libs/a", "General"],
+      ["add-submodule", "General"],
+      ["sync-submodules", "General"],
+      ["sync-submodules-recursively", "General"],
+      ["init-all-submodules", "General"],
+      ["init-all-submodules-recursively", "General"],
+      ["update-all-submodules", "General"],
+      ["update-all-submodules-recursively", "General"],
       ["manage-credentials:origin", "Remotes"],
       ["merge-branch:feature", "Branches"],
       ["rebase-onto-branch:feature", "Branches"],
@@ -2952,6 +3041,13 @@ describe("command ids and groups", () => {
       ["go-to:Worktrees", "Go to"],
       ["increase-context-lines", "Diff"],
       ["init-submodule:libs/a", "General"],
+      ["add-submodule", "General"],
+      ["sync-submodules", "General"],
+      ["sync-submodules-recursively", "General"],
+      ["init-all-submodules", "General"],
+      ["init-all-submodules-recursively", "General"],
+      ["update-all-submodules", "General"],
+      ["update-all-submodules-recursively", "General"],
       ["manage-credentials:origin", "Remotes"],
       ["merge-branch:feature", "Branches"],
       ["rebase-onto-branch:feature", "Branches"],
@@ -3032,7 +3128,7 @@ describe("global shortcuts on palette commands (#646)", () => {
       goTo,
       // "Stage all changes" is one of the diff commands.
       diff: {
-        settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true },
+        settings: { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Default", showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 },
         update: vi.fn(),
         currentFile: null,
         requestDiscardCurrentFile: vi.fn(),
@@ -3091,7 +3187,7 @@ describe("global shortcuts on palette commands (#646)", () => {
 
 // #990: one name per action; toggles name the state they set; "…" when a confirmation follows.
 describe("command names (#990)", () => {
-  const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true };
+  const settings = { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto" as const, algorithm: "Default" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 };
   const diff = (extra: Record<string, unknown> = {}) => ({
     settings,
     update: vi.fn(),

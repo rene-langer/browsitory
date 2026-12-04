@@ -260,6 +260,38 @@ isn't charged); `complete` says the history ended. So "Load more" continues the 
 with HEAD unchanged walks nothing, and a moved HEAD is a new walk. The panel asks again with
 the same limit until the page is full or `complete`, and stops when it closes.
 
+### Authors, `.mailmap`, notes and `commit.template`
+
+Every author and committer the history shows goes through `git_core::mailmap` (#1275): graph,
+search, file and line history rows, the commit details, blame and the rebase plan. It follows
+git's `mailmap.c` rather than libgit2's mailmap, which matches case-sensitively (git uses
+`strcasecmp`), can't map a signature with an empty name or `<`/`>` (`git_signature_new`
+rejects them) and isn't `Send`. Sources as git reads them: the work tree's `.mailmap` (not a
+symlink, git 2.32's `O_NOFOLLOW`), `mailmap.blob` (`HEAD:.mailmap` in a bare repository), then
+`mailmap.file`. The graph's cached ref decorations (`RefDecorations`) carry the parsed mailmap
+and are keyed by the refs and the sources' bytes, so a page reads it once; a refresh whose
+loaded rows came from another mailmap answers a full first page instead of keeping their
+authors, and the change stamp's `refs` part hashes the sources, so a `.mailmap` edit reloads
+the history. `author:`/`committer:` match the mapped identity, as `git log --author` does.
+Identities git keeps raw stay raw: the author a rebase, pick or amend keeps, the squash
+message, and the co-author suggestions.
+
+The commit details' notes (#1277) come from the refs `git show` reads (`load_display_notes`):
+`core.notesRef` (via libgit2's `note_default_ref`), then each `notes.displayRef` in config
+order (files by level, system first, as git reads them), a glob expanded to its refs sorted by
+name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They are read with the
+details, so a note added elsewhere shows when the commit is selected again.
+
+`commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
+commit box, which commits its text as typed (no cleanup, like `git commit -m`). So the text it
+gets is the template less what git's cleanup would take out of an edited message: comment
+lines (`core.commentString`/`core.commentChar`; none for `auto`, where git's chosen character
+starts no line), the scissors line and below for `commit.cleanup=scissors`, nothing for
+`verbatim`/`whitespace`. The box seeds it through the same last-seeded check as a merge
+message, so it never replaces typed text, a seeded merge, pick, revert or squash message wins,
+and an unchanged template counts as no message, as `git commit` refuses it. `CommitDock` reads
+it again whenever HEAD moves.
+
 ## The `RepoClient` IPC boundary
 
 `frontend/src/ipc/RepoClient.ts` defines the interface every UI component depends on — see that
@@ -306,6 +338,44 @@ as props. The workspace renders its dialogs in `WorkspaceDialogs`, outside the s
 collapsed sidebar stays mounted but `hidden`, and a modal opened inside it would be invisible yet
 leave the page inert.
 
+### Diff layout: Unified, Split, Auto
+
+The diff toolbar's layout (#640) is `useDiffViewOptions`' `layout`, per viewer in `localStorage`
+(`diff.layout`; a `diff.split` of `"true"` from before Auto reads as Split). On `auto` (#1256)
+each `DiffView` decides from its own width (`useAutoSplit`): measured before the first paint
+(a layout effect), then by a `ResizeObserver` on the diff element, so it applies alike in every
+pane and in the stacked working tree view. It turns split at the `autoSplitWidth` diff setting
+(`[diff] auto_split_width`, clamped to `config::AUTO_SPLIT_WIDTHS` on read and write and again by
+`useDiffSettings`) and back to unified only 64 px below it (`AUTO_SPLIT_SLACK`), since the
+layout changes the diff's height and so can add or remove the pane's scrollbar; a zero width (a
+hidden tab) keeps the layout. A picked Split or Unified measures nothing.
+
+### Layout: the commit details and the commit box
+
+Preferences → Appearance → Layout (#1263) holds two per-machine choices
+(`lib/layoutPreferences.ts`, `localStorage`, like the graph's): the commit details beside the
+commit list (`SplitView`, the default) or below it (`StackedSplitView`, a top pane of a saved
+height, `history-diff-height`, above the diff), and the commit dock below the working-tree
+changes (pinned to the pane's bottom, the default) or above them (pinned to its top). They are
+not in `config.toml`, so the desktop window and a narrow VS Code panel each keep their own. The
+diff side keeps `SplitView`'s right-pane padding and scrolling in both, and a `SplitView` inside
+it reports the width it needs to the sidebar's, as before. With the details below, the merge
+editor has the whole width, so the history column's narrowing for it (#980) doesn't apply.
+
+### Spell checking the commit message
+
+The message field sets `spellcheck` from `[commit_message] spell_check` (on by default, #1259).
+Whether words are underlined is up to the webview: WKWebView (macOS) and WebView2 (Windows)
+check editable fields with the system's spell checker; WebKitGTK (Linux) checks only when the
+app turns it on for its web context (`webkit_web_context_set_spell_checking_enabled`), which
+Tauri and wry don't expose. So `tauri-app` has `webkit2gtk` as a direct Linux-only dependency
+(#1291; the same crate and version wry uses) and `spell_check::apply` reaches the context
+through `WebviewWindow::with_webview`: at startup and whenever the commit message settings are
+saved it turns spell checking on or off with the setting, and sets the languages from the
+locale as GLib reads it for messages (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`), since
+WebKit loads no dictionary without them. VS Code creates its windows with Electron's spell
+checker off, which webviews can't turn on.
+
 ### Kept tabs and changes from outside the app
 
 `App` keeps the workspaces of the last `MOUNTED_TABS` (4) shown tabs mounted
@@ -315,7 +385,8 @@ checks below, automatic fetch) is gated by its `active` prop, so a hidden worksp
 Element ids in a workspace come from `useId()`, never a fixed string: an id reference resolves to
 the first match in the document, and `aria-describedby` reads a hidden target, so a fixed id would
 borrow a hidden tab's label or reason (`MountedTabIds.test.tsx`, #1135). A hidden element has no width, so `useNarrowLayout` and `SplitView` ignore a zero width instead of
-collapsing the sidebar, and `useScrollMemory` puts the lists' scroll positions back when the tab is
+collapsing the sidebar (as does the diff layout's Auto, `useAutoSplit`, which keeps the diff's
+layout), and `useScrollMemory` puts the lists' scroll positions back when the tab is
 shown again. An older tab unmounts (PERF-001's reason: one visible view shouldn't cost N tabs' DOM
 and IPC) and reads the repository again when it mounts. The tab strip activates manually: arrow
 keys only move the focus.
@@ -323,8 +394,8 @@ keys only move the focus.
 Changes made outside the app (#650) are found by comparing a change stamp:
 `git_core::change_stamp` hashes what the app shows (the work tree as `status` reads it,
 with each changed file's size and modification time; the index entries without their stat data;
-HEAD, references, the stash reflog, the configuration, the files of an operation in progress and
-each linked worktree's HEAD). Ignored files and the rest of the git folder (objects, reflogs,
+HEAD, references, the stash reflog, the configuration, the mailmap's sources, the files of an
+operation in progress and each linked worktree's HEAD). Ignored files and the rest of the git folder (objects, reflogs,
 `FETCH_HEAD`) don't count. `get_change_stamp` is an ordinary worker read on both transports.
 
 A status read (`get_status`, `get_status_with_stamp`) writes refreshed stat data back to the index
@@ -1492,7 +1563,7 @@ certificate.
   | stash save, worktree add (#174) | they record nothing, but the gate refuses them while a rebase or sequence is stored; under the lock that check and the change can't interleave with the other window starting one |
   | stash apply and pop (gated too), stash drop (#233) | their check of which stash sits at the index (`ensure_stash_at`) and libgit2's apply and drop by index run under it, so a pop or drop in the other window meanwhile can't make them apply or drop the next stash |
   | conflict resolution: `ResolveConflict`, `ResolveWholeFile`, `MarkResolved`, `ResolveAddDeleteConflict` (#233) | `before` re-reads the index under the lock and the resolution writes it there, so the other window's resolution written meanwhile stays (libgit2's index write doesn't check that the file is still the one it read) |
-  | a new root file, worktree remove and prune, submodule init and update (#233) | local writes the undo stack doesn't cover, kept out of the other window's operations |
+  | a new root file, worktree remove and prune, submodule init and update (#233), Add submodule and the Submodules section's Sync, Initialize all and Update all (#1258, #1262) | local writes the undo stack doesn't cover, kept out of the other window's operations |
 
   Reads never take it, and neither do transfers (fetch, push, remote deletes: a fetch holding
   it would hold the other window's commits for the length of a download), remote, upstream,
@@ -1648,7 +1719,14 @@ certificate.
   invalid query is `ErrorKind::InvalidSearchQuery`, which the search field shows. `branch:`
   sets the start points, so it must be a single top-level AND term; `line:` is a set computed
   once per page and tested per commit, so it composes under `not`/`or`; `contents:` stays
-  scoped to the top-level AND `path:` terms. A page ends at 100 matches, after 20,000 scanned commits, or after a
+  scoped to the top-level AND `path:` and `file:` terms (`file:` paths through a second diff
+  with `disable_pathspec_match`, its lines kept only for deltas at exactly those paths).
+  `file:` (#1257) is a plain path compared by tree entries on both sides (added, removed, a
+  different blob or normalized mode; a folder counts as no file), as `git diff-tree -r` lists
+  it; `tree:` (#1257) tests the commit's own tree: a plain path by `Tree::get_path`, any other
+  pattern by walking the tree with `git2::Pathspec::matches_path` on each file, remembering
+  per page whether each folder (tree id and path) holds a match, so the next commit reads only
+  the folders it changed. A page ends at 100 matches, after 20,000 scanned commits, or after a
   250 ms time budget (`PageLimits::time`, checked after each commit so a page always makes
   progress; it starts once the walk stands at the cursor, so sorting the history and skipping
   to the cursor, paid again on every page, don't use it up, #834) — so a commit/stage queued on the single in-order repo worker never waits behind
@@ -2756,7 +2834,26 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   operation × {file link, folder link, a new file below a tracked or an untracked folder link, a
   committed folder link}, refusals included, so a future switch to a forced checkout is caught.
 - Submodule update refuses when the submodule path or a folder above it is a symlink (libgit2
-  would clone through it); nested updates check each nested path the same way.
+  would clone through it); nested updates check each nested path the same way. So do Add
+  submodule (before libgit2's add setup writes anything) and the recursive Sync and Initialize
+  all (before they open, or have libgit2's sync write, a checked-out submodule's repository).
+- **Add submodule (#1258)** (`submodule::add_submodule`) is `git submodule add [-b]` in
+  libgit2 steps: `Repository::submodule` (add setup: `.gitmodules`, `submodule.<name>.url`,
+  `.git/modules/<path>` and the folder's `.git` file), `Submodule::clone` with a dry-run
+  checkout and the caller's credential provider, the requested branch as a local branch
+  tracking `origin/<branch>`, `check_submodule_tree` on the commit (as a fresh submodule's
+  update), a forced checkout of the fresh work tree, `submodule.<name>.branch` in
+  `.gitmodules`, `submodule.<name>.active` (git writes it; libgit2 doesn't), then
+  `add_finalize`. Refused before any write: what `validate_clone_url` refuses, `file://` (also
+  the URL libgit2 resolved a relative one to), a path that isn't plain names or holds `.git`, a
+  path the index has an entry at, above or below, an existing non-empty folder (git would adopt
+  a repository there), and a leftover `.git/modules/<path>`. A failure after the setup restores
+  `.gitmodules` (its bytes), the config keys, the index entries, the folder (an empty one given
+  stays) and removes `.git/modules/<path>` with the folders it emptied. It records no undo
+  entry: the clone and config lie outside the snapshots. Sync, Initialize all and Update all
+  (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
+  first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
+  git does and refuses a `file://` URL before writing it.
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add
@@ -3079,6 +3176,18 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   forced-checkout scans and case checks) looks up each entry's folders in a set (`Selection`)
   instead of comparing it with every selected path. Tests in `stage.rs` count index writes,
   status scans and checkouts (`stage::work`).
+- "Edit staged version…" (#1261): `stage::read_staged_text` / `write_staged_text` read and
+  replace a path's stage-0 blob directly, never the working tree, so no clean filter or line
+  ending conversion runs. The new entry keeps the old one's mode and flags, with its cached
+  stat zeroed as `git update-index --cacheinfo` leaves it: a kept stat would describe the old
+  blob, and git and libgit2 would take a work tree file of the same size and mtime as unchanged
+  against the new one. The text crosses IPC as a string with `\n` line endings: a blob whose
+  every line ends in CRLF is saved with CRLF again, and one with mixed endings or a lone CR is
+  refused (a `<textarea>` normalizes both), as are binary, non-UTF-8 and over-2 MiB blobs,
+  symlinks, gitlinks, conflicted, intent-to-add and skip-worktree entries. The save names the
+  text it was read as, so a staged version changed meanwhile is refused (`StagedChanged`), not
+  overwritten. The write is one recorded worker command (`RefsAndIndex`), so Undo restores the
+  previous entry.
 
 ## Syntax highlighting
 
@@ -3537,7 +3646,12 @@ its marketplace, the desktop app through its own updater.
   a file that a getter in another window has open, and std then renames with POSIX semantics
   (`FileRenameInfoEx`), which replaces a file opened with `FILE_SHARE_DELETE`, as std opens every
   file. A refusal that still comes (a handle without that share mode, from another program, or a
-  file system without POSIX renames) is retried for up to 2 s.
+  file system without POSIX renames) is retried for up to 2 s. Reads (getters, and the read
+  `update_config` starts with) go through the same retry (`replace::read`, #1268): on Windows an
+  open of the file while a save replaces it fails with "Access is denied", and one while another
+  program holds it without sharing with a sharing violation. A missing file is the read's
+  `NotFound`, not an `exists()` check, which on Windows also says "no" for a file it can't open
+  and so gave the defaults.
 - **What this version doesn't know stays (#1137).** `update_config` also reads the file as a
   plain TOML table, and `compat::merge` writes that table back with only the change from the
   struct as read to the struct after the setter: a key the setter dropped is removed, a changed
@@ -3545,6 +3659,12 @@ its marketplace, the desktop app through its own updater.
   unchanged setting keeps the text it was read from. A changed list keeps each entry's unknown
   keys wherever the entry moved (an entry matches the original one it is part of). `toml`'s
   `preserve_order` keeps the file's key order.
+- **A setting that changes shape keeps its old key (#1259).** `[commit_message]` holds the ruler
+  columns as `body_rulers = [50, 72]` and still writes `body_ruler`, the one column older
+  versions know, as the widest of them, so an older version draws one ruler and keeps the list
+  when it writes. A file without `body_rulers` (or with one this version can't read) reads its
+  `body_ruler` as the only column. `StoredCommitMessageSettings` is the stored form; the setter
+  clamps each column, sorts them, drops repeats and keeps at most `MAX_BODY_RULERS` (8).
 - **An unknown value costs one setting (#1137).** A closed setting (`word_wrap`, `algorithm`,
   `ui_size`, `date_format`) reads an unknown value as its default (`compat::or_default`); a
   remembered merge or pull choice or a user command target this version can't read is left out
@@ -3782,7 +3902,8 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   name is generated in two files.
   - Limits and defaults (#497): `wire_bindings_are_current` also writes
     `frontend/src/ipc/generated/wire-constants.ts`: `MAX_CONTEXT_LINES`,
-    `WHOLE_FILE_CONTEXT_LINES`, `COMMIT_MESSAGE_COLUMNS`, `CODE_FONT_SIZES`, `TAB_SIZES`, the
+    `WHOLE_FILE_CONTEXT_LINES`, `COMMIT_MESSAGE_COLUMNS`, `CODE_FONT_SIZES`, `TAB_SIZES`,
+    `AUTO_SPLIT_WIDTHS` (#1256), the
     `Default` of `config`'s `DiffSettings`, `CommitMessageSettings`, `FetchSettings`,
     `AppearanceSettings` (#615) and `UpdateSettings` (#630) serialized as their DTOs, and the
     commit search keys (`git_core::search::KEYS`). `RepoClient.ts` re-exports them; the frontend

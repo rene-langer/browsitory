@@ -53,6 +53,7 @@ import { RefBadges } from "./RefBadges";
 import { useActiveRow } from "./useActiveRow";
 import { useVirtualRows } from "./useVirtualRows";
 import { tagMenuItems } from "./tagMenuItems";
+import { branchesAt, type BranchesAtCommit } from "../lib/graphSelection";
 import type { UserCommand } from "../ipc/RepoClient";
 import { NO_SELECTION, userCommandMenuItems, type RunUserCommand } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
@@ -106,6 +107,8 @@ function CommitGraphContent({
   onPushTag,
   onDeleteTag,
   onCreateTag,
+  onHideBranchesAt,
+  onShowOnlyBranchesAt,
   onDeleteTagFromRemote,
   onCompareTag,
   revealRequest = 0,
@@ -211,6 +214,10 @@ function CommitGraphContent({
    */
   onPushTag?: (remoteName: string, tag: string) => void;
   onDeleteTag?: (tag: string) => Promise<void>;
+  /** "Hide branches at this commit" (#1260): the local and remote branches whose tip it is. */
+  onHideBranchesAt?: (at: BranchesAtCommit) => void;
+  /** "Show only branches at this commit" (#1260). */
+  onShowOnlyBranchesAt?: (at: BranchesAtCommit) => void;
   /** Opens the create-tag dialog for that commit (the single-commit menu's "Create tag…"). */
   onCreateTag?: (commitId: string) => void;
   /** Opens the "Delete from remote" dialog for that tag (the tag badge menu). */
@@ -396,6 +403,7 @@ function CommitGraphContent({
         group,
       });
       if (onCreateTag !== undefined) items.push(menuItem(actions.createTag, () => onCreateTag(commitId), "refs"));
+      items.push(...branchFilterItems(commit));
       // Both open the planner (#991): onto this commit, or from it (onto its parent, the commit
       // itself the first Pick).
       const interactive = actions.interactiveRebase;
@@ -441,6 +449,21 @@ function CommitGraphContent({
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
+    }
+    return items;
+  }
+
+  // The graph filter by the branches at a commit (#1260), next to "Branch from here": a view
+  // setting, never disabled. A branch badge's right-click opens this menu too.
+  function branchFilterItems(commit: GraphCommit): ContextMenuItem[] {
+    const at = branchesAt(commit);
+    if (at.local.length === 0 && at.remote.length === 0) return [];
+    const items: ContextMenuItem[] = [];
+    if (onHideBranchesAt !== undefined) {
+      items.push({ label: "Hide branches at this commit", onSelect: () => onHideBranchesAt(at), group: "refs" });
+    }
+    if (onShowOnlyBranchesAt !== undefined) {
+      items.push({ label: "Show only branches at this commit", onSelect: () => onShowOnlyBranchesAt(at), group: "refs" });
     }
     return items;
   }

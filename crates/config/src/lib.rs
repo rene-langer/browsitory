@@ -179,6 +179,26 @@ pub struct DiffSettings {
     /// Untracked files start expanded in the uncommitted changes (#623); off, they start
     /// collapsed and load nothing until expanded.
     pub expand_untracked: bool,
+    /// The diff view's Auto layout (#1256) shows split from this width on, in pixels, and
+    /// unified below it. Clamped to `AUTO_SPLIT_WIDTHS` on read and write.
+    pub auto_split_width: u32,
+}
+
+/// The range `auto_split_width` is clamped to, in pixels.
+pub const AUTO_SPLIT_WIDTHS: std::ops::RangeInclusive<u32> = 400..=4000;
+
+impl DiffSettings {
+    /// The settings with `context_lines` clamped to `MAX_CONTEXT_LINES` and `auto_split_width`
+    /// to `AUTO_SPLIT_WIDTHS`.
+    pub fn clamped(&self) -> Self {
+        Self {
+            context_lines: self.context_lines.min(MAX_CONTEXT_LINES),
+            auto_split_width: self
+                .auto_split_width
+                .clamp(*AUTO_SPLIT_WIDTHS.start(), *AUTO_SPLIT_WIDTHS.end()),
+            ..*self
+        }
+    }
 }
 
 /// The diff algorithm every diff and hunk/line action uses (#469). Stored as `"default"`,
@@ -216,32 +236,101 @@ impl Default for DiffSettings {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         }
     }
 }
 
 /// Commit message editor preferences, persisted as the `[commit_message]` TOML table: the
-/// summary length counter's soft limit and the body ruler column (both clamped to
-/// `COMMIT_MESSAGE_COLUMNS` on write).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// summary length counter's soft limit, the body ruler columns (all clamped to
+/// `COMMIT_MESSAGE_COLUMNS` on write), whether the rulers show, and whether the message field
+/// checks spelling (#1259).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    from = "StoredCommitMessageSettings",
+    into = "StoredCommitMessageSettings"
+)]
 pub struct CommitMessageSettings {
     pub summary_limit: u32,
-    pub body_ruler: u32,
+    pub body_rulers: Vec<u32>,
     pub show_ruler: bool,
+    pub spell_check: bool,
 }
 
 impl Default for CommitMessageSettings {
     fn default() -> Self {
         Self {
             summary_limit: 50,
-            body_ruler: 72,
+            body_rulers: vec![72],
             show_ruler: true,
+            spell_check: true,
         }
     }
 }
 
-/// The range `summary_limit` and `body_ruler` are clamped to.
+/// `[commit_message]` as stored (#1259). `body_rulers` holds the columns. `body_ruler`, the one
+/// column versions before it know, keeps the widest, so an older version still draws a ruler;
+/// it stands in for a missing or unreadable list.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct StoredCommitMessageSettings {
+    summary_limit: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body_ruler: Option<u32>,
+    #[serde(
+        deserialize_with = "compat::or_default",
+        skip_serializing_if = "Option::is_none"
+    )]
+    body_rulers: Option<Vec<u32>>,
+    show_ruler: bool,
+    spell_check: bool,
+}
+
+impl Default for StoredCommitMessageSettings {
+    fn default() -> Self {
+        let defaults = CommitMessageSettings::default();
+        Self {
+            summary_limit: defaults.summary_limit,
+            body_ruler: None,
+            body_rulers: None,
+            show_ruler: defaults.show_ruler,
+            spell_check: defaults.spell_check,
+        }
+    }
+}
+
+impl From<StoredCommitMessageSettings> for CommitMessageSettings {
+    fn from(stored: StoredCommitMessageSettings) -> Self {
+        let body_rulers = match (stored.body_rulers, stored.body_ruler) {
+            (Some(columns), _) => columns,
+            (None, Some(column)) => vec![column],
+            (None, None) => Self::default().body_rulers,
+        };
+        Self {
+            summary_limit: stored.summary_limit,
+            body_rulers,
+            show_ruler: stored.show_ruler,
+            spell_check: stored.spell_check,
+        }
+    }
+}
+
+impl From<CommitMessageSettings> for StoredCommitMessageSettings {
+    fn from(settings: CommitMessageSettings) -> Self {
+        Self {
+            summary_limit: settings.summary_limit,
+            body_ruler: settings.body_rulers.iter().max().copied(),
+            body_rulers: Some(settings.body_rulers),
+            show_ruler: settings.show_ruler,
+            spell_check: settings.spell_check,
+        }
+    }
+}
+
+/// The most ruler columns `set_commit_message_settings_at` keeps.
+pub const MAX_BODY_RULERS: usize = 8;
+
+/// The range `summary_limit` and each of `body_rulers` are clamped to.
 pub const COMMIT_MESSAGE_COLUMNS: std::ops::RangeInclusive<u32> = 10..=200;
 
 /// External editor/terminal commands, persisted as the `[tools]` TOML table. `None` means "use
@@ -656,20 +745,22 @@ pub fn set_diff_settings(settings: &DiffSettings) -> Result<(), ConfigError> {
     set_diff_settings_at(&config_file_path()?, settings)
 }
 
+/// The stored settings, `auto_split_width` clamped (see `DiffSettings::clamped`).
 pub fn get_diff_settings_at(config_file: &Path) -> Result<DiffSettings, ConfigError> {
-    Ok(read_config(config_file)?.diff)
+    let diff = read_config(config_file)?.diff;
+    Ok(DiffSettings {
+        auto_split_width: diff.clamped().auto_split_width,
+        ..diff
+    })
 }
 
-/// Persists `settings`, clamping `context_lines` to `MAX_CONTEXT_LINES` on write.
+/// Persists `settings`, clamped (see `DiffSettings::clamped`).
 pub fn set_diff_settings_at(
     config_file: &Path,
     settings: &DiffSettings,
 ) -> Result<(), ConfigError> {
     update_config(config_file, |config| {
-        config.diff = DiffSettings {
-            context_lines: settings.context_lines.min(MAX_CONTEXT_LINES),
-            ..*settings
-        };
+        config.diff = settings.clamped();
     })
 }
 
@@ -687,7 +778,8 @@ pub fn get_commit_message_settings_at(
     Ok(read_config(config_file)?.commit_message)
 }
 
-/// Persists `settings`, clamping both columns to `COMMIT_MESSAGE_COLUMNS` on write.
+/// Persists `settings`, clamping every column to `COMMIT_MESSAGE_COLUMNS` on write; the ruler
+/// columns are kept in order, each once, at most `MAX_BODY_RULERS` of them (the lowest).
 pub fn set_commit_message_settings_at(
     config_file: &Path,
     settings: &CommitMessageSettings,
@@ -701,8 +793,16 @@ pub fn set_commit_message_settings_at(
     update_config(config_file, |config| {
         config.commit_message = CommitMessageSettings {
             summary_limit: clamp(settings.summary_limit),
-            body_ruler: clamp(settings.body_ruler),
+            body_rulers: {
+                let mut columns: Vec<u32> =
+                    settings.body_rulers.iter().map(|&n| clamp(n)).collect();
+                columns.sort_unstable();
+                columns.dedup();
+                columns.truncate(MAX_BODY_RULERS);
+                columns
+            },
             show_ruler: settings.show_ruler,
+            spell_check: settings.spell_check,
         };
     })
 }
@@ -1041,11 +1141,10 @@ pub fn set_graph_collapse_merges_at(
 }
 
 fn read_config(path: &Path) -> Result<ConfigFile, ConfigError> {
-    if !path.exists() {
-        return Ok(ConfigFile::default());
+    match replace::read(path)? {
+        Some(contents) => Ok(toml::from_str(&contents)?),
+        None => Ok(ConfigFile::default()),
     }
-    let contents = fs::read_to_string(path)?;
-    Ok(toml::from_str(&contents)?)
 }
 
 /// Reads the file, lets `change` edit it and writes it back, as one step against every other
@@ -1056,10 +1155,9 @@ pub(crate) fn update_config<T>(
     change: impl FnOnce(&mut ConfigFile) -> T,
 ) -> Result<T, ConfigError> {
     let _guard = write_lock::lock(path);
-    let original: toml::Table = if path.exists() {
-        toml::from_str(&fs::read_to_string(path)?)?
-    } else {
-        toml::Table::new()
+    let original: toml::Table = match replace::read(path)? {
+        Some(contents) => toml::from_str(&contents)?,
+        None => toml::Table::new(),
     };
     let mut config: ConfigFile = toml::Value::Table(original.clone()).try_into()?;
     let known = as_table(&config)?;

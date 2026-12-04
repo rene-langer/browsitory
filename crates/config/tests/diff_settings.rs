@@ -17,6 +17,7 @@ fn defaults_when_never_set() {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         }
     );
 }
@@ -34,6 +35,7 @@ fn round_trips_and_coexists_with_other_keys() {
         algorithm: DiffAlgorithm::Patience,
         show_whitespace: true,
         expand_untracked: false,
+        auto_split_width: 1600,
     };
     set_diff_settings_at(&file, &wanted).unwrap();
     assert_eq!(get_diff_settings_at(&file).unwrap(), wanted);
@@ -57,6 +59,7 @@ fn clamps_context_lines_on_write() {
             algorithm: DiffAlgorithm::Default,
             show_whitespace: false,
             expand_untracked: true,
+            auto_split_width: 1000,
         },
     )
     .unwrap();
@@ -153,4 +156,43 @@ fn expand_untracked_round_trips_and_an_older_table_loads_it_as_on() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("expand_untracked = false"), "{text}");
     assert!(!get_diff_settings_at(&file).unwrap().expand_untracked);
+}
+
+/// The pane width from which the diff view's Auto layout shows split (#1256): 1000 px when never
+/// set (also in an older `[diff]` table), clamped to `AUTO_SPLIT_WIDTHS` (400–4000) on read and
+/// on write.
+#[test]
+fn auto_split_width_defaults_to_1000_and_is_clamped() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    let width = |settings: &DiffSettings| -> String {
+        toml::to_string(settings)
+            .unwrap()
+            .lines()
+            .find(|line| line.starts_with("auto_split_width"))
+            .unwrap_or("no auto_split_width")
+            .to_string()
+    };
+    std::fs::write(&file, "[diff]\nshow_whitespace = true\n").unwrap();
+    assert_eq!(
+        width(&get_diff_settings_at(&file).unwrap()),
+        "auto_split_width = 1000"
+    );
+    assert_eq!(width(&DiffSettings::default()), "auto_split_width = 1000");
+
+    for (stored, read) in [(99_999, 4000), (10, 400), (1400, 1400)] {
+        std::fs::write(&file, format!("[diff]\nauto_split_width = {stored}\n")).unwrap();
+        let settings = get_diff_settings_at(&file).unwrap();
+        assert_eq!(width(&settings), format!("auto_split_width = {read}"));
+    }
+
+    let mut settings: DiffSettings =
+        toml::from_str("auto_split_width = 5000\nshow_whitespace = true\n").unwrap();
+    set_diff_settings_at(&file, &settings).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("auto_split_width = 4000"), "{text}");
+    settings = toml::from_str("auto_split_width = 0\n").unwrap();
+    set_diff_settings_at(&file, &settings).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("auto_split_width = 400"), "{text}");
 }

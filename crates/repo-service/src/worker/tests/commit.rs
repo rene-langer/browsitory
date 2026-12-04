@@ -239,6 +239,29 @@ fn amend_commit_overrides_the_author_and_appends_trailers() {
     assert_eq!(repo.head().unwrap().target(), before);
 }
 
+/// #1283: the guide promises the authors of the last 1,000 commits, so more than the 20 the
+/// picker shows before you type.
+#[test]
+fn list_recent_authors_returns_every_author_of_the_walk() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "mine");
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    for i in 1..=25 {
+        let when = git2::Time::new(1_700_000_000 + i64::from(i), 0);
+        let author =
+            git2::Signature::new(&format!("Author {i}"), &format!("a{i}@x.org"), &when).unwrap();
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.commit(Some("HEAD"), &author, &author, "theirs", &tree, &[&parent])
+            .unwrap();
+    }
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let authors = worker.handle().list_recent_authors().unwrap();
+    let emails: Vec<String> = authors.into_iter().map(|a| a.email).collect();
+    let expected: Vec<String> = (1..=25).rev().map(|i| format!("a{i}@x.org")).collect();
+    assert_eq!(emails, expected);
+}
+
 #[test]
 fn list_recent_authors_excludes_the_current_user() {
     let (dir, repo) = init_repo();
@@ -262,5 +285,21 @@ fn list_recent_authors_excludes_the_current_user() {
             name: "Ada".into(),
             email: "ada@x.org".into()
         }]
+    );
+}
+
+// #1276: the commit box's starting text, from `commit.template` relative to the work tree.
+#[test]
+fn get_commit_template_reads_the_template_without_its_comment_lines() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "template.txt", "# A comment\nTicket: \n");
+    repo.config()
+        .unwrap()
+        .set_str("commit.template", "template.txt")
+        .unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    assert_eq!(
+        worker.handle().get_commit_template().unwrap(),
+        Some("Ticket:".to_string())
     );
 }

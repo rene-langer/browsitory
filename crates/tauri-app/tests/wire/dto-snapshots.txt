@@ -42,8 +42,8 @@ CommitLocation/hidden {"commitId":"2222222222222222222222222222222222222222","po
 CommitLocation/in-merge {"commitId":"3333333333333333333333333333333333333333","position":null,"branches":["main"],"remoteBranches":[],"merge":{"mergeId":"4444444444444444444444444444444444444444","mergePosition":7,"offset":2}}
 CommitStatsEntry/counted {"commitId":"1111111111111111111111111111111111111111","stats":{"filesChanged":2,"insertions":12,"deletions":3,"files":[{"path":"src/main.rs","oldPath":"src/app.rs","insertions":12,"deletions":3,"binary":false},{"path":"logo.png","oldPath":null,"insertions":0,"deletions":0,"binary":true}]}}
 CommitStatsEntry/capped {"commitId":"2222222222222222222222222222222222222222","stats":null}
-CommitDetails/on-refs {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Bob","email":"bob@example.com","timestamp":1700000600},"branches":["main"],"remoteBranches":["origin/main"],"tags":["v1.0"],"complete":true}
-CommitDetails/incomplete {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"branches":[],"remoteBranches":[],"tags":[],"complete":false}
+CommitDetails/on-refs {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Bob","email":"bob@example.com","timestamp":1700000600},"branches":["main"],"remoteBranches":["origin/main"],"tags":["v1.0"],"complete":true,"notes":[{"notesRef":"refs/notes/commits","message":"Reviewed by CI: green"}]}
+CommitDetails/incomplete {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"branches":[],"remoteBranches":[],"tags":[],"complete":false,"notes":[]}
 PatchContent/text {"base64":"ZGlmZiAtLWdpdCBhL2YgYi9mCg=="}
 PatchContent/latin-1 {"base64":"K+kK"}
 OpenRepoEntry/loose {"path":"/repos/app","workspaceId":null}
@@ -51,11 +51,11 @@ OpenRepoEntry/in-workspace {"path":"/repos/lib","workspaceId":"ws-1"}
 Workspace/members {"id":"ws-1","name":"Work","rootPath":"/repos","memberPaths":["/repos/app","/repos/lib"]}
 Workspace/empty {"id":"ws-2","name":"Empty","rootPath":"/empty","memberPaths":[]}
 RepoAlias/plain {"repoPath":"/repos/app","alias":"app (review)"}
-DiffSettings/plain {"ignoreWhitespace":true,"contextLines":5,"syntaxHighlight":false,"wordWrap":"Auto","algorithm":"Patience","showWhitespace":true,"expandUntracked":false}
-DiffSettings/wrap-On {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"On","algorithm":"Default","showWhitespace":false,"expandUntracked":true}
-DiffSettings/wrap-Off {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Off","algorithm":"Default","showWhitespace":false,"expandUntracked":true}
-DiffSettings/algorithm-Default {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Auto","algorithm":"Default","showWhitespace":false,"expandUntracked":true}
-DiffSettings/algorithm-Minimal {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Auto","algorithm":"Minimal","showWhitespace":false,"expandUntracked":true}
+DiffSettings/plain {"ignoreWhitespace":true,"contextLines":5,"syntaxHighlight":false,"wordWrap":"Auto","algorithm":"Patience","showWhitespace":true,"expandUntracked":false,"autoSplitWidth":1400}
+DiffSettings/wrap-On {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"On","algorithm":"Default","showWhitespace":false,"expandUntracked":true,"autoSplitWidth":1000}
+DiffSettings/wrap-Off {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Off","algorithm":"Default","showWhitespace":false,"expandUntracked":true,"autoSplitWidth":1000}
+DiffSettings/algorithm-Default {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Auto","algorithm":"Default","showWhitespace":false,"expandUntracked":true,"autoSplitWidth":1000}
+DiffSettings/algorithm-Minimal {"ignoreWhitespace":false,"contextLines":3,"syntaxHighlight":true,"wordWrap":"Auto","algorithm":"Minimal","showWhitespace":false,"expandUntracked":true,"autoSplitWidth":1000}
 ExternalToolSettings/unset {"editor":null,"terminal":null}
 ExternalToolSettings/set {"editor":"code -w","terminal":"wt"}
 UserCommand/plain {"id":"id-Status","name":"Status","commandLine":"git status","workingDirectory":null,"targets":[],"confirm":false,"showOutput":true,"refresh":true,"variables":[],"problem":null}
@@ -70,7 +70,8 @@ UserCommandRun/cancelled {"exitCode":null,"success":false,"timedOut":false,"canc
 UserCommandCheck/found {"words":["git","log","-1","${commit} x"],"program":"git","programPath":"/usr/bin/git","variables":["commit"]}
 UserCommandCheck/not-found {"words":["nope"],"program":"nope","programPath":null,"variables":[]}
 UserCommandCheck/program-variable {"words":["${repo}/run.sh"],"program":null,"programPath":null,"variables":["repo"]}
-CommitMessageSettings/plain {"summaryLimit":50,"bodyRuler":72,"showRuler":true}
+CommitMessageSettings/plain {"summaryLimit":50,"bodyRulers":[72],"showRuler":true,"spellCheck":true}
+CommitMessageSettings/several-rulers-no-spell-check {"summaryLimit":50,"bodyRulers":[50,72],"showRuler":true,"spellCheck":false}
 FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
 KeybindingSettings/none {"overrides":{}}

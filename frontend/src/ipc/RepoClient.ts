@@ -90,6 +90,8 @@ export interface DiffSettings extends DiffViewOptions {
   showWhitespace: boolean;
   /** Untracked files load at once in the uncommitted changes (#623); off, only when asked for (#639). */
   expandUntracked: boolean;
+  /** The diff layout's Auto shows split from this width on, in px (#1256); see `AUTO_SPLIT_WIDTHS`. */
+  autoSplitWidth: number;
 }
 
 // The backend's limits and defaults (#497), generated from the Rust constants:
@@ -98,6 +100,7 @@ export interface DiffSettings extends DiffViewOptions {
 // the file in one hunk. Any other value above `MAX_CONTEXT_LINES` is clamped to it. Hunk and line
 // actions on such a diff pass the same value, as they do for any other context.
 export {
+  AUTO_SPLIT_WIDTHS,
   CODE_FONT_SIZES,
   COMMIT_MESSAGE_COLUMNS,
   DEFAULT_APPEARANCE_SETTINGS,
@@ -105,6 +108,7 @@ export {
   DEFAULT_DIFF_SETTINGS,
   DEFAULT_FETCH_SETTINGS,
   DEFAULT_UPDATE_SETTINGS,
+  MAX_BODY_RULERS,
   MAX_CONTEXT_LINES,
   SEARCH_KEYS,
   TAB_SIZES,
@@ -118,11 +122,16 @@ export const DEFAULT_DIFF_OPTIONS: DiffOptions = {
 /** A whole-file diff longer than this many lines falls back to the normal context. */
 export const WHOLE_FILE_LINE_LIMIT = 10000;
 
-/** Commit message editor settings (`[commit_message]`); columns are clamped to `COMMIT_MESSAGE_COLUMNS`. */
+/**
+ * Commit message editor settings (`[commit_message]`); columns are clamped to
+ * `COMMIT_MESSAGE_COLUMNS`. `bodyRulers` is one column or several (#1259), each drawn as its own
+ * line while `showRuler` is on; `spellCheck` asks the webview to check the message's spelling.
+ */
 export interface CommitMessageSettings {
   summaryLimit: number;
-  bodyRuler: number;
+  bodyRulers: number[];
   showRuler: boolean;
+  spellCheck: boolean;
 }
 
 /**
@@ -980,6 +989,15 @@ export interface CommitDetails {
   tags: string[];
   /** `false`: the backend ran out of time before checking every ref, so the lists may be short. */
   complete: boolean;
+  /** The commit's git notes (#1277), in the order `git show` prints them. */
+  notes: CommitNote[];
+}
+
+/** A git note on a commit (#1277): the notes ref it is in and its text. */
+export interface CommitNote {
+  /** Such as `refs/notes/commits`. */
+  notesRef: string;
+  message: string;
 }
 
 /** Resolved ends of a branch compare: the merge base with HEAD, and the branch tip. */
@@ -1681,6 +1699,18 @@ export interface RepoClient {
   unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
   unstageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  /**
+   * `path`'s staged (index) text for "Edit staged version…" (#1261), line endings as `\n`.
+   * Rejects for a conflicted, intent-to-add or skip-worktree path, a symbolic link or submodule,
+   * and a binary, non-UTF-8, mixed line ending or over 2 MiB blob.
+   */
+  readStagedText(repoPath: string, path: string): Promise<string>;
+  /**
+   * Saves `text` as `path`'s staged version (#1261), one undo step: a new blob of the same mode,
+   * with the staged blob's line endings; the working tree is left alone. Rejects, saving nothing,
+   * when the staged text is no longer `expected` (what `readStagedText` gave).
+   */
+  writeStagedText(repoPath: string, path: string, expected: string, text: string): Promise<void>;
   discardLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
   discardFile(repoPath: string, path: string): Promise<void>;
   // Discards exactly `paths` (the list the user confirmed); folders are skipped and reported.
@@ -1744,6 +1774,12 @@ export interface RepoClient {
   listSubmodules(repoPath: string): Promise<SubmoduleInfo[]>;
   initSubmodule(repoPath: string, path: string): Promise<void>;
   updateSubmodule(repoPath: string, path: string, recursive: boolean): Promise<void>;
+  /** `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the gitlink. */
+  addSubmodule(repoPath: string, url: string, path: string, branch: string | null): Promise<void>;
+  /** The Submodules section's actions (#1262), on every submodule; `recursive` goes into the checked-out ones. */
+  syncSubmodules(repoPath: string, recursive: boolean): Promise<void>;
+  initAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;
+  updateAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;
   listReflogRefs(repoPath: string): Promise<string[]>;
   /** The newest `limit` entries of `reference`'s reflog, newest first (#1161). */
   getReflog(repoPath: string, reference: string, limit: number): Promise<ReflogEntry[]>;
@@ -1884,6 +1920,11 @@ export interface RepoClient {
   restoreFileVersion(repoPath: string, commitId: string, path: string): Promise<void>;
   /** Up to 20 recent authors (other than the current user), newest first. */
   listRecentAuthors(repoPath: string): Promise<SignatureInput[]>;
+  /**
+   * The commit box's starting text from `commit.template` (#1276), without the comment lines (or
+   * the scissors line and below) git's cleanup would take out; `null` without a template.
+   */
+  getCommitTemplate(repoPath: string): Promise<string | null>;
   getCommitMessageSettings(): Promise<CommitMessageSettings>;
   setCommitMessageSettings(settings: CommitMessageSettings): Promise<void>;
   getFetchSettings(): Promise<FetchSettings>;

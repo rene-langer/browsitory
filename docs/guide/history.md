@@ -43,6 +43,28 @@ short notification confirms the copy; if the clipboard refuses, an error says so
 and tag menus have copy items too (see [Branches and remotes](branches-and-remotes.md) and
 [Tags](tags.md)).
 
+**Authors and `.mailmap`.** Authors and committers show as `git log` and `git blame` show them,
+with the repository's `.mailmap` applied: when it maps an old name or email address to someone's
+current one, the rows, the details, blame and the rebase list show the current one, and
+**Copy author** copies it. The `author:` and `committer:` [search](search.md) terms match what
+is shown, so `author:` with an address the `.mailmap` replaces finds nothing, as in `git log
+--author`. A `.mailmap` without entries for a commit changes nothing; editing it updates the
+history.
+
+??? note "Details"
+    Like git, Browsitory reads the `.mailmap` file at the top of the work tree (unless it is a
+    symbolic link), then the blob `mailmap.blob` names (`HEAD:.mailmap` in a bare repository),
+    then the file `mailmap.file` names; a later entry for the same identity wins. Names and
+    email addresses match whatever their case. The identities git keeps as recorded stay so:
+    amend, rebase and cherry-pick keep the commit's own author, and **Add co-author…** suggests
+    authors as they were recorded.
+
+**Notes.** A commit's git notes show below its message in the details, as `git show` prints
+them: the notes of `refs/notes/commits` under **Notes**, a note from another ref under **Notes
+(name)**, for example **Notes (review)**. The ref is `core.notesRef` when your git config sets it,
+and `notes.displayRef` adds refs (also patterns like `refs/notes/*`). Notes are read when you
+select the commit; Browsitory doesn't add or edit them.
+
 **Lines changed.** Each commit row shows how big the commit is, for example `+12 −3`: lines
 added in green, lines removed in red (screen readers read "12 lines added, 3 removed"). The
 numbers are counted as rows scroll into view, a few dozen at a time, so a row first appears
@@ -105,8 +127,14 @@ example). Until you pick remote branches, the graph shows no remote-only commits
 of every remote branch whose commit is already in the graph. A branch's menu, local or remote,
 has **Isolate branch**, which shows only that branch.
 
+A commit's menu (also opened by right-clicking its branch badges) acts on every branch whose latest
+commit it is, local and remote: **Hide branches at this commit** takes them out of the graph, and
+**Show only branches at this commit** shows them alone. Both are in the command palette for the
+selected commit too.
+
 While the graph leaves out some local branch, a strip above it says so ("Showing
-feature/offline-tiles only", or how many branches it shows). **Show all branches**, there, in
+feature/offline-tiles only", or how many branches it shows); while it leaves out only remote
+branches whose commits it has, the strip names them ("Hiding origin/main", or how many). **Show all branches**, there, in
 every branch's menu (while some branch is left out) and in the **+** menu of the Branches
 section, goes back to the graph you
 started with: every local branch, also ones you create later, no remote-only commits, and every
@@ -207,13 +235,19 @@ image**). A conflicted image opens the conflict pane, like any conflict.
 ## Diff options
 
 Each pane has one diff toolbar, above its files: the working tree, a commit, a stash and a
-compare. It shows **Unified** / **Split** and the context lines; the options you change less
+compare. It shows **Unified** / **Split** / **Auto** and the context lines; the options you change less
 often are in its **View** menu, each with a check mark when it is on: **Wrap lines**, **Show
 whole file**, **Ignore whitespace**, **Show whitespace** and **Show syntax highlighting**. The
 menu stays open when you turn one on or off, so you can set several; Esc or a click outside
 closes it. Everything on it applies to every diff in the pane and is remembered across sessions. **Unified
 view** shows old and new lines in one column; **Split view** shows the old and new version side
-by side. **Ignore whitespace**, **Context lines** (− and +, 0 to 20) and **Show syntax
+by side. **Auto** picks for you from the width of each diff: split while it is at least
+**Preferences → Diff → Auto split width** wide (1000 px unless you change it, 400 to 4000), unified
+when it is narrower, and it switches as you resize the window or a pane, in every pane and in the
+stacked working tree view too. Once split, a diff turns unified only when it is clearly narrower
+than that width (64 px less), so a width right at it doesn't make the layout jump back and forth.
+Picking **Unified** or **Split** again keeps that layout whatever the width; the choice of the
+three is remembered on this computer. **Ignore whitespace**, **Context lines** (− and +, 0 to 20) and **Show syntax
 highlighting** are kept in your settings. While whitespace is ignored, partial staging (lines and hunks) is unavailable in
 the working tree and a hint says so; staging and unstaging whole files still works. Right after
 you change an option, hunk and line actions return once the diff has reloaded with it.
@@ -237,8 +271,8 @@ AsciiDoc and the like) and any diff with a line longer than 300 characters, such
 generated files; code in the unified view scrolls sideways so its indentation stays readable.
 
 **Show whole file** shows every line of each file, with the changes highlighted where they are,
-in the unified and the split view; choose it again for the changes with context. Like **Split
-view**, it is remembered on this computer. It works in the
+in the unified and the split view; choose it again for the changes with context. Like the
+layout, it is remembered on this computer. It works in the
 working tree, commits, stashes and compares. In the working tree the whole file is one hunk:
 **Stage hunk** then stages every change in the file, and selected lines stage just those lines.
 A file longer than 10,000 lines is too long to show whole: a note says so and the diff keeps the

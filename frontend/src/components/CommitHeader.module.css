@@ -17,6 +17,23 @@
   overflow-wrap: anywhere;
 }
 
+.notes {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+
+.notesHeading {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.notes .body {
+  margin: 0;
+}
+
 .meta {
   display: grid;
   grid-template-columns: max-content 1fr;

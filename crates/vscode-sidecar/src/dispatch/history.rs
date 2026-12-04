@@ -11,6 +11,14 @@ use super::{
     hook_relay, spawn_hook_relay, worker_handle, CommitMessageParams, RepoPathParams, Repos,
 };
 
+pub(super) fn get_commit_template(
+    params: RepoPathParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let template = worker_handle(repos, &params.repo_path)?.get_commit_template()?;
+    serde_json::to_value(template).map_err(ErrorDto::from_error)
+}
+
 pub(super) fn list_recent_authors(
     params: RepoPathParams,
     repos: &Repos,

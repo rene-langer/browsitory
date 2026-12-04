@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { GraphCommit, HeadInfo, RepoClient } from "../ipc/RepoClient";
 import { messageHistoryEntries, readCommitMessages, recentBranchCommits } from "../lib/commitMessageHistory";
 import { isSplitting, rebaseInterruption } from "../lib/operationStatus";
+import type { CommitBoxPosition } from "../lib/layoutPreferences";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
 import { CommitBox, type CommitDraft } from "./CommitBox";
@@ -32,6 +33,7 @@ export function CommitDock({
   initialCommitDraft,
   focusCommitMessage,
   clearCommitMessage,
+  position = "bottom",
 }: {
   repoPath: string;
   client: RepoClient;
@@ -51,6 +53,8 @@ export function CommitDock({
   initialCommitDraft?: CommitDraft;
   focusCommitMessage: boolean;
   clearCommitMessage: string | null;
+  /** Below the working-tree changes, pinned to the pane's bottom, or above them, pinned to its top (#1263). */
+  position?: CommitBoxPosition;
 }) {
   const {
     onRebaseEditMessage,
@@ -67,6 +71,19 @@ export function CommitDock({
   } = useWorkspaceActions();
   const { settings: commitMessageSettings } = useCommitMessageSettingsContext();
   const loadRecentAuthors = useCallback(() => client.listRecentAuthors(repoPath), [client, repoPath]);
+  // `commit.template` (#1276), read again after each commit (HEAD moves) so a changed setting
+  // shows; none while it can't be read.
+  const [template, setTemplate] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    client.getCommitTemplate(repoPath).then(
+      (text) => !cancelled && setTemplate(text),
+      () => !cancelled && setTemplate(null),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, repoPath, headInfo.headId]);
   // A leftover's message belongs to a commit already made: the next commit is the user's own.
   const seededMergeMessage = headInfo.operationLeftover ? null : mergeMessage;
   const loadMessageHistory = useCallback(
@@ -133,7 +150,12 @@ export function CommitDock({
     onRebaseEditMessage?.(null);
   };
   return (
-    <div className={styles.commitDock} role="group" aria-label="Commit actions">
+    <div
+      className={position === "top" ? `${styles.commitDock} ${styles.commitDockTop}` : styles.commitDock}
+      role="group"
+      aria-label="Commit actions"
+      data-position={position}
+    >
       {headInfo.sequence !== null ? (
         // A stopped cherry-pick/revert sequence: its Continue commits the resolved step with its
         // MERGE_MSG; while that runs the commit hooks, they show here with Cancel.
@@ -181,6 +203,7 @@ export function CommitDock({
           disabledReason={unstagedCount > 0 ? "Stage changes to commit." : "Nothing to commit."}
           // A pending squash merge pre-fills the message too, but there is no merge to abort.
           initialMessage={seededMergeMessage ?? headInfo.squashMessage ?? undefined}
+          template={template}
           // Co-authors for a squash message, not for git's merge/pick/revert message (#142).
           initialMessageIsSquash={seededMergeMessage === null && headInfo.squashMessage !== null}
           initialDraft={initialCommitDraft}

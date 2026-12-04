@@ -4,6 +4,7 @@ mod commands;
 mod exit;
 mod identifier_migration;
 mod single_instance;
+mod spell_check;
 
 use tauri::Manager;
 
@@ -20,8 +21,8 @@ use commands::{
     forget_https_credential, get_app_version, get_appearance_settings, get_blame,
     get_branch_compare_range, get_change_stamp, get_commit_details, get_commit_diff,
     get_commit_files, get_commit_graph, get_commit_message, get_commit_message_settings,
-    get_commit_rename_diff, get_commit_signature, get_commit_stats, get_commit_tree,
-    get_conflict_hunks, get_current_upstream, get_diff_settings, get_edit_rest,
+    get_commit_rename_diff, get_commit_signature, get_commit_stats, get_commit_template,
+    get_commit_tree, get_conflict_hunks, get_current_upstream, get_diff_settings, get_edit_rest,
     get_external_tool_settings, get_fetch_settings, get_file_at_commit, get_file_history,
     get_file_sides, get_git_tools, get_graph_branch_selection, get_graph_remote_branch_selection,
     get_head_info, get_keybinding_settings, get_last_seen_version, get_line_history,
@@ -48,8 +49,11 @@ use commands::{
     unstage_file, unstage_hunk, unstage_lines, update_remote_urls, update_submodule,
     update_workspace, AppState, CloneState,
 };
+// Edit the staged version of a file (#1261).
+use commands::{read_staged_text, write_staged_text};
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
+use commands::{add_submodule, init_all_submodules, sync_submodules, update_all_submodules};
 // Git defaults: pull strategy, stash and switch, identity (#652, #653, #689).
 use commands::{
     get_pull_strategy, get_switch_conflicts, set_identity, set_pull_strategy, stash_and_switch,
@@ -144,6 +148,8 @@ commands![
     stage_paths,
     unstage_paths,
     unstage_hunk,
+    read_staged_text,
+    write_staged_text,
     discard_hunk,
     stage_lines,
     unstage_lines,
@@ -197,6 +203,10 @@ commands![
     list_submodules,
     init_submodule,
     update_submodule,
+    add_submodule,
+    sync_submodules,
+    init_all_submodules,
+    update_all_submodules,
     list_reflog_refs,
     get_reflog,
     restore_reflog_entry,
@@ -295,6 +305,7 @@ commands![
     save_file_version,
     restore_file_version,
     list_recent_authors,
+    get_commit_template,
     get_commit_message_settings,
     set_commit_message_settings,
     get_fetch_settings,
@@ -353,6 +364,11 @@ fn main() {
             identifier_migration::log_report(app.handle());
             commands::canonicalize_saved_repo_paths();
             app.manage(WatchState::new(app.handle().clone()));
+            // On by default, as the setting is: a settings file that can't be read keeps it.
+            let spell_check = config::get_commit_message_settings()
+                .map(|settings| settings.spell_check)
+                .unwrap_or(true);
+            spell_check::apply(app.handle(), spell_check);
             exit::wait_for_writes_at_exit(app.handle());
             Ok(())
         })

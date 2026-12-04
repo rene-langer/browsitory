@@ -148,7 +148,7 @@ In lists and diffs (Ctrl means ⌘ on macOS):
 | Ctrl+A | Select every file in a change list (with the list focused) |
 | Home / End, Page Up / Page Down | Jump in the commit list |
 | s | Stage or unstage the selected files, lines or hunk |
-| d d | Discard the selected lines or hunk |
+| d | Discard the selected lines or hunk |
 | [ and ] | Previous and next hunk (in a diff); parent and child commit (in the commit list) |
 | Shift+[ | Choose one of a merge commit's parents (in the commit list) |
 | → / ← | Expand or collapse a merge with **Collapse merges** on (in the commit list) |

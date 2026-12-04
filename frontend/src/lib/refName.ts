@@ -1,6 +1,6 @@
 /**
- * Client-side mirror of the ref-name rules for branch names, so the New Branch form can say
- * why a name is wrong before the round trip. Returns a message, or `null` when the name is fine.
+ * Client-side mirror of the ref-name rules for branch names (`git check-ref-format --branch`),
+ * so the New Branch form can say why a name is wrong before the round trip. Returns a message, or `null` when the name is fine.
  * The backend stays authoritative; this only covers the common mistakes.
  */
 export function branchNameProblem(name: string): string | null {
@@ -11,7 +11,11 @@ export function branchNameProblem(name: string): string | null {
   if (name.startsWith("-")) return "Branch names can't start with a dash.";
   if (name.startsWith("/") || name.endsWith("/") || name.includes("//")) return "Branch names can't start or end with / or contain //.";
   if (name.endsWith(".") || name.endsWith(".lock")) return "Branch names can't end with . or .lock.";
+  if (name.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"))) {
+    return "No part of a branch name can start with . or end with .lock.";
+  }
   if (name === "@") return "Branch name can't be just @.";
+  if (name === "HEAD") return "Branch name can't be HEAD.";
   return null;
 }
 

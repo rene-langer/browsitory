@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { DEFAULT_DIFF_SETTINGS, RepoError, type DiffHunk, type DiffOptions, type HeadInfo, type RepoClient, type StatusEntry } from "../ipc/RepoClient";
 import { DiffSettingsContext } from "../state/useDiffSettings";
@@ -10,6 +10,7 @@ import { fakeRepoClient } from "../test/fakeRepoClient";
 import { DiffPane, type DiscardRequest } from "./DiffPane";
 import { NO_HEAD_INFO } from "./diffPaneShared";
 import { layoutInPane, ROW } from "../test/virtualLayout";
+import { writeCommitBoxPosition } from "../lib/layoutPreferences";
 
 const REPO = "/repo";
 
@@ -1009,5 +1010,78 @@ describe("custom merge drivers (#1165)", () => {
     expect(note).toHaveTextContent("left conflicted");
     fireEvent.click(within(unstagedList()).getByRole("option", { name: /^z\.txt/ }));
     await waitFor(() => expect(screen.queryByText(/doesn't run the 'ours' merge driver/)).toBeNull());
+  });
+});
+
+describe("UncommittedDiffPane: Edit staged version… (#1261)", () => {
+  const stagedList = () => screen.getByRole("listbox", { name: "Staged changes" });
+  const files = [entry("a.txt", false), entry("c.txt", true), entry("gone.txt", true, "Deleted")];
+  const openMenu = (path: string) =>
+    fireEvent.click(within(stagedList()).getByRole("button", { name: `Actions for ${path}` }));
+
+  it("opens the staged text of a staged file and saves the edit through the staging action", async () => {
+    const read = vi.fn(async () => "staged c\n");
+    const save = vi.fn(async () => true);
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={files}
+        actions={{ stagedEditor: { read, save } }}
+      />,
+    );
+
+    openMenu("c.txt");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit staged version…" }));
+    const field = await screen.findByRole("textbox", { name: "Staged version of c.txt" });
+    expect(field).toHaveValue("staged c\n");
+    fireEvent.change(field, { target: { value: "edited c\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save to index" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit staged version of c.txt" })).toBeNull());
+    expect(read).toHaveBeenCalledWith("c.txt");
+    expect(save).toHaveBeenCalledWith("c.txt", "staged c\n", "edited c\n");
+  });
+
+  it("disables the item for a file staged as deleted, and leaves it out without the action", () => {
+    const { unmount } = render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={files}
+        actions={{ stagedEditor: { read: vi.fn(), save: vi.fn() } }}
+      />,
+    );
+    openMenu("gone.txt");
+    const item = screen.getByRole("menuitem", { name: "Edit staged version…" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAttribute("title", "The file is staged as deleted.");
+    unmount();
+
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={files} />);
+    openMenu("c.txt");
+    expect(screen.queryByRole("menuitem", { name: "Edit staged version…" })).toBeNull();
+  });
+});
+
+// #1263: Preferences → Appearance → Layout puts the commit box above the working-tree changes.
+describe("the commit box's place (#1263)", () => {
+  afterEach(() => localStorage.clear());
+  const follows = (first: Element, second: Element) =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it("sits below the changes by default", () => {
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={status} />);
+    const dock = screen.getByRole("group", { name: "Commit actions" });
+    expect(follows(screen.getByRole("listbox", { name: "Staged changes" }), dock)).toBe(true);
+    expect(dock).not.toHaveAttribute("data-position", "top");
+  });
+
+  it("sits above the changes when chosen, and moves when the choice changes", () => {
+    writeCommitBoxPosition("top");
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={status} />);
+    const dock = () => screen.getByRole("group", { name: "Commit actions" });
+    expect(follows(dock(), screen.getByRole("listbox", { name: "Unstaged changes" }))).toBe(true);
+    expect(dock()).toHaveAttribute("data-position", "top");
+    act(() => writeCommitBoxPosition("bottom"));
+    expect(follows(screen.getByRole("listbox", { name: "Staged changes" }), dock())).toBe(true);
   });
 });

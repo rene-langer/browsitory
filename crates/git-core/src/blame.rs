@@ -102,6 +102,7 @@ pub fn blame_file_limited(
     }
     let content = String::from_utf8_lossy(blob.content()).into_owned();
     let owners = line_owners(repo, oid, path)?;
+    let mailmap = crate::mailmap::Mailmap::load(repo);
 
     let mut commits: HashMap<Oid, (String, String, i64)> = HashMap::new();
     let mut lines = Vec::new();
@@ -116,7 +117,7 @@ pub fn blame_file_limited(
             let author = commit.author();
             slot.insert((
                 owner.to_string(),
-                crate::message_text::name(&commit, &author),
+                mailmap.identity(&commit, &author).0,
                 author.when().seconds(),
             ));
         }

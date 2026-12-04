@@ -1,4 +1,4 @@
-import { Columns2, Minus, Plus, Rows2 } from "lucide-react";
+import { Columns2, Minus, MoveHorizontal, Plus, Rows2 } from "lucide-react";
 import { MAX_CONTEXT_LINES } from "../ipc/RepoClient";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useDiffViewOptions } from "../state/useDiffViewOptions";
@@ -8,9 +8,10 @@ import styles from "./DiffOptionsToolbar.module.css";
 
 /**
  * The one row of diff view options in a pane (#640): it applies to every diff in the pane and
- * persists (Split view and "Show whole file" through `useDiffViewOptions`, the rest through the
- * diff settings). The row keeps the layout and the context lines; the rarely changed toggles are
- * in "View ▾" with text labels (#1007), named like the palette's commands that turn them on.
+ * persists (the layout and "Show whole file" through `useDiffViewOptions`, the rest through the
+ * diff settings). The row keeps the layout (Unified, Split or Auto, #1256) and the context lines;
+ * the rarely changed toggles are in "View ▾" with text labels (#1007), named like the palette's
+ * commands that turn them on.
  * `wholeFile={false}` leaves out "Show whole file" where no diff below supports it.
  */
 export function DiffOptionsToolbar({ wholeFile = true, sticky = false }: { wholeFile?: boolean; sticky?: boolean }) {
@@ -74,8 +75,8 @@ export function DiffOptionsToolbar({ wholeFile = true, sticky = false }: { whole
           type="button"
           aria-label="Unified view"
           title="Unified view: old and new lines in one column"
-          aria-pressed={!options.split}
-          onClick={() => options.setSplit(false)}
+          aria-pressed={options.layout === "unified"}
+          onClick={() => options.setLayout("unified")}
         >
           <Rows2 size={14} aria-hidden="true" />
           <span className={styles.segmentLabel}>Unified</span>
@@ -84,11 +85,21 @@ export function DiffOptionsToolbar({ wholeFile = true, sticky = false }: { whole
           type="button"
           aria-label="Split view"
           title="Split view: old lines on the left, new lines on the right"
-          aria-pressed={options.split}
-          onClick={() => options.setSplit(true)}
+          aria-pressed={options.layout === "split"}
+          onClick={() => options.setLayout("split")}
         >
           <Columns2 size={14} aria-hidden="true" />
           <span className={styles.segmentLabel}>Split</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Auto view"
+          title={`Auto: split view when the diff is at least ${settings.autoSplitWidth} px wide, unified when narrower (Preferences > Diff)`}
+          aria-pressed={options.layout === "auto"}
+          onClick={() => options.setLayout("auto")}
+        >
+          <MoveHorizontal size={14} aria-hidden="true" />
+          <span className={styles.segmentLabel}>Auto</span>
         </button>
       </span>
       <span className={styles.contextStepper} title="Context lines around each change">

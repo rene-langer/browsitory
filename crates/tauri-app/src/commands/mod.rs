@@ -56,8 +56,8 @@ pub use forge::{
 pub use graph::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 pub use history::{
     abort_sequence, amend_commit, checkout_commit, cherry_pick, cherry_pick_many,
-    continue_sequence, get_head_info, list_recent_authors, reset_to_commit, revert_commit,
-    revert_many,
+    continue_sequence, get_commit_template, get_head_info, list_recent_authors, reset_to_commit,
+    revert_commit, revert_many,
 };
 pub use merge::{
     abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, mark_resolved,
@@ -84,11 +84,14 @@ pub use status::{
     get_commit_rename_diff, get_commit_signature, get_commit_stats, get_file_history,
     get_graph_branch_selection, get_graph_remote_branch_selection, get_line_history, get_status,
     get_status_with_stamp, get_working_diff, ignore_path, ignore_paths, list_untracked_folder,
-    locate_commit, set_graph_branch_selection, set_graph_remote_branch_selection, set_identity,
-    stage_file, stage_hunk, stage_lines, stage_paths, unstage_file, unstage_hunk, unstage_lines,
-    unstage_paths,
+    locate_commit, read_staged_text, set_graph_branch_selection, set_graph_remote_branch_selection,
+    set_identity, stage_file, stage_hunk, stage_lines, stage_paths, unstage_file, unstage_hunk,
+    unstage_lines, unstage_paths, write_staged_text,
 };
-pub use submodule::{init_submodule, list_submodules, update_submodule};
+pub use submodule::{
+    add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,
+    update_all_submodules, update_submodule,
+};
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,
@@ -457,8 +460,14 @@ pub fn get_commit_message_settings() -> Result<CommitMessageSettingsDto, ErrorDt
 }
 
 #[tauri::command]
-pub fn set_commit_message_settings(settings: CommitMessageSettingsDto) -> Result<(), ErrorDto> {
-    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)
+pub fn set_commit_message_settings(
+    app: tauri::AppHandle,
+    settings: CommitMessageSettingsDto,
+) -> Result<(), ErrorDto> {
+    let spell_check = settings.spell_check;
+    config::set_commit_message_settings(&settings.into()).map_err(ErrorDto::from_error)?;
+    crate::spell_check::apply(&app, spell_check);
+    Ok(())
 }
 
 #[tauri::command]

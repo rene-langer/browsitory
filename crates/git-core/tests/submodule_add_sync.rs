@@ -1,0 +1,820 @@
+//! Add submodule (#1258) and the Submodules section's Sync, Initialize all and Update all
+//! (#1262), each compared with the git CLI doing the same on a twin: `git submodule add`,
+//! `git submodule sync [--recursive]`, `git submodule init` and `git submodule update
+//! [--recursive]`.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use git2::Repository;
+use git_core::remote::CredentialProvider;
+use git_core::submodule::{
+    add_submodule, init_all_submodules, sync_submodules, update_all_submodules,
+    AddSubmoduleOptions, SubmoduleError,
+};
+
+struct NoCredentials;
+impl CredentialProvider for NoCredentials {
+    fn credential(
+        &mut self,
+        _url: &str,
+        _username: Option<&str>,
+        _allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        Err(git2::Error::from_str("no credentials"))
+    }
+}
+
+/// Local paths as submodule URLs need this since git 2.38.1; it reaches the clones git starts.
+const FILE_ALLOWED: [&str; 2] = ["-c", "protocol.file.allow=always"];
+
+fn git_ok(dir: &Path, args: &[&str]) -> String {
+    let output = test_support::git(dir, args);
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// stdout whatever the exit code: `symbolic-ref -q` on a detached HEAD, `config --get-regexp`
+/// without a match.
+fn git_text(dir: &Path, args: &[&str]) -> String {
+    String::from_utf8(test_support::git(dir, args).stdout).unwrap()
+}
+
+fn git_file_allowed(dir: &Path, args: &[&str]) -> String {
+    let all: Vec<&str> = FILE_ALLOWED.iter().chain(args).copied().collect();
+    git_ok(dir, &all)
+}
+
+fn commit(dir: &Path, message: &str) {
+    git_ok(
+        dir,
+        &[
+            "-c",
+            "user.name=Test User",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "maintenance.auto=false",
+            "commit",
+            "-q",
+            "-m",
+            message,
+        ],
+    );
+}
+
+/// A repository at `path` on `main` with `files` committed.
+fn repo_with(path: &Path, files: &[(&str, &str)]) {
+    std::fs::create_dir_all(path).unwrap();
+    git_ok(path, &["init", "-q", "-b", "main"]);
+    for (name, contents) in files {
+        common::write_file(path, name, contents);
+    }
+    git_ok(path, &["add", "-A"]);
+    commit(path, "initial");
+}
+
+/// `path` as a URL, `/`-separated: libgit2 writes a local path's backslashes as `/` when it
+/// resolves a submodule's URL, while git keeps what it was given, so on Windows the twins'
+/// configs would differ in separators only.
+fn text(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// `child` (`a.txt` on `main`, plus `dev.txt` on `dev`), `child2`, `grandchild`, `nested`
+/// (holding `grandchild` as the submodule `deps/grandchild`) and `parent` (holding `nested` as
+/// `a` and `child2` as `b`).
+fn sources(d: &Path) {
+    let child = d.join("child");
+    repo_with(&child, &[("a.txt", "a\n")]);
+    git_ok(&child, &["checkout", "-q", "-b", "dev"]);
+    common::write_file(&child, "dev.txt", "dev\n");
+    git_ok(&child, &["add", "-A"]);
+    commit(&child, "dev");
+    git_ok(&child, &["checkout", "-q", "main"]);
+
+    repo_with(&d.join("child2"), &[("b.txt", "b\n")]);
+    repo_with(&d.join("grandchild"), &[("g.txt", "g\n")]);
+
+    let nested = d.join("nested");
+    repo_with(&nested, &[("n.txt", "n\n")]);
+    git_file_allowed(
+        &nested,
+        &[
+            "submodule",
+            "add",
+            "-q",
+            &text(&d.join("grandchild")),
+            "deps/grandchild",
+        ],
+    );
+    commit(&nested, "add grandchild");
+
+    let parent = d.join("parent");
+    repo_with(&parent, &[("README", "parent\n")]);
+    git_file_allowed(&parent, &["submodule", "add", "-q", &text(&nested), "a"]);
+    git_file_allowed(
+        &parent,
+        &["submodule", "add", "-q", &text(&d.join("child2")), "b"],
+    );
+    commit(&parent, "add submodules");
+}
+
+/// A clone of `parent` at `d/name`, its submodules not initialized.
+fn checkout(d: &Path, name: &str) -> PathBuf {
+    git_ok(d, &["clone", "-q", &text(&d.join("parent")), name]);
+    d.join(name)
+}
+
+/// A superproject with one commit (`README`) at `d/name`, `origin` set to `d/upstream`.
+fn superproject(d: &Path, name: &str) -> PathBuf {
+    let path = d.join(name);
+    repo_with(&path, &[("README", "super\n")]);
+    git_ok(
+        &path,
+        &["remote", "add", "origin", &text(&d.join("upstream"))],
+    );
+    path
+}
+
+fn open(path: &Path) -> Repository {
+    Repository::open(path).unwrap()
+}
+
+fn add(sup: &Path, url: &str, path: &str, branch: Option<&str>) -> Result<(), SubmoduleError> {
+    let options = AddSubmoduleOptions {
+        url: url.to_string(),
+        path: path.to_string(),
+        branch: branch.map(str::to_string),
+    };
+    add_submodule(&open(sup), &options, &mut NoCredentials)
+}
+
+/// What `git submodule add` leaves behind in `sup` for the submodule at `path`: `.gitmodules`,
+/// the superproject's submodule config, index and status, and the submodule's HEAD, branches,
+/// remote, files and git folder (from the superproject's root).
+fn added_state(sup: &Path, path: &str) -> String {
+    let sub = sup.join(path);
+    // As git prints the git folder: `/`-separated, short names on Windows kept.
+    let root = git_ok(sup, &["rev-parse", "--show-toplevel"])
+        .trim()
+        .to_string();
+    [
+        git_ok(sup, &["config", "-f", ".gitmodules", "--list"]),
+        git_text(sup, &["config", "--local", "--get-regexp", r"^submodule\."]),
+        git_ok(sup, &["ls-files", "-s"]),
+        git_ok(sup, &["status", "--porcelain"]),
+        git_ok(&sub, &["rev-parse", "HEAD"]),
+        git_text(&sub, &["symbolic-ref", "-q", "HEAD"]),
+        git_ok(
+            &sub,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(upstream)",
+                "refs/heads",
+            ],
+        ),
+        git_ok(&sub, &["config", "--get", "remote.origin.url"]),
+        git_ok(&sub, &["ls-files"]),
+        git_ok(&sub, &["status", "--porcelain"]),
+        git_ok(&sub, &["rev-parse", "--absolute-git-dir"]).replace(&root, "<sup>"),
+    ]
+    .join("--\n")
+}
+
+/// Everything a refused or failed add must leave as it was.
+fn untouched_state(sup: &Path) -> String {
+    let modules = sup.join(".git/modules");
+    [
+        git_ok(sup, &["status", "--porcelain", "--ignored", "-uall"]),
+        git_ok(sup, &["config", "--list", "--local"]),
+        git_ok(sup, &["ls-files", "-s"]),
+        std::fs::read_to_string(sup.join(".gitmodules")).unwrap_or_else(|_| "<none>".into()),
+        format!("modules folder: {}", modules.exists()),
+    ]
+    .join("--\n")
+}
+
+#[test]
+fn adds_a_submodule_as_git_submodule_add_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = superproject(d, "ours");
+    let theirs = superproject(d, "theirs");
+    let url = text(&d.join("child"));
+
+    add(&ours, &url, "libs/child", None).unwrap();
+    git_file_allowed(&theirs, &["submodule", "add", "-q", &url, "libs/child"]);
+
+    assert_eq!(
+        added_state(&ours, "libs/child"),
+        added_state(&theirs, "libs/child")
+    );
+    assert_eq!(common::read(&ours, "libs/child/a.txt"), "a\n");
+}
+
+#[test]
+fn adds_a_submodule_on_a_branch_as_git_submodule_add_b_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = superproject(d, "ours");
+    let theirs = superproject(d, "theirs");
+    let url = text(&d.join("child"));
+
+    add(&ours, &url, "libs/child", Some("dev")).unwrap();
+    git_file_allowed(
+        &theirs,
+        &["submodule", "add", "-q", "-b", "dev", &url, "libs/child"],
+    );
+
+    assert_eq!(
+        added_state(&ours, "libs/child"),
+        added_state(&theirs, "libs/child")
+    );
+    assert_eq!(common::read(&ours, "libs/child/dev.txt"), "dev\n");
+}
+
+/// `.gitmodules` keeps a relative URL; the config gets it resolved against `origin`.
+#[test]
+fn adds_a_submodule_with_a_relative_url_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = superproject(d, "ours");
+    let theirs = superproject(d, "theirs");
+
+    add(&ours, "../child", "child", None).unwrap();
+    git_file_allowed(&theirs, &["submodule", "add", "-q", "../child", "child"]);
+
+    assert_eq!(added_state(&ours, "child"), added_state(&theirs, "child"));
+}
+
+/// A second submodule joins the first in `.gitmodules`.
+#[test]
+fn adds_a_second_submodule_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout(d, "ours");
+    let theirs = checkout(d, "theirs");
+    let url = text(&d.join("child"));
+
+    add(&ours, &url, "c", None).unwrap();
+    git_file_allowed(&theirs, &["submodule", "add", "-q", &url, "c"]);
+
+    assert_eq!(added_state(&ours, "c"), added_state(&theirs, "c"));
+}
+
+/// Asserts that `add` fails with an error `check` accepts and leaves `sup` as it was, the
+/// folder `path` included.
+fn assert_refused(
+    sup: &Path,
+    url: &str,
+    path: &str,
+    branch: Option<&str>,
+    check: impl Fn(&SubmoduleError) -> bool,
+) {
+    let before = untouched_state(sup);
+    let folder_before = std::fs::symlink_metadata(sup.join(path)).is_ok();
+    let error = add(sup, url, path, branch).unwrap_err();
+    assert!(check(&error), "unexpected error: {error:?}");
+    assert_eq!(untouched_state(sup), before);
+    assert_eq!(
+        std::fs::symlink_metadata(sup.join(path)).is_ok(),
+        folder_before
+    );
+}
+
+#[test]
+fn refuses_urls_git_would_keep_secrets_in_or_that_reach_local_files() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let sup = superproject(dir.path(), "sup");
+
+    assert_refused(
+        &sup,
+        "file:///etc",
+        "c",
+        None,
+        |error| matches!(error, SubmoduleError::DisallowedUrlScheme(url) if url == "file:///etc"),
+    );
+    assert_refused(
+        &sup,
+        "https://user:secret@example.test/r.git",
+        "c",
+        None,
+        |error| matches!(error, SubmoduleError::CredentialBearingUrl),
+    );
+    assert_refused(&sup, "ext::sh -c touch% /tmp/x", "c", None, |error| {
+        matches!(error, SubmoduleError::InvalidUrl)
+    });
+    assert_refused(&sup, "  ", "c", None, |error| {
+        matches!(error, SubmoduleError::InvalidUrl)
+    });
+}
+
+#[test]
+fn refuses_a_folder_outside_the_work_tree_or_already_taken() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout(d, "sup");
+    let url = text(&d.join("child"));
+    common::write_file(&sup, "untracked/f.txt", "f\n");
+
+    for path in [
+        "", "../out", "/abs/c", "x/../c", ".git", "c/.git", "c/.GIT/x",
+    ] {
+        assert_refused(&sup, &url, path, None, |error| {
+            matches!(error, SubmoduleError::InvalidPath)
+        });
+    }
+    for (path, taken) in [
+        ("README", "README"),
+        ("b", "b"),
+        ("b/inner", "b"),
+        ("untracked", "untracked"),
+        ("untracked/", "untracked"),
+        ("untracked/f.txt", "untracked/f.txt"),
+        ("untracked/f.txt/c", "untracked/f.txt"),
+    ] {
+        assert_refused(
+            &sup,
+            &url,
+            path,
+            None,
+            |error| matches!(error, SubmoduleError::PathTaken(p) if p == taken),
+        );
+    }
+}
+
+#[test]
+fn a_failed_clone_leaves_the_superproject_as_it_was() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout(d, "sup");
+    let empty = d.join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    git_ok(&empty, &["init", "-q", "-b", "main"]);
+    let url = text(&d.join("child"));
+
+    assert_refused(&sup, &text(&d.join("missing")), "libs/c", None, |error| {
+        matches!(error, SubmoduleError::Git(_))
+    });
+    assert_refused(
+        &sup,
+        &url,
+        "libs/c",
+        Some("nope"),
+        |error| matches!(error, SubmoduleError::BranchNotFound(branch) if branch == "nope"),
+    );
+    // Not a valid branch name: no such branch either.
+    assert_refused(
+        &sup,
+        &url,
+        "libs/c",
+        Some("bad..name"),
+        |error| matches!(error, SubmoduleError::BranchNotFound(branch) if branch == "bad..name"),
+    );
+    assert_refused(&sup, &text(&empty), "libs/c", None, |error| {
+        matches!(error, SubmoduleError::NoCommits)
+    });
+    assert!(!sup.join("libs").exists());
+}
+
+/// The last step, staging, fails while another program holds the index: everything before it
+/// (the clone, `.gitmodules`, the config with `active`) is put back, and the repository's index
+/// in memory holds nothing of the add either.
+#[test]
+fn a_failed_staging_leaves_the_superproject_and_its_index_as_they_were() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = superproject(d, "sup");
+    let before = untouched_state(&sup);
+    std::fs::write(sup.join(".git/index.lock"), "").unwrap();
+    let repo = open(&sup);
+    let options = AddSubmoduleOptions {
+        url: text(&d.join("child")),
+        path: "libs/c".into(),
+        branch: None,
+    };
+
+    let error = add_submodule(&repo, &options, &mut NoCredentials).unwrap_err();
+
+    assert!(matches!(error, SubmoduleError::Git(_)), "{error:?}");
+    let index = repo.index().unwrap();
+    assert!(index.get_path(Path::new(".gitmodules"), 0).is_none());
+    assert!(index.get_path(Path::new("libs/c"), 0).is_none());
+    std::fs::remove_file(sup.join(".git/index.lock")).unwrap();
+    assert_eq!(untouched_state(&sup), before);
+    assert!(!sup.join("libs").exists());
+}
+
+/// An empty folder is taken as git takes it, and stays when the clone fails.
+#[test]
+fn adds_into_an_empty_folder_and_keeps_it_when_the_clone_fails() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = superproject(d, "sup");
+    std::fs::create_dir_all(sup.join("libs/c")).unwrap();
+
+    assert_refused(&sup, &text(&d.join("missing")), "libs/c", None, |error| {
+        matches!(error, SubmoduleError::Git(_))
+    });
+    assert!(sup.join("libs/c").is_dir());
+
+    add(&sup, &text(&d.join("child")), "libs/c", None).unwrap();
+    assert_eq!(common::read(&sup, "libs/c/a.txt"), "a\n");
+}
+
+/// libgit2 would clone through a link standing at the folder or above it, out of the
+/// repository.
+#[cfg(unix)]
+#[test]
+fn refuses_a_folder_beneath_a_symbolic_link() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = superproject(d, "sup");
+    let outside = tempfile::TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outside.path(), sup.join("libs")).unwrap();
+
+    assert_refused(&sup, &text(&d.join("child")), "libs/c", None, |error| {
+        matches!(error, SubmoduleError::LinkedFolder(_))
+    });
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
+/// `parent`'s checkout with `a` (and its own `deps/grandchild`) initialized and checked out by
+/// git, `b` not initialized.
+fn checkout_with_a(d: &Path, name: &str) -> PathBuf {
+    let sup = checkout(d, name);
+    git_file_allowed(
+        &sup,
+        &[
+            "submodule",
+            "update",
+            "-q",
+            "--init",
+            "--recursive",
+            "--",
+            "a",
+        ],
+    );
+    sup
+}
+
+/// Points every URL in the `.gitmodules` files elsewhere, the nested one in `a` too.
+fn retarget(sup: &Path) {
+    let set = |dir: &Path, key: &str, value: &str| {
+        git_ok(dir, &["config", "-f", ".gitmodules", key, value]);
+    };
+    set(sup, "submodule.a.url", "/elsewhere/a");
+    set(sup, "submodule.b.url", "/elsewhere/b");
+    set(
+        &sup.join("a"),
+        "submodule.deps/grandchild.url",
+        "/elsewhere/g",
+    );
+}
+
+/// The URLs sync writes: the superproject's and `a`'s submodule config, and the remotes of `a`
+/// and of its submodule.
+fn synced_state(sup: &Path) -> String {
+    let a = sup.join("a");
+    [
+        git_text(sup, &["config", "--local", "--get-regexp", r"^submodule\."]),
+        git_text(&a, &["config", "--get", "remote.origin.url"]),
+        git_text(&a, &["config", "--local", "--get-regexp", r"^submodule\."]),
+        git_text(
+            &a.join("deps/grandchild"),
+            &["config", "--get", "remote.origin.url"],
+        ),
+    ]
+    .join("--\n")
+}
+
+#[test]
+fn syncs_urls_as_git_submodule_sync_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout_with_a(d, "ours");
+    let theirs = checkout_with_a(d, "theirs");
+    retarget(&ours);
+    retarget(&theirs);
+    let before = synced_state(&ours);
+
+    sync_submodules(&open(&ours), false).unwrap();
+    git_ok(&theirs, &["submodule", "sync", "-q"]);
+
+    assert_eq!(synced_state(&ours), synced_state(&theirs));
+    assert_ne!(synced_state(&ours), before);
+}
+
+#[test]
+fn syncs_recursively_as_git_submodule_sync_recursive_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout_with_a(d, "ours");
+    let theirs = checkout_with_a(d, "theirs");
+    retarget(&ours);
+    retarget(&theirs);
+
+    sync_submodules(&open(&ours), true).unwrap();
+    git_ok(&theirs, &["submodule", "sync", "-q", "--recursive"]);
+
+    assert_eq!(synced_state(&ours), synced_state(&theirs));
+    assert_eq!(
+        git_ok(
+            &ours.join("a/deps/grandchild"),
+            &["config", "--get", "remote.origin.url"]
+        ),
+        "/elsewhere/g\n"
+    );
+}
+
+/// A `file://` URL would let a later update read local files (SEC-002): never written.
+#[test]
+fn sync_refuses_a_file_url_and_syncs_the_others() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout_with_a(d, "sup");
+    git_ok(&sup, &["submodule", "init", "-q", "--", "b"]);
+    git_ok(
+        &sup,
+        &[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.a.url",
+            "file:///etc",
+        ],
+    );
+    git_ok(
+        &sup,
+        &[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.b.url",
+            "/elsewhere/b",
+        ],
+    );
+    let a_url = git_ok(&sup, &["config", "--get", "submodule.a.url"]);
+
+    let error = sync_submodules(&open(&sup), false).unwrap_err();
+
+    let SubmoduleError::Failures(failures) = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert_eq!(failures.failures.len(), 1);
+    assert_eq!(failures.failures[0].path, "a");
+    assert!(matches!(
+        failures.failures[0].error,
+        SubmoduleError::DisallowedUrlScheme(_)
+    ));
+    assert_eq!(git_ok(&sup, &["config", "--get", "submodule.a.url"]), a_url);
+    assert_eq!(
+        git_ok(&sup.join("a"), &["config", "--get", "remote.origin.url"]),
+        a_url
+    );
+    assert_eq!(
+        git_ok(&sup, &["config", "--get", "submodule.b.url"]),
+        "/elsewhere/b\n"
+    );
+}
+
+fn submodule_urls(dir: &Path) -> String {
+    git_text(
+        dir,
+        &["config", "--local", "--get-regexp", r"^submodule\..*\.url$"],
+    )
+}
+
+#[test]
+fn initializes_all_submodules_as_git_submodule_init_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout(d, "ours");
+    let theirs = checkout(d, "theirs");
+
+    init_all_submodules(&open(&ours), false).unwrap();
+    git_ok(&theirs, &["submodule", "init", "-q"]);
+
+    assert_eq!(submodule_urls(&ours), submodule_urls(&theirs));
+    assert_eq!(submodule_urls(&ours).lines().count(), 2);
+}
+
+/// Recursively: also in each checked-out submodule, as `git submodule init` run there.
+#[test]
+fn initializes_all_submodules_recursively_in_the_checked_out_ones() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout(d, "ours");
+    let theirs = checkout(d, "theirs");
+    for sup in [&ours, &theirs] {
+        git_file_allowed(sup, &["submodule", "update", "-q", "--init", "--", "a"]);
+    }
+
+    init_all_submodules(&open(&ours), true).unwrap();
+    git_ok(&theirs, &["submodule", "init", "-q"]);
+    git_ok(&theirs.join("a"), &["submodule", "init", "-q"]);
+
+    assert_eq!(submodule_urls(&ours), submodule_urls(&theirs));
+    assert_eq!(
+        submodule_urls(&ours.join("a")),
+        submodule_urls(&theirs.join("a"))
+    );
+    assert_eq!(submodule_urls(&ours.join("a")).lines().count(), 1);
+}
+
+/// The commit checked out in the submodule at `path`, or `-` when it isn't checked out (an
+/// empty folder would show the superproject's).
+fn checked_out(sup: &Path, path: &str) -> String {
+    let folder = sup.join(path);
+    // A checked-out submodule is the top of its own work tree; an empty folder lies inside the
+    // superproject's.
+    if !folder.join(".git").exists()
+        || git_text(&folder, &["rev-parse", "--show-cdup"]).trim() != ""
+    {
+        return "-".into();
+    }
+    git_ok(&folder, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
+fn updated_state(sup: &Path) -> String {
+    [
+        checked_out(sup, "a"),
+        checked_out(sup, "b"),
+        checked_out(sup, "a/deps/grandchild"),
+        git_ok(sup, &["status", "--porcelain"]),
+    ]
+    .join("--\n")
+}
+
+/// Only the initialized submodules, as `git submodule update`.
+#[test]
+fn updates_all_initialized_submodules_as_git_submodule_update_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout(d, "ours");
+    let theirs = checkout(d, "theirs");
+    for sup in [&ours, &theirs] {
+        git_ok(sup, &["submodule", "init", "-q", "--", "a"]);
+    }
+
+    update_all_submodules(&open(&ours), false).unwrap();
+    git_file_allowed(&theirs, &["submodule", "update", "-q"]);
+
+    assert_eq!(updated_state(&ours), updated_state(&theirs));
+    assert_ne!(checked_out(&ours, "a"), "-");
+    assert_eq!(checked_out(&ours, "b"), "-");
+}
+
+#[test]
+fn updates_all_submodules_recursively_as_git_submodule_update_recursive_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = checkout(d, "ours");
+    let theirs = checkout(d, "theirs");
+    for sup in [&ours, &theirs] {
+        git_ok(sup, &["submodule", "init", "-q"]);
+        git_file_allowed(sup, &["submodule", "update", "-q", "--", "a"]);
+        git_ok(&sup.join("a"), &["submodule", "init", "-q"]);
+    }
+
+    update_all_submodules(&open(&ours), true).unwrap();
+    git_file_allowed(&theirs, &["submodule", "update", "-q", "--recursive"]);
+
+    assert_eq!(updated_state(&ours), updated_state(&theirs));
+    assert_ne!(checked_out(&ours, "a/deps/grandchild"), "-");
+    assert_ne!(checked_out(&ours, "b"), "-");
+}
+
+/// One submodule's failure doesn't stop the others; it is reported by path, with its error.
+#[test]
+fn update_all_reports_a_failed_submodule_and_updates_the_others() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout(d, "sup");
+    git_ok(&sup, &["submodule", "init", "-q"]);
+    git_ok(&sup, &["config", "submodule.a.url", "file:///etc"]);
+
+    let error = update_all_submodules(&open(&sup), false).unwrap_err();
+
+    let SubmoduleError::Failures(failures) = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert_eq!(failures.failures.len(), 1);
+    assert_eq!(failures.failures[0].path, "a");
+    assert!(matches!(
+        failures.failures[0].error,
+        SubmoduleError::DisallowedUrlScheme(_)
+    ));
+    assert_eq!(checked_out(&sup, "a"), "-");
+    let gitlink = git_ok(&sup, &["rev-parse", "HEAD:b"]);
+    assert_eq!(checked_out(&sup, "b"), gitlink.trim());
+}
+
+/// The message names each failed submodule; the first one's error is the source, so the
+/// reply's error kind can come from it.
+#[test]
+fn failures_name_each_submodule_and_keep_the_first_error_as_their_source() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = checkout(d, "sup");
+    git_ok(&sup, &["submodule", "init", "-q"]);
+    git_ok(&sup, &["config", "submodule.a.url", "file:///etc"]);
+
+    let one = update_all_submodules(&open(&sup), false).unwrap_err();
+    assert_eq!(
+        one.to_string(),
+        "Submodule a: submodule url uses a disallowed scheme: file:///etc"
+    );
+    let source = std::error::Error::source(&one)
+        .and_then(std::error::Error::source)
+        .and_then(|error| error.downcast_ref::<SubmoduleError>());
+    assert!(
+        matches!(source, Some(SubmoduleError::DisallowedUrlScheme(_))),
+        "{source:?}"
+    );
+
+    git_ok(&sup, &["config", "submodule.b.url", "file:///usr"]);
+    let two = update_all_submodules(&open(&sup), false).unwrap_err();
+    assert_eq!(
+        two.to_string(),
+        "2 submodules failed. a: submodule url uses a disallowed scheme: file:///etc; \
+         b: submodule url uses a disallowed scheme: file:///usr"
+    );
+}

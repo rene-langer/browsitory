@@ -7,6 +7,7 @@ import { commitActions } from "./actions/commitActions";
 import { addRemoteAction, remoteActions } from "./actions/remoteActions";
 import { stashActions, stashBlockers, stashTitle } from "./actions/stashActions";
 import { pruneWorktreesAction, worktreeActions } from "./actions/worktreeActions";
+import { SUBMODULE_SECTION_ACTIONS } from "./actions/submoduleActions";
 import { busyReason, operationBlockers, stashBlockReason, type OperationBlockers } from "./operationStatus";
 import { stageAllPaths, stageModifiedPaths, untrackedPaths } from "./stagePaths";
 import type { BlockChoice } from "./conflictMerge";
@@ -19,6 +20,7 @@ import { repoNameOf } from "./repoName";
 import type { RootFileItem } from "./rootFiles";
 import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
+import { branchesAt, remoteBranchesAt } from "./graphSelection";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -783,6 +785,42 @@ function historyCommands({ appState, state, blockers, blocked, commit }: FamilyC
     );
   }
 
+  // The commit menu's graph filter (#1260): a view setting, offered while an operation runs.
+  if (graphCommit !== undefined) {
+    const at = branchesAt(graphCommit);
+    if (at.local.length > 0 || at.remote.length > 0) {
+      add(
+        {
+          id: "hide-branches-selected",
+          label: "Hide branches at this commit",
+          keywords: ["hide", "branches", "graph", "filter", "commit"],
+          run: () => void appState.hideGraphBranchesAt(at, remoteBranchesAt(state.commits)),
+        },
+        "Branches",
+      );
+      add(
+        {
+          id: "show-only-branches-selected",
+          label: "Show only branches at this commit",
+          keywords: ["show", "only", "isolate", "branches", "graph", "filter", "commit"],
+          run: () => void appState.showOnlyGraphBranchesAt(at),
+        },
+        "Branches",
+      );
+    }
+  }
+  if (state.graphSelection.local !== null || state.graphSelection.remote !== null) {
+    add(
+      {
+        id: "show-all-branches",
+        label: "Show all branches",
+        keywords: ["show", "all", "branches", "graph", "filter", "reset"],
+        run: () => void appState.showAllGraphBranches(),
+      },
+      "Branches",
+    );
+  }
+
   if (!blocked && graphCommit !== undefined) {
     const isHead = headId === graphCommit.id;
     // The commit menu's one-click history edits (#442), only where the menu enables them.
@@ -1194,6 +1232,28 @@ function worktreeCommands({ appState, state, blockers, tabs, sidebar, panelVisib
 function submoduleCommands({ appState, state, blocked, tabs, panelVisible }: FamilyContext): Command[] {
   const { commands, add } = family("General");
   if (blocked || !panelVisible("submodule")) return commands;
+  // The section header's + and "…" (#1258, #1262).
+  add({
+    id: "add-submodule",
+    label: "Add submodule…",
+    keywords: ["submodule", "add", "clone", "new"],
+    run: () => appState.openDialog({ kind: "addSubmodule" }),
+  });
+  if (state.submodules.length > 0) {
+    const handlers = {
+      sync: appState.syncSubmodules,
+      initAll: appState.initAllSubmodules,
+      updateAll: appState.updateAllSubmodules,
+    };
+    for (const action of SUBMODULE_SECTION_ACTIONS) {
+      add({
+        id: action.id,
+        label: action.paletteLabel,
+        keywords: action.keywords,
+        run: () => void handlers[action.kind](action.recursive),
+      });
+    }
+  }
   for (const submodule of state.submodules) {
     if (submodule.initialized) {
       add({
