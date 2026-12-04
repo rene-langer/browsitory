@@ -79,6 +79,7 @@ const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   onOpenFileHistory: true,
   onOpenLineHistory: true,
   onOpenFolderHistory: true,
+  onExportFolder: true,
   externalTools: true,
   onRestoreFileVersion: true,
   patchActions: true,
