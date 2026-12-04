@@ -1144,6 +1144,8 @@ mod tests {
                 return Ok(out);
             }
             out.extend_from_slice(&buf[..n]);
+            // A session that keeps answering the same bytes must fail, not fill the memory.
+            assert!(out.len() < 1 << 16, "the session never ends");
         }
     }
 
@@ -1186,6 +1188,7 @@ mod tests {
         let mut byte = [0u8; 1];
         while session.read(&mut byte).unwrap() == 1 && byte[0] != b'\n' {
             line.push(byte[0]);
+            assert!(line.len() < 32, "no pid line");
         }
         String::from_utf8(line).unwrap().parse().unwrap()
     }
