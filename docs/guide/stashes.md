@@ -39,6 +39,13 @@ stash that holds staged changes also offers **Apply as unstaged** and **Pop as u
 bring everything back unstaged (`git stash apply`). For other stashes the two would do the same,
 so only Apply and Pop are shown.
 
+**Branch from stash…** (`git stash branch`) makes a new branch at the commit the stash was made
+on, switches to it and pops the stash there, with its staged changes staged. It is the way out
+when a stash no longer applies to your branch, or when you started the work on the wrong branch.
+It asks for the branch name, starting with the branch the stash was made on (or that name with
+`-stash` added while the branch still exists). It is in the stash's menu in the panel and the
+graph, and in the command palette.
+
 A stash that conflicts with your current files applies anyway and opens the files in the
 conflict pane; a conflicting **Pop** keeps the stash, so drop it yourself once the files are
 resolved. Dropping asks for confirmation first, since it can't be undone, and stash operations
@@ -55,6 +62,13 @@ are not part of **Undo**.
     palette's **Apply stash**, **Pop stash** and **Drop stash** commands (and **Apply stash as
     unstaged** and **Pop stash as unstaged** for a stash with staged changes) follow the same
     rules.
+
+    **Branch from stash…** follows Apply's rules, and refuses before it changes anything when a
+    local change or untracked file is in the way of the switch or at a path the stash changes
+    (git switches first and only then finds that the stash doesn't apply). The new branch and
+    the switch are one **Undo** step; the stash itself is not. Undo after the stash was applied
+    finds the files changed and refuses, so it never throws the stash's changes away: stash
+    them again first if you want to go back.
 
 ??? note "Details: sparse checkouts"
     In a sparse checkout (`git sparse-checkout`), stashing leaves the files outside the chosen
