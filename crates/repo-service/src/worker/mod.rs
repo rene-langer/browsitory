@@ -615,6 +615,14 @@ pub(crate) enum Command {
         commit_id: String,
         reply: Sender<Result<git_core::stash::StashFiles, ErrorDto>>,
     },
+    /// Branch from stash (#1300), its recorded first part: creates `name` at `stash@{index}`'s
+    /// commit and switches to it. `WorkerHandle::branch_from_stash` pops the stash after it.
+    BranchFromStash {
+        name: String,
+        index: usize,
+        commit_id: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     DropStash {
         index: usize,
         commit_id: String,

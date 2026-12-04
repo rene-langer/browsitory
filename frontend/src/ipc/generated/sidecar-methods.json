@@ -9,6 +9,7 @@
   "apply_patch",
   "apply_stash",
   "background_fetch",
+  "branch_from_stash",
   "cancel_search",
   "cancel_transfer",
   "cancel_user_command",

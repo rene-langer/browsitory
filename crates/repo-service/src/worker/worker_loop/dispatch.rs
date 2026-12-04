@@ -424,6 +424,12 @@ where
                 commit_id,
                 reply,
             } => stash::drop(&mut self.repo, index, &commit_id, reply),
+            Command::BranchFromStash {
+                name,
+                index,
+                commit_id,
+                reply,
+            } => stash::branch_from(&mut self.repo, &name, index, &commit_id, reply),
             Command::StartMerge {
                 branch_name,
                 options,

@@ -47,6 +47,18 @@ pub(super) fn pop(
     let _ = reply.send(result);
 }
 
+pub(super) fn branch_from(
+    repo: &mut git2::Repository,
+    name: &str,
+    index: usize,
+    commit_id: &str,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let result = git_core::stash::branch_from_stash_checkout(repo, index, Some(commit_id), name)
+        .map_err(ErrorDto::from_error);
+    let _ = reply.send(result);
+}
+
 pub(super) fn files(
     repo: &mut git2::Repository,
     commit_id: String,
@@ -112,8 +124,13 @@ impl WorkerHandle {
         index: usize,
         commit_id: String,
     ) -> Result<StashApplyOutcome, ErrorDto> {
-        let _ = (name, index, commit_id);
-        Err(ErrorDto::from("not implemented"))
+        self.request(|reply| Command::BranchFromStash {
+            name,
+            index,
+            commit_id: commit_id.clone(),
+            reply,
+        })?;
+        self.pop_stash(index, commit_id, true)
     }
 
     /// Drops `stash@{index}` if it is still the stash `commit_id`.

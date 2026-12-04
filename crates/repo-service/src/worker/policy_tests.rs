@@ -645,6 +645,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (cmd!(GetStashFiles { commit_id: s(ONTO) }), "read"),
         (
+            cmd!(BranchFromStash {
+                name: s("topic"),
+                index: 0,
+                commit_id: s(ONTO)
+            }),
+            "undo(Full, Create branch topic from stash) lock busy=Repository hold gate",
+        ),
+        (
             cmd!(DropStash {
                 index: 0,
                 commit_id: s(ONTO)

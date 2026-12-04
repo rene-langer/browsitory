@@ -406,6 +406,7 @@ methods!(|params, repos, stdout, route| {
     "save_stash" => main save_stash(SaveStashParams, repos),
     "apply_stash" => main apply_stash(StashApplyParams, repos),
     "pop_stash" => main pop_stash(StashApplyParams, repos),
+    "branch_from_stash" => main branch_from_stash(BranchFromStashParams, repos),
     "get_stash_files" => read get_stash_files(StashFilesParams, repos),
     "drop_stash" => main drop_stash(StashIndexParams, repos),
     "get_blame" => read get_blame(GetBlameParams, repos),
