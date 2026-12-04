@@ -262,10 +262,11 @@ fn joined(base: &str, name: &str) -> String {
     }
 }
 
-/// The `.gitattributes` file directly in `tree` (not a symlink).
+/// The `.gitattributes` blob directly in `tree`. A symlink counts as its blob (its target text),
+/// as `git archive` reads attributes from the index it builds from the tree.
 fn attributes_of(repo: &Repository, tree: &Tree) -> Option<Vec<u8>> {
     let entry = tree.get_name(".gitattributes")?;
-    if entry.kind() != Some(ObjectType::Blob) || entry.filemode() == LINK_MODE {
+    if entry.kind() != Some(ObjectType::Blob) {
         return None;
     }
     repo.find_blob(entry.id())
