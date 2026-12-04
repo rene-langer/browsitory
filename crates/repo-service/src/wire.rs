@@ -3707,6 +3707,28 @@ impl From<FetchSettingsDto> for config::FetchSettings {
     }
 }
 
+/// The `[ssh]` preferences (#1264): the SSH program for SSH remotes, `null` for the built-in
+/// transport.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "SshSettings"))]
+#[serde(rename_all = "camelCase")]
+pub struct SshSettingsDto {
+    pub program: Option<String>,
+}
+
+impl From<config::SshSettings> for SshSettingsDto {
+    fn from(s: config::SshSettings) -> Self {
+        Self { program: s.program }
+    }
+}
+
+impl From<SshSettingsDto> for config::SshSettings {
+    fn from(d: SshSettingsDto) -> Self {
+        Self { program: d.program }
+    }
+}
+
 /// The `[keybindings]` preferences (#898): each shortcut the user changed, by id, with its keys
 /// as names ("mod+shift+k", "F4"); an empty list is a shortcut without keys. The frontend owns
 /// the ids and the key names and drops what it can't use.
@@ -4324,6 +4346,7 @@ mod ts_bindings {
             DiffSourceDto,
             MarkResolvedOutcomeDto,
             ExternalToolSettingsDto,
+            SshSettingsDto,
             UserCommandTargetDto,
             UserCommandDto,
             UserCommandInput,

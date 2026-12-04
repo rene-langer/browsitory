@@ -1106,6 +1106,18 @@ pub fn fetch_settings() -> Cases<config::FetchSettings> {
     ]
 }
 
+pub fn ssh_settings() -> Cases<config::SshSettings> {
+    vec![
+        case("built-in", config::SshSettings { program: None }),
+        case(
+            "program",
+            config::SshSettings {
+                program: Some("/usr/bin/ssh".to_string()),
+            },
+        ),
+    ]
+}
+
 pub fn keybinding_settings() -> Cases<config::KeybindingSettings> {
     vec![
         case("none", config::KeybindingSettings::default()),

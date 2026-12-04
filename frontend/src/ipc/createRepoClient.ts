@@ -25,6 +25,7 @@ import type {
   Trailer,
   DiffSource,
   ExternalToolSettings,
+  SshSettings,
   UserCommand,
   UserCommandCheck,
   UserCommandContext,
@@ -528,6 +529,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     getExternalToolSettings: () => call<ExternalToolSettings>("get_external_tool_settings"),
     setExternalToolSettings: (settings: ExternalToolSettings) =>
       call<void>("set_external_tool_settings", { settings }),
+    getSshSettings: () => call<SshSettings>("get_ssh_settings"),
+    setSshSettings: (settings: SshSettings) => call<void>("set_ssh_settings", { settings }),
     getGitTools: (repoPath: string) => call<GitTools>("get_git_tools", { repoPath }),
     listUserCommands: (repoPath: string | null) => call<UserCommands>("list_user_commands", { repoPath }),
     setUserCommands: (repoPath: string | null, commands: UserCommandInput[]) =>

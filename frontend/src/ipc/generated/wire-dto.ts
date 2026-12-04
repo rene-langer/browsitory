@@ -448,6 +448,8 @@ export type SignatureInput = { name: string, email: string, };
 
 export type SignatureStatus = "unsigned" | "good" | "goodUntrusted" | "bad" | "unknownKey" | "expired" | "expiredKey" | "revokedKey" | "error";
 
+export type SshSettings = { program: string | null, };
+
 export type StashApplyOutcome = { "kind": "Applied" } | { "kind": "Conflicted", files: Array<string>, };
 
 export type StashEntry = { index: number, message: string, commitId: string, 

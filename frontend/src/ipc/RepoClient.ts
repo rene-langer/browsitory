@@ -1244,6 +1244,10 @@ export interface ExternalToolSettings {
   editor: string | null;
   terminal: string | null;
 }
+/** The SSH program for SSH remotes (#1264); `null` means the built-in transport. */
+export interface SshSettings {
+  program: string | null;
+}
 export type GitConfigSource = "System" | "Xdg" | "Global" | "Local" | "Worktree" | "Other";
 /** Where a user command (#893) appears besides the command palette. */
 export type UserCommandTarget = "Commit" | "Branch" | "Tag" | "File" | "Repository";
@@ -2047,6 +2051,9 @@ export interface RepoClient {
   markResolved(repoPath: string, path: string, force: boolean): Promise<MarkResolvedOutcome>;
   getExternalToolSettings(): Promise<ExternalToolSettings>;
   setExternalToolSettings(settings: ExternalToolSettings): Promise<void>;
+  getSshSettings(): Promise<SshSettings>;
+  /** Refuses a program that can't be found. */
+  setSshSettings(settings: SshSettings): Promise<void>;
   /** The app-wide user commands and, with `repoPath`, that repository's own (#893). */
   listUserCommands(repoPath: string | null): Promise<UserCommands>;
   /**

@@ -106,7 +106,8 @@ pull request's link open in your web browser. Your browser then connects to that
 ### Programs you set up
 
 Browsitory runs some programs that you choose or that the repository asks for: Git hooks, your
-editor, terminal, diff and merge tools, GPG or SSH to sign commits, and
+editor, terminal, diff and merge tools, the [SSH program](external-tools.md#ssh-program) for
+SSH remotes, GPG or SSH to sign commits, and
 [your own commands](user-commands.md). What those programs do on the network is up to them.
 
 ## Data kept on your computer
@@ -116,7 +117,7 @@ the one thing a Git command of yours can copy elsewhere: see below.
 
 | What | Where |
 |---|---|
-| Settings: recent, pinned and open repositories, workspaces, branch filters, merge choices, diff, commit message, tool, fetch, update and keyboard shortcut preferences, your own commands, the last version whose release notes you saw | `config.toml` in Browsitory's config folder (see below), and a `config.toml.lock` beside it (no data: up to 64 zero bytes, one more with each save) that keeps two saves from overwriting each other |
+| Settings: recent, pinned and open repositories, workspaces, branch filters, merge choices, diff, commit message, tool, SSH program, fetch, update and keyboard shortcut preferences, your own commands, the last version whose release notes you saw | `config.toml` in Browsitory's config folder (see below), and a `config.toml.lock` beside it (no data: up to 64 zero bytes, one more with each save) that keeps two saves from overwriting each other |
 | Display choices: theme, panel sizes, which sidebar sections are shown and which are open, recent commands, the **Preferences** group you saw last, and view choices (**Split view**, **Show whole file**, the merge editor's layout, a flat or tree file list, one diff or all diffs stacked, **Show lines changed**, the graph's order, date column and stashes, search results in the graph or as a list, whether a new branch is checked out). Per repository: recent searches, recent commit messages, the commit message you are writing (with its co-authors, until you commit or clear it), the last 5 branches you switched to, and the **Fetch automatically** and **Prune** choices. The account name each pull request provider is connected with (not the token) | The app's web storage (`localStorage`) |
 | HTTPS tokens for Git remotes and pull request tokens | Your system's credential store: Keychain on macOS, Credential Manager on Windows, the Secret Service (for example GNOME Keyring or KWallet) on Linux, under the names `com.browsitory.git` and `com.browsitory.forge` |
 | Undo and redo history, a paused rebase, cherry-pick or revert | Inside each repository: the folder `.git/browsitory/` (in a linked worktree, `browsitory/` in that worktree's own Git folder, `.git/worktrees/<name>/`) and Git references under `refs/browsitory/`, shared by all worktrees |
