@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import type { RepoClient, StashEntry, StashOptions, StatusEntry } from "../ipc/RepoClient";
 import { leftOut } from "../lib/externalFilters";
 import type { AppState } from "./useAppState";
-import type { RunMutation, RunOptimisticMutation } from "./useMutationRunner";
+import type { RunMutation, RunMutationWithMessage, RunOptimisticMutation } from "./useMutationRunner";
 import { withoutDialog } from "./workspaceDialog";
 
 export const STASH_LIST_CHANGED = "The stash list changed; refresh and try again.";
@@ -24,6 +24,12 @@ export interface StashActions {
   applyStash(index: number, restoreIndex?: boolean): Promise<void>;
   popStash(index: number, restoreIndex?: boolean): Promise<void>;
   dropStash(index: number): Promise<void>;
+  /**
+   * Branch from stash (#1300): `name` at the stash's commit, switched to, the stash popped there.
+   * Resolves to `null` once done (closing the `branchFromStash` dialog) or to the failure, which
+   * the dialog shows; records `state.stashOutcome` as a pop.
+   */
+  branchFromStash(index: number, name: string): Promise<string | null>;
 }
 
 export function useStashActions(
@@ -34,6 +40,7 @@ export function useStashActions(
   setState: (updater: (prev: AppState) => AppState) => void,
   stashes: StashEntry[],
   status: readonly StatusEntry[],
+  runMutationWithMessage: RunMutationWithMessage,
 ): StashActions {
   const saveStash = useCallback(
     (options?: StashOptions) =>
@@ -113,10 +120,39 @@ export function useStashActions(
     [client, runOptimisticMutation, repoPath, listedCommitId],
   );
 
+  const branchFromStash = useCallback(
+    async (index: number, name: string): Promise<string | null> => {
+      const commitId = stashes[index]?.commitId;
+      if (commitId === undefined) return STASH_LIST_CHANGED;
+      return runMutationWithMessage(
+        async () => {
+          setState((prev) => ({ ...prev, stashOutcome: null }));
+          const outcome = await client.branchFromStash(repoPath, name, index, commitId);
+          setState((prev) => {
+            // As for a pop: a clean one dropped the stash, so its view goes.
+            const dropsSelectedStash =
+              outcome.kind === "Applied" && typeof prev.selectedRow === "object" && prev.selectedRow.commitId === commitId;
+            return {
+              ...prev,
+              dialog: withoutDialog(prev.dialog, "branchFromStash"),
+              selectedRow: dropsSelectedStash ? "uncommitted" : prev.selectedRow,
+              stashOutcome: { action: "pop", outcome },
+            };
+          });
+        },
+        failedOperation.branchFromStash(name),
+        // The dialog shows the failure.
+        { inDialog: true },
+      );
+    },
+    [client, runMutationWithMessage, repoPath, setState, stashes],
+  );
+
   return {
     saveStash,
     applyStash,
     popStash,
     dropStash,
+    branchFromStash,
   };
 }

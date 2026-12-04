@@ -39,6 +39,11 @@ export interface StashActions {
   popUnstaged: PaletteAction | null;
   /** Opens the confirmation, in the panel and the palette alike (#990). */
   drop: PaletteAction;
+  /**
+   * Branch from stash… (#1300): opens the name dialog. It applies the stash, so Apply's rules
+   * hold; the backend also refuses local changes the switch or the apply would overwrite.
+   */
+  branch: PaletteAction;
 }
 
 /** Availability, reason and labels of a stored stash's actions (see `stashBlockers`). */
@@ -55,6 +60,7 @@ export function stashActions(blockers: StashBlockers, stash: StashEntry): StashA
       ? { label: "Pop as unstaged", paletteLabel: `Pop stash as unstaged: ${title}`, ...apply }
       : null,
     drop: { label: "Drop…", paletteLabel: `Drop stash: ${title}…`, ...gate(blockedBy(blockers.drop)) },
+    branch: { label: "Branch from stash…", paletteLabel: `Branch from stash: ${title}…`, ...apply },
   };
 }
 

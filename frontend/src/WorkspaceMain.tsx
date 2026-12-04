@@ -248,6 +248,7 @@ export function WorkspaceMain({
             onApplyStash={(index, restoreIndex) => void appState.applyStash(index, restoreIndex)}
             onPopStash={(index, restoreIndex) => void appState.popStash(index, restoreIndex)}
             onDropStash={onDropStash}
+            onBranchFromStash={(stash) => appState.openDialog({ kind: "branchFromStash", commitId: stash.commitId })}
             selectedRow={appState.state.selectedRow}
             operationsBlocked={repositoryOperationDisabled}
             operationsBlockedReason={operationDisabledReason}

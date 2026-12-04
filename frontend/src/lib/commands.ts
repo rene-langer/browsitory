@@ -1194,6 +1194,10 @@ function stashCommands({ appState, state, diff, sidebar, panelVisible }: FamilyC
         void appState.popStash(stash.index, false),
       );
     }
+    // The name comes from the dialog, as from the stash menus (#1300).
+    offer(`branch-from-stash:${stash.index}`, actions.branch, ["stash", "branch", "create", "apply"], () =>
+      appState.openDialog({ kind: "branchFromStash", commitId: stash.commitId }),
+    );
     // Dropping asks first, as the Stashes panel and the stash view do: the same confirmation (#990).
     if (sidebar !== undefined) {
       offer(`drop-stash:${stash.index}`, actions.drop, ["stash", "drop", "delete"], () =>

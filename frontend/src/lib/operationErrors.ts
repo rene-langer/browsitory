@@ -94,6 +94,8 @@ export const failedOperation = {
   applyStash: (index: number) =>
     op(`Couldn't apply stash@{${index}}`, "Commit or stash your changes, then apply it again."),
   popStash: (index: number) => op(`Couldn't pop stash@{${index}}`, "Commit or stash your changes, then pop it again."),
+  branchFromStash: (name: string) =>
+    op(`Couldn't create ${name} from the stash`, "Commit or stash your changes, then try again."),
   dropStash: (index: number) =>
     op(`Couldn't drop stash@{${index}}`, "Check that the stash still exists, then drop it again."),
   reset: (commitId: string) => op(`Couldn't reset to ${short(commitId)}`, unlocked("reset again")),
