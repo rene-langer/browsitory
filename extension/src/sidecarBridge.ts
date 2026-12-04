@@ -29,6 +29,8 @@ export const NATIVE_METHODS: ReadonlySet<string> = new Set([
   "open_merge_tool",
   // "Save as…" of a file at a commit (#446): VSCode's save dialog, then `write_file_version`.
   "save_file_version",
+  // "Export as archive…" (#1303): VSCode's save dialog, then `write_archive`.
+  "export_archive",
   // "Save as patch…" / "Apply patch…" (#448): the dialogs and the file I/O.
   "save_patch_file",
   "open_patch_file",
@@ -70,6 +72,7 @@ export const HOST_SIDECAR_METHODS = {
   repoWorkdir: "repo_workdir",
   checkMergeTarget: "check_merge_target",
   writeFileVersion: "write_file_version",
+  writeArchive: "write_archive",
 } as const;
 const HOST_SIDECAR_METHOD_NAMES: ReadonlySet<string> = new Set(Object.values(HOST_SIDECAR_METHODS));
 
@@ -733,6 +736,26 @@ export class SidecarBridge {
             destination,
           });
           result = destination;
+          break;
+        }
+        case "export_archive": {
+          const params = requireParams(request, { repoPath: "string", request: "object" });
+          const archive = params["request"] as Record<string, unknown>;
+          if (typeof archive["suggestedName"] !== "string") {
+            throw new InvalidParamsError("export_archive requires { request: { suggestedName: string } }");
+          }
+          // The dialog offers a name, never a folder the frontend picked.
+          const fileName = path.basename(archive["suggestedName"].replace(/\\/g, "/")) || "archive.zip";
+          const destination = await this.dependencies.showSaveDialog(fileName);
+          if (destination === undefined) {
+            result = null;
+            break;
+          }
+          result = await this.callRunningSidecar(HOST_SIDECAR_METHODS.writeArchive, {
+            repoPath: params["repoPath"],
+            request: archive,
+            destination,
+          });
           break;
         }
         case "save_patch_file": {

@@ -1,9 +1,13 @@
-//! A commit's file tree (#446): browse it, read a file at that commit, save it elsewhere, restore
-//! it to the work tree.
+//! A commit's file tree (#446): browse it, read a file at that commit, save it elsewhere, export it
+//! as an archive (#1303), restore it to the work tree.
 
-use super::{repo_worker, AppState};
-use repo_service::wire::{ErrorDto, FileContentDto, TreeListingDto};
-use tauri::State;
+use super::{off_runtime, repo_worker, AppState};
+use git_core::archive::ArchiveFormat;
+use repo_service::wire::{
+    archive_progress_dto, ArchiveOutcomeDto, ArchiveRequestDto, ErrorDto, FileContentDto,
+    TreeListingDto,
+};
+use tauri::{Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
@@ -68,4 +72,56 @@ pub async fn save_file_version(
         .read(move |w| w.save_file_version(commit_id, path, destination))
         .await?;
     Ok(Some(shown))
+}
+
+/// The Tauri event an export's progress goes out as (`ArchiveProgressDto`, #1303).
+pub(crate) const ARCHIVE_PROGRESS_EVENT: &str = "archive-progress";
+
+/// "Export as archive…" (#1303): asks where to save (offering `request.suggested_name`, the
+/// chosen format's filter first), then writes the archive there off the repository's worker and
+/// its gates, on a repository handle of its own, emitting `archive-progress`. `None` when the
+/// user cancels the dialog. The dialog asks before replacing an existing file.
+#[tauri::command]
+pub async fn export_archive(
+    app: tauri::AppHandle,
+    repo_path: String,
+    request: ArchiveRequestDto,
+    state: State<'_, AppState>,
+) -> Result<Option<ArchiveOutcomeDto>, ErrorDto> {
+    let handle = repo_worker(&state, &repo_path)?.signal().clone();
+    let name = request
+        .suggested_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let zip = ("Zip archive", &["zip"][..]);
+    let tar_gz = ("Gzipped tar archive", &["tar.gz", "tgz"][..]);
+    let filters = match request.format {
+        ArchiveFormat::Zip => [zip, tar_gz],
+        ArchiveFormat::TarGz => [tar_gz, zip],
+    };
+    let mut dialog = app.dialog().file().set_file_name(name);
+    for (label, extensions) in filters {
+        dialog = dialog.add_filter(label, extensions);
+    }
+    let Some(picked) = dialog.blocking_save_file() else {
+        return Ok(None);
+    };
+    let destination = picked
+        .into_path()
+        .map_err(|error| ErrorDto::from(error.to_string()))?;
+    let outcome = off_runtime(move || {
+        let operation_id = request.operation_id.as_str();
+        handle
+            .export_archive(&request.request(), &destination, &mut |progress| {
+                let _ = app.emit(
+                    ARCHIVE_PROGRESS_EVENT,
+                    archive_progress_dto(operation_id, progress),
+                );
+            })
+            .map(|summary| ArchiveOutcomeDto::new(&destination, summary))
+    })
+    .await??;
+    Ok(Some(outcome))
 }
