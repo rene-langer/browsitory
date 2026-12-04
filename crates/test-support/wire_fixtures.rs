@@ -222,6 +222,10 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
                 "feature".into(),
             )),
         ),
+        case(
+            "MissingCredential",
+            ErrorDto::from_error(git_core::submodule::SubmoduleError::MissingCredential),
+        ),
     ];
     assert_every_variant!(
         cases
@@ -245,6 +249,7 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
         ErrorKind::BlameUnavailable,
         ErrorKind::LockHeld,
         ErrorKind::NotFastForward,
+        ErrorKind::MissingCredential,
     );
     cases
 }
@@ -1101,6 +1106,18 @@ pub fn fetch_settings() -> Cases<config::FetchSettings> {
             "every-10",
             config::FetchSettings {
                 auto_fetch_minutes: 10,
+            },
+        ),
+    ]
+}
+
+pub fn ssh_settings() -> Cases<config::SshSettings> {
+    vec![
+        case("built-in", config::SshSettings { program: None }),
+        case(
+            "program",
+            config::SshSettings {
+                program: Some("/usr/bin/ssh".to_string()),
             },
         ),
     ]

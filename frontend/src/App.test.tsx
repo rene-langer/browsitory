@@ -1975,7 +1975,7 @@ describe("App", () => {
 
     // #1258: the palette's Add submodule… opens the same dialog as the section's +.
     it("adds a submodule from the palette's dialog, which closes once it is added", async () => {
-      const addSubmodule = vi.fn().mockResolvedValue(undefined);
+      const addSubmodule = vi.fn().mockResolvedValue(false);
       const client = confirmClient({ addSubmodule });
       render(<App client={client} />);
       await screen.findByRole("listbox", { name: "Commit history" });
@@ -1985,8 +1985,27 @@ describe("App", () => {
         target: { value: "https://example.test/lib.git" },
       });
       fireEvent.click(within(dialog).getByRole("button", { name: "Add submodule", hidden: true }));
-      await waitFor(() => expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null));
+      await waitFor(() =>
+        expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null, null),
+      );
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add submodule", hidden: true })).toBeNull());
+    });
+
+    // #1287: the token typed for Add submodule couldn't be saved; the submodule was added.
+    it("says when the token typed for Add submodule couldn't be saved", async () => {
+      const addSubmodule = vi.fn().mockResolvedValue(true);
+      const client = confirmClient({ addSubmodule });
+      render(<App client={client} />);
+      await screen.findByRole("listbox", { name: "Commit history" });
+      await runPaletteCommand("add submodule", "Add submodule…");
+      const dialog = await screen.findByRole("dialog", { name: "Add submodule", hidden: true });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "URL", hidden: true }), {
+        target: { value: "https://example.test/lib.git" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Add submodule", hidden: true }));
+
+      expect(await screen.findByText("Added submodule lib, but the token couldn't be saved.")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Add submodule", hidden: true })).toBeNull();
     });
   });
 

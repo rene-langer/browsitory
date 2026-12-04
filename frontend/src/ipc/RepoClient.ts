@@ -637,7 +637,9 @@ export type ErrorKind =
   /** Another Git program holds a lock file the request had to write (`index.lock`, a ref's), #1033. */
   | "LockHeld"
   /** A fast-forward-only merge refused because the branches have diverged (#1033). */
-  | "NotFastForward";
+  | "NotFastForward"
+  /** A submodule's server asked for a credential that wasn't saved or typed (#1287). */
+  | "MissingCredential";
 
 /** A rejected request as the backend sends it (`repo_service::wire::ErrorDto`). */
 export interface RepoErrorPayload {
@@ -689,6 +691,7 @@ const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
   "BlameUnavailable",
   "LockHeld",
   "NotFastForward",
+  "MissingCredential",
 ]);
 
 /**
@@ -1244,6 +1247,10 @@ export interface ExternalToolSettings {
   editor: string | null;
   terminal: string | null;
 }
+/** The SSH program for SSH remotes (#1264); `null` means the built-in transport. */
+export interface SshSettings {
+  program: string | null;
+}
 export type GitConfigSource = "System" | "Xdg" | "Global" | "Local" | "Worktree" | "Other";
 /** Where a user command (#893) appears besides the command palette. */
 export type UserCommandTarget = "Commit" | "Branch" | "Tag" | "File" | "Repository";
@@ -1774,8 +1781,18 @@ export interface RepoClient {
   listSubmodules(repoPath: string): Promise<SubmoduleInfo[]>;
   initSubmodule(repoPath: string, path: string): Promise<void>;
   updateSubmodule(repoPath: string, path: string, recursive: boolean): Promise<void>;
-  /** `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the gitlink. */
-  addSubmodule(repoPath: string, url: string, path: string, branch: string | null): Promise<void>;
+  /**
+   * `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the
+   * gitlink. `https` is a token typed for it (#1287), offered once to the URL's host and saved
+   * for the submodule's origin once it is added; resolves to whether saving it failed.
+   */
+  addSubmodule(
+    repoPath: string,
+    url: string,
+    path: string,
+    branch: string | null,
+    https: { username: string; token: string } | null,
+  ): Promise<boolean>;
   /** The Submodules section's actions (#1262), on every submodule; `recursive` goes into the checked-out ones. */
   syncSubmodules(repoPath: string, recursive: boolean): Promise<void>;
   initAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;
@@ -2047,6 +2064,9 @@ export interface RepoClient {
   markResolved(repoPath: string, path: string, force: boolean): Promise<MarkResolvedOutcome>;
   getExternalToolSettings(): Promise<ExternalToolSettings>;
   setExternalToolSettings(settings: ExternalToolSettings): Promise<void>;
+  getSshSettings(): Promise<SshSettings>;
+  /** Refuses a program that can't be found. */
+  setSshSettings(settings: SshSettings): Promise<void>;
   /** The app-wide user commands and, with `repoPath`, that repository's own (#893). */
   listUserCommands(repoPath: string | null): Promise<UserCommands>;
   /**

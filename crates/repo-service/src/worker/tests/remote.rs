@@ -1011,7 +1011,7 @@ fn a_remote_that_never_answers_is_given_up_after_the_connect_limit_and_skipped_n
 
 /// A `CredentialStore` fake whose tokens the test can still read after the worker took it.
 #[derive(Clone, Default)]
-struct SharedCredentialStore(Arc<Mutex<HashMap<CredentialKey, String>>>);
+pub(super) struct SharedCredentialStore(pub(super) Arc<Mutex<HashMap<CredentialKey, String>>>);
 
 impl CredentialStore for SharedCredentialStore {
     fn get(&self, key: &CredentialKey) -> Result<Option<String>, CredentialStoreError> {

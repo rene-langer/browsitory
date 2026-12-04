@@ -30,6 +30,7 @@ import {
   CommitMessageSection,
   DiffSection,
   ExternalToolsSection,
+  SshSection,
   FetchSection,
   GraphSection,
   LayoutSection,
@@ -604,7 +605,12 @@ function AppContent({
               {
                 id: "external-tools",
                 label: "External tools",
-                content: <ExternalToolsSection client={client} repoPath={openRepos.activePath} toolHost={toolHost} />,
+                content: (
+                  <>
+                    <ExternalToolsSection client={client} repoPath={openRepos.activePath} toolHost={toolHost} />
+                    <SshSection client={client} />
+                  </>
+                ),
               },
               {
                 id: "user-commands",

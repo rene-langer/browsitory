@@ -157,6 +157,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         FetchSettingsDto::from,
     );
     s.add(
+        "SshSettings",
+        fixtures::ssh_settings(),
+        SshSettingsDto::from,
+    );
+    s.add(
         "KeybindingSettings",
         fixtures::keybinding_settings(),
         KeybindingSettingsDto::from,
