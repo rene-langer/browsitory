@@ -51,6 +51,7 @@ const SUBSCRIPTIONS = [
   "subscribeHookProgress",
   "subscribeRepoWatch",
   "subscribeOperationLog",
+  "subscribeArchiveProgress",
   "subscribeFileDrops",
   "subscribeHostRequests",
 ] as const satisfies readonly Method[];

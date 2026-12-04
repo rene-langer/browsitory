@@ -557,6 +557,27 @@ describe("tauriRepoClient transfer progress subscription", () => {
     });
   });
 
+  it("forwards archive-progress events and unregisters (#1303)", async () => {
+    const unlisten = vi.fn();
+    let progressListener: ((event: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation(async (event, listener) => {
+      if (event === "archive-progress") progressListener = listener as typeof progressListener;
+      return unlisten;
+    });
+    const received = vi.fn();
+
+    const unsubscribe = tauriRepoClient.subscribeArchiveProgress(received);
+    await vi.waitFor(() => expect(progressListener).toBeDefined());
+    const payload = { operationId: "export-1", done: 3, total: 10 };
+    progressListener?.({ payload });
+    expect(received).toHaveBeenCalledWith(payload);
+
+    await vi.waitFor(() => {
+      unsubscribe();
+      expect(unlisten).toHaveBeenCalled();
+    });
+  });
+
   it("invokes cancel_transfer without waiting for the transfer listeners", async () => {
     // Unlike fetch/push/pull this starts no transfer, so it must not be gated on the listener
     // handshake — a cancel that waited for listeners that never resolve could never be sent.

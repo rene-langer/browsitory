@@ -250,6 +250,33 @@ export type FileContent =
   | { kind: "Binary"; size: number }
   | { kind: "TooLarge"; size: number };
 
+/** An archive's format (#1303); a picked file name ending in `.zip`, `.tar.gz` or `.tgz` wins. */
+export type ArchiveFormat = "Zip" | "TarGz";
+/** What "Export as archive…" writes (#1303): a commit, or one folder of it (`folder`). */
+export interface ArchiveRequest {
+  /** Chosen by the caller; the progress events carry it. */
+  operationId: string;
+  commitId: string;
+  folder: string | null;
+  /** The folder every path goes in, `""` for none (`git archive --prefix`). */
+  prefix: string;
+  format: ArchiveFormat;
+  /** The file name the save dialog offers. */
+  suggestedName: string;
+}
+/** A finished export: where it went, its format and how many files (and symlinks) it holds. */
+export interface ArchiveOutcome {
+  path: string;
+  format: ArchiveFormat;
+  files: number;
+}
+/** An export's progress: files (and symlinks) written so far, of `total`. */
+export interface ArchiveProgress {
+  operationId: string;
+  done: number;
+  total: number;
+}
+
 export interface DiffHunk {
   oldStart: number;
   oldLines: number;
@@ -1920,6 +1947,15 @@ export interface RepoClient {
    * Resolves the path written, or `null` when the user cancelled.
    */
   saveFileVersion(repoPath: string, commitId: string, path: string): Promise<string | null>;
+  /**
+   * "Export as archive…" (#1303): asks where to save (offering `request.suggestedName`), then
+   * writes the commit's tree, or `request.folder`, there as `git archive` would, off the
+   * repository's worker. Resolves the outcome, or `null` when the user cancelled the dialog.
+   * Progress arrives on `subscribeArchiveProgress` with `request.operationId`.
+   */
+  exportArchive(repoPath: string, request: ArchiveRequest): Promise<ArchiveOutcome | null>;
+  /** Every export's progress (#1303), for every repository. */
+  subscribeArchiveProgress(listener: (progress: ArchiveProgress) => void): () => void;
   /** Writes `path` as it is in `commitId` to the work tree (not the index); one undo step. */
   restoreFileVersion(repoPath: string, commitId: string, path: string): Promise<void>;
   /** Up to 20 recent authors (other than the current user), newest first. */

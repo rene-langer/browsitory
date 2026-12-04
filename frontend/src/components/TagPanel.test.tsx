@@ -201,6 +201,33 @@ describe("TagPanel", () => {
     expect(onCompareTag).toHaveBeenCalledWith("refs/tags/v1.0.0", "v1.0.0");
   });
 
+  it("exports the tag's commit as an archive from the row menu, not for a tag of a tree (#1303)", () => {
+    const onExportArchive = vi.fn();
+    renderPanel({
+      tags: [tag, { ...tag, name: "tree-tag", commitId: null }],
+      onCompareTag: vi.fn(),
+      currentBranch: "main",
+      onExportArchive,
+    });
+
+    openMenu("v1.0.0");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Push v1.0.0 to origin",
+      "Branch from tag",
+      "Switch to (detached)",
+      "Compare with current branch",
+      "Export as archive…",
+      "Copy tag name",
+      "Delete from remote…",
+      "Delete tag…",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export as archive…" }));
+    expect(onExportArchive).toHaveBeenCalledWith(tag.commitId, "v1.0.0");
+
+    openMenu("tree-tag");
+    expect(screen.queryByRole("menuitem", { name: "Export as archive…" })).toBeNull();
+  });
+
   it("offers Compare with HEAD on a detached HEAD, and no compare for a tag that doesn't point at a commit (#119)", () => {
     renderPanel({
       tags: [tag, { ...tag, name: "tree-tag", commitId: null }],

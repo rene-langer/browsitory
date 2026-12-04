@@ -1356,6 +1356,18 @@ describe("history commands", () => {
     expect(filtered.showAllGraphBranches).toHaveBeenCalled();
   });
 
+  it("exports the selected commit as an archive, also while an operation runs (#1303)", () => {
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const appState = makeAppState({ ...historyState, ...overrides });
+      const command = commandsFor(appState).find((c) => c.id === "export-archive-selected");
+      expect(command?.label).toBe("Export c2 as archive…");
+      command!.run();
+      expect(appState.openDialog).toHaveBeenCalledWith({ kind: "exportArchive", commitId: "c2", label: null, folder: null });
+    }
+    const nothingSelected = makeAppState({ ...historyState, selectedRow: "uncommitted" });
+    expect(commandsFor(nothingSelected).map((c) => c.id)).not.toContain("export-archive-selected");
+  });
+
   it("offers no branch filter for a selected commit without branches", () => {
     const ids = commandsFor(makeAppState(historyState)).map((command) => command.id);
     expect(ids).not.toContain("hide-branches-selected");
