@@ -268,15 +268,48 @@ pub(crate) fn info(repo: &Repository) -> Option<BisectInfo> {
         return Some(info);
     }
     let head = repo.head().ok().and_then(|head| head.target());
-    match next(repo, &session).map(|outcome| outcome.next) {
-        Ok(Ok(Next::FirstBad(commit))) => info.first_bad = Some(commit.to_string()),
-        Ok(Ok(Next::OnlySkipped(commits))) => {
+    match decided(repo, &session) {
+        Some(Next::FirstBad(commit)) => info.first_bad = Some(commit.to_string()),
+        Some(Next::OnlySkipped(commits)) => {
             info.possible_first_bad = commits.iter().map(Oid::to_string).collect()
         }
-        Ok(Ok(Next::Test { commit, progress })) if Some(commit) == head => info.progress = progress,
+        Some(Next::Test { commit, progress }) if Some(commit) == head => info.progress = progress,
         _ => {}
     }
     Some(info)
+}
+
+/// What `session` decides, as `info` reads it on every refresh. The choice costs a walk per merge
+/// among the candidates, so the last one is kept, keyed by everything it depends on (the
+/// commits themselves never change).
+fn decided(repo: &Repository, session: &Session) -> Option<Next> {
+    type Key = (
+        std::path::PathBuf,
+        Option<Oid>,
+        Vec<Oid>,
+        Vec<Oid>,
+        Option<Oid>,
+        bool,
+    );
+    static LAST: std::sync::Mutex<Option<(Key, Next)>> = std::sync::Mutex::new(None);
+    let key: Key = (
+        repo.path().to_path_buf(),
+        session.bad,
+        session.goods.clone(),
+        session.skipped.clone(),
+        session.expected,
+        session.ancestors_ok,
+    );
+    let lock = || LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((cached, next)) = lock().as_ref() {
+        if *cached == key {
+            return Some(next.clone());
+        }
+    }
+    // Computed without the lock, so other repositories' refreshes don't wait for it.
+    let next = next(repo, session).ok()?.next.ok()?;
+    *lock() = Some((key, next.clone()));
+    Some(next)
 }
 
 /// A bisect runs: `BISECT_START` isn't empty (git's `bisect_autostart` check).
@@ -537,7 +570,7 @@ impl Session {
 }
 
 /// What `bisect_next_all` decides.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Next {
     /// Good or bad isn't known yet.
     Waiting,
