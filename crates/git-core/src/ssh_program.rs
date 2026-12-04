@@ -978,6 +978,72 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_serves_only_the_service_it_was_started_for() {
+        let mut subtransport = Box::new(ProgramSubtransport::new(
+            SshProgram {
+                path: PathBuf::from("/bin/sh"),
+                style: OpenSsh,
+            },
+            false,
+            Some(Duration::from_secs(10)),
+        ));
+        assert!(subtransport
+            .action("h:repo", raw::GIT_SERVICE_UPLOADPACK)
+            .is_err());
+        let stream = subtransport
+            .action("h:repo", raw::GIT_SERVICE_UPLOADPACK_LS)
+            .unwrap();
+        assert_eq!(
+            subtransport.action("h:repo", raw::GIT_SERVICE_UPLOADPACK),
+            Ok(stream)
+        );
+        assert!(subtransport
+            .action("h:repo", raw::GIT_SERVICE_RECEIVEPACK)
+            .is_err());
+        assert!(subtransport
+            .action("h:repo", raw::GIT_SERVICE_UPLOADPACK_LS)
+            .is_err());
+        stream_free(stream.cast());
+        assert!(subtransport
+            .action("h:repo", raw::GIT_SERVICE_UPLOADPACK)
+            .is_err());
+
+        // Closing ends the program and makes the subtransport ready for a new connection.
+        let raw_subtransport: *mut raw::git_smart_subtransport =
+            (&mut *subtransport as *mut ProgramSubtransport).cast();
+        assert_eq!(subtransport_close(raw_subtransport), 0);
+        assert!(subtransport.session.is_none());
+        let stream = subtransport
+            .action("h:repo", raw::GIT_SERVICE_RECEIVEPACK_LS)
+            .unwrap();
+        stream_free(stream.cast());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn freeing_a_connection_ends_its_program() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let program = executable(dir.path(), "ssh");
+        std::fs::write(&program, "#!/bin/sh\necho $$\nexec sleep 30\n").unwrap();
+        let mut subtransport = Box::new(ProgramSubtransport::new(
+            SshProgram {
+                path: program,
+                style: OpenSsh,
+            },
+            false,
+            Some(Duration::from_secs(10)),
+        ));
+        let stream = subtransport
+            .action("h:repo", raw::GIT_SERVICE_UPLOADPACK_LS)
+            .unwrap();
+        let pid = pid_of(subtransport.session().unwrap());
+        stream_free(stream.cast());
+        subtransport_free(Box::into_raw(subtransport).cast());
+        assert_gone(pid);
+    }
+
     #[test]
     fn an_at_sign_in_an_scp_like_path_is_not_a_user_name() {
         assert_eq!(
