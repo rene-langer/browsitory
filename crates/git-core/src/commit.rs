@@ -232,8 +232,9 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
 /// unless the block's last line is already that sign-off. The block is the last paragraph
 /// (never the subject's) when it is all trailers, or holds a sign-off or `(cherry picked from
 /// commit` line and at least a quarter trailers, as `git interpret-trailers` finds it; a line
-/// led by whitespace continues the trailer before it. Trailing blank lines are dropped. A blank
-/// message is [`CommitError::EmptyMessage`], no identity [`CommitError::MissingIdentity`].
+/// led by whitespace continues the trailer before it and counts neither way. Trailing blank
+/// lines are dropped. A blank message is [`CommitError::EmptyMessage`], no identity
+/// [`CommitError::MissingIdentity`].
 pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, CommitError> {
     if message.trim().is_empty() {
         return Err(CommitError::EmptyMessage);
@@ -270,8 +271,9 @@ fn is_signoff_block(paragraph: &[&str]) -> bool {
     let (mut trailers, mut others, mut generated) = (0usize, 0usize, false);
     let mut after_trailer = false;
     for line in paragraph {
+        // A continuation line counts neither as a trailer nor as other text, as in git.
         if after_trailer && line.starts_with([' ', '\t']) {
-            trailers += 1;
+            continue;
         } else if GENERATED.iter().any(|prefix| line.starts_with(prefix)) {
             generated = true;
             trailers += 1;
@@ -284,7 +286,9 @@ fn is_signoff_block(paragraph: &[&str]) -> bool {
             after_trailer = false;
         }
     }
-    trailers > 0 && (others == 0 || (generated && trailers * 3 >= others))
+    // The paragraph isn't empty and starts with no continuation, so `others == 0` means at
+    // least one trailer.
+    others == 0 || (generated && trailers * 3 >= others)
 }
 
 fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
