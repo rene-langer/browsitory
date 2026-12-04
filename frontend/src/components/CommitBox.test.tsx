@@ -1394,3 +1394,57 @@ describe("commit template", () => {
     expect(commitMenuItems()).toContain("Add co-author…");
   });
 });
+
+describe("Sign off (#1299)", () => {
+  const amendOn = {
+    available: true,
+    on: true,
+    headMessage: "previous message",
+    pushed: false,
+    onToggle: vi.fn(),
+    onAmend: vi.fn(async () => true),
+  };
+
+  it("is a checkbox in the commit button's menu showing the repository's choice", () => {
+    const onToggle = vi.fn();
+    render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} signOff={{ on: false, onToggle }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
+    const item = screen.getByRole("menuitemcheckbox", { name: /Sign off/ });
+    expect(item).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(item);
+
+    expect(onToggle).toHaveBeenCalledWith(true);
+  });
+
+  it("shows on when signing off and turns it off", () => {
+    const onToggle = vi.fn();
+    render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} signOff={{ on: true, onToggle }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
+    const item = screen.getByRole("menuitemcheckbox", { name: /Sign off/ });
+    expect(item).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(item);
+
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("is in the menu while amending too", () => {
+    render(
+      <CommitBox
+        onCommit={vi.fn(async () => true)}
+        disabled={false}
+        amend={amendOn}
+        signOff={{ on: false, onToggle: vi.fn() }}
+      />,
+    );
+
+    expect(commitMenuItems().some((name) => name.startsWith("Sign off"))).toBe(true);
+  });
+
+  it("isn't offered without the prop", () => {
+    render(<CommitBox onCommit={vi.fn(async () => true)} disabled={false} amend={{ ...amendOn, on: false }} />);
+
+    expect(commitMenuItems().some((name) => name.startsWith("Sign off"))).toBe(false);
+  });
+});

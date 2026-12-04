@@ -438,6 +438,31 @@ describe("tauriRepoClient transfer progress subscription", () => {
     });
   });
 
+  // Sign off (#1299): `signOff` goes on the wire only when set, for commit and amend.
+  it("sends signOff only when it is set", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Committed", commitId: "c" });
+    await tauriRepoClient.commit("/r", "m", false, [], true);
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [], signOff: true });
+    await tauriRepoClient.commit("/r", "m", false, [], false);
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [] });
+    await tauriRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], signOff: true });
+    expect(invoke).toHaveBeenLastCalledWith("amend_commit", {
+      repoPath: "/r",
+      message: "m",
+      noVerify: false,
+      author: null,
+      trailers: [],
+      signOff: true,
+    });
+  });
+
+  // Branch from stash (#1300).
+  it("invokes branch_from_stash with the name, index and the stash's commit", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Applied" });
+    await expect(tauriRepoClient.branchFromStash("/r", "topic", 1, "s1")).resolves.toEqual({ kind: "Applied" });
+    expect(invoke).toHaveBeenLastCalledWith("branch_from_stash", { repoPath: "/r", name: "topic", index: 1, commitId: "s1" });
+  });
+
   it("invokes the file sides, recent authors and commit message settings commands", async () => {
     vi.mocked(invoke).mockResolvedValue(null);
     await tauriRepoClient.getFileSides("/r", "a.png", { kind: "Unstaged" });
