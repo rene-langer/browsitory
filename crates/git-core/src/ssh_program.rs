@@ -1241,6 +1241,32 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_failure_waits_for_the_last_error_output() {
+        let mut session = sh(
+            "(exec 1>&-; sleep 0.3; echo 'late reason' >&2) & exit 255",
+            Some(Duration::from_secs(10)),
+        );
+        assert_eq!(
+            read_all(&mut session).unwrap_err(),
+            "The SSH program /bin/sh exited with code 255: late reason"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failure_is_reported_as_soon_as_its_output_ends() {
+        let mut session = sh("echo refused >&2; exit 255", Some(Duration::from_secs(10)));
+        let started = std::time::Instant::now();
+        assert!(read_all(&mut session).is_err());
+        assert!(
+            started.elapsed() < DRAIN_GRACE / 2,
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn closing_a_session_lets_the_program_finish_after_its_input_closes() {
         let dir = tempfile::TempDir::new().unwrap();
         let marker = dir.path().join("finished");
