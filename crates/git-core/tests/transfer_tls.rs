@@ -34,7 +34,9 @@ impl CredentialProvider for NoCredentials {
     }
 }
 
-/// `openssl s_server` on a free local port, with a certificate of its own for `127.0.0.1`.
+/// `openssl s_server` on a free local port, with a certificate of its own for `127.0.0.1`. Its
+/// subject is `name`, the test's own: OpenSSL takes a CA it already holds by that subject (one
+/// another test made trusted, in the store all tests share) before it looks in a CA folder.
 struct TlsServer {
     child: Child,
     port: u16,
@@ -42,12 +44,16 @@ struct TlsServer {
 }
 
 impl TlsServer {
-    fn start(dir: &Path) -> Self {
+    fn start(dir: &Path, name: &str) -> Self {
         let cert = dir.join("cert.pem");
         let key = dir.join("key.pem");
         let made = Command::new("openssl")
-            .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"])
-            .args(["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"])
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            ])
+            .arg("-subj")
+            .arg(format!("/CN={name}"))
+            .args(["-addext", "subjectAltName=IP:127.0.0.1"])
             .arg("-keyout")
             .arg(&key)
             .arg("-out")
@@ -135,16 +141,23 @@ fn git_rejects_the_certificate(stderr: &str) -> bool {
 /// A server signed by no CA the system knows: refused, as git refuses it, until the setting.
 /// `with_git`: git's TLS library takes the setting too (curl with GnuTLS, as on Ubuntu, has no
 /// CA folder).
-fn refused_until(with_git: bool, setting: impl FnOnce(&git2::Repository, &TlsServer, &Path)) {
+fn refused_until(
+    name: &str,
+    with_git: bool,
+    setting: impl FnOnce(&git2::Repository, &TlsServer, &Path),
+) {
     let dir = tempfile::TempDir::new().unwrap();
-    let server = TlsServer::start(dir.path());
+    let server = TlsServer::start(dir.path(), name);
     let (repo_dir, repo) = init_repo();
     repo.remote("origin", &server.url()).unwrap();
 
     let refused = fetch(&repo);
     let git_refused = git_fetch(repo_dir.path());
     assert!(certificate_failure(&refused), "ours: {refused:?}");
-    assert!(git_rejects_the_certificate(&git_refused), "git's: {git_refused}");
+    assert!(
+        git_rejects_the_certificate(&git_refused),
+        "git's: {git_refused}"
+    );
 
     setting(&repo, &server, dir.path());
     let past = fetch(&repo);
@@ -160,7 +173,7 @@ fn ssl_verify_false_skips_the_certificate_check_as_git_does() {
     if !test_support::require_tool("git") || !test_support::require_tool("openssl") {
         return;
     }
-    refused_until(true, |repo, _, _| {
+    refused_until("browsitory-ssl-verify", true, |repo, _, _| {
         repo.config()
             .unwrap()
             .set_bool("http.sslVerify", false)
@@ -173,7 +186,7 @@ fn ssl_ca_info_trusts_its_certificates_as_git_does() {
     if !test_support::require_tool("git") || !test_support::require_tool("openssl") {
         return;
     }
-    refused_until(true, |repo, server, _| {
+    refused_until("browsitory-ssl-ca-info", true, |repo, server, _| {
         repo.config()
             .unwrap()
             .set_str("http.sslCAInfo", server.cert.to_str().unwrap())
@@ -186,7 +199,7 @@ fn ssl_ca_path_trusts_its_certificates_as_git_does() {
     if !test_support::require_tool("git") || !test_support::require_tool("openssl") {
         return;
     }
-    refused_until(false, |repo, server, dir| {
+    refused_until("browsitory-ssl-ca-path", false, |repo, server, dir| {
         let cas = dir.join("cas");
         std::fs::create_dir(&cas).unwrap();
         std::fs::copy(&server.cert, cas.join("server.pem")).unwrap();

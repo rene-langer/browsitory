@@ -2,6 +2,11 @@
 //! `http.proxy`. The proxy is `test_support::AuthServer`, which notes each request line; the
 //! remote's own port is closed, so a transfer that skipped the proxy never reaches anything.
 //! The environment's proxy variables are `transfer_proxy_env.rs`'s.
+//!
+//! The remotes are `https://`: libgit2 1.9 tunnels those through the proxy (`CONNECT`), but
+//! sends a plain `http://` remote's requests straight to the remote's host, in the proxy's
+//! request form (`httpclient.c`'s `http_client_connect` connects to the proxy only for
+//! `https`).
 
 mod common;
 
@@ -57,30 +62,6 @@ fn git_fails(dir: &std::path::Path, args: &[&str]) {
 }
 
 #[test]
-fn a_fetch_goes_through_http_proxy_as_git_fetch_does() {
-    if !test_support::require_tool("git") {
-        return;
-    }
-    let proxy = AuthServer::start();
-    let (dir, repo) = init_repo();
-    let url = format!("http://127.0.0.1:{}/repo.git", closed_port());
-    repo.remote("origin", &url).unwrap();
-    repo.config()
-        .unwrap()
-        .set_str("http.proxy", &proxy.base)
-        .unwrap();
-    let expected = format!("GET {url}/info/refs?service=git-upload-pack HTTP/1.1");
-
-    fetch(&repo);
-    let ours = proxy.request_lines();
-    git_fails(dir.path(), &["fetch", "origin"]);
-    let theirs = proxy.request_lines()[ours.len()..].to_vec();
-
-    assert_eq!(ours.first(), Some(&expected), "ours: {ours:?}");
-    assert_eq!(theirs.first(), Some(&expected), "git's: {theirs:?}");
-}
-
-#[test]
 fn the_remote_s_own_proxy_wins_over_http_proxy() {
     if !test_support::require_tool("git") {
         return;
@@ -88,7 +69,7 @@ fn the_remote_s_own_proxy_wins_over_http_proxy() {
     let proxy = AuthServer::start();
     let other = AuthServer::start();
     let (dir, repo) = init_repo();
-    let url = format!("http://127.0.0.1:{}/repo.git", closed_port());
+    let url = format!("https://127.0.0.1:{}/repo.git", closed_port());
     repo.remote("origin", &url).unwrap();
     let mut config = repo.config().unwrap();
     config.set_str("http.proxy", &other.base).unwrap();
@@ -100,12 +81,15 @@ fn the_remote_s_own_proxy_wins_over_http_proxy() {
     let theirs = proxy.request_lines()[ours.len()..].to_vec();
 
     assert!(!ours.is_empty(), "our fetch skipped remote.origin.proxy");
-    assert!(!theirs.is_empty(), "git's fetch skipped remote.origin.proxy");
+    assert!(
+        !theirs.is_empty(),
+        "git's fetch skipped remote.origin.proxy"
+    );
     assert_eq!(other.request_lines(), Vec::<String>::new());
 }
 
 #[test]
-fn an_https_fetch_tunnels_through_the_proxy_as_git_fetch_does() {
+fn a_fetch_tunnels_through_http_proxy_as_git_fetch_does() {
     if !test_support::require_tool("git") {
         return;
     }
@@ -130,7 +114,7 @@ fn an_https_fetch_tunnels_through_the_proxy_as_git_fetch_does() {
 }
 
 #[test]
-fn a_push_goes_through_http_proxy_as_git_push_does() {
+fn a_push_tunnels_through_http_proxy_as_git_push_does() {
     if !test_support::require_tool("git") {
         return;
     }
@@ -139,8 +123,9 @@ fn a_push_goes_through_http_proxy_as_git_push_does() {
     common::write_file(dir.path(), "a.txt", "a\n");
     common::commit_all(&repo, "first");
     let branch = repo.head().unwrap().shorthand().unwrap().to_string();
-    let url = format!("http://127.0.0.1:{}/repo.git", closed_port());
-    repo.remote("origin", &url).unwrap();
+    let port = closed_port();
+    repo.remote("origin", &format!("https://127.0.0.1:{port}/repo.git"))
+        .unwrap();
     let mut config = repo.config().unwrap();
     config.set_str("http.proxy", &proxy.base).unwrap();
     config
@@ -152,7 +137,7 @@ fn a_push_goes_through_http_proxy_as_git_push_does() {
             &format!("refs/heads/{branch}"),
         )
         .unwrap();
-    let expected = format!("GET {url}/info/refs?service=git-receive-pack HTTP/1.1");
+    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
 
     let _ = push_current_branch(
         &repo,

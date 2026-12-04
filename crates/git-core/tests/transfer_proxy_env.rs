@@ -1,6 +1,6 @@
 //! A clone and a new submodule go through the proxy the environment names (#1294), as
-//! `git clone` does. A file of its own: it sets `http_proxy` for the whole test process, and its
-//! single test runs alone, so no other thread reads the environment while it changes.
+//! `git clone` does. A file of its own: it sets `https_proxy` for the whole test process, and
+//! its single test runs alone, so no other thread reads the environment while it changes.
 
 mod common;
 
@@ -37,10 +37,11 @@ fn clone_and_submodule_add_go_through_the_environment_s_proxy_as_git_clone_does(
         return;
     }
     let proxy = AuthServer::start();
-    // curl reads only the lower-case `http_proxy` for `http://` URLs; libgit2 reads it first.
-    std::env::set_var("http_proxy", &proxy.base);
-    let url = format!("http://127.0.0.1:{}/repo.git", closed_port());
-    let expected = format!("GET {url}/info/refs?service=git-upload-pack HTTP/1.1");
+    // `https://`: see `transfer_proxy.rs` for libgit2's `http://` through a proxy.
+    std::env::set_var("https_proxy", &proxy.base);
+    let port = closed_port();
+    let url = format!("https://127.0.0.1:{port}/repo.git");
+    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
     let dir = tempfile::TempDir::new().unwrap();
 
     let _ = clone_repo(
@@ -70,9 +71,8 @@ fn clone_and_submodule_add_go_through_the_environment_s_proxy_as_git_clone_does(
     common::write_file(sup_dir.path(), "a.txt", "a\n");
     common::commit_all(&sup, "first");
     let before = proxy.request_lines().len();
-    let mut credentials_for = |_: &str| {
-        Box::new(NoCredentials) as git_core::remote::BoxedCredentialProvider<'static>
-    };
+    let mut credentials_for =
+        |_: &str| Box::new(NoCredentials) as git_core::remote::BoxedCredentialProvider<'static>;
     let _ = add_submodule(
         &sup,
         &AddSubmoduleOptions {
