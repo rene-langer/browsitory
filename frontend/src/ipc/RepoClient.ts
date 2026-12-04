@@ -637,7 +637,9 @@ export type ErrorKind =
   /** Another Git program holds a lock file the request had to write (`index.lock`, a ref's), #1033. */
   | "LockHeld"
   /** A fast-forward-only merge refused because the branches have diverged (#1033). */
-  | "NotFastForward";
+  | "NotFastForward"
+  /** A submodule's server asked for a credential that wasn't saved or typed (#1287). */
+  | "MissingCredential";
 
 /** A rejected request as the backend sends it (`repo_service::wire::ErrorDto`). */
 export interface RepoErrorPayload {
@@ -689,6 +691,7 @@ const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
   "BlameUnavailable",
   "LockHeld",
   "NotFastForward",
+  "MissingCredential",
 ]);
 
 /**
@@ -1774,8 +1777,18 @@ export interface RepoClient {
   listSubmodules(repoPath: string): Promise<SubmoduleInfo[]>;
   initSubmodule(repoPath: string, path: string): Promise<void>;
   updateSubmodule(repoPath: string, path: string, recursive: boolean): Promise<void>;
-  /** `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the gitlink. */
-  addSubmodule(repoPath: string, url: string, path: string, branch: string | null): Promise<void>;
+  /**
+   * `git submodule add [-b branch] url path` (#1258): clones, writes .gitmodules, stages the
+   * gitlink. `https` is a token typed for it (#1287), offered once to the URL's host and saved
+   * for the submodule's origin once it is added; resolves to whether saving it failed.
+   */
+  addSubmodule(
+    repoPath: string,
+    url: string,
+    path: string,
+    branch: string | null,
+    https: { username: string; token: string } | null,
+  ): Promise<boolean>;
   /** The Submodules section's actions (#1262), on every submodule; `recursive` goes into the checked-out ones. */
   syncSubmodules(repoPath: string, recursive: boolean): Promise<void>;
   initAllSubmodules(repoPath: string, recursive: boolean): Promise<void>;

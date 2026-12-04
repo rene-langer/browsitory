@@ -322,8 +322,13 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     initSubmodule: (repoPath: string, path: string) => call<void>("init_submodule", { repoPath, path }),
     updateSubmodule: (repoPath: string, path: string, recursive: boolean) =>
       call<void>("update_submodule", { repoPath, path, recursive }),
-    addSubmodule: (repoPath: string, url: string, path: string, branch: string | null) =>
-      call<void>("add_submodule", { repoPath, url, path, branch }),
+    addSubmodule: (
+      repoPath: string,
+      url: string,
+      path: string,
+      branch: string | null,
+      https: { username: string; token: string } | null,
+    ) => call<boolean>("add_submodule", { repoPath, url, path, branch, https }),
     syncSubmodules: (repoPath: string, recursive: boolean) => call<void>("sync_submodules", { repoPath, recursive }),
     initAllSubmodules: (repoPath: string, recursive: boolean) =>
       call<void>("init_all_submodules", { repoPath, recursive }),

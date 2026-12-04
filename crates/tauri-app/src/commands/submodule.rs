@@ -40,16 +40,22 @@ pub async fn update_submodule(
         .await
 }
 
+/// Whether the typed token couldn't be saved once the submodule was added (#1287).
 #[tauri::command]
 pub async fn add_submodule(
     repo_path: String,
     url: String,
     path: String,
     branch: Option<String>,
+    https: Option<super::clone::HttpsInputDto>,
     state: State<'_, AppState>,
-) -> Result<(), ErrorDto> {
+) -> Result<bool, ErrorDto> {
+    let https = https.map(|input| repo_service::clone::HttpsCredentialInput {
+        username: input.username,
+        token: input.token,
+    });
     repo_worker(&state, &repo_path)?
-        .call(move |w| w.add_submodule(url, path, branch))
+        .call(move |w| w.add_submodule_with_https(url, path, branch, https))
         .await
 }
 

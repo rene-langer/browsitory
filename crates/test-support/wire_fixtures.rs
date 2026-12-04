@@ -222,6 +222,10 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
                 "feature".into(),
             )),
         ),
+        case(
+            "MissingCredential",
+            ErrorDto::from_error(git_core::submodule::SubmoduleError::MissingCredential),
+        ),
     ];
     assert_every_variant!(
         cases
@@ -245,6 +249,7 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
         ErrorKind::BlameUnavailable,
         ErrorKind::LockHeld,
         ErrorKind::NotFastForward,
+        ErrorKind::MissingCredential,
     );
     cases
 }
