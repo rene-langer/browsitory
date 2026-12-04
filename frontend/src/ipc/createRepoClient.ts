@@ -255,6 +255,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<string>("get_commit_message", { repoPath, commitId }),
     getCommitSignature: (repoPath: string, commitId: string) =>
       call<CommitSignature>("get_commit_signature", { repoPath, commitId }),
+    getTagSignature: (repoPath: string, tagName: string) =>
+      call<CommitSignature>("get_tag_signature", { repoPath, tagName }),
     stageFile: (repoPath: string, path: string) => call<void>("stage_file", { repoPath, path }),
     unstageFile: (repoPath: string, path: string) => call<void>("unstage_file", { repoPath, path }),
     stagePaths: (repoPath: string, paths: string[]) => call<void>("stage_paths", { repoPath, paths }),

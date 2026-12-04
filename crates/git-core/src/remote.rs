@@ -744,6 +744,9 @@ pub enum RemoteError {
     /// A setting written without a value that libgit2 can't rewrite or read (#1180).
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// Signing an annotated tag failed (`tag.gpgSign`, #1298); no tag was written.
+    #[error(transparent)]
+    Sign(#[from] crate::signing::SignError),
 }
 
 impl RemoteError {
@@ -1098,7 +1101,9 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                 target_id: tag.target_id().to_string(),
                 commit_id,
                 annotated: true,
-                message: tag.message()?.map(str::to_string),
+                message: tag.message()?.map(|message| {
+                    crate::signing::tag_message_without_signature(message).to_string()
+                }),
                 tagger_name: tagger
                     .as_ref()
                     .and_then(|signature| signature.name().ok().map(str::to_string)),
@@ -1120,7 +1125,8 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
 }
 
 /// Tags `target` (a full commit id), or HEAD's commit when `None`. A lightweight tag without
-/// `message`, an annotated one with it. An id that names no commit is an error, and never a
+/// `message`, an annotated one with it, signed as `tag.gpgSign` or `tag.forceSignAnnotated` ask
+/// (`signing::create_tag_with`, bounded by `SIGN_TIMEOUT`). An id that names no commit is an error, and never a
 /// revision expression: `HEAD~1` or a short id is refused like an unknown id.
 pub fn create_tag(
     repo: &Repository,
@@ -1142,7 +1148,14 @@ pub fn create_tag(
     match message {
         Some(message) => {
             let tagger = repo.signature()?;
-            repo.tag(name, &target, &tagger, message, false)?;
+            crate::signing::create_tag_with(
+                repo,
+                name,
+                &target,
+                &tagger,
+                message,
+                &crate::signing::SignOptions::default(),
+            )?;
         }
         None => {
             repo.tag_lightweight(name, &target, false)?;

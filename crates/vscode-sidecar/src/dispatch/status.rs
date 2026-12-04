@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 
 use super::{
-    spawn_hook_relay, worker_handle, CommitMessageParams, GetCommitFilesParams, RepoFilePathParams,
-    RepoPathParams, Repos,
+    spawn_hook_relay, worker_handle, CommitMessageParams, GetCommitFilesParams,
+    GetTagSignatureParams, RepoFilePathParams, RepoPathParams, Repos,
 };
 
 /// The repository's change stamp (#650), `{ refs, workTree }` (#685).
@@ -326,6 +326,15 @@ pub(super) fn get_commit_signature(
 ) -> Result<Value, ErrorDto> {
     let signature =
         worker_handle(repos, &params.repo_path)?.get_commit_signature(params.commit_id)?;
+    serde_json::to_value(CommitSignatureDto::from(signature)).map_err(ErrorDto::from_error)
+}
+
+/// The signature status of the tag `tag_name` (#1298).
+pub(super) fn get_tag_signature(
+    params: GetTagSignatureParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let signature = worker_handle(repos, &params.repo_path)?.get_tag_signature(params.tag_name)?;
     serde_json::to_value(CommitSignatureDto::from(signature)).map_err(ErrorDto::from_error)
 }
 

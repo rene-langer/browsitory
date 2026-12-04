@@ -232,6 +232,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::PreviewPatch { .. }
         | Command::GetCommitMessage { .. }
         | Command::GetCommitSignature { .. }
+        | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
@@ -626,6 +627,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetCommitStats,
         GetCommitMessage,
         GetCommitSignature,
+        GetTagSignature,
         GetCommitDetails,
         GetBlame,
         GetFileHistory,

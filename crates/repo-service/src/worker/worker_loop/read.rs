@@ -148,6 +148,9 @@ pub(super) fn dispatch(
         Command::GetCommitSignature { commit_id, reply } => {
             status::get_commit_signature(repo, commit_id, reply)
         }
+        Command::GetTagSignature { tag_name, reply } => {
+            status::get_tag_signature(repo, tag_name, reply)
+        }
         Command::GetCommitDetails { commit_id, reply } => {
             status::get_commit_details(repo, commit_id, reply)
         }

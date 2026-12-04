@@ -1705,6 +1705,8 @@ export interface RepoClient {
   // Full raw commit message (subject plus body).
   getCommitMessage(repoPath: string, commitId: string): Promise<string>;
   getCommitSignature(repoPath: string, commitId: string): Promise<CommitSignature>;
+  /** The signature status of the tag `tagName` (#1298); `unsigned` for a lightweight tag. */
+  getTagSignature(repoPath: string, tagName: string): Promise<CommitSignature>;
   stageFile(repoPath: string, path: string): Promise<void>;
   unstageFile(repoPath: string, path: string): Promise<void>;
   /** Stages `paths` as one undo step; rejects, staging none of them, when one fails (#528). */

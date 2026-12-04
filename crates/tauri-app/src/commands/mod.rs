@@ -84,10 +84,10 @@ pub use status::{
     get_commit_details, get_commit_diff, get_commit_files, get_commit_graph, get_commit_message,
     get_commit_rename_diff, get_commit_signature, get_commit_stats, get_file_history,
     get_graph_branch_selection, get_graph_remote_branch_selection, get_line_history, get_status,
-    get_status_with_stamp, get_working_diff, ignore_path, ignore_paths, list_untracked_folder,
-    locate_commit, read_staged_text, set_graph_branch_selection, set_graph_remote_branch_selection,
-    set_identity, stage_file, stage_hunk, stage_lines, stage_paths, unstage_file, unstage_hunk,
-    unstage_lines, unstage_paths, write_staged_text,
+    get_status_with_stamp, get_tag_signature, get_working_diff, ignore_path, ignore_paths,
+    list_untracked_folder, locate_commit, read_staged_text, set_graph_branch_selection,
+    set_graph_remote_branch_selection, set_identity, stage_file, stage_hunk, stage_lines,
+    stage_paths, unstage_file, unstage_hunk, unstage_lines, unstage_paths, write_staged_text,
 };
 pub use submodule::{
     add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,

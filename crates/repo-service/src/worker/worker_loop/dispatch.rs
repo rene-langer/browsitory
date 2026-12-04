@@ -46,6 +46,7 @@ where
             | Command::GetCommitStats { .. }
             | Command::GetCommitMessage { .. }
             | Command::GetCommitSignature { .. }
+            | Command::GetTagSignature { .. }
             | Command::GetCommitDetails { .. }
             | Command::GetBlame { .. }
             | Command::GetFileHistory { .. }
