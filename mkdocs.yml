@@ -108,6 +108,7 @@ nav:
       - rebase.md
       - rewriting-commits.md
       - reflog.md
+      - bisect.md
   - More:
       - worktrees-and-submodules.md
       - signing.md
