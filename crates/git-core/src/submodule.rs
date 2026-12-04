@@ -86,6 +86,12 @@ mod tests {
             resolve_against_backslash_path(r"relative\upstream", "../child"),
             None
         );
+        // A relative path whose third character is a separator, no drive.
+        assert_eq!(
+            resolve_against_backslash_path(r"my\upstream", "../child"),
+            None
+        );
+        assert_eq!(resolve_against_backslash_path(r"C:", "../child"), None);
     }
 
     #[test]
