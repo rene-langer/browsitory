@@ -947,6 +947,7 @@ describe("tauriRepoClient external tools", () => {
   });
 
   it("reads and saves the SSH program (#1264)", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
     await tauriRepoClient.getSshSettings();
     expect(invoke).toHaveBeenLastCalledWith("get_ssh_settings", undefined);
     await tauriRepoClient.setSshSettings({ program: "ssh" });
