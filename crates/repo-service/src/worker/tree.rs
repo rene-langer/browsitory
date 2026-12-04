@@ -130,7 +130,8 @@ impl WorkerHandle {
         destination: &std::path::Path,
         progress: &mut dyn FnMut(git_core::archive::ArchiveProgress),
     ) -> Result<git_core::archive::ArchiveSummary, ErrorDto> {
-        let _ = (request, destination, progress);
-        Err("not implemented".into())
+        let repo = git2::Repository::open(&self.git_dir).map_err(ErrorDto::from_error)?;
+        git_core::archive::write_archive(&repo, request, destination, progress)
+            .map_err(ErrorDto::from_error)
     }
 }
