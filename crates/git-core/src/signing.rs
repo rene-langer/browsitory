@@ -438,6 +438,11 @@ impl CommitSignature {
     }
 }
 
+/// Signature status of the tag `name` (#1298); stub.
+pub fn verify_tag(_repo: &Repository, _name: &str) -> Result<CommitSignature, SignError> {
+    Ok(CommitSignature::new(SignatureStatus::Unsigned, None))
+}
+
 /// Signature status of `commit_id`. Only repository-level failures (bad id, unreadable object)
 /// are `Err`; a missing, failing or hung verifier program is an `Error` status (the verifier is
 /// stopped after `VERIFY_TIMEOUT`).

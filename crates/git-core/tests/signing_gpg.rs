@@ -268,3 +268,48 @@ fn missing_verifier_reports_error_status_not_err() {
         Some("browsitory-no-such-gpg was not found")
     );
 }
+
+/// `git <args>` in `dir` with this binary's keyring (`test_support::git_command` gives git an
+/// empty one of its own).
+fn git_with_keyring(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    test_support::git_command(dir)
+        .env("GNUPGHOME", gpg_home().unwrap())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn tag_gpg_sign_signs_with_gpg_and_git_tag_v_accepts_it() {
+    require_gpg!();
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = signing_repo();
+    repo.config()
+        .unwrap()
+        .set_bool("tag.gpgSign", true)
+        .unwrap();
+
+    git_core::remote::create_tag(&repo, "v1", Some("Release 1\n"), None).unwrap();
+
+    let verified = git_with_keyring(dir.path(), &["tag", "-v", "v1"]);
+    assert!(verified.status.success(), "{verified:?}");
+}
+
+#[test]
+fn a_gpg_signed_tag_verifies_as_good() {
+    require_gpg!();
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = signing_repo();
+    let signed = git_with_keyring(dir.path(), &["tag", "-s", "v2", "-m", "Release 2"]);
+    assert!(signed.status.success(), "{signed:?}");
+
+    let result = git_core::signing::verify_tag(&repo, "v2").unwrap();
+
+    assert_eq!(result.status, SignatureStatus::Good);
+    assert_eq!(result.format, Some(SignatureFormat::OpenPgp));
+    assert_eq!(result.signer.as_deref(), Some(UID));
+}
