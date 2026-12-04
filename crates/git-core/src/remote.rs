@@ -461,21 +461,21 @@ fn configured_push_remote(
 }
 
 /// git's `remote_for_branch`: `branch.<name>.remote`, else the repository's only remote, else
-/// `origin`. `None` when the fallback names no remote (git: "No configured push destination").
+/// `origin`, whether or not a remote of that name exists (git then finds "No configured push
+/// destination"; `auto_push_remote` checks).
 fn default_remote(
     repo: &Repository,
     config: &git2::Config,
     local_branch: &str,
-) -> Result<Option<String>, git2::Error> {
+) -> Result<String, git2::Error> {
     if let Some(remote) = config_string(config, &format!("branch.{local_branch}.remote"))? {
-        return Ok(Some(remote));
+        return Ok(remote);
     }
     let remotes = repo.remotes()?;
     let names: Vec<&str> = remotes.iter().flatten().flatten().collect();
     Ok(match names.as_slice() {
-        [only] => Some(only.to_string()),
-        _ if names.contains(&"origin") => Some("origin".to_string()),
-        _ => None,
+        [only] => only.to_string(),
+        _ => "origin".to_string(),
     })
 }
 
@@ -496,9 +496,7 @@ fn auto_sets_upstream(
     }
     Ok(match read_push_default(config)?.as_deref() {
         Some("nothing" | "matching") => false,
-        Some("upstream" | "tracking") => {
-            default_remote(repo, config, local_branch)?.as_deref() == Some(remote_name)
-        }
+        Some("upstream" | "tracking") => default_remote(repo, config, local_branch)? == remote_name,
         _ => true,
     })
 }
@@ -513,10 +511,7 @@ pub(crate) fn auto_push_remote(
     let config = repo.config()?;
     let remote = match configured_push_remote(&config, local_branch)? {
         Some(remote) => remote,
-        None => match default_remote(repo, &config, local_branch)? {
-            Some(remote) => remote,
-            None => return Ok(None),
-        },
+        None => default_remote(repo, &config, local_branch)?,
     };
     if repo.find_remote(&remote).is_err()
         || !auto_sets_upstream(repo, &config, local_branch, &remote)?
