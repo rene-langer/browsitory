@@ -301,3 +301,114 @@ fn home() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .filter(|path| Path::new(path).is_absolute())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ignore(files: &[(&str, &str)]) -> ExportIgnore {
+        let mut ignore = ExportIgnore {
+            global: File::parse(b"", b""),
+            tree: Vec::new(),
+            info: File::parse(b"", b""),
+            ignore_case: false,
+        };
+        for (base, text) in files {
+            ignore.push(base.as_bytes(), Some(text.as_bytes()));
+        }
+        ignore
+    }
+
+    #[test]
+    fn reads_set_unset_unspecified_and_valued_mentions() {
+        let rules = ignore(&[(
+            "",
+            "a export-ignore\nb -export-ignore\nc !export-ignore\nd export-ignore=yes\n\
+             e export-ignore -export-ignore\nf -export-ignore export-ignore\n",
+        )]);
+        let ignored: Vec<bool> = ["a", "b", "c", "d", "e", "f"]
+            .iter()
+            .map(|path| rules.ignores(path.as_bytes(), false))
+            .collect();
+        assert_eq!(ignored, [true, false, false, false, false, true]);
+    }
+
+    #[test]
+    fn skips_comments_macros_negative_patterns_and_long_lines() {
+        let long = format!("{} export-ignore\n", "x".repeat(MAX_LINE));
+        let text = format!(
+            "  # a export-ignore\n[attr]b export-ignore\n!c export-ignore\n{long}  \td export-ignore\n"
+        );
+        let rules = ignore(&[("", &text)]);
+        assert!(!rules.ignores(b"# a", false));
+        assert!(!rules.ignores(b"[attr]b", false));
+        assert!(!rules.ignores(b"c", false));
+        assert!(!rules.ignores("x".repeat(MAX_LINE).as_bytes(), false));
+        assert!(rules.ignores(b"d", false));
+    }
+
+    #[test]
+    fn unquotes_c_style_patterns() {
+        let rules = ignore(&[(
+            "",
+            "\"a b\\t\\\"c\\303\\274\" export-ignore\n\"broken export-ignore\n",
+        )]);
+        assert!(rules.ignores("a b\t\"c\u{fc}".as_bytes(), false));
+        assert!(!rules.ignores(b"\"broken", false));
+    }
+
+    #[test]
+    fn a_deeper_file_and_a_later_line_win() {
+        let rules = ignore(&[
+            ("", "*.txt export-ignore\nkeep.txt -export-ignore\n"),
+            ("src", "*.txt -export-ignore\n"),
+        ]);
+        assert!(rules.ignores(b"a.txt", false));
+        assert!(!rules.ignores(b"keep.txt", false));
+        assert!(!rules.ignores(b"src/a.txt", false));
+        assert!(rules.ignores(b"other/a.txt", false));
+    }
+
+    #[test]
+    fn path_patterns_are_relative_to_their_files_folder() {
+        let rules = ignore(&[(
+            "src",
+            "gen/*.rs export-ignore\n/top export-ignore\n**/deep export-ignore\n",
+        )]);
+        assert!(rules.ignores(b"src/gen/a.rs", false));
+        assert!(!rules.ignores(b"src/gen/sub/a.rs", false));
+        assert!(!rules.ignores(b"gen/a.rs", false));
+        assert!(rules.ignores(b"src/top", false));
+        assert!(!rules.ignores(b"src/x/top", false));
+        assert!(rules.ignores(b"src/deep", false));
+        assert!(rules.ignores(b"src/a/b/deep", false));
+        assert!(!rules.ignores(b"srcdeep", false));
+    }
+
+    #[test]
+    fn a_trailing_slash_matches_folders_only() {
+        let rules = ignore(&[("", "out/ export-ignore\n")]);
+        assert!(rules.ignores(b"out", true));
+        assert!(rules.ignores(b"a/out", true));
+        assert!(!rules.ignores(b"out", false));
+    }
+
+    #[test]
+    fn ignore_case_folds_names_and_folders() {
+        let mut rules = ignore(&[("Src", "*.LOG export-ignore\n/Gen export-ignore\n")]);
+        assert!(!rules.ignores(b"src/x.log", false));
+        rules.ignore_case = true;
+        assert!(rules.ignores(b"src/x.log", false));
+        assert!(rules.ignores(b"SRC/gen", true));
+    }
+
+    #[test]
+    fn info_attributes_beat_the_tree_and_the_tree_beats_the_global_file() {
+        let mut rules = ignore(&[("", "a -export-ignore\nb export-ignore\n")]);
+        rules.global = File::parse(b"", b"a export-ignore\nc export-ignore\n");
+        rules.info = File::parse(b"", b"b -export-ignore\n");
+        assert!(!rules.ignores(b"a", false));
+        assert!(!rules.ignores(b"b", false));
+        assert!(rules.ignores(b"c", false));
+    }
+}
