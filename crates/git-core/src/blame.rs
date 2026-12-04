@@ -430,16 +430,13 @@ fn match_ignored(hunks: &[Hunk], old: &[u8], new: &[u8], mut lines: Lines) -> (L
     // The pairing of the current hunk, by offset in its new lines.
     let mut pairing: Option<(usize, Vec<Option<usize>>)> = None;
     for (line, index) in lines {
-        while hunks
-            .get(hunk_index)
-            .is_some_and(|h| h.new_start + h.new_lines <= line)
-        {
-            hunk_index += 1;
-        }
-        let Some(hunk) = hunks
-            .get(hunk_index)
-            .filter(|h| h.new_lines > 0 && h.new_start <= line)
-        else {
+        hunk_index += hunks[hunk_index..]
+            .iter()
+            .take_while(|h| h.new_start + h.new_lines <= line)
+            .count();
+        // The hunk ends after `line`; it holds `line` when it starts at or before it (and so
+        // has new lines).
+        let Some(hunk) = hunks.get(hunk_index).filter(|h| h.new_start <= line) else {
             kept.push((line, index));
             continue;
         };
@@ -655,6 +652,83 @@ fn split_unchanged(hunks: &[Hunk], mut lines: Lines) -> (Lines, Lines) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn prints(lines: &[&str]) -> Vec<Vec<u16>> {
+        lines
+            .iter()
+            .map(|line| fingerprint(line.as_bytes()))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_line_pairs_with_the_old_line_it_resembles_past_an_unlike_one() {
+        // `X` matches the second old line; `Y` resembles nothing and has no free old line at its
+        // offset.
+        let pairs = pair_lines(
+            &prints(&["zzz", "foo(alpha)"]),
+            &prints(&["foo( alpha )", "qqq"]),
+        );
+        assert_eq!(pairs, [Some(1), None]);
+    }
+
+    #[test]
+    fn pairs_skip_old_lines_on_both_sides_of_a_match() {
+        let pairs = pair_lines(
+            &prints(&["zzz", "foo(alpha)", "www", "bar(beta)"]),
+            &prints(&["foo( alpha )", "bar( beta )"]),
+        );
+        assert_eq!(pairs, [Some(1), Some(3)]);
+    }
+
+    #[test]
+    fn lines_without_pairs_go_by_position_while_the_order_holds() {
+        // No byte pairs to compare: by position.
+        assert_eq!(
+            pair_lines(&prints(&["a", "b"]), &prints(&["a ", "b "])),
+            [Some(0), Some(1)]
+        );
+        // The second new line is paired with the first old line, so the first can't take it.
+        assert_eq!(
+            pair_lines(
+                &prints(&["foo(alpha)", "x"]),
+                &prints(&["y", "foo( alpha )"])
+            ),
+            [None, Some(0)]
+        );
+    }
+
+    #[test]
+    fn a_huge_hunk_goes_by_position_only() {
+        let olds = vec![fingerprint(b"other"); 1001];
+        let mut news = vec![fingerprint(b"zzzz"); 1000];
+        news[0] = fingerprint(b"other line");
+        let pairs = pair_lines(&olds, &news);
+        // Similarity would pair the first new line with some old line; position pairs each with
+        // its own offset.
+        assert!(pairs.iter().enumerate().all(|(k, pair)| *pair == Some(k)));
+    }
+
+    #[test]
+    fn similarity_counts_each_shared_pair_as_often_as_both_have_it() {
+        assert_eq!(similarity(&fingerprint(b"abab"), &fingerprint(b"ab")), 1);
+        assert_eq!(similarity(&fingerprint(b"abab"), &fingerprint(b"abab")), 3);
+        assert_eq!(similarity(&fingerprint(b"a b"), &fingerprint(b"ab")), 0);
+        assert_eq!(similarity(&fingerprint(b"AB"), &fingerprint(b"ab")), 1);
+    }
+
+    #[test]
+    fn a_line_outside_every_hunk_is_kept() {
+        let hunks = [Hunk {
+            old_start: 2,
+            old_lines: 1,
+            new_start: 5,
+            new_lines: 1,
+        }];
+        let (passed, kept) =
+            match_ignored(&hunks, b"a\nb\n", b"1\n2\n3\n4\nb \n", vec![(1, 0), (6, 1)]);
+        assert!(passed.is_empty());
+        assert_eq!(kept, [(1, 0), (6, 1)]);
+    }
 
     #[test]
     fn a_common_tail_under_a_block_is_kept() {

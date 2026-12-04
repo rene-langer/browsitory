@@ -623,6 +623,85 @@ fn a_changed_line_of_an_ignored_commit_goes_to_the_line_it_resembles_not_the_one
     assert_matches_git(&repo, "HEAD", "f", &lines);
 }
 
+/// The matched line further down the parent's hunk keeps its own owner.
+#[test]
+fn a_line_an_ignored_commit_changed_keeps_the_owner_of_the_line_it_matches() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(
+        &repo,
+        &[("f", "start\nfoo(alpha, beta)\nbar(gamma)\nend\n", REGULAR)],
+        &[],
+        "one",
+    );
+    let two = commit_tree(
+        &repo,
+        &[(
+            "f",
+            "start\nfoo(alpha, beta)\nbar(gamma, delta)\nend\n",
+            REGULAR,
+        )],
+        &[one],
+        "two",
+    );
+    let format = commit_tree(
+        &repo,
+        &[(
+            "f",
+            "start\n// a comment here\nfoo(alpha,beta)\nbar( gamma, delta )\nend\n",
+            REGULAR,
+        )],
+        &[two],
+        "format",
+    );
+    set_head(&repo, format);
+    write_revs(&repo, "revs", &format!("{format}\n"));
+    ignore_revs_files(&repo, &["revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(
+        owners(&lines),
+        expect(&[
+            (one, "start"),
+            (format, "// a comment here"),
+            (one, "foo(alpha,beta)"),
+            (two, "bar( gamma, delta )"),
+            (one, "end"),
+        ])
+    );
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+/// Each of an ignored commit's hunks is matched on its own.
+#[test]
+fn every_hunk_of_an_ignored_commit_passes_its_lines_on() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "alpha\nbeta\ngamma\n", REGULAR)], &[], "one");
+    let two = commit_tree(
+        &repo,
+        &[("f", "alpha\nBETA\ngamma\n", REGULAR)],
+        &[one],
+        "two",
+    );
+    let format = commit_tree(
+        &repo,
+        &[("f", "alpha \nBETA\ngamma \n", REGULAR)],
+        &[two],
+        "format",
+    );
+    set_head(&repo, format);
+    write_revs(&repo, "revs", &format!("{format}\n"));
+    ignore_revs_files(&repo, &["revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(
+        owners(&lines),
+        expect(&[(one, "alpha "), (two, "BETA"), (one, "gamma ")])
+    );
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
 #[test]
 fn every_ignore_revs_file_counts_and_comments_are_skipped() {
     let (_dir, repo) = init_repo();
@@ -840,6 +919,40 @@ fn the_file_before_a_rename_with_an_edit_is_at_its_old_path() {
             (3, previous(c2, "new.txt")),
             (4, None),
             (5, None),
+        ]
+    );
+    assert_origins_match_git(&repo, "new.txt", &lines);
+}
+
+/// A line last changed before a rename: its commit's file is at the old path, and so is the
+/// file before it.
+#[test]
+fn a_line_changed_before_a_rename_has_the_old_path_before_it() {
+    let (_dir, repo) = init_repo();
+    let c1 = commit_tree(&repo, &[("old.txt", "a\nb\nc\nd\n", REGULAR)], &[], "add");
+    let c2 = commit_tree(
+        &repo,
+        &[("old.txt", "a\nB\nc\nd\n", REGULAR)],
+        &[c1],
+        "edit",
+    );
+    let c3 = commit_tree(
+        &repo,
+        &[("new.txt", "a\nB\nc\nd\n", REGULAR)],
+        &[c2],
+        "rename",
+    );
+    set_head(&repo, c3);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "new.txt").unwrap();
+
+    assert_eq!(
+        origins(&lines),
+        vec![
+            (1, None),
+            (2, previous(c1, "old.txt")),
+            (3, None),
+            (4, None),
         ]
     );
     assert_origins_match_git(&repo, "new.txt", &lines);
