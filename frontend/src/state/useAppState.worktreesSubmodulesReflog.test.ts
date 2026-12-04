@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { ReflogEntry } from "../ipc/RepoClient";
+import { RepoError, type ReflogEntry } from "../ipc/RepoClient";
 import { REFLOG_PAGE_SIZE, useAppState } from "./useAppState";
 import { graphPage } from "../test/fakeRepoClient";
 import { TEST_REPO_PATH, transferClient } from "./useAppStateTestClient";
@@ -144,6 +144,47 @@ describe("useAppState", () => {
     const failure = "Couldn't add submodule libs/lib: 'libs/lib' already exists.";
     expect(outcome).toEqual({ failure, missingCredential: false, credentialSaveFailed: false });
     expect(result.current.state.errorSource).toEqual({ error: failure, source: "dialog" });
+  });
+
+  // #1287: the dialog opens its token fields on a missing credential.
+  it("resolves an add that needs a credential with missingCredential", async () => {
+    const client = transferClient({
+      addSubmodule: async () => {
+        throw new RepoError("MissingCredential", "This repository needs a username and token.");
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    let outcome: unknown = null;
+    await act(async () => {
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "lib", null, null);
+    });
+
+    expect(outcome).toEqual({
+      failure: "Couldn't add submodule lib: This repository needs a username and token.",
+      missingCredential: true,
+      credentialSaveFailed: false,
+    });
+  });
+
+  it("passes the typed token on and says when it couldn't be saved (#1287)", async () => {
+    const added: unknown[] = [];
+    const client = transferClient({
+      addSubmodule: async (...args) => {
+        added.push(args);
+        return true;
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    const https = { username: "alice", token: "tok" };
+
+    let outcome: unknown = null;
+    await act(async () => {
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "lib", null, https);
+    });
+
+    expect(added).toEqual([[TEST_REPO_PATH, "https://example.test/lib.git", "lib", null, https]]);
+    expect(outcome).toEqual({ failure: null, missingCredential: false, credentialSaveFailed: true });
   });
 
   it.each([

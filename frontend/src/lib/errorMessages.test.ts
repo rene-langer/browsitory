@@ -32,6 +32,11 @@ describe("describeError", () => {
       "Another Git program is using the repository. Wait until it finishes, then try again. If none is running, delete the leftover lock file: index.lock in the .git folder, or the one the message names.",
     ],
     ["NotFastForward", "The branches have diverged. Merge again without Fast-forward only, or rebase onto the branch first."],
+    // #1287: a submodule's server asked for a token none was saved for.
+    [
+      "MissingCredential",
+      "Save a token for that server with Manage credentials… on a remote there, or add the submodule with a token, then try again.",
+    ],
   ] as const)("adds a hint for %s", (kind, hint) => {
     expect(describeError(new RepoError(kind, "raw backend text"))).toEqual({ message: "raw backend text", hint });
   });
