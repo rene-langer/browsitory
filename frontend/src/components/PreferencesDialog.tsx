@@ -1086,7 +1086,98 @@ function DesktopExternalTools({ client, repoPath }: { client: RepoClient; repoPa
   );
 }
 
-/** "SSH": the SSH program for SSH remotes (#1264). */
-export function SshSection(_props: { client: RepoClient }) {
-  return null;
+/** The user guide's section on the SSH program (#1264). */
+const SSH_PROGRAM_GUIDE_URL = `${USER_GUIDE_URL}external-tools/#ssh-program`;
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * "SSH": the SSH program for SSH remotes (#1264), in both hosts. Saved on blur or Enter like the
+ * editor command; a program the host can't find is refused and stays in the field with the
+ * reason.
+ */
+export function SshSection({ client }: { client: RepoClient }) {
+  // `undefined` while loading.
+  const [saved, setSaved] = useState<string | null | undefined>(undefined);
+  // Local edit; `null` until the user types, so the saved program shows until then.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    client.getSshSettings().then(
+      (settings) => {
+        if (!ignore) setSaved(settings.program);
+      },
+      (err: unknown) => {
+        if (ignore) return;
+        setSaved(null);
+        setError(errorText(err));
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [client]);
+
+  const commit = async () => {
+    if (saved === undefined || draft === null) return;
+    const program = draft.trim() || null;
+    if (program === saved) {
+      setDraft(null);
+      return;
+    }
+    try {
+      await client.setSshSettings({ program });
+      setSaved(program);
+      setDraft(null);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  return (
+    <PreferencesSection title="SSH">
+      <div className={styles.form}>
+        <Field
+          label="SSH program"
+          hint="Empty: Browsitory's built-in SSH, with your SSH agent. A program such as ssh or plink uses your own SSH setup: ~/.ssh/config, ProxyJump, hardware keys."
+        >
+          {(props) => (
+            <input
+              {...props}
+              type="text"
+              spellCheck={false}
+              placeholder="Built-in"
+              value={draft ?? saved ?? ""}
+              disabled={saved === undefined}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => void commit()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void commit();
+              }}
+            />
+          )}
+        </Field>
+        {error !== null && (
+          <p role="alert" className={styles.problem}>
+            {error}
+          </p>
+        )}
+      </div>
+      <div>
+        <button
+          type="button"
+          onClick={() => {
+            client
+              .openExternalUrl(SSH_PROGRAM_GUIDE_URL)
+              .catch((err: unknown) => setError(`Couldn't open the user guide: ${errorText(err)}`));
+          }}
+        >
+          SSH program in the user guide
+        </button>
+      </div>
+    </PreferencesSection>
+  );
 }
