@@ -17,9 +17,16 @@
 //!
 //! As in libgit2 and git (without `-M`/`-C`), lines moved or copied within or between files
 //! aren't followed.
+//!
+//! Commits listed in the files `blame.ignoreRevsFile` names (#1301) are skipped as
+//! `git blame --ignore-revs-file` skips them: the lines such a commit changed pass to its first
+//! parent that has the file too, each to a line of the parent's version of the same diff hunk,
+//! so the parent's line it most resembles, in order (see [`match_ignored`]). A line with
+//! nothing to pass to stays with the ignored commit. The matching is this module's own, not a
+//! port of git's; it agrees with git on reformatted lines and on lines a commit only added.
 
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use git2::{DiffOptions, Oid, Patch, Repository, Sort};
@@ -112,17 +119,26 @@ pub fn blame_file_limited(
         return Err(BlameError::Binary);
     }
     let content = String::from_utf8_lossy(blob.content()).into_owned();
-    let owners = line_owners(repo, oid, path)?;
+    let ignored = ignored_revisions(repo);
+    let (owners, paths) = line_owners(repo, oid, path, &ignored)?;
     let mailmap = crate::mailmap::Mailmap::load(repo);
 
     let mut commits: HashMap<Oid, (String, String, i64)> = HashMap::new();
+    let mut previous: HashMap<(Oid, usize), Option<BlamePrevious>> = HashMap::new();
     let mut lines = Vec::new();
     // `.lines()` drops a trailing empty "line" after a final `\n`, matching how the file
     // actually renders — a file ending in a newline has no dangling blank final line.
     for (index, line_content) in content.lines().enumerate() {
         let line_number = index + 1;
         // Both count lines the same way, so every line has an owner.
-        let owner = owners[index];
+        let Owner {
+            commit: owner,
+            line: orig_line_number,
+            path: path_index,
+        } = owners[index];
+        if let Entry::Vacant(slot) = previous.entry((owner, path_index)) {
+            slot.insert(file_before(repo, owner, &paths[path_index])?);
+        }
         if let Entry::Vacant(slot) = commits.entry(owner) {
             let commit = repo.find_commit(owner)?;
             let author = commit.author();
@@ -140,12 +156,87 @@ pub fn blame_file_limited(
             short_id: full_id[..7].to_string(),
             author_name: author_name.clone(),
             timestamp: *timestamp,
-            orig_line_number: line_number,
-            previous: None,
+            orig_line_number,
+            previous: previous[&(owner, path_index)].clone(),
         });
     }
 
     Ok(lines)
+}
+
+/// The file before `commit` changed it at `path`: its first parent and the file's path there,
+/// the same path or the one libgit2's rename detection finds. `None` for a root commit and
+/// where the commit added the file.
+fn file_before(
+    repo: &Repository,
+    commit: Oid,
+    path: &str,
+) -> Result<Option<BlamePrevious>, git2::Error> {
+    let commit = repo.find_commit(commit)?;
+    let Ok(parent) = commit.parent(0) else {
+        return Ok(None);
+    };
+    let parent_tree = parent.tree()?;
+    let at_path = parent_tree
+        .get_path(Path::new(path))
+        .is_ok_and(|entry| entry.kind() == Some(git2::ObjectType::Blob));
+    let parent_path = if at_path {
+        Some(path.to_string())
+    } else {
+        rename_source(repo, &parent_tree, &commit.tree()?, path)?
+    };
+    Ok(parent_path.map(|path| BlamePrevious {
+        commit_id: parent.id().to_string(),
+        path,
+    }))
+}
+
+/// The commits the files `blame.ignoreRevsFile` names list (#1301), as `git blame` reads them:
+/// every value counts, a relative path is read from the top of the work tree, `~/` is the home
+/// folder and a `:(optional)` prefix is dropped. A missing or unreadable file is skipped, where
+/// git stops with an error unless the path is `:(optional)`: a global setting must not break
+/// blame in every repository without the file. In a file, `#`
+/// starts a comment and each other line is a full object name, peeled to its commit; a line
+/// that isn't one is skipped, where git stops with an error. An empty value drops nothing:
+/// git's docs say it resets the list, but git sorts the values, so it comes first.
+pub fn ignored_revisions(repo: &Repository) -> HashSet<Oid> {
+    let mut ignored = HashSet::new();
+    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+        return ignored;
+    };
+    let mut values: Vec<String> = Vec::new();
+    if let Ok(entries) = config.multivar("blame.ignoreRevsFile", None) {
+        entries
+            .for_each(|entry| {
+                if let Ok(value) = entry.value() {
+                    values.push(value.to_string());
+                }
+            })
+            .ok();
+    }
+    let base = repo.workdir().unwrap_or_else(|| repo.path());
+    for value in values.iter().filter(|value| !value.is_empty()) {
+        let value = value.strip_prefix(":(optional)").unwrap_or(value);
+        // An absolute path replaces `base` in `join`.
+        let Ok(text) = std::fs::read(base.join(crate::signing::expand_tilde(value))) else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&text).lines() {
+            let name = line.split('#').next().unwrap_or_default().trim();
+            // `Oid::from_str` would also take a shortened name.
+            if name.len() != 40 {
+                continue;
+            }
+            let commit = Oid::from_str(name)
+                .ok()
+                .and_then(|oid| repo.find_object(oid, None).ok())
+                .and_then(|object| object.peel_to_commit().ok());
+            if let Some(commit) = commit {
+                ignored.insert(commit.id());
+            }
+        }
+    }
+    ignored
 }
 
 /// Lines of a suspect: each line's number in the suspect's version (1-based) and its index in
@@ -160,16 +251,37 @@ struct Suspect {
     lines: Vec<(usize, usize)>,
 }
 
-/// The commit that last changed each line of `path` as it is in `start` (one per line, in
-/// order). See the module docs.
-fn line_owners(repo: &Repository, start: Oid, path: &str) -> Result<Vec<Oid>, git2::Error> {
+/// The commit that last changed a line, the line's number in that commit's version (1-based)
+/// and the file's path there (an index into [`line_owners`]' paths).
+#[derive(Debug, Clone, Copy)]
+struct Owner {
+    commit: Oid,
+    line: usize,
+    path: usize,
+}
+
+/// The owner of each line of `path` as it is in `start` (one per line, in order), and the
+/// paths the owners name. See the module docs.
+fn line_owners(
+    repo: &Repository,
+    start: Oid,
+    path: &str,
+    ignored: &HashSet<Oid>,
+) -> Result<(Vec<Owner>, Vec<String>), git2::Error> {
+    let mut paths = vec![path.to_string()];
     let Some(entries) = path_entries(repo, repo.find_commit(start)?.tree_id(), path)? else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), paths));
     };
     let count = line_count(repo.find_blob(entries.blob().0)?.content());
-    let mut owners = vec![start; count];
+    let mut owners: Vec<Owner> = (1..=count)
+        .map(|line| Owner {
+            commit: start,
+            line,
+            path: 0,
+        })
+        .collect();
     if count == 0 {
-        return Ok(owners);
+        return Ok((owners, paths));
     }
 
     let mut walk = repo.revwalk()?;
@@ -194,20 +306,35 @@ fn line_owners(repo: &Repository, start: Oid, path: &str) -> Result<Vec<Oid>, gi
         };
         let commit = repo.find_commit(oid)?;
         for suspect in at_commit {
-            let left = pass_to_parents(repo, &commit, suspect, &mut suspects)?;
-            for (_, index) in left {
-                owners[index] = oid;
+            let path = match paths.iter().position(|known| *known == suspect.path) {
+                Some(index) => index,
+                None => {
+                    paths.push(suspect.path.clone());
+                    paths.len() - 1
+                }
+            };
+            let ignore = ignored.contains(&oid);
+            let left = pass_to_parents(repo, &commit, suspect, ignore, &mut suspects)?;
+            for (line, index) in left {
+                owners[index] = Owner {
+                    commit: oid,
+                    line,
+                    path,
+                };
             }
         }
     }
-    Ok(owners)
+    Ok((owners, paths))
 }
 
-/// Passes `suspect`'s lines that `commit`'s parents explain on to them; returns the rest.
+/// Passes `suspect`'s lines that `commit`'s parents explain on to them; returns the rest. With
+/// `ignore`, the lines `commit` changed go on to its first parent with the file as well, where
+/// [`match_ignored`] finds them a line.
 fn pass_to_parents(
     repo: &Repository,
     commit: &git2::Commit,
     suspect: Suspect,
+    ignore: bool,
     suspects: &mut HashMap<Oid, Vec<Suspect>>,
 ) -> Result<Vec<(usize, usize)>, git2::Error> {
     let blob_id = suspect.entries.blob().0;
@@ -252,6 +379,7 @@ fn pass_to_parents(
         return Ok(left);
     }
     let new = repo.find_blob(blob_id)?;
+    let mut first = None;
     for (parent, parent_path, parent_entries) in origins {
         if left.is_empty() {
             break;
@@ -261,10 +389,161 @@ fn pass_to_parents(
         let (passed, kept) = split_unchanged(&hunks, left);
         left = kept;
         if !passed.is_empty() {
+            add_suspect(
+                suspects,
+                parent,
+                parent_path.clone(),
+                parent_entries.clone(),
+                passed,
+            );
+        }
+        if ignore && first.is_none() {
+            first = Some((parent, parent_path, parent_entries, old, hunks));
+        }
+    }
+    if let Some((parent, parent_path, parent_entries, old, hunks)) = first {
+        let (passed, kept) = match_ignored(&hunks, old.content(), new.content(), left);
+        left = kept;
+        if !passed.is_empty() {
             add_suspect(suspects, parent, parent_path, parent_entries, passed);
         }
     }
     Ok(left)
+}
+
+/// Hunks bigger than this many (old × new) line pairs are matched by position alone, so an
+/// ignored commit that rewrote a huge file costs no quadratic work.
+const MATCH_LIMIT: usize = 1_000_000;
+
+/// For an ignored commit (#1301): splits `lines` (changed lines in the new version, with their
+/// blamed-file index) into those given a line of the old version, renumbered to it, and the
+/// rest. Within each hunk, new and old lines are paired in order so that the pairs' summed
+/// [`similarity`] is greatest; a new line left unpaired takes the old line at its own offset in
+/// the hunk when that one is unpaired and keeps the order. A line with no such old line, such
+/// as one of a hunk's added lines that resemble none of its removed ones, is kept.
+fn match_ignored(hunks: &[Hunk], old: &[u8], new: &[u8], mut lines: Lines) -> (Lines, Lines) {
+    lines.sort_unstable();
+    let old_lines: Vec<&[u8]> = old.split_inclusive(|&b| b == b'\n').collect();
+    let new_lines: Vec<&[u8]> = new.split_inclusive(|&b| b == b'\n').collect();
+    let (mut passed, mut kept) = (Vec::new(), Vec::new());
+    let mut hunk_index = 0;
+    // The pairing of the current hunk, by offset in its new lines.
+    let mut pairing: Option<(usize, Vec<Option<usize>>)> = None;
+    for (line, index) in lines {
+        while hunks
+            .get(hunk_index)
+            .is_some_and(|h| h.new_start + h.new_lines <= line)
+        {
+            hunk_index += 1;
+        }
+        let Some(hunk) = hunks
+            .get(hunk_index)
+            .filter(|h| h.new_lines > 0 && h.new_start <= line)
+        else {
+            kept.push((line, index));
+            continue;
+        };
+        if pairing.as_ref().is_none_or(|(at, _)| *at != hunk_index) {
+            // Hunk numbers are 1-based; an empty side has none of its lines in range.
+            let range = |lines: &[&[u8]], start: usize, count: usize| -> Vec<Vec<u16>> {
+                (start.saturating_sub(1)..start.saturating_sub(1) + count)
+                    .map(|n| fingerprint(lines.get(n).copied().unwrap_or_default()))
+                    .collect()
+            };
+            let olds = range(&old_lines, hunk.old_start, hunk.old_lines);
+            let news = range(&new_lines, hunk.new_start, hunk.new_lines);
+            pairing = Some((hunk_index, pair_lines(&olds, &news)));
+        }
+        let (_, pairs) = pairing.as_ref().expect("set above");
+        match pairs[line - hunk.new_start] {
+            Some(offset) => passed.push((hunk.old_start + offset, index)),
+            None => kept.push((line, index)),
+        }
+    }
+    (passed, kept)
+}
+
+/// For each of `news` (in order), the offset in `olds` it is paired with, if any. See
+/// [`match_ignored`].
+fn pair_lines(olds: &[Vec<u16>], news: &[Vec<u16>]) -> Vec<Option<usize>> {
+    let (n, m) = (news.len(), olds.len());
+    let mut pairs = vec![None; n];
+    if m == 0 {
+        return pairs;
+    }
+    if n.saturating_mul(m) <= MATCH_LIMIT {
+        let sim = |i: usize, j: usize| similarity(&news[i], &olds[j]);
+        // best[i][j]: the greatest summed similarity pairing the first i new lines with the
+        // first j old lines.
+        let width = m + 1;
+        let mut best = vec![0usize; (n + 1) * width];
+        for i in 1..=n {
+            for j in 1..=m {
+                let s = sim(i - 1, j - 1);
+                let mut value = best[(i - 1) * width + j].max(best[i * width + j - 1]);
+                if s > 0 {
+                    value = value.max(best[(i - 1) * width + j - 1] + s);
+                }
+                best[i * width + j] = value;
+            }
+        }
+        let (mut i, mut j) = (n, m);
+        while i > 0 && j > 0 {
+            let s = sim(i - 1, j - 1);
+            if s > 0 && best[i * width + j] == best[(i - 1) * width + j - 1] + s {
+                pairs[i - 1] = Some(j - 1);
+                i -= 1;
+                j -= 1;
+            } else if best[i * width + j] == best[(i - 1) * width + j] {
+                i -= 1;
+            } else {
+                j -= 1;
+            }
+        }
+    }
+    let paired_old: Vec<bool> = (0..m).map(|j| pairs.contains(&Some(j))).collect();
+    for k in 0..n.min(m) {
+        if pairs[k].is_some() || paired_old[k] {
+            continue;
+        }
+        let before_ok = pairs[..k].iter().flatten().all(|&j| j < k);
+        let after_ok = pairs[k + 1..].iter().flatten().all(|&j| j > k);
+        if before_ok && after_ok {
+            pairs[k] = Some(k);
+        }
+    }
+    pairs
+}
+
+/// A line's pairs of neighbouring bytes, ASCII lowercased, leaving out pairs with whitespace
+/// (the line end included), sorted: lines that differ only in spacing or case share them all.
+fn fingerprint(line: &[u8]) -> Vec<u16> {
+    let mut pairs: Vec<u16> = line
+        .windows(2)
+        .filter(|pair| !pair[0].is_ascii_whitespace() && !pair[1].is_ascii_whitespace())
+        .map(|pair| {
+            u16::from(pair[0].to_ascii_lowercase()) << 8 | u16::from(pair[1].to_ascii_lowercase())
+        })
+        .collect();
+    pairs.sort_unstable();
+    pairs
+}
+
+/// How many byte pairs two [`fingerprint`]s share, each pair as often as both have it.
+fn similarity(a: &[u16], b: &[u16]) -> usize {
+    let (mut i, mut j, mut shared) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                shared += 1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    shared
 }
 
 fn add_suspect(
@@ -288,6 +567,7 @@ fn add_suspect(
 /// One hunk of a zero-context diff, in libgit2's numbering (see `line_history`'s `Hunk`).
 #[derive(Debug, Clone, Copy)]
 struct Hunk {
+    old_start: usize,
     old_lines: usize,
     new_start: usize,
     new_lines: usize,
@@ -305,6 +585,7 @@ fn changed_hunks(old: &[u8], new: &[u8]) -> Result<Vec<Hunk>, git2::Error> {
         .map(|index| {
             let (hunk, _) = patch.hunk(index)?;
             Ok(Hunk {
+                old_start: hunk.old_start() as usize,
                 old_lines: hunk.old_lines() as usize,
                 new_start: hunk.new_start() as usize,
                 new_lines: hunk.new_lines() as usize,
