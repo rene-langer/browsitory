@@ -842,3 +842,157 @@ fn a_reset_that_meets_local_changes_keeps_the_bisect() {
 
     assert_eq!(state(dir.path()), before);
 }
+
+/// `git bisect start` alone writes no terms; a first skip writes none either, a first bad mark
+/// writes `bad`/`good`, as git's `check_and_set_terms` does.
+#[test]
+fn the_first_good_or_bad_mark_writes_the_terms_and_a_skip_does_not() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, ids) = history(LINEAR);
+    let (twin_dir, _twin) = common::twin(dir.path());
+    for side in [dir.path(), twin_dir.path()] {
+        git_bisect(side, &["start"]);
+    }
+    let repo = Repository::open(repo.path()).unwrap();
+
+    bisect::mark(&repo, BisectMark::Skip, &id(&ids, "c4")).unwrap();
+    git_bisect(twin_dir.path(), &["skip", &id(&ids, "c4")]);
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+    assert!(!dir.path().join(".git/BISECT_TERMS").exists());
+
+    bisect::mark(&repo, BisectMark::Bad, &id(&ids, "c8")).unwrap();
+    git_bisect(twin_dir.path(), &["bad", &id(&ids, "c8")]);
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+    assert!(dir.path().join(".git/BISECT_TERMS").exists());
+}
+
+/// Progress is git's count for the commit to test, so a HEAD moved elsewhere has none.
+#[test]
+fn no_progress_while_head_is_not_the_commit_to_test() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo, ids) = history(LINEAR);
+    bisect::start(&repo, &id(&ids, "c8"), Some(&id(&ids, "c1"))).unwrap();
+    assert!(bisect_info(&repo).progress.is_some());
+
+    git_core::branch::checkout_commit(&repo, &id(&ids, "c2")).unwrap();
+
+    assert_eq!(bisect_info(&repo).progress, None);
+}
+
+/// An empty `BISECT_TERMS` reads as git's default terms.
+#[test]
+fn an_empty_terms_file_means_bad_and_good() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, _ids) = history(LINEAR);
+    git_bisect(dir.path(), &["start"]);
+    std::fs::write(dir.path().join(".git/BISECT_TERMS"), "").unwrap();
+
+    let info = bisect_info(&repo);
+
+    assert_eq!(
+        (info.term_bad.as_str(), info.term_good.as_str()),
+        ("bad", "good")
+    );
+}
+
+/// A start on a branch without commits yet is refused.
+#[test]
+fn a_start_on_an_unborn_branch_is_refused() {
+    let (dir, repo) = common::init_repo();
+    let loose = commit(&repo, &[], "c1", 1_700_000_000);
+
+    let error = bisect::start(&repo, &loose.to_string(), None).unwrap_err();
+
+    assert!(matches!(error, BisectError::NoCommits), "{error:?}");
+    assert!(!dir.path().join(".git/BISECT_START").exists());
+}
+
+/// The bad-merge-base error names the merge base and the good commits, as git's does.
+#[test]
+fn a_bad_merge_base_error_names_the_commits() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo, ids) = history(FORKED);
+    bisect::start(&repo, &id(&ids, "a4"), Some(&id(&ids, "s2"))).unwrap();
+
+    let error = bisect::mark(&repo, BisectMark::Bad, &id(&ids, "r")).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "The merge base {r} is bad. This means the first 'good' commit is between {r} and [{s2}].",
+            r = id(&ids, "r"),
+            s2 = id(&ids, "s2"),
+        )
+    );
+}
+
+/// A good commit from an unrelated history has no merge base with the bad one: git goes on with
+/// every commit of the bad one's history, and so does the app.
+#[test]
+fn a_good_commit_from_an_unrelated_history_is_bisected_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, ids) = history(LINEAR);
+    let other = commit(&repo, &[], "other", 1_600_000_000);
+    let (twin_dir, _twin) = common::twin(dir.path());
+
+    bisect::start(&repo, &id(&ids, "c8"), Some(&other.to_string())).unwrap();
+    git_bisect(
+        twin_dir.path(),
+        &["start", &id(&ids, "c8"), &other.to_string()],
+    );
+
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+}
+
+/// A bisect file that can't be removed (a folder in its place) fails the reset instead of
+/// leaving part of the bisect behind unnoticed.
+#[cfg(unix)]
+#[test]
+fn a_reset_that_cannot_remove_a_bisect_file_fails() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, ids) = history(LINEAR);
+    bisect::start(&repo, &id(&ids, "c8"), Some(&id(&ids, "c1"))).unwrap();
+    std::fs::create_dir(dir.path().join(".git/BISECT_RUN")).unwrap();
+
+    assert!(bisect::reset(&repo).is_err());
+}
+
+/// Three chains of three commits from `r`, joined by one octopus merge `m`: of its ten
+/// candidates none is halfway (git's `approx_halfway`), so git falls back to the commit that
+/// splits them best (`best_bisection`).
+const OCTOPUS: Shape = &[
+    ("r", &[]),
+    ("x1", &["r"]),
+    ("y1", &["r"]),
+    ("z1", &["r"]),
+    ("x2", &["x1"]),
+    ("y2", &["y1"]),
+    ("z2", &["z1"]),
+    ("x3", &["x2"]),
+    ("y3", &["y2"]),
+    ("z3", &["z2"]),
+    ("m", &["x3", "y3", "z3"]),
+];
+
+#[test]
+fn an_octopus_merge_is_bisected_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for culprit in ["x1", "y2", "z3", "m"] {
+        let (tested, end) = bisect_both(OCTOPUS, "m", &["r"], bad_from(culprit));
+        assert_eq!(end, End::FirstBad(culprit.to_string()), "tested {tested:?}");
+    }
+}

@@ -113,7 +113,7 @@ pub fn start(repo: &Repository, bad: &str, good: Option<&str>) -> Result<(), Bis
         .ok()
         .and_then(|name| name.strip_prefix("refs/heads/"))
     {
-        Some(branch) if !repo.head_detached()? => branch.to_string(),
+        Some(branch) => branch.to_string(),
         _ => head.peel_to_commit()?.id().to_string(),
     };
     let bad = resolve(repo, bad)?;
