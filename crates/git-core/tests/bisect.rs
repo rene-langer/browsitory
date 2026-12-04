@@ -563,6 +563,15 @@ fn a_terminal_bisect_is_reported_with_its_start() {
     use git_core::repo::{head_info, BisectInfo, OperationKind};
     let started_from_main = Some(BisectInfo {
         started_from: "main".to_string(),
+        term_bad: "bad".to_string(),
+        term_good: "good".to_string(),
+        bad: None,
+        good: Vec::new(),
+        skipped: Vec::new(),
+        first_bad: None,
+        possible_first_bad: Vec::new(),
+        progress: None,
+        terminal_only: false,
     });
 
     let (_dir, repo, _ids) = bisect_repo(false);
@@ -570,16 +579,40 @@ fn a_terminal_bisect_is_reported_with_its_start() {
     assert_eq!(info.operation, None);
     assert_eq!(info.bisect, started_from_main);
 
-    let (dir, repo, _ids) = bisect_repo(true);
+    // `git bisect bad` on main's tip and `good <base>`: the marks are reported too.
+    let (dir, repo, ids) = bisect_repo(true);
+    let tip = repo
+        .find_reference("refs/heads/main")
+        .unwrap()
+        .target()
+        .unwrap()
+        .to_string();
+    let marked = |bisect: Option<BisectInfo>| {
+        let bisect = bisect.unwrap();
+        (
+            bisect.started_from,
+            bisect.bad,
+            bisect.good,
+            bisect.skipped,
+            bisect.terminal_only,
+        )
+    };
+    let expected = (
+        "main".to_string(),
+        Some(tip),
+        vec![ids.base.to_string()],
+        Vec::<String>::new(),
+        false,
+    );
     let info = head_info(&repo).unwrap();
     assert_eq!(info.operation, None);
-    assert_eq!(info.bisect, started_from_main);
+    assert_eq!(marked(info.bisect), expected);
 
     // A merge paused during the bisect: both.
     assert!(!git(dir.path(), &["merge", "feature"]).status.success());
     let info = head_info(&reopen(&repo)).unwrap();
     assert_eq!(info.operation, Some(OperationKind::Merge));
-    assert_eq!(info.bisect, started_from_main);
+    assert_eq!(marked(info.bisect), expected);
 
     // Ended with `git bisect reset`: none.
     common::git_ok(dir.path(), &["merge", "--abort"]);

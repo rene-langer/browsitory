@@ -1895,6 +1895,18 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 rebase: Some(rebase_info(RebaseHealth::Paused)),
                 bisect: Some(git_core::repo::BisectInfo {
                     started_from: "main".to_string(),
+                    term_bad: "bad".to_string(),
+                    term_good: "good".to_string(),
+                    bad: some("1313131313131313131313131313131313131313"),
+                    good: strings(&["1414141414141414141414141414141414141414"]),
+                    skipped: strings(&["1515151515151515151515151515151515151515"]),
+                    first_bad: some("1616161616161616161616161616161616161616"),
+                    possible_first_bad: strings(&["1717171717171717171717171717171717171717"]),
+                    progress: Some(git_core::repo::BisectProgress {
+                        revisions_left: 3,
+                        steps: 2,
+                    }),
+                    terminal_only: true,
                 }),
                 terminal_sequence: Some(terminal_sequence(SequenceKind::CherryPick)),
                 terminal_rebase: Some(terminal_rebase(TerminalRebaseKind::Rebase)),
