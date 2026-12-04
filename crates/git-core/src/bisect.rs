@@ -800,7 +800,6 @@ fn do_find_bisection(parents: &[Vec<usize>], nr: i64, all: bool) -> Result<(usiz
             _ => -2,
         })
         .collect();
-    let mut counted = weight.iter().filter(|weight| **weight == 1).count() as i64;
     // Merges: count what they reach the expensive way.
     for i in 0..parents.len() {
         if weight[i] != -2 {
@@ -810,11 +809,12 @@ fn do_find_bisection(parents: &[Vec<usize>], nr: i64, all: bool) -> Result<(usiz
         if !all && approx_halfway(weight[i], nr) {
             return Ok((i, weight[i]));
         }
-        counted += 1;
     }
-    // Single-parent commits: one more than their parent.
-    while counted < nr {
-        let before = counted;
+    // Single-parent commits: one more than their parent. git passes over its list until every
+    // commit is counted; passing until one pass counts nothing more is the same, and ends even
+    // where a parent is missing.
+    loop {
+        let mut counted = false;
         for i in 0..parents.len() {
             if weight[i] >= 0 {
                 continue;
@@ -823,16 +823,15 @@ fn do_find_bisection(parents: &[Vec<usize>], nr: i64, all: bool) -> Result<(usiz
                 continue;
             };
             weight[i] = weight[*parent] + 1;
-            counted += 1;
+            counted = true;
             if !all && approx_halfway(weight[i], nr) {
                 return Ok((i, weight[i]));
             }
         }
-        if counted == before {
-            break;
+        if !counted {
+            return Err(weight);
         }
     }
-    Err(weight)
 }
 
 /// How many candidates `from` reaches, itself included (git's `count_distance`).
