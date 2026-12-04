@@ -342,11 +342,10 @@ impl Walk<'_> {
 fn pax_comment(commit: Oid) -> Vec<u8> {
     let body = format!(" comment={commit}\n");
     // The record's length counts its own digits.
-    let mut length = body.len() + 1;
-    while format!("{length}{body}").len() != length {
-        length += 1;
-    }
-    format!("{length}{body}").into_bytes()
+    let digits = (1..)
+        .find(|&digits| (body.len() + digits).to_string().len() == digits)
+        .unwrap_or(1);
+    format!("{}{body}", body.len() + digits).into_bytes()
 }
 
 fn tar_header(kind: tar::EntryType, mode: u32, mtime: u64) -> Result<tar::Header, ArchiveError> {
