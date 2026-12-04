@@ -2336,6 +2336,8 @@ pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
             short_id: commit.repeat(7),
             author_name: author.to_string(),
             timestamp,
+            orig_line_number: line_number,
+            previous: None,
         }
     };
     vec![

@@ -58,6 +58,17 @@ pub struct BlameLine {
     pub short_id: String,
     pub author_name: String,
     pub timestamp: i64, // Unix seconds, UTC — matches GraphCommit's existing convention
+    /// The line's number (1-based) in its commit's version of the file.
+    pub orig_line_number: usize,
+    /// The file before the line's commit (#1302): its first parent and the file's path there,
+    /// as `git blame --porcelain`'s `previous`. `None` when the commit added the file.
+    pub previous: Option<BlamePrevious>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlamePrevious {
+    pub commit_id: String,
+    pub path: String,
 }
 
 fn resolve_commit_id(repo: &Repository, commit_id: &str) -> Result<Oid, BlameError> {
@@ -129,6 +140,8 @@ pub fn blame_file_limited(
             short_id: full_id[..7].to_string(),
             author_name: author_name.clone(),
             timestamp: *timestamp,
+            orig_line_number: line_number,
+            previous: None,
         });
     }
 

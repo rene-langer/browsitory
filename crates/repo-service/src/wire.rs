@@ -4603,6 +4603,8 @@ mod blame_conversion {
             short_id: commit.repeat(7),
             author_name: format!("author {commit}"),
             timestamp: 1,
+            orig_line_number: 0,
+            previous: None,
         }
     }
 
