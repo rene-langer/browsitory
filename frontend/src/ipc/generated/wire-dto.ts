@@ -220,7 +220,12 @@ firstParent?: boolean,
  */
 order?: GraphOrder, };
 
-export type HeadInfo = { headId: string | null, detachedAt: string | null, headPushed: boolean, operation: OperationKind | null, 
+export type HeadInfo = { headId: string | null, detachedAt: string | null, headPushed: boolean, 
+/**
+ * With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+ * upstream, while it has none (#1296); absent when Push asks where.
+ */
+autoPushRemote?: string, operation: OperationKind | null, 
 /**
  * `operation`'s changes are already in HEAD; only git's state files are left (#240). The next
  * commit or amend clears them, and the commit box isn't pre-filled with the old message.
@@ -553,7 +558,13 @@ export type UpdateSettings = { checkAutomatically: boolean, };
 
 export type UpstreamInfo = { localBranch: string, remoteName: string, remoteBranch: string, ahead: number | null, behind: number | null, 
 /**
- * Where Push lands under `push.default`; null = ask with the Push to… dialog.
+ * The remote Push sends the branch to: `branch.<name>.pushRemote`, else
+ * `remote.pushDefault`, else `remoteName` (#1295).
+ */
+pushRemote: string, 
+/**
+ * Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
+ * dialog.
  */
 pushBranch: string | null, };
 

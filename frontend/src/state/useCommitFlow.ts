@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Trailer } from "../ipc/RepoClient";
 import type { UseAppStateResult } from "./useAppState";
+import { defaultPushRemote } from "../lib/pushTarget";
 import type { PushToast, ToastAction } from "./useToasts";
 
 type CommitWith = (
@@ -56,12 +57,14 @@ export function useCommitFlow(
   const idle = () => live.current.mounted && !live.current.busy;
 
   const { pushCurrentBranch, openDialog } = appState;
-  // Like the sync bar's Push: to the upstream, or the Push dialog to publish the branch.
+  // Like the sync bar's Push: to the push remote, else push.autoSetupRemote's, else the Push dialog.
+  const autoPushRemote = headInfo.autoPushRemote ?? null;
   const push = useCallback(() => {
     if (branch === null) return;
-    if (upstream !== null) void pushCurrentBranch(upstream.remoteName);
+    const remote = defaultPushRemote(upstream, autoPushRemote);
+    if (remote !== null) void pushCurrentBranch(remote);
     else openDialog({ kind: "push", localBranch: branch });
-  }, [branch, upstream, pushCurrentBranch, openDialog]);
+  }, [branch, upstream, autoPushRemote, pushCurrentBranch, openDialog]);
 
   // The last commit that didn't land, for "Save and commit" in the identity dialog (#689).
   const lastAttempt = useRef<{ message: string; trailers: Trailer[]; thenPush: boolean } | null>(null);

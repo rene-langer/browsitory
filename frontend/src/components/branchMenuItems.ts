@@ -12,6 +12,7 @@ import { addRemoteAction, remoteActions } from "../lib/actions/remoteActions";
 import type { OperationBlockers } from "../lib/operationStatus";
 import type { CopyToClipboard } from "../state/useCopyToClipboard";
 import type { ContextMenuItem } from "./primitives/ContextMenu";
+import { upstreamPushRemote } from "../lib/pushTarget";
 
 /**
  * The context menus of the Branches section (`BranchTree`), like `tagMenuItems.ts` for tags. The
@@ -173,7 +174,7 @@ export function localBranchMenuItems({
     }
   }
   if (actions.pushToUpstream !== null && upstream !== null) {
-    const remoteName = upstream.remoteName;
+    const remoteName = upstreamPushRemote(upstream);
     items.push({ ...menuItem(actions.pushToUpstream, () => void onPushCurrentBranch(remoteName)), group: "remote" });
   }
   if (actions.setUpstream !== null) {

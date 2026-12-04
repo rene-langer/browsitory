@@ -140,8 +140,8 @@ ReflogEntry/no-summary {"reference":"HEAD","oldId":"7777777777777777777777777777
 RemoteInfo/no-auth {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false}
 RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":"https://push.example.com/app.git","authMode":"HttpsToken","authUsername":"ada","prune":true}
 RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false}
-UpstreamInfo/known {"localBranch":"main","remoteName":"origin","remoteBranch":"main","ahead":1,"behind":3,"pushBranch":"main"}
-UpstreamInfo/unknown {"localBranch":"topic","remoteName":"origin","remoteBranch":"topic","ahead":null,"behind":null,"pushBranch":null}
+UpstreamInfo/known {"localBranch":"main","remoteName":"origin","remoteBranch":"main","ahead":1,"behind":3,"pushRemote":"origin","pushBranch":"main"}
+UpstreamInfo/unknown {"localBranch":"topic","remoteName":"origin","remoteBranch":"topic","ahead":null,"behind":null,"pushRemote":"origin","pushBranch":null}
 TagInfo/annotated {"name":"v1.0.0","targetId":"9999999999999999999999999999999999999999","commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","annotated":true,"message":"Release 1.0.0\n","taggerName":"Ada Lovelace","timestamp":1700000200}
 TagInfo/lightweight {"name":"tree-tag","targetId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commitId":null,"annotated":false,"message":null,"taggerName":null,"timestamp":null}
 TransferProgress/Started-Fetch {"operationId":"op-2","operation":"Fetch","phase":"Starting","errorKind":null,"current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}

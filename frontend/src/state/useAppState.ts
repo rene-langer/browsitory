@@ -943,6 +943,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     setState,
     snapshot: {
       upstream: state.upstream,
+      autoPushRemote: state.headInfo.autoPushRemote ?? null,
       fetchPrune: state.fetchPrune,
       currentBranch,
       remotes: state.remotes,

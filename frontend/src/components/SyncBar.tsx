@@ -5,7 +5,7 @@ import { useDateFormat } from "../state/useDateFormat";
 import type { PullStrategy, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { shortcutLabel, withShortcutLabel } from "../lib/keybindings";
 import { useKeymap } from "../lib/keymap";
-import { upstreamPushBranch } from "../lib/pushTarget";
+import { defaultPushRemote, upstreamPushBranch } from "../lib/pushTarget";
 import { ReasonButton } from "./primitives/ReasonButton";
 import { SplitButton } from "./primitives/SplitButton";
 import { Toolbar } from "./primitives/Toolbar";
@@ -17,8 +17,10 @@ import styles from "./SyncBar.module.css";
  * branch's ahead/behind counts against its (last fetched) upstream. Fetch falls back to the
  * only/first remote when the branch has no upstream; its chevron menu adds "Fetch all remotes"
  * and the Prune toggle. Pull needs an upstream; Push without one opens the Push dialog to
- * publish the branch (`onPublish`). Push with an upstream goes where `push.default` resolves;
- * when it resolves nothing, `onPush` opens the Push dialog instead (see `pushCurrentBranch`).
+ * publish the branch (`onPublish`), unless `push.autoSetupRemote` names a remote
+ * (`autoPushRemote`, #1296). Push with an upstream goes to its push remote (#1295), where
+ * `push.default` resolves; when it resolves nothing, `onPush` opens the Push dialog instead (see
+ * `pushCurrentBranch`).
  * Then what the repository is busy with (`activity`: a running transfer with Cancel, #659), Stash
  * (`stash`), `trailing` (Undo/Redo, Refresh) and the last fetch. Pull waits while a
  * diverged pull's prompt is open (`pullPending`, #636).
@@ -36,6 +38,7 @@ export function SyncBar({
   onFetchAll,
   onTogglePrune,
   onPublish,
+  autoPushRemote = null,
   leading,
   trailing,
   stash,
@@ -62,6 +65,8 @@ export function SyncBar({
   onTogglePrune: (prune: boolean) => void;
   /** Push on a branch without an upstream: open the Push dialog for the current branch. */
   onPublish: () => void;
+  /** `push.autoSetupRemote`'s remote for a branch without an upstream (`HeadInfo`, #1296). */
+  autoPushRemote?: string | null;
   leading?: ReactNode;
   trailing?: ReactNode;
   /**
@@ -129,13 +134,16 @@ export function SyncBar({
     upstream === null ? undefined : withShortcutLabel(`Pull from ${upstream.remoteName}/${upstream.remoteBranch}`, shortcutLabel("pull"));
   const canPublish = !detached && upstream === null && remotes.length > 0;
   const pushBranch = upstream === null ? null : upstreamPushBranch(upstream);
+  const pushRemote = detached ? null : defaultPushRemote(upstream, autoPushRemote);
   const pushReason = busy ?? (detached ? detachedReason : upstream === null && !canPublish ? "No remote configured." : null);
   const pushTitle = withShortcutLabel(
     upstream !== null
       ? pushBranch === null
-        ? `Choose where to push ${upstream.localBranch} on ${upstream.remoteName}…`
-        : `Push to ${upstream.remoteName}/${pushBranch}`
-      : "Push this branch to a remote and set its upstream…",
+        ? `Choose where to push ${upstream.localBranch} on ${pushRemote}…`
+        : `Push to ${pushRemote}/${pushBranch}`
+      : pushRemote !== null
+        ? `Push this branch to ${pushRemote} and set its upstream`
+        : "Push this branch to a remote and set its upstream…",
     shortcutLabel("push"),
   );
 
@@ -191,7 +199,7 @@ export function SyncBar({
         <ReasonButton
           reason={pushReason}
           title={pushTitle}
-          onClick={() => (upstream !== null ? void onPush(upstream.remoteName) : onPublish())}
+          onClick={() => (pushRemote !== null ? void onPush(pushRemote) : onPublish())}
         >
           Push
           {aheadBadge}

@@ -830,11 +830,15 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
     let detached = repo.head_detached()?;
     let detached_at = detached.then(|| head_oid.to_string()[..7].to_string());
     let head_pushed = !detached && upstream_contains(repo, &head, head_oid);
+    let auto_push_remote = match (detached, head.shorthand()) {
+        (false, Ok(branch)) => crate::remote::auto_push_remote(repo, branch).ok().flatten(),
+        _ => None,
+    };
     Ok(HeadInfo {
         head_id: Some(head_oid.to_string()),
         detached_at,
         head_pushed,
-        auto_push_remote: None,
+        auto_push_remote,
         operation,
         operation_leftover,
         squash_message: crate::merge::squash_message(repo),
