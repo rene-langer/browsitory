@@ -485,7 +485,11 @@ fn pair_lines(olds: &[Vec<u16>], news: &[Vec<u16>]) -> Vec<Option<usize>> {
             }
         }
         let (mut i, mut j) = (n, m);
-        while i > 0 && j > 0 {
+        // Each step leaves a row or a column: at most n + m of them.
+        for _ in 0..n + m {
+            if i == 0 || j == 0 {
+                break;
+            }
             let s = sim(i - 1, j - 1);
             if s > 0 && best[i * width + j] == best[(i - 1) * width + j - 1] + s {
                 pairs[i - 1] = Some(j - 1);
@@ -529,7 +533,11 @@ fn fingerprint(line: &[u8]) -> Vec<u16> {
 /// How many byte pairs two [`fingerprint`]s share, each pair as often as both have it.
 fn similarity(a: &[u16], b: &[u16]) -> usize {
     let (mut i, mut j, mut shared) = (0, 0, 0);
-    while i < a.len() && j < b.len() {
+    // Each step moves past a pair of one of the two: at most both lengths of them.
+    for _ in 0..a.len() + b.len() {
+        if i >= a.len() || j >= b.len() {
+            break;
+        }
         match a[i].cmp(&b[j]) {
             std::cmp::Ordering::Less => i += 1,
             std::cmp::Ordering::Greater => j += 1,
@@ -748,6 +756,36 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_next_to_whitespace_makes_no_pair() {
+        assert_eq!(similarity(&fingerprint(b"a b"), &fingerprint(b"a c")), 0);
+        // Both bytes of a pair count, the first as much as the second.
+        assert_eq!(similarity(&fingerprint(b"ab"), &fingerprint(b"cb")), 0);
+        assert_eq!(similarity(&fingerprint(b"ab"), &fingerprint(b"ac")), 0);
+        assert!(fingerprint(b" a ").is_empty());
+    }
+
+    /// A line goes by position when every pair after it is further down the old lines.
+    #[test]
+    fn a_line_before_a_pair_takes_the_old_line_at_its_place() {
+        assert_eq!(
+            pair_lines(
+                &prints(&["x", "y", "foo(alpha)"]),
+                &prints(&["q", "foo( alpha )"])
+            ),
+            [Some(0), Some(2)]
+        );
+    }
+
+    /// A pair of no similarity is no pair: the first new line takes the old one by position.
+    #[test]
+    fn lines_that_share_nothing_are_not_paired_by_similarity() {
+        assert_eq!(
+            pair_lines(&prints(&["zzz"]), &prints(&["qqq", "www"])),
+            [Some(0), None]
+        );
+    }
+
+    #[test]
     fn a_huge_hunk_goes_by_position_only() {
         let olds = vec![fingerprint(b"other"); 1001];
         let mut news = vec![fingerprint(b"zzzz"); 1000];
@@ -764,6 +802,12 @@ mod tests {
         assert_eq!(similarity(&fingerprint(b"abab"), &fingerprint(b"abab")), 3);
         assert_eq!(similarity(&fingerprint(b"a b"), &fingerprint(b"ab")), 0);
         assert_eq!(similarity(&fingerprint(b"AB"), &fingerprint(b"ab")), 1);
+        // Pairs only one of the two has, before and after the shared one, on either side.
+        assert_eq!(similarity(&fingerprint(b"aa zz"), &fingerprint(b"zz")), 1);
+        assert_eq!(
+            similarity(&fingerprint(b"zz"), &fingerprint(b"aa zz yy")),
+            1
+        );
     }
 
     #[test]
