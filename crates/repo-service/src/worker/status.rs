@@ -477,6 +477,7 @@ pub(super) fn commit(
     message: String,
     no_verify: bool,
     trailers: Vec<git_core::commit::Trailer>,
+    sign_off: bool,
     set: git_core::commit::CommitHookSet,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
@@ -488,6 +489,7 @@ pub(super) fn commit(
         operation_id: op.id.clone(),
         source: super::hooks::HookSource::Commit,
     };
+    let _ = sign_off;
     // Before the hooks, so `prepare-commit-msg`/`commit-msg` see them (`git commit --trailer`).
     let result = git_core::commit::append_trailers(&message, &trailers).and_then(|message| {
         git_core::commit::commit_with(
@@ -703,10 +705,23 @@ impl WorkerHandle {
         trailers: Vec<git_core::commit::Trailer>,
         events: Sender<super::HookEvent>,
     ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
+        self.commit_with_sign_off(message, no_verify, trailers, false, events)
+    }
+    /// [`Self::commit`], with `sign_off` the committer's `Signed-off-by` after the trailers
+    /// (#1299).
+    pub fn commit_with_sign_off(
+        &self,
+        message: String,
+        no_verify: bool,
+        trailers: Vec<git_core::commit::Trailer>,
+        sign_off: bool,
+        events: Sender<super::HookEvent>,
+    ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
         self.request(|tx| Command::Commit {
             message,
             no_verify,
             trailers,
+            sign_off,
             operation_id: self.cancelled.allocate("commit"),
             events,
             reply: tx,

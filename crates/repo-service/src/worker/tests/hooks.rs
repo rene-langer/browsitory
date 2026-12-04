@@ -952,6 +952,7 @@ fn a_clean_merge_aborted_before_the_commit_runs_no_post_merge() {
         "after the abort".into(),
         false,
         Vec::new(),
+        false,
         git_core::commit::CommitHookSet::CleanMerge {
             head,
             merge_heads: Vec::new(),

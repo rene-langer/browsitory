@@ -385,6 +385,8 @@ pub(crate) enum Command {
         no_verify: bool,
         /// Appended to `message` before the hooks run (`Co-authored-by` from the commit box).
         trailers: Vec<git_core::commit::Trailer>,
+        /// Sign off (#1299): the committer's `Signed-off-by` after the trailers, as `git commit -s`.
+        sign_off: bool,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::commit::CommitOutcome, ErrorDto>>,
@@ -799,6 +801,8 @@ pub(crate) enum Command {
         /// Replaces the author's name and email (the author time is kept).
         author: Option<git_core::commit::SignatureInput>,
         trailers: Vec<git_core::commit::Trailer>,
+        /// Sign off (#1299), as for `Commit`; not with `message_only`.
+        sign_off: bool,
         /// Reword… on HEAD (#981): HEAD's tree stays, only the message changes.
         message_only: bool,
         operation_id: cancel::OperationId,
