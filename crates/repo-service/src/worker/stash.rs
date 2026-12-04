@@ -103,6 +103,19 @@ impl WorkerHandle {
         })
     }
 
+    /// Branch from stash (#1300): creates `name` at the commit `stash@{index}` (which must still
+    /// be `commit_id`) was made on, switches to it, then pops the stash there with its staged
+    /// changes.
+    pub fn branch_from_stash(
+        &self,
+        name: String,
+        index: usize,
+        commit_id: String,
+    ) -> Result<StashApplyOutcome, ErrorDto> {
+        let _ = (name, index, commit_id);
+        Err(ErrorDto::from("not implemented"))
+    }
+
     /// Drops `stash@{index}` if it is still the stash `commit_id`.
     pub fn drop_stash(&self, index: usize, commit_id: String) -> Result<(), ErrorDto> {
         self.request(|reply| Command::DropStash {
