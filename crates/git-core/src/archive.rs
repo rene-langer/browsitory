@@ -494,3 +494,48 @@ fn write_zip<W: Write + Seek>(
     zip.finish()?.flush()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Expected values from Python's `datetime` (UTC plus the offset); a DOS time keeps even
+    /// seconds only, and has no year before 1980.
+    #[test]
+    fn dos_time_is_the_committers_wall_clock() {
+        type Wall = (u16, u8, u8, u8, u8, u8);
+        let cases: [(i64, i32, Wall); 11] = [
+            (951_782_400, 0, (2000, 2, 29, 0, 0, 0)),
+            (1_709_164_800, 0, (2024, 2, 29, 0, 0, 0)),
+            (4_107_542_400, 0, (2100, 3, 1, 0, 0, 0)),
+            (946_684_799, 0, (1999, 12, 31, 23, 59, 58)),
+            (1_700_000_001, -480, (2023, 11, 14, 14, 13, 20)),
+            (1_700_000_001, 90, (2023, 11, 14, 23, 43, 20)),
+            (315_532_800, 0, (1980, 1, 1, 0, 0, 0)),
+            (1_234_567_890, -300, (2009, 2, 13, 18, 31, 30)),
+            (1_583_020_800, 330, (2020, 3, 1, 5, 30, 0)),
+            (4_354_819_199, 0, (2107, 12, 31, 23, 59, 58)),
+            (315_532_799, 0, (1980, 1, 1, 0, 0, 0)),
+        ];
+        for (seconds, offset, expected) in cases {
+            let time = dos_time(git2::Time::new(seconds, offset));
+            let got = (
+                time.year(),
+                time.month(),
+                time.day(),
+                time.hour(),
+                time.minute(),
+                time.second(),
+            );
+            assert_eq!(got, expected, "{seconds} {offset:+}");
+        }
+    }
+
+    #[test]
+    fn the_pax_comment_counts_its_own_length() {
+        let sha1 = Oid::from_str("0123456789abcdef0123456789abcdef01234567").unwrap();
+        let record = pax_comment(sha1);
+        assert_eq!(record.len(), 52);
+        assert!(record.starts_with(b"52 comment=0123"));
+    }
+}

@@ -417,4 +417,109 @@ mod tests {
         assert!(!rules.ignores(b"b", false));
         assert!(rules.ignores(b"c", false));
     }
+
+    #[test]
+    fn unquotes_every_escape_git_knows() {
+        let rules = ignore(&[(
+            "",
+            "\"a\\ab\\bc\\fd\\ne\\rf\\tg\\vh\\\"j\\101\" export-ignore\n\"bad\\q\" export-ignore\n\
+             \"short\\10\" export-ignore\n\"high\\8\" export-ignore\n",
+        )]);
+        assert!(rules.ignores(b"a\x07b\x08c\x0cd\ne\rf\tg\x0bh\"jA", false));
+        assert!(!rules.ignores(b"badq", false));
+        assert!(!rules.ignores(b"short\x08", false));
+    }
+
+    #[test]
+    fn other_attributes_and_longer_names_on_the_line_dont_count() {
+        let rules = ignore(&[(
+            "",
+            "a export-ignore -text\nb export-ignore text\nc export-ignore !diff\n\
+             d export-ignore export-ignore=yes\ne export-ignore export-ignored\n\
+             f export-ignore -export-ignored\n",
+        )]);
+        let ignored: Vec<bool> = ["a", "b", "c", "d", "e", "f"]
+            .iter()
+            .map(|path| rules.ignores(path.as_bytes(), false))
+            .collect();
+        assert_eq!(ignored, [true, true, true, false, true, true]);
+    }
+
+    #[test]
+    fn a_skipped_macro_or_negative_line_matches_nothing() {
+        let rules = ignore(&[("", "[attr]b export-ignore\n!c export-ignore\n")]);
+        for path in ["ab", "tb", "rb", "!c", "c"] {
+            assert!(!rules.ignores(path.as_bytes(), false), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_files_rules_dont_reach_its_own_folder_or_a_longer_name() {
+        let rules = ignore(&[("src", "src export-ignore\n*.txt export-ignore\n")]);
+        assert!(!rules.ignores(b"src", true));
+        assert!(!rules.ignores(b"srcx/a.txt", false));
+        assert!(!rules.ignores(b"other/src/a.txt", false));
+        assert!(rules.ignores(b"src/a.txt", false));
+        assert!(rules.ignores(b"src/x/src", false));
+    }
+
+    #[test]
+    fn the_global_file_is_core_attributes_file_else_xdg_else_home() {
+        let root = std::env::temp_dir();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let env = |pairs: Vec<(&'static str, String)>| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            }
+        };
+        let in_git = |base: PathBuf| Some(base.join("git").join("attributes"));
+        let set = root.join("my-attributes");
+        assert_eq!(
+            global_file(
+                Some(set.clone()),
+                &env(vec![("XDG_CONFIG_HOME", path("xdg"))])
+            ),
+            Some(set)
+        );
+        assert_eq!(
+            global_file(
+                None,
+                &env(vec![("XDG_CONFIG_HOME", path("xdg")), ("HOME", path("me"))])
+            ),
+            in_git(root.join("xdg"))
+        );
+        let home_config = in_git(root.join("me").join(".config"));
+        assert_eq!(
+            global_file(
+                None,
+                &env(vec![
+                    ("XDG_CONFIG_HOME", String::new()),
+                    ("HOME", path("me"))
+                ])
+            ),
+            home_config
+        );
+        assert_eq!(
+            global_file(None, &env(vec![("HOME", path("me"))])),
+            home_config
+        );
+        assert_eq!(
+            global_file(
+                None,
+                &env(vec![
+                    ("HOME", String::new()),
+                    ("USERPROFILE", path("profile"))
+                ])
+            ),
+            in_git(root.join("profile").join(".config"))
+        );
+        assert_eq!(
+            global_file(None, &env(vec![("HOME", "relative".to_string())])),
+            None
+        );
+        assert_eq!(global_file(None, &env(vec![])), None);
+    }
 }
