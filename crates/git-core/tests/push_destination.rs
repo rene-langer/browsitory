@@ -288,6 +288,14 @@ fn auto_setup_remote_publishes_a_new_branch_and_sets_its_upstream_as_git_push_do
     assert_eq!(ours.config("branch.fresh.remote").as_deref(), Some("fork"));
 }
 
+/// A setup: its name, settings, remote changes and the remote `git push` publishes to.
+type Case = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static [&'static str],
+    Option<&'static str>,
+);
+
 /// The remote Push publishes a branch without an upstream to, or `None` when it asks (the Push
 /// to… dialog): what `git push` does in each setup, where it fails without
 /// `push.autoSetupRemote`.
@@ -296,7 +304,7 @@ fn head_info_offers_the_remote_git_push_would_publish_to() {
     if !test_support::require_tool("git") {
         return;
     }
-    let cases: [(&str, &[(&str, &str)], &[&str], Option<&str>); 7] = [
+    let cases: [Case; 7] = [
         (
             "auto, origin",
             &[("push.autoSetupRemote", "true")],
