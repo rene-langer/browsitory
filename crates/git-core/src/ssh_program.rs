@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn a_program_without_a_terminal_cannot_open_dev_tty() {
         let mut session = sh(
-            "if : < /dev/tty 2>/dev/null; then printf tty; else printf none; fi",
+            "if (exec </dev/tty) 2>/dev/null; then printf tty; else printf none; fi",
             Some(Duration::from_secs(10)),
         );
         assert_eq!(read_all(&mut session).unwrap(), b"none");
