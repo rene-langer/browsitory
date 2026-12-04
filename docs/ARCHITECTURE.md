@@ -3774,6 +3774,49 @@ app (the E2E suites, a dev build beside the installed app on Windows or macOS). 
 application id (`enableGTKAppId`) also ends a second launch's event loop at once, after its
 plugins started; the plugin ends it before that.
 
+## Archive export
+
+**Export as archive…** (#1303) writes a commit's tree, or one folder of it, as a `.zip` or
+`.tar.gz` (`git_core::archive`). It follows `git archive --format=zip|tar.gz [--prefix=<p>]
+<commit> [-- <folder>]`, and `crates/git-core/tests/archive.rs` compares every entry (path,
+kind, contents or link target, tar mode/owner/mtime, zip times, the pax global header, the zip
+comment) with the git CLI's archive of the same commit:
+
+- Order: the prefix's folder, then the tree depth first. A folder is queued when the walk enters
+  it and written only once a non-folder entry below it is reached, ignored or not (git's
+  `queue_directory`/`write_directory`): a folder holding only ignored folders leaves no entry,
+  one holding only ignored files does. A folder export queues the folders down to it the same
+  way and keeps the paths from the top. A submodule is an empty folder entry.
+- tar: ustar via the `tar` crate (GNU long-name entries where git writes pax headers; readers
+  see the same paths), root/root, git's modes with its default `tar.umask` 002, the committer
+  time, and a `pax_global_header` with `comment=<commit id>`. gzip and zip deflate at level 6.
+- zip (`zip` crate, deflate only): Unix modes for executables and symlinks, the commit id as
+  the archive comment, the committer time as the DOS time on the committer's own clock (so the
+  archive doesn't depend on the machine's zone) plus the UTC "UT" extra field.
+- `export-ignore` (`archive/attributes.rs`): read as `git archive` reads it, from the commit's
+  own `.gitattributes` files (pushed and popped as the walk enters and leaves folders; never the
+  work tree's or the index's), `info/attributes` in the common git folder and the global file
+  (`core.attributesFile`, else `$XDG_CONFIG_HOME/git/attributes`), with git's pattern rules
+  (`wildmatch`, `core.ignoreCase`). libgit2's attribute lookup can't serve here: it reads the
+  work tree and the index, and decides whether a path is a folder from the work tree.
+- Not like git, on purpose or for now (documented in the guide): blobs go in as stored, without
+  `git archive`'s working-tree conversions (`text`/`eol`, `ident`, `filter`), `export-subst`
+  isn't expanded, and attribute macros, the system attributes file and `tar.umask` aren't read.
+
+It only reads objects, so it doesn't go through the repository's worker: `WorkerHandle` keeps
+the git folder from spawn (next to the work tree root) and `export_archive` opens a repository of
+its own on the calling thread. The desktop's `export_archive` runs it with `off_runtime`, outside
+the repository's gates; the sidecar's host-only `write_archive` runs on the `free` lane. Neither
+waits behind, nor holds up, the worker; an exit stops the workers without waiting for an export.
+The entry list (paths, ids, modes) is collected first, for the count, then one blob at a time is
+written through a buffered writer into a temporary file next to the destination
+(`.browsitory-archive-*.partial`), renamed onto it once complete: a failed export leaves an
+existing file as it was. The destination is used as picked, never with an extension added (the
+save dialog asked about replacing that path), and its `.zip`/`.tar.gz`/`.tgz` picks the format.
+Both hosts' save dialogs ask before replacing a file. Progress (`ArchiveProgressDto`: files done
+of the total, at most every 100 ms and at the end) goes out as the `archive-progress` Tauri event
+or the `archiveProgress` notification, keyed by an operation id the frontend picks.
+
 ## Operation log
 
 `repo_service::oplog` keeps what the app ran in each repository (#887): one entry per worker
