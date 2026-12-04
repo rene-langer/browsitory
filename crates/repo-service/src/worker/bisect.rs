@@ -7,38 +7,56 @@ use git_core::bisect::BisectMark;
 use super::{Command, HookEvent, WorkerHandle};
 use crate::wire::ErrorDto;
 
-pub(super) fn start(
-    _repo: &git2::Repository,
-    _bad: String,
-    _good: Option<String>,
+/// Runs `action`, then `post-checkout` when HEAD moved, reported and cancellable on `op`.
+fn run(
+    repo: &git2::Repository,
     op: super::remote::TransferOp,
-    _events: Sender<HookEvent>,
+    events: Sender<HookEvent>,
+    reply: Sender<Result<(), ErrorDto>>,
+    action: impl FnOnce() -> Result<(), git_core::bisect::BisectError>,
+) {
+    let before = super::hooks::head_oid(repo);
+    let result = action().map_err(ErrorDto::from_error);
+    if super::hooks::head_oid(repo) != before {
+        super::hooks::run_post_checkout(repo, before, &op, events);
+    }
+    op.clear();
+    let _ = reply.send(result);
+}
+
+pub(super) fn start(
+    repo: &git2::Repository,
+    bad: String,
+    good: Option<String>,
+    op: super::remote::TransferOp,
+    events: Sender<HookEvent>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    op.clear();
-    let _ = reply.send(Err("not implemented".into()));
+    run(repo, op, events, reply, || {
+        git_core::bisect::start(repo, &bad, good.as_deref())
+    });
 }
 
 pub(super) fn mark(
-    _repo: &git2::Repository,
-    _mark: BisectMark,
-    _commit_id: String,
+    repo: &git2::Repository,
+    mark: BisectMark,
+    commit_id: String,
     op: super::remote::TransferOp,
-    _events: Sender<HookEvent>,
+    events: Sender<HookEvent>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    op.clear();
-    let _ = reply.send(Err("not implemented".into()));
+    run(repo, op, events, reply, || {
+        git_core::bisect::mark(repo, mark, &commit_id)
+    });
 }
 
 pub(super) fn reset(
-    _repo: &git2::Repository,
+    repo: &git2::Repository,
     op: super::remote::TransferOp,
-    _events: Sender<HookEvent>,
+    events: Sender<HookEvent>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    op.clear();
-    let _ = reply.send(Err("not implemented".into()));
+    run(repo, op, events, reply, || git_core::bisect::reset(repo));
 }
 
 impl WorkerHandle {

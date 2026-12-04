@@ -758,7 +758,7 @@ describe("tauriRepoClient rebase wiring", () => {
         editing: null, splitParts: 0,
         health: { kind: "Diverged", reason: "BranchMissing" },
       },
-      bisect: { startedFrom: "main" },
+      bisect: { startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: false },
       terminalSequence: {
         kind: "CherryPick",
         pausedOnConflict: false,

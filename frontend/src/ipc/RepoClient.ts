@@ -414,10 +414,31 @@ export interface ConfirmedAbort {
   /** A step was paused on a conflict: the dialog warned that its changes and resolutions go. */
   pausedOnConflict: boolean;
 }
-/** `startedFrom` is what `git bisect reset` returns to: a branch name, or a commit id. */
+/**
+ * A bisect in progress, started in the app or a terminal (#1278). `startedFrom` is what Reset
+ * returns to: a branch name, or a commit id. `termBad`/`termGood` are "bad"/"good" unless it was
+ * started with other terms. `progress` is git's "N revisions left to test after this (roughly M
+ * steps)" while HEAD is the commit to test. `terminalOnly`: started with options only a terminal
+ * continues; marks are refused, Reset works.
+ */
 export interface BisectInfo {
   startedFrom: string;
+  termBad: string;
+  termGood: string;
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  firstBad: string | null;
+  possibleFirstBad: string[];
+  progress: BisectProgress | null;
+  terminalOnly: boolean;
 }
+export interface BisectProgress {
+  revisionsLeft: number;
+  steps: number;
+}
+/** What a commit is marked as in a bisect, in its terms (Good is `termGood`). */
+export type BisectMark = "Good" | "Bad" | "Skip";
 /** What changed outside Browsitory while a rebase was paused; the rebase can only be aborted. */
 export type RebaseDivergence = "HeadMoved" | "BranchMoved" | "BranchMissing" | "OtherOperation";
 export type RebaseHealth = { kind: "Paused" } | { kind: "Diverged"; reason: RebaseDivergence };

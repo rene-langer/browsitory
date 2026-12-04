@@ -54,6 +54,8 @@ use commands::{read_staged_text, write_staged_text};
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
 use commands::{add_submodule, init_all_submodules, sync_submodules, update_all_submodules};
+// Bisect from the app (#1278).
+use commands::{bisect_mark, bisect_reset, bisect_start};
 // Git defaults: pull strategy, stash and switch, identity (#652, #653, #689).
 use commands::{
     get_pull_strategy, get_switch_conflicts, set_identity, set_pull_strategy, stash_and_switch,
@@ -250,6 +252,9 @@ commands![
     abort_sequence,
     reset_to_commit,
     checkout_commit,
+    bisect_start,
+    bisect_mark,
+    bisect_reset,
     push_tags,
     pull_current_upstream,
     get_pull_strategy,

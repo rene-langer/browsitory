@@ -14,6 +14,7 @@ use repo_service::wire::{
 };
 use repo_service::worker::{HookEvent, ReadHandle, TransferEvent, WorkerHandle, WorkerRegistry};
 
+mod bisect;
 mod branch;
 mod clone;
 mod compare;
@@ -40,6 +41,7 @@ mod watch;
 mod wire_snapshots;
 mod worktree;
 
+pub use bisect::{bisect_mark, bisect_reset, bisect_start};
 pub use branch::{
     count_commits_only_on_branch, create_branch, delete_branch, get_switch_conflicts,
     list_branches, rename_branch, stash_and_switch, switch_branch,

@@ -1223,7 +1223,7 @@ pub struct HeadInfoDto {
     pub commit_hooks: Vec<String>,
     pub sequence: Option<SequenceProgressDto>,
     pub rebase: Option<RebaseInfoDto>,
-    /// A `git bisect` started in a terminal: `{ "startedFrom": "main" }`, or `null`.
+    /// A `git bisect` in progress (started in the app or a terminal), or `null`.
     pub bisect: Option<BisectDto>,
     /// A `git cherry-pick A B C` / `git revert A B` started in a terminal and not finished, or
     /// `null` (#258).
@@ -1335,6 +1335,70 @@ impl From<git_core::pick::TerminalSequence> for TerminalSequenceDto {
 pub struct BisectDto {
     /// A branch name, or a commit id when the bisect started on a detached HEAD.
     pub started_from: String,
+    /// The session's terms: "bad" and "good" unless started with others (#1278).
+    pub term_bad: String,
+    pub term_good: String,
+    pub bad: Option<String>,
+    pub good: Vec<String>,
+    pub skipped: Vec<String>,
+    /// The first bad commit, once found.
+    pub first_bad: Option<String>,
+    /// Only skipped commits are left: the first bad commit is one of these.
+    pub possible_first_bad: Vec<String>,
+    /// git's "N revisions left to test after this (roughly M steps)", while HEAD is the commit
+    /// to test.
+    pub progress: Option<BisectProgressDto>,
+    /// Started with options only a terminal continues: marks are refused, Reset works.
+    pub terminal_only: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BisectProgress"))]
+#[serde(rename_all = "camelCase")]
+pub struct BisectProgressDto {
+    pub revisions_left: u32,
+    pub steps: u32,
+}
+
+impl From<git_core::repo::BisectInfo> for BisectDto {
+    fn from(info: git_core::repo::BisectInfo) -> Self {
+        Self {
+            started_from: info.started_from,
+            term_bad: info.term_bad,
+            term_good: info.term_good,
+            bad: info.bad,
+            good: info.good,
+            skipped: info.skipped,
+            first_bad: info.first_bad,
+            possible_first_bad: info.possible_first_bad,
+            progress: info.progress.map(|progress| BisectProgressDto {
+                revisions_left: progress.revisions_left,
+                steps: progress.steps,
+            }),
+            terminal_only: info.terminal_only,
+        }
+    }
+}
+
+/// What a commit is marked as in a bisect (#1278), in the session's terms.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BisectMark"))]
+pub enum BisectMarkDto {
+    Good,
+    Bad,
+    Skip,
+}
+
+impl From<BisectMarkDto> for git_core::bisect::BisectMark {
+    fn from(dto: BisectMarkDto) -> Self {
+        match dto {
+            BisectMarkDto::Good => Self::Good,
+            BisectMarkDto::Bad => Self::Bad,
+            BisectMarkDto::Skip => Self::Skip,
+        }
+    }
 }
 
 impl From<git_core::repo::HeadInfo> for HeadInfoDto {
@@ -1349,9 +1413,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             commit_hooks: info.commit_hooks,
             sequence: info.sequence.map(SequenceProgressDto::from),
             rebase: info.rebase.map(RebaseInfoDto::from),
-            bisect: info.bisect.map(|bisect| BisectDto {
-                started_from: bisect.started_from,
-            }),
+            bisect: info.bisect.map(BisectDto::from),
             terminal_sequence: info.terminal_sequence.map(TerminalSequenceDto::from),
             terminal_rebase: info.terminal_rebase.map(TerminalRebaseDto::from),
             unborn_branch: info.unborn_branch,
@@ -4284,6 +4346,8 @@ mod ts_bindings {
             ConfirmedAbortDto,
             TerminalSequenceDto,
             BisectDto,
+            BisectProgressDto,
+            BisectMarkDto,
             RebaseInfoDto,
             RebaseHealthDto,
             RebaseAbortDto,
