@@ -117,7 +117,7 @@ pub enum SubmoduleError {
     #[error("submodule url uses a disallowed scheme: {0}")]
     DisallowedUrlScheme(String),
     #[error("git operation failed: {0}")]
-    Git(#[from] git2::Error),
+    Git(git2::Error),
     #[error("{0}")]
     LinkedFolder(#[from] crate::LinkedFolder),
     #[error(transparent)]
@@ -166,6 +166,18 @@ pub enum SubmoduleError {
     /// Sync, Initialize all or Update all: the submodules that failed; the others were done.
     #[error("{0}")]
     Failures(#[source] SubmoduleFailures),
+}
+
+/// A credential provider's failure (#1287) by its kind; any other error is libgit2's.
+impl From<git2::Error> for SubmoduleError {
+    fn from(error: git2::Error) -> Self {
+        match error.message() {
+            crate::remote::MISSING_CREDENTIAL_ERROR => Self::MissingCredential,
+            crate::remote::SSH_AGENT_FAILURE_ERROR => Self::SshAgentFailure,
+            crate::remote::CREDENTIAL_STORE_FAILURE_ERROR => Self::CredentialStoreFailure,
+            _ => Self::Git(error),
+        }
+    }
 }
 
 /// The submodules Sync, Initialize all or Update all couldn't do, each with its error. The first
@@ -306,8 +318,7 @@ pub(crate) fn add_submodule_with<'c>(
     crate::valueless_setting::refuse_for_new_checkout::<SubmoduleError>()?;
 
     let rollback = AddRollback::capture(workdir, &path, modules)?;
-    let mut credentials = credentials_for(url);
-    let result = clone_new_submodule(repo, url, &path, branch, &mut *credentials, policy);
+    let result = clone_new_submodule(repo, url, &path, branch, credentials_for, policy);
     if result.is_err() {
         rollback.restore(repo);
     }
@@ -441,15 +452,23 @@ impl AddRollback {
 
 /// libgit2's add setup, a clone without checkout, the checks, then the checkout (of `branch`
 /// when given) and the entries git writes.
-fn clone_new_submodule(
+fn clone_new_submodule<'c>(
     repo: &Repository,
     url: &str,
     path: &str,
     branch: Option<&str>,
-    credentials: &mut dyn crate::remote::CredentialProvider,
+    credentials_for: &mut dyn FnMut(&str) -> crate::remote::BoxedCredentialProvider<'c>,
     policy: CasePolicy,
 ) -> Result<(), SubmoduleError> {
-    let mut submodule = repo.submodule(url, Path::new(path), true)?;
+    // libgit2 can't resolve against a remote written with backslashes (#1290): it gets the
+    // resolved URL then, and `.gitmodules` the relative one below, as git keeps it.
+    let resolved_here =
+        default_remote_url(repo).and_then(|base| resolve_against_backslash_path(&base, url));
+    let mut submodule = repo.submodule(
+        resolved_here.as_deref().unwrap_or(url),
+        Path::new(path),
+        true,
+    )?;
     let name = submodule.name()?.to_string();
     // What libgit2 clones from: a relative URL resolved against the superproject's remote.
     let resolved = repo
@@ -457,18 +476,12 @@ fn clone_new_submodule(
         .get_string(&format!("submodule.{name}.url"))?;
     validate_remote_url_scheme(&resolved)?;
 
-    let credentials = std::cell::RefCell::new(credentials);
-    let mut callbacks = git2::RemoteCallbacks::new();
-    callbacks.credentials(|url, username, allowed| {
-        credentials.borrow_mut().credential(url, username, allowed)
-    });
-    let mut fetch = git2::FetchOptions::new();
-    fetch.remote_callbacks(callbacks);
+    let mut credentials = credentials_for(&resolved);
     // No checkout yet: the tree is checked first (#156, #114).
     let mut no_checkout = git2::build::CheckoutBuilder::new();
     no_checkout.dry_run();
     let mut options = git2::SubmoduleUpdateOptions::new();
-    options.fetch(fetch);
+    options.fetch(fetch_options(Some(&mut *credentials)));
     options.checkout(no_checkout);
     let sub = submodule.clone(Some(&mut options))?;
 
@@ -494,12 +507,17 @@ fn clone_new_submodule(
         ))?;
     filters.check()?;
 
-    if let Some(branch) = branch {
+    if branch.is_some() || resolved_here.is_some() {
         let workdir = repo
             .workdir()
             .ok_or_else(|| git2::Error::from_str("a bare repository has no work tree"))?;
-        git2::Config::open(&workdir.join(".gitmodules"))?
-            .set_str(&format!("submodule.{name}.branch"), branch)?;
+        let mut gitmodules = git2::Config::open(&workdir.join(".gitmodules"))?;
+        if let Some(branch) = branch {
+            gitmodules.set_str(&format!("submodule.{name}.branch"), branch)?;
+        }
+        if resolved_here.is_some() {
+            gitmodules.set_str(&format!("submodule.{name}.url"), url)?;
+        }
     }
     repo.config()?
         .set_bool(&format!("submodule.{name}.active"), true)?;
@@ -617,29 +635,33 @@ fn init_in(
 /// As `git submodule update [--recursive]`: each initialized submodule, through
 /// [`update_submodule`] and its guards; the others are left alone.
 pub fn update_all_submodules(repo: &Repository, recursive: bool) -> Result<(), SubmoduleError> {
-    update_all_submodules_with(repo, recursive, CasePolicy::FromRepo)
+    update_all_submodules_with(repo, recursive, CasePolicy::FromRepo, None)
 }
 
 /// [`update_all_submodules`], its fetches authenticated by `credentials` (#1287).
 pub fn update_all_submodules_with_credentials(
     repo: &Repository,
     recursive: bool,
-    _credentials: &mut dyn crate::remote::CredentialProvider,
+    credentials: &mut dyn crate::remote::CredentialProvider,
 ) -> Result<(), SubmoduleError> {
-    update_all_submodules_with(repo, recursive, CasePolicy::FromRepo)
+    update_all_submodules_with(repo, recursive, CasePolicy::FromRepo, Some(credentials))
 }
 
 fn update_all_submodules_with(
     repo: &Repository,
     recursive: bool,
     policy: CasePolicy,
+    mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let mut failures = Vec::new();
     for submodule in list_submodules(repo)? {
         if !submodule.initialized {
             continue;
         }
-        if let Err(error) = update_submodule_with(repo, &submodule.path, recursive, policy) {
+        let credentials = reborrow(&mut credentials);
+        if let Err(error) =
+            update_submodule_with(repo, &submodule.path, recursive, policy, credentials)
+        {
             failures.push(SubmoduleFailure {
                 path: submodule.path,
                 error,
@@ -689,7 +711,7 @@ pub fn update_submodule(
     path: &str,
     recursive: bool,
 ) -> Result<(), SubmoduleError> {
-    update_submodule_with(repo, path, recursive, CasePolicy::FromRepo)
+    update_submodule_with(repo, path, recursive, CasePolicy::FromRepo, None)
 }
 
 /// [`update_submodule`], its fetches authenticated by `credentials` (#1287).
@@ -697,9 +719,40 @@ pub fn update_submodule_with_credentials(
     repo: &Repository,
     path: &str,
     recursive: bool,
-    _credentials: &mut dyn crate::remote::CredentialProvider,
+    credentials: &mut dyn crate::remote::CredentialProvider,
 ) -> Result<(), SubmoduleError> {
-    update_submodule_with(repo, path, recursive, CasePolicy::FromRepo)
+    update_submodule_with(
+        repo,
+        path,
+        recursive,
+        CasePolicy::FromRepo,
+        Some(credentials),
+    )
+}
+
+/// The provider a submodule's fetches ask; `None` leaves libgit2 without a credential
+/// callback (a server that asks fails).
+type Credentials<'a> = Option<&'a mut dyn crate::remote::CredentialProvider>;
+
+/// Fetch options whose credential callback asks `credentials`.
+fn fetch_options(credentials: Credentials<'_>) -> git2::FetchOptions<'_> {
+    let mut fetch = git2::FetchOptions::new();
+    if let Some(credentials) = credentials {
+        let mut callbacks = git2::RemoteCallbacks::new();
+        callbacks.credentials(move |url, username, allowed| {
+            credentials.credential(url, username, allowed)
+        });
+        fetch.remote_callbacks(callbacks);
+    }
+    fetch
+}
+
+/// `credentials` for one call, kept for the next.
+fn reborrow<'s>(credentials: &'s mut Credentials<'_>) -> Credentials<'s> {
+    match credentials {
+        Some(credentials) => Some(&mut **credentials),
+        None => None,
+    }
 }
 
 /// [`update_submodule`] with the case-collision policy as a parameter (tests force it on Linux).
@@ -708,6 +761,7 @@ pub(crate) fn update_submodule_with(
     path: &str,
     recursive: bool,
     policy: CasePolicy,
+    mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let mut submodule = find_submodule(repo, path)?;
 
@@ -732,13 +786,13 @@ pub(crate) fn update_submodule_with(
     }
 
     if recursive {
-        ensure_recursive_update_is_safe(repo, &submodule)?;
+        ensure_recursive_update_is_safe(repo, &submodule, reborrow(&mut credentials))?;
     }
 
-    guarded_update(repo, &mut submodule, policy)?;
+    guarded_update(repo, &mut submodule, policy, reborrow(&mut credentials))?;
 
     if recursive {
-        update_nested_submodules(&submodule.open()?, policy)?;
+        update_nested_submodules(&submodule.open()?, policy, credentials)?;
     }
 
     Ok(())
@@ -755,6 +809,7 @@ fn guarded_update(
     repo: &Repository,
     submodule: &mut git2::Submodule<'_>,
     policy: CasePolicy,
+    mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let name = submodule.name()?.to_string();
     // A file another program holds open: say so, not libgit2's raw error (#303). Named from the
@@ -778,7 +833,7 @@ fn guarded_update(
             .ok_or_else(|| git2::Error::from_str("could not get ID of submodule in index"))?;
         if sub.find_commit(target).is_err() {
             // libgit2 would fetch it from the submodule's default remote too.
-            download_target_from_origin(&sub, target)?;
+            download_target_from_origin(&sub, target, reborrow(&mut credentials))?;
         }
         let commit = sub.find_commit(target)?;
         let tree = commit.tree()?;
@@ -807,6 +862,7 @@ fn guarded_update(
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
             let mut options = git2::SubmoduleUpdateOptions::new();
             options.checkout(checkout);
+            options.fetch(fetch_options(credentials));
             submodule
                 .update(false, Some(&mut options))
                 .map_err(held())?;
@@ -820,6 +876,7 @@ fn guarded_update(
     no_checkout.dry_run();
     let mut options = git2::SubmoduleUpdateOptions::new();
     options.checkout(no_checkout);
+    options.fetch(fetch_options(credentials));
     submodule.update(false, Some(&mut options))?;
     let sub = submodule.open()?;
     let tree = sub.head()?.peel_to_tree()?;
@@ -882,13 +939,17 @@ fn find_submodule<'repo>(
         .ok_or(SubmoduleError::NotFound)
 }
 
-fn update_nested_submodules(repo: &Repository, policy: CasePolicy) -> Result<(), SubmoduleError> {
+fn update_nested_submodules(
+    repo: &Repository,
+    policy: CasePolicy,
+    mut credentials: Credentials<'_>,
+) -> Result<(), SubmoduleError> {
     for mut submodule in repo.submodules()? {
         if let Some(workdir) = repo.workdir() {
             crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
         }
-        guarded_update(repo, &mut submodule, policy)?;
-        update_nested_submodules(&submodule.open()?, policy)?;
+        guarded_update(repo, &mut submodule, policy, reborrow(&mut credentials))?;
+        update_nested_submodules(&submodule.open()?, policy, reborrow(&mut credentials))?;
     }
     Ok(())
 }
@@ -896,6 +957,7 @@ fn update_nested_submodules(repo: &Repository, policy: CasePolicy) -> Result<(),
 fn ensure_recursive_update_is_safe(
     repo: &Repository,
     submodule: &git2::Submodule<'_>,
+    mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let target_id = submodule
         .index_id()
@@ -908,10 +970,15 @@ fn ensure_recursive_update_is_safe(
 
     if submodule.workdir_id().is_some() {
         let selected_repo = submodule.open()?;
-        download_target_from_origin(&selected_repo, target_id)?;
-        ensure_nested_submodules_initialized_at(&selected_repo, target_id, Path::new(""))?;
+        download_target_from_origin(&selected_repo, target_id, reborrow(&mut credentials))?;
+        ensure_nested_submodules_initialized_at(
+            &selected_repo,
+            target_id,
+            Path::new(""),
+            credentials,
+        )?;
     } else {
-        download_target_from_url(repo, &url, target_id)?;
+        download_target_from_url(repo, &url, target_id, credentials)?;
         reject_nested_gitlinks(repo, target_id, Path::new(""))?;
     }
 
@@ -922,6 +989,7 @@ fn ensure_nested_submodules_initialized_at(
     repo: &Repository,
     target_id: Oid,
     prefix: &Path,
+    mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let config = repo.config()?;
     let submodules = repo.submodules()?;
@@ -939,10 +1007,19 @@ fn ensure_nested_submodules_initialized_at(
 
         if submodule.workdir_id().is_some() {
             let nested_repo = submodule.open()?;
-            download_target_from_origin(&nested_repo, nested_target_id)?;
-            ensure_nested_submodules_initialized_at(&nested_repo, nested_target_id, &full_path)?;
+            download_target_from_origin(
+                &nested_repo,
+                nested_target_id,
+                reborrow(&mut credentials),
+            )?;
+            ensure_nested_submodules_initialized_at(
+                &nested_repo,
+                nested_target_id,
+                &full_path,
+                reborrow(&mut credentials),
+            )?;
         } else {
-            download_target_from_url(repo, &url, nested_target_id)?;
+            download_target_from_url(repo, &url, nested_target_id, reborrow(&mut credentials))?;
             reject_nested_gitlinks(repo, nested_target_id, &full_path)?;
         }
     }
@@ -991,10 +1068,14 @@ fn collect_gitlinks(
     Ok(())
 }
 
-fn download_target_from_origin(repo: &Repository, target_id: Oid) -> Result<(), SubmoduleError> {
+fn download_target_from_origin(
+    repo: &Repository,
+    target_id: Oid,
+    credentials: Credentials<'_>,
+) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
         let mut origin = repo.find_remote("origin")?;
-        origin.download::<&str>(&[], None)?;
+        origin.download::<&str>(&[], Some(&mut fetch_options(credentials)))?;
     }
     repo.find_commit(target_id)?;
     Ok(())
@@ -1004,11 +1085,15 @@ fn download_target_from_url(
     repo: &Repository,
     url: &str,
     target_id: Oid,
+    credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
         validate_remote_url_scheme(url)?;
         let mut remote = repo.remote_anonymous(url)?;
-        remote.download(&["+refs/heads/*:refs/remotes/browsitory-preflight/*"], None)?;
+        remote.download(
+            &["+refs/heads/*:refs/remotes/browsitory-preflight/*"],
+            Some(&mut fetch_options(credentials)),
+        )?;
     }
     repo.find_commit(target_id)?;
     Ok(())
@@ -1020,8 +1105,60 @@ fn download_target_from_url(
 /// as an scp-like host (#1290). `/`-separated, as libgit2 writes a resolved local path. `None`
 /// for any other `base` or `url` (libgit2 resolves those as git does) and when the `..`s would
 /// leave the drive or the share.
-fn resolve_against_backslash_path(_base: &str, _url: &str) -> Option<String> {
-    None
+fn resolve_against_backslash_path(base: &str, url: &str) -> Option<String> {
+    let bytes = base.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let unc = base.starts_with("\\\\");
+    if !(drive || unc) || !base.contains('\\') {
+        return None;
+    }
+    let url = url.replace('\\', "/");
+    if !(url.starts_with("./") || url.starts_with("../")) {
+        return None;
+    }
+    let base = base.replace('\\', "/");
+    let mut names: Vec<&str> = base.trim_end_matches('/').split('/').collect();
+    // What `..` never takes: the drive (`C:`), or `//server/share` (two empty names first).
+    let root = if unc { 4 } else { 1 };
+    let mut rest = url.as_str();
+    loop {
+        if let Some(after) = rest.strip_prefix("./") {
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("../") {
+            if names.len() <= root {
+                return None;
+            }
+            names.pop();
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    names.push(rest);
+    Some(names.join("/"))
+}
+
+/// The URL libgit2 resolves a relative submodule URL against: the remote of HEAD's branch,
+/// else `origin`. `None` without either (libgit2 then uses the work tree).
+fn default_remote_url(repo: &Repository) -> Option<String> {
+    let branch_remote = repo
+        .head()
+        .ok()
+        .filter(|head| head.is_branch())
+        .and_then(|head| head.shorthand().ok().map(str::to_string))
+        .and_then(|branch| {
+            repo.config()
+                .ok()?
+                .get_string(&format!("branch.{branch}.remote"))
+                .ok()
+        });
+    let remote = branch_remote
+        .and_then(|name| repo.find_remote(&name).ok())
+        .or_else(|| repo.find_remote("origin").ok())?;
+    remote.url().ok().map(str::to_string)
 }
 
 /// Rejects an explicit `file://` submodule URL before this preflight check fetches it. `url`
@@ -1157,7 +1294,7 @@ mod case_tests {
     }
 
     fn update(repo: &Repository) -> Result<(), SubmoduleError> {
-        update_submodule_with(repo, "sub", false, CasePolicy::Always)
+        update_submodule_with(repo, "sub", false, CasePolicy::Always, None)
     }
 
     struct NoCredentials;
