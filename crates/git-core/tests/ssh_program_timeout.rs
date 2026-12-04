@@ -6,7 +6,6 @@ mod common;
 
 use std::cell::RefCell;
 use std::sync::Once;
-use std::time::{Duration, Instant};
 
 use git_core::remote::{
     fetch_remote, CredentialProvider, RemoteError, TransferProgress, TransferReporter,
@@ -83,6 +82,7 @@ fn an_unreadable_setting_fails_the_transfer_instead_of_falling_back() {
 #[test]
 fn a_silent_program_is_stopped_after_the_server_timeout() {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
     let dir = tempfile::TempDir::new().unwrap();
     let program = dir.path().join("silent-ssh");
     let pid_file = dir.path().join("pid");

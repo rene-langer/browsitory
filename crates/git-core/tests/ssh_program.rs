@@ -5,7 +5,6 @@
 mod common;
 
 use std::cell::RefCell;
-use std::path::Path;
 use std::sync::Once;
 
 use git_core::remote::{
@@ -129,6 +128,7 @@ mod fake {
     use git_core::clone::{clone_repo, CloneOptions};
     use git_core::remote::{fetch_remote_as, push_current_branch, TransferOperation};
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
     use tempfile::TempDir;
 
     /// A stand-in SSH program: records its arguments (one per line) and `SSH_ASKPASS_REQUIRE`,

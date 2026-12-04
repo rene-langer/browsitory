@@ -1,9 +1,34 @@
-//! SSH remotes through an SSH program the user picks (#1264). Placeholder: the tests below
-//! describe the behaviour.
+//! SSH remotes through an SSH program the user picks in Preferences (#1264), such as OpenSSH's
+//! `ssh` or PuTTY's `plink`, so `~/.ssh/config`, ProxyJump, hardware keys and the program's own
+//! known-hosts handling apply. Without one, libgit2's built-in transport (libssh2) handles SSH
+//! remotes, as before.
+//!
+//! `register` (from `repo::configure_libgit2`) puts a transport factory in front of libgit2's
+//! `ssh://`, `ssh+git://` and `git+ssh://` (libgit2 also uses the `ssh://` entry for scp-like
+//! `host:path` URLs). On each connection the factory asks the source the hosts install
+//! (`set_program_source`): no program gives libgit2's own SSH subtransport, exactly what libgit2
+//! picks without the registration; a program gives `ProgramSubtransport`, which starts it with
+//! an argv array, never through a shell. A program that can't be found, or a setting that can't
+//! be read, fails the connection: it never falls back to the built-in transport. `core.sshCommand`,
+//! `GIT_SSH_COMMAND` and `GIT_SSH` are never read (see `docs/ARCHITECTURE.md`).
 
+use std::cell::Cell;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::io::{Read, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use libgit2_sys as raw;
+use url::Url;
+
+use crate::process::{self, TailBuffer, DRAIN_GRACE, POLL_INTERVAL, REPO_PINNING_ENV};
+
+/// How the program takes its options: OpenSSH's (`-p PORT`), or PuTTY's (`-P PORT`, `-batch`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SshStyle {
     OpenSsh,
@@ -22,55 +47,824 @@ pub(crate) enum RemoteService {
     ReceivePack,
 }
 
-pub fn style_of(_program: &str) -> SshStyle {
-    SshStyle::OpenSsh
+const STDERR_LIMIT: usize = 64 << 10;
+const READ_CHUNK: usize = 64 << 10;
+
+/// The style git would pick from the program's file name: `plink` and `tortoiseplink` (any case,
+/// `.exe` optional) are PuTTY's; anything else takes OpenSSH's options.
+pub fn style_of(program: &str) -> SshStyle {
+    let name = program
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    let stem = name.strip_suffix(".exe").unwrap_or(&name);
+    if matches!(stem, "plink" | "tortoiseplink") {
+        SshStyle::Plink
+    } else {
+        SshStyle::OpenSsh
+    }
 }
 
-pub fn resolve_ssh_program(_setting: &str) -> Result<SshProgram, String> {
-    Err(String::new())
+/// The program `setting` names: an absolute path, or a bare name found in an absolute `PATH`
+/// entry (`process::find_program`), so the current folder or a work tree can never supply it.
+pub fn resolve_ssh_program(setting: &str) -> Result<SshProgram, String> {
+    let setting = setting.trim();
+    if setting.chars().any(char::is_control) {
+        return Err("The SSH program contains a control character.".to_string());
+    }
+    let path = process::find_program(setting).ok_or_else(|| {
+        format!(
+            "Couldn't find the SSH program '{setting}'. Use an absolute path, or the name of a \
+             program on PATH."
+        )
+    })?;
+    Ok(SshProgram {
+        path,
+        style: style_of(setting),
+    })
 }
 
-pub fn check_ssh_program(_setting: Option<&str>) -> Result<(), String> {
-    Ok(())
+/// Whether the hosts may save `setting`: unset or blank (the built-in transport), or a program
+/// `resolve_ssh_program` finds.
+pub fn check_ssh_program(setting: Option<&str>) -> Result<(), String> {
+    match setting.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(()),
+        Some(setting) => resolve_ssh_program(setting).map(drop),
+    }
 }
 
-pub fn set_program_source<F>(_source: F) -> bool
+type ProgramSource = Box<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
+
+static SOURCE: OnceLock<ProgramSource> = OnceLock::new();
+
+/// Where each SSH connection reads the program setting: `Ok(None)` (or blank) for the built-in
+/// transport. The hosts read `config.toml` here, so a change applies to the next connection in
+/// every running window. Only the first call counts (`false` for later ones); without one every
+/// SSH remote uses the built-in transport.
+pub fn set_program_source<F>(source: F) -> bool
 where
     F: Fn() -> Result<Option<String>, String> + Send + Sync + 'static,
 {
-    false
+    SOURCE.set(Box::new(source)).is_ok()
 }
 
-pub(crate) fn register() {}
+thread_local! {
+    static NO_PROMPTS: Cell<bool> = const { Cell::new(false) };
+}
 
+/// While alive, programs started for SSH connections on this thread may not ask the user for
+/// anything (the background fetch): OpenSSH gets `BatchMode=yes`, and `SSH_ASKPASS_REQUIRE=never`.
+pub(crate) struct NoPrompts {
+    previous: bool,
+}
+
+impl NoPrompts {
+    pub(crate) fn enter() -> Self {
+        Self {
+            previous: NO_PROMPTS.with(|flag| flag.replace(true)),
+        }
+    }
+}
+
+impl Drop for NoPrompts {
+    fn drop(&mut self) {
+        NO_PROMPTS.with(|flag| flag.set(self.previous));
+    }
+}
+
+/// The program for a new SSH connection, `None` for the built-in transport.
+fn chosen_program() -> Result<Option<SshProgram>, String> {
+    let Some(source) = SOURCE.get() else {
+        return Ok(None);
+    };
+    let setting =
+        source().map_err(|error| format!("Couldn't read the SSH program setting: {error}"))?;
+    match setting.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(setting) => resolve_ssh_program(setting).map(Some).map_err(|error| {
+            format!("{error} Change it in Preferences → External tools → SSH program.")
+        }),
+    }
+}
+
+/// libgit2's server timeout (#1064), which the program's reads and writes honour too; `None`
+/// when it is off.
+fn server_timeout() -> Option<Duration> {
+    // SAFETY: reads one integer libgit2 sets only at startup (`repo::configure_libgit2`).
+    let millis = unsafe { git2::opts::get_server_timeout_in_milliseconds() }.unwrap_or(0);
+    u64::try_from(millis)
+        .ok()
+        .filter(|&millis| millis > 0)
+        .map(Duration::from_millis)
+}
+
+/// Where an SSH remote URL points.
+#[derive(Debug)]
+struct Target {
+    user: Option<String>,
+    host: String,
+    port: Option<u16>,
+    path: String,
+}
+
+/// Reads `ssh://`, `ssh+git://`, `git+ssh://` and scp-like `[user@]host:path` URLs (the host
+/// may be `[bracketed]`), as libgit2's own SSH transport does.
+fn parse_target(url: &str) -> Result<Target, String> {
+    let lower = url.to_ascii_lowercase();
+    if ["ssh://", "ssh+git://", "git+ssh://"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+    {
+        let parsed = Url::parse(url)
+            .map_err(|error| format!("Couldn't read the SSH remote's URL: {error}"))?;
+        let host = match parsed.host() {
+            Some(url::Host::Ipv6(address)) => address.to_string(),
+            Some(host) => host.to_string(),
+            None => String::new(),
+        };
+        let user = Some(percent_decode(parsed.username())).filter(|user| !user.is_empty());
+        let mut path = percent_decode(parsed.path());
+        if path.starts_with("/~") {
+            path.remove(0);
+        }
+        return Ok(Target {
+            user,
+            host,
+            port: parsed.port(),
+            path,
+        });
+    }
+    let (user, rest) = match url.split_once('@') {
+        Some((user, rest)) if !user.contains(':') => (Some(user.to_string()), rest),
+        _ => (None, url),
+    };
+    let (host, path) = match rest.strip_prefix('[') {
+        Some(bracketed) => {
+            let (host, after) = bracketed
+                .split_once(']')
+                .ok_or("The SSH remote's URL has an unclosed '['.")?;
+            let path = after
+                .strip_prefix(':')
+                .ok_or("The SSH remote's URL has no ':' after its host.")?;
+            (host, path)
+        }
+        None => rest
+            .split_once(':')
+            .ok_or("The SSH remote's URL has no ':' after its host.")?,
+    };
+    Ok(Target {
+        user,
+        host: host.to_string(),
+        port: None,
+        path: path.to_string(),
+    })
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `text` in single quotes for the remote shell, as git's `sq_quote`: `'` and `!` leave the
+/// quotes, escaped.
+fn sq_quote(text: &str) -> String {
+    let mut quoted = String::from("'");
+    for c in text.chars() {
+        match c {
+            '\'' => quoted.push_str(r"'\''"),
+            '!' => quoted.push_str(r"'\!'"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+/// The program's arguments for `service` on `url`, as git builds them: options, `[user@]host`,
+/// then the remote command. A user, host or path starting with `-` is refused, as git does
+/// (CVE-2017-1000117): the program would read it as an option.
 pub(crate) fn ssh_args(
-    _style: SshStyle,
-    _url: &str,
-    _service: RemoteService,
-    _batch: bool,
+    style: SshStyle,
+    url: &str,
+    service: RemoteService,
+    batch: bool,
 ) -> Result<Vec<String>, String> {
-    Ok(Vec::new())
+    let target = parse_target(url)?;
+    if target.host.is_empty() {
+        return Err("The SSH remote's URL names no host.".to_string());
+    }
+    for (what, value) in [
+        ("user name", target.user.as_deref().unwrap_or("")),
+        ("host", &target.host),
+        ("path", &target.path),
+    ] {
+        if value.starts_with('-') {
+            return Err(format!(
+                "The SSH remote's {what} '{value}' looks like an option, so Browsitory doesn't \
+                 pass it to the SSH program."
+            ));
+        }
+    }
+    let mut args: Vec<String> = Vec::new();
+    let port = target.port.map(|port| port.to_string());
+    match style {
+        SshStyle::OpenSsh => {
+            if batch {
+                args.extend(["-o".to_string(), "BatchMode=yes".to_string()]);
+            }
+            if let Some(port) = port {
+                args.extend(["-p".to_string(), port]);
+            }
+        }
+        SshStyle::Plink => {
+            // Always: without a console a prompt would wait forever.
+            args.push("-batch".to_string());
+            if let Some(port) = port {
+                args.extend(["-P".to_string(), port]);
+            }
+        }
+    }
+    args.push(match &target.user {
+        Some(user) => format!("{user}@{}", target.host),
+        None => target.host.clone(),
+    });
+    let command = match service {
+        RemoteService::UploadPack => "git-upload-pack",
+        RemoteService::ReceivePack => "git-receive-pack",
+    };
+    args.push(format!("{command} {}", sq_quote(&target.path)));
+    Ok(args)
 }
 
-pub(crate) struct Session;
+fn seconds(duration: Duration) -> String {
+    let seconds = duration.as_secs_f64();
+    if seconds.fract() == 0.0 {
+        format!("{seconds:.0}")
+    } else {
+        format!("{seconds}")
+    }
+}
+
+/// One run of the program: the pack protocol goes through its stdin and stdout, each on its own
+/// thread so a read or a write that gets nothing for `timeout` can stop it.
+pub(crate) struct Session {
+    child: Child,
+    program: PathBuf,
+    input: Option<Sender<Vec<u8>>>,
+    written: Receiver<std::io::Result<()>>,
+    chunks: Receiver<std::io::Result<Vec<u8>>>,
+    pending: Vec<u8>,
+    offset: usize,
+    at_end: bool,
+    failure: Option<String>,
+    stderr: Arc<Mutex<TailBuffer>>,
+    stderr_thread: JoinHandle<()>,
+    timeout: Option<Duration>,
+}
 
 impl Session {
+    /// Starts `program args…`, with no shell, no terminal (Unix: its own session) and no console
+    /// window (Windows), without the variables that pin git to one repository. `batch` also
+    /// sets `SSH_ASKPASS_REQUIRE=never`.
     pub(crate) fn start(
-        _program: &Path,
-        _args: &[String],
-        _batch: bool,
-        _timeout: Option<Duration>,
+        program: &Path,
+        args: &[String],
+        batch: bool,
+        timeout: Option<Duration>,
     ) -> Result<Session, String> {
-        Err(String::new())
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for key in REPO_PINNING_ENV {
+            command.env_remove(key);
+        }
+        if batch {
+            command.env("SSH_ASKPASS_REQUIRE", "never");
+        }
+        process::detach(&mut command);
+        let mut child = process::spawn_retrying(&mut command).map_err(|error| {
+            format!(
+                "Couldn't start the SSH program {}: {error}",
+                program.display()
+            )
+        })?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            process::kill_process_tree(&mut child);
+            return Err(format!(
+                "Couldn't connect to the SSH program {}.",
+                program.display()
+            ));
+        };
+        let (stderr, stderr_thread) = process::drain_tail(stderr, STDERR_LIMIT);
+        let (chunks_tx, chunks) = mpsc::sync_channel(4);
+        std::thread::spawn(move || read_chunks(stdout, chunks_tx));
+        let (input, input_rx) = mpsc::channel();
+        let (written_tx, written) = mpsc::channel();
+        std::thread::spawn(move || write_chunks(stdin, input_rx, written_tx));
+        Ok(Session {
+            child,
+            program: program.to_path_buf(),
+            input: Some(input),
+            written,
+            chunks,
+            pending: Vec::new(),
+            offset: 0,
+            at_end: false,
+            failure: None,
+            stderr,
+            stderr_thread,
+            timeout,
+        })
     }
 
-    pub(crate) fn read(&mut self, _buf: &mut [u8]) -> Result<usize, String> {
-        Ok(0)
+    pub(crate) fn read(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+        if let Some(failure) = &self.failure {
+            return Err(failure.clone());
+        }
+        if self.offset == self.pending.len() && !self.at_end {
+            let next = match self.timeout {
+                Some(timeout) => self.chunks.recv_timeout(timeout),
+                None => self
+                    .chunks
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match next {
+                Ok(Ok(chunk)) if !chunk.is_empty() => {
+                    self.pending = chunk;
+                    self.offset = 0;
+                }
+                Ok(Ok(_)) | Err(RecvTimeoutError::Disconnected) => self.at_end = true,
+                Ok(Err(error)) => {
+                    return Err(self.fail(format!(
+                        "Couldn't read from the SSH program {}: {error}",
+                        self.program.display()
+                    )))
+                }
+                Err(RecvTimeoutError::Timeout) => return Err(self.stop("sent nothing")),
+            }
+        }
+        if self.offset == self.pending.len() {
+            return match self.exit_failure() {
+                Some(failure) => Err(self.fail(failure)),
+                None => Ok(0),
+            };
+        }
+        let n = buf.len().min(self.pending.len() - self.offset);
+        buf[..n].copy_from_slice(&self.pending[self.offset..self.offset + n]);
+        self.offset += n;
+        Ok(n)
     }
 
-    pub(crate) fn write(&mut self, _data: &[u8]) -> Result<(), String> {
+    pub(crate) fn write(&mut self, data: &[u8]) -> Result<(), String> {
+        if let Some(failure) = &self.failure {
+            return Err(failure.clone());
+        }
+        let sent = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.send(data.to_vec()).is_ok());
+        let answer = if !sent {
+            Err(RecvTimeoutError::Disconnected)
+        } else {
+            match self.timeout {
+                Some(timeout) => self.written.recv_timeout(timeout),
+                None => self
+                    .written
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected),
+            }
+        };
+        match answer {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
+                let failure = self.exit_failure().unwrap_or_else(|| {
+                    format!(
+                        "The SSH program {} stopped reading what Browsitory sent.",
+                        self.program.display()
+                    )
+                });
+                Err(self.fail(failure))
+            }
+            Err(RecvTimeoutError::Timeout) => Err(self.stop("took nothing")),
+        }
+    }
+
+    fn fail(&mut self, failure: String) -> String {
+        self.failure = Some(failure.clone());
+        failure
+    }
+
+    /// Kills the program's process group after a read or write got nothing for the timeout.
+    fn stop(&mut self, what: &str) -> String {
+        process::kill_process_tree(&mut self.child);
+        let seconds = seconds(self.timeout.unwrap_or_default());
+        let failure = format!(
+            "The SSH program {} {what} for {seconds} s and was stopped.",
+            self.program.display()
+        );
+        self.fail(failure)
+    }
+
+    /// Whether the program exited within `grace` (reaping it).
+    fn exited_within(&mut self, grace: Duration) -> Option<std::process::ExitStatus> {
+        let deadline = Instant::now() + grace;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return Some(status),
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL_INTERVAL),
+                _ => return None,
+            }
+        }
+    }
+
+    /// The message for a program that ended unsuccessfully, with its last stderr lines; `None`
+    /// when it succeeded or still runs.
+    fn exit_failure(&mut self) -> Option<String> {
+        let status = self.exited_within(DRAIN_GRACE)?;
+        if status.success() {
+            return None;
+        }
+        let deadline = Instant::now() + DRAIN_GRACE;
+        while !self.stderr_thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(POLL_INTERVAL);
+        }
+        let tail = {
+            let stderr = self.stderr.lock().unwrap_or_else(|e| e.into_inner());
+            process::tail_text(stderr.tail_bytes())
+        };
+        let program = self.program.display();
+        Some(match status.code() {
+            Some(code) => format!("The SSH program {program} exited with code {code}: {tail}"),
+            None => format!("The SSH program {program} was stopped by a signal: {tail}"),
+        })
+    }
+}
+
+impl Drop for Session {
+    /// Closes the program's input and gives it `DRAIN_GRACE` to exit, then kills it; it is always
+    /// reaped.
+    fn drop(&mut self) {
+        self.input = None;
+        if self.exited_within(DRAIN_GRACE).is_none() {
+            process::kill_process_tree(&mut self.child);
+        }
+    }
+}
+
+fn read_chunks(mut stdout: ChildStdout, chunks: SyncSender<std::io::Result<Vec<u8>>>) {
+    let mut buf = vec![0u8; READ_CHUNK];
+    loop {
+        let chunk = match stdout.read(&mut buf) {
+            Ok(n) => Ok(buf[..n].to_vec()),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => Err(error),
+        };
+        let last = !matches!(&chunk, Ok(bytes) if !bytes.is_empty());
+        if chunks.send(chunk).is_err() || last {
+            return;
+        }
+    }
+}
+
+fn write_chunks(
+    mut stdin: ChildStdin,
+    input: Receiver<Vec<u8>>,
+    written: Sender<std::io::Result<()>>,
+) {
+    for data in input {
+        let result = stdin.write_all(&data).and_then(|()| stdin.flush());
+        let failed = result.is_err();
+        if written.send(result).is_err() || failed {
+            return;
+        }
+    }
+}
+
+extern "C" {
+    /// libgit2's own SSH subtransport (libssh2), public in `git2/sys/transport.h`.
+    fn git_smart_subtransport_ssh(
+        out: *mut *mut raw::git_smart_subtransport,
+        owner: *mut raw::git_transport,
+        param: *mut c_void,
+    ) -> c_int;
+}
+
+/// Registers the SSH transport factory once per process. `repo::configure_libgit2` calls it at
+/// startup: libgit2 doesn't lock its list of transports, so this must run before any other thread
+/// connects to a remote.
+pub(crate) fn register() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        raw::init();
+        for scheme in [c"ssh", c"ssh+git", c"git+ssh"] {
+            // SAFETY: see above; libgit2 copies the scheme and keeps the plain function pointer.
+            unsafe {
+                raw::git_transport_register(scheme.as_ptr(), Some(factory), std::ptr::null_mut());
+            }
+        }
+    });
+}
+
+fn set_error(message: &str) {
+    let message = CString::new(message.replace('\0', " ")).unwrap_or_default();
+    // SAFETY: libgit2 copies the NUL-terminated message.
+    unsafe {
+        raw::git_error_set_str(raw::GIT_ERROR_SSH as c_int, message.as_ptr());
+    }
+}
+
+/// Runs a callback body for libgit2: an error becomes libgit2's error message and `-1`; a panic
+/// never unwinds into C.
+fn guarded(body: impl FnOnce() -> Result<(), String>) -> c_int {
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(Ok(())) => 0,
+        Ok(Err(message)) => {
+            set_error(&message);
+            -1
+        }
+        Err(_) => {
+            set_error("The SSH program transport failed unexpectedly.");
+            -1
+        }
+    }
+}
+
+extern "C" fn factory(
+    out: *mut *mut raw::git_transport,
+    owner: *mut raw::git_remote,
+    _param: *mut c_void,
+) -> c_int {
+    let chosen = catch_unwind(chosen_program)
+        .unwrap_or_else(|_| Err("Couldn't read the SSH program setting.".to_string()));
+    match chosen {
+        Ok(None) => {
+            let mut definition = raw::git_smart_subtransport_definition {
+                callback: Some(builtin_subtransport),
+                rpc: 0,
+                param: std::ptr::null_mut(),
+            };
+            // SAFETY: libgit2 reads the definition only during this call.
+            unsafe {
+                raw::git_transport_smart(
+                    out,
+                    owner,
+                    (&mut definition as *mut raw::git_smart_subtransport_definition).cast(),
+                )
+            }
+        }
+        Ok(Some(program)) => {
+            let batch = NO_PROMPTS.with(Cell::get);
+            let mut handoff = Some(Box::new(ProgramSubtransport::new(
+                program,
+                batch,
+                server_timeout(),
+            )));
+            let mut definition = raw::git_smart_subtransport_definition {
+                callback: Some(program_subtransport),
+                rpc: 0,
+                param: (&mut handoff as *mut Option<Box<ProgramSubtransport>>).cast(),
+            };
+            // SAFETY: libgit2 reads the definition, and calls `program_subtransport` with
+            // `handoff`, only during this call; a subtransport it didn't take is dropped here.
+            unsafe {
+                raw::git_transport_smart(
+                    out,
+                    owner,
+                    (&mut definition as *mut raw::git_smart_subtransport_definition).cast(),
+                )
+            }
+        }
+        Err(message) => {
+            set_error(&message);
+            -1
+        }
+    }
+}
+
+extern "C" fn builtin_subtransport(
+    out: *mut *mut raw::git_smart_subtransport,
+    owner: *mut raw::git_transport,
+    param: *mut c_void,
+) -> c_int {
+    // SAFETY: libgit2's arguments, passed on unchanged.
+    unsafe { git_smart_subtransport_ssh(out, owner, param) }
+}
+
+extern "C" fn program_subtransport(
+    out: *mut *mut raw::git_smart_subtransport,
+    _owner: *mut raw::git_transport,
+    param: *mut c_void,
+) -> c_int {
+    // SAFETY: `param` is `factory`'s `handoff`, alive during this call.
+    let handoff = unsafe { &mut *param.cast::<Option<Box<ProgramSubtransport>>>() };
+    match handoff.take() {
+        Some(subtransport) => {
+            // SAFETY: `out` is libgit2's slot; `raw` is the struct's first field.
+            unsafe { *out = Box::into_raw(subtransport).cast() };
+            0
+        }
+        None => -1,
+    }
+}
+
+/// libgit2's view of a connection through the program. Like libgit2's own SSH transports it is
+/// stateful: the `…_LS` action starts the program, and the action after it reuses its stream.
+#[repr(C)]
+struct ProgramSubtransport {
+    raw: raw::git_smart_subtransport,
+    program: SshProgram,
+    batch: bool,
+    timeout: Option<Duration>,
+    started: Option<RemoteService>,
+    session: Option<Session>,
+    stream: *mut ProgramStream,
+}
+
+#[repr(C)]
+struct ProgramStream {
+    raw: raw::git_smart_subtransport_stream,
+}
+
+impl ProgramSubtransport {
+    fn new(program: SshProgram, batch: bool, timeout: Option<Duration>) -> Self {
+        Self {
+            raw: raw::git_smart_subtransport {
+                action: Some(subtransport_action),
+                close: Some(subtransport_close),
+                free: Some(subtransport_free),
+            },
+            program,
+            batch,
+            timeout,
+            started: None,
+            session: None,
+            stream: std::ptr::null_mut(),
+        }
+    }
+
+    fn action(
+        &mut self,
+        url: &str,
+        service: raw::git_smart_service_t,
+    ) -> Result<*mut ProgramStream, String> {
+        let (listing, remote_service) = match service {
+            raw::GIT_SERVICE_UPLOADPACK_LS => (true, RemoteService::UploadPack),
+            raw::GIT_SERVICE_RECEIVEPACK_LS => (true, RemoteService::ReceivePack),
+            raw::GIT_SERVICE_UPLOADPACK => (false, RemoteService::UploadPack),
+            raw::GIT_SERVICE_RECEIVEPACK => (false, RemoteService::ReceivePack),
+            _ => return Err("The SSH transport was asked for an unknown service.".to_string()),
+        };
+        if !listing {
+            return if self.started == Some(remote_service) && !self.stream.is_null() {
+                Ok(self.stream)
+            } else {
+                Err("The SSH transport was used out of order.".to_string())
+            };
+        }
+        if self.started.is_some() {
+            return Err("The SSH transport is already connected.".to_string());
+        }
+        let args = ssh_args(self.program.style, url, remote_service, self.batch)?;
+        self.session = Some(Session::start(
+            &self.program.path,
+            &args,
+            self.batch,
+            self.timeout,
+        )?);
+        let subtransport: *mut raw::git_smart_subtransport = (self as *mut Self).cast();
+        self.stream = Box::into_raw(Box::new(ProgramStream {
+            raw: raw::git_smart_subtransport_stream {
+                subtransport,
+                read: Some(stream_read),
+                write: Some(stream_write),
+                free: Some(stream_free),
+            },
+        }));
+        self.started = Some(remote_service);
+        Ok(self.stream)
+    }
+
+    fn session(&mut self) -> Result<&mut Session, String> {
+        self.session
+            .as_mut()
+            .ok_or_else(|| "The SSH program isn't running.".to_string())
+    }
+}
+
+/// The subtransport a stream belongs to.
+///
+/// # Safety
+/// `stream` is one of `ProgramSubtransport::action`'s streams, which libgit2 frees before the
+/// subtransport.
+unsafe fn owner_of<'a>(
+    stream: *mut raw::git_smart_subtransport_stream,
+) -> &'a mut ProgramSubtransport {
+    unsafe { &mut *(*stream).subtransport.cast::<ProgramSubtransport>() }
+}
+
+extern "C" fn subtransport_action(
+    out: *mut *mut raw::git_smart_subtransport_stream,
+    subtransport: *mut raw::git_smart_subtransport,
+    url: *const c_char,
+    service: raw::git_smart_service_t,
+) -> c_int {
+    guarded(|| {
+        // SAFETY: libgit2 passes back the subtransport `program_subtransport` made, and the
+        // remote's URL as a NUL-terminated string.
+        let subtransport = unsafe { &mut *subtransport.cast::<ProgramSubtransport>() };
+        let url = unsafe { CStr::from_ptr(url) }
+            .to_str()
+            .map_err(|_| "The SSH remote's URL isn't valid UTF-8.".to_string())?;
+        let stream = subtransport.action(url, service)?;
+        // SAFETY: `out` is libgit2's slot; `raw` is the stream's first field.
+        unsafe { *out = stream.cast() };
         Ok(())
-    }
+    })
+}
+
+extern "C" fn subtransport_close(subtransport: *mut raw::git_smart_subtransport) -> c_int {
+    guarded(|| {
+        // SAFETY: as in `subtransport_action`.
+        let subtransport = unsafe { &mut *subtransport.cast::<ProgramSubtransport>() };
+        subtransport.session = None;
+        subtransport.started = None;
+        Ok(())
+    })
+}
+
+extern "C" fn subtransport_free(subtransport: *mut raw::git_smart_subtransport) {
+    let _ = catch_unwind(|| {
+        // SAFETY: made by `Box::into_raw` in `program_subtransport`; libgit2 frees it once.
+        drop(unsafe { Box::from_raw(subtransport.cast::<ProgramSubtransport>()) });
+    });
+}
+
+extern "C" fn stream_read(
+    stream: *mut raw::git_smart_subtransport_stream,
+    buffer: *mut c_char,
+    size: usize,
+    bytes_read: *mut usize,
+) -> c_int {
+    guarded(|| {
+        // SAFETY: see `owner_of`; libgit2 passes a buffer of `size` bytes and a result slot.
+        let subtransport = unsafe { owner_of(stream) };
+        let buf = unsafe { std::slice::from_raw_parts_mut(buffer.cast::<u8>(), size) };
+        let n = subtransport.session()?.read(buf)?;
+        unsafe { *bytes_read = n };
+        Ok(())
+    })
+}
+
+extern "C" fn stream_write(
+    stream: *mut raw::git_smart_subtransport_stream,
+    buffer: *const c_char,
+    len: usize,
+) -> c_int {
+    guarded(|| {
+        if len == 0 {
+            return Ok(());
+        }
+        // SAFETY: see `owner_of`; libgit2 passes `len` readable bytes.
+        let subtransport = unsafe { owner_of(stream) };
+        let data = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), len) };
+        subtransport.session()?.write(data)
+    })
+}
+
+extern "C" fn stream_free(stream: *mut raw::git_smart_subtransport_stream) {
+    let _ = catch_unwind(|| {
+        // SAFETY: see `owner_of`; made by `Box::into_raw` in `action`, freed once by libgit2.
+        let subtransport = unsafe { owner_of(stream) };
+        if subtransport.stream == stream.cast() {
+            subtransport.stream = std::ptr::null_mut();
+        }
+        drop(unsafe { Box::from_raw(stream.cast::<ProgramStream>()) });
+    });
 }
 
 #[cfg(test)]

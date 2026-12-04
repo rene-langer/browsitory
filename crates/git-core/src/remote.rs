@@ -819,6 +819,9 @@ fn fetch_with(
     let mut remote = repo.find_remote(remote_name)?;
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
+    // Nobody asked for a background fetch: an SSH program must not ask anything either (#1264).
+    let _no_prompts = (operation == TransferOperation::BackgroundFetch)
+        .then(crate::ssh_program::NoPrompts::enter);
 
     // Connect first, on its own: `download` below reuses this connection (libgit2's
     // `connect_or_reset_options`), so the fetch is the same, but the caller learns when the
