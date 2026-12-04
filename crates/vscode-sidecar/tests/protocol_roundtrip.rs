@@ -2650,7 +2650,18 @@ fn get_head_info_reports_a_terminal_bisect() {
     );
     assert_eq!(
         during["result"]["bisect"],
-        serde_json::json!({ "startedFrom": "topic" })
+        serde_json::json!({
+            "startedFrom": "topic",
+            "termBad": "bad",
+            "termGood": "good",
+            "bad": null,
+            "good": [],
+            "skipped": [],
+            "firstBad": null,
+            "possibleFirstBad": [],
+            "progress": null,
+            "terminalOnly": false
+        })
     );
     assert_eq!(during["result"]["operation"], serde_json::Value::Null);
 }
