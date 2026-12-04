@@ -11,6 +11,7 @@ import {
   FetchSection,
   PreferencesDialog,
   PreferencesSection,
+  SshSection,
   UpdatesSection,
   type PreferencesGroup,
   type PreferencesGroupId,
@@ -187,6 +188,83 @@ describe("PreferencesDialog", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("SshSection (#1264)", () => {
+  function renderSsh(client: Partial<RepoClient>) {
+    render(
+      <PreferencesDialog
+        onClose={vi.fn()}
+        groups={[{ id: "external-tools", label: "External tools", content: <SshSection client={fakeRepoClient(client)} /> }]}
+      />,
+    );
+  }
+
+  it("shows the saved program, or the built-in transport as the placeholder", async () => {
+    renderSsh({ getSshSettings: async () => ({ program: "/usr/bin/ssh" }) });
+    expect(screen.getByRole("group", { name: "SSH" })).toBeInTheDocument();
+    const field = await screen.findByLabelText("SSH program");
+    await waitFor(() => expect(field).toHaveValue("/usr/bin/ssh"));
+    expect(field).toHaveAttribute("placeholder", "Built-in");
+  });
+
+  it("saves the program trimmed on blur and a blank one as null", async () => {
+    const setSshSettings = vi.fn(async () => {});
+    renderSsh({ getSshSettings: async () => ({ program: null }), setSshSettings });
+    const field = await screen.findByLabelText("SSH program");
+    await waitFor(() => expect(field).toBeEnabled());
+
+    fireEvent.change(field, { target: { value: "  plink  " } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(setSshSettings).toHaveBeenLastCalledWith({ program: "plink" }));
+    await waitFor(() => expect(field).toHaveValue("plink"));
+
+    fireEvent.change(field, { target: { value: "   " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(setSshSettings).toHaveBeenLastCalledWith({ program: null }));
+    expect(setSshSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't save a program that didn't change", async () => {
+    const setSshSettings = vi.fn(async () => {});
+    renderSsh({ getSshSettings: async () => ({ program: "ssh" }), setSshSettings });
+    const field = await screen.findByLabelText("SSH program");
+    await waitFor(() => expect(field).toHaveValue("ssh"));
+    fireEvent.change(field, { target: { value: " ssh " } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(field).toHaveValue("ssh"));
+    expect(setSshSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps a refused program in the field with the reason", async () => {
+    renderSsh({
+      getSshSettings: async () => ({ program: null }),
+      setSshSettings: async () => {
+        throw new Error("Couldn't find the SSH program 'sshh'.");
+      },
+    });
+    const field = await screen.findByLabelText("SSH program");
+    await waitFor(() => expect(field).toBeEnabled());
+    fireEvent.change(field, { target: { value: "sshh" } });
+    fireEvent.blur(field);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't find the SSH program 'sshh'.");
+    expect(field).toHaveValue("sshh");
+  });
+
+  it("explains the choice and links to the guide", async () => {
+    const openExternalUrl = vi.fn(async () => {});
+    renderSsh({ getSshSettings: async () => ({ program: null }), openExternalUrl });
+    await screen.findByLabelText("SSH program");
+    expect(
+      screen.getByText(
+        "Empty: Browsitory's built-in SSH, with your SSH agent. A program such as ssh or plink uses your own SSH setup: ~/.ssh/config, ProxyJump, hardware keys.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "SSH program in the user guide" }));
+    await waitFor(() =>
+      expect(openExternalUrl).toHaveBeenCalledWith("https://rene-langer.github.io/browsitory/external-tools/#ssh-program"),
+    );
   });
 });
 

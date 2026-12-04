@@ -56,7 +56,8 @@ folder and offers to open the result. The rest of this section is about the desk
   clone; the toast says how many failed and the Submodules panel shows them.
 - **HTTPS credentials** — for private repositories with an HTTPS (`https://`) URL, enter a
   username and access token. The token is saved to your system keychain, and the remote set to
-  use it, **only after the clone succeeds**. SSH URLs use your SSH agent. Don't put the token in
+  use it, **only after the clone succeeds**. SSH URLs use your SSH agent, or the
+  [SSH program](external-tools.md#ssh-program) you set. Don't put the token in
   the URL — Browsitory refuses URLs that contain a password. A user name in an `https://` URL
   (`https://alice@bitbucket.org/…`, as Bitbucket copies it) moves to the **Username** field when
   you click **Clone**, so it never lands in the repository's Git config. A user name that looks

@@ -237,6 +237,11 @@ fn exited_unreaped(pid: libc::pid_t) -> bool {
     }
 }
 
+/// Kills `child` and, on Unix, its process group (it was started `detach`ed), and reaps it.
+pub(crate) fn kill_process_tree(child: &mut Child) {
+    let _ = kill_and_reap(child, None);
+}
+
 /// Kills and reaps: never leaves a zombie behind.
 fn kill_and_reap(child: &mut Child, job: Option<&Job>) -> std::io::Result<ExitStatus> {
     kill_tree(child, job);
@@ -247,7 +252,7 @@ fn kill_and_reap(child: &mut Child, job: Option<&Job>) -> std::io::Result<ExitSt
 /// timeout/cancel can kill the whole tree (`kill_tree`), and it has no controlling terminal, so
 /// a program that opens `/dev/tty` fails at once (`ENXIO`) instead of being stopped by `SIGTTIN`
 /// when Browsitory was started from a terminal (#126). On Windows it gets no console window.
-fn detach(command: &mut Command) {
+pub(crate) fn detach(command: &mut Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

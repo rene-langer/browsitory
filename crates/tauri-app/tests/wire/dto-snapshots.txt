@@ -74,6 +74,8 @@ CommitMessageSettings/plain {"summaryLimit":50,"bodyRulers":[72],"showRuler":tru
 CommitMessageSettings/several-rulers-no-spell-check {"summaryLimit":50,"bodyRulers":[50,72],"showRuler":true,"spellCheck":false}
 FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
+SshSettings/built-in {"program":null}
+SshSettings/program {"program":"/usr/bin/ssh"}
 KeybindingSettings/none {"overrides":{}}
 KeybindingSettings/rebound {"overrides":{"push":[],"refresh":["F5","mod+alt+r"]}}
 AppearanceSettings/default {"codeFont":null,"codeFontSize":null,"uiSize":"Normal","tabSize":4,"dateFormat":"Iso","timeFormat":"System"}

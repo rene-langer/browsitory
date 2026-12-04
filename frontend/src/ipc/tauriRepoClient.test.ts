@@ -949,6 +949,14 @@ describe("tauriRepoClient external tools", () => {
     await tauriRepoClient.getGitTools("/repo");
     expect(invoke).toHaveBeenLastCalledWith("get_git_tools", { repoPath: "/repo" });
   });
+
+  it("reads and saves the SSH program (#1264)", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    await tauriRepoClient.getSshSettings();
+    expect(invoke).toHaveBeenLastCalledWith("get_ssh_settings", undefined);
+    await tauriRepoClient.setSshSettings({ program: "ssh" });
+    expect(invoke).toHaveBeenLastCalledWith("set_ssh_settings", { settings: { program: "ssh" } });
+  });
 });
 
 describe("tauriRepoClient external tools", () => {

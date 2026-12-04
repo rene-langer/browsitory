@@ -2234,6 +2234,87 @@ fn fetch_remote_streams_transfer_progress_notifications_through_the_sidecar() {
     assert_eq!(status["id"], 3);
 }
 
+/// #1264: the SSH program saved through the sidecar is what its next SSH fetch runs: the binary
+/// installs the setting as the program source, read from `config.toml` as it connects.
+#[cfg(unix)]
+#[test]
+fn a_saved_ssh_program_runs_for_the_next_ssh_fetch() {
+    use std::os::unix::fs::PermissionsExt;
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_guard, config_dir) = ConfigDirGuard::new();
+    let fixture = local_and_bare_remote();
+    fixture.remote_commit("remote change");
+    let bare = fixture._remote_dir.path().to_path_buf();
+    let local = git2::Repository::open(fixture.local_dir.path()).unwrap();
+    local
+        .remote_set_url("origin", &format!("ssh://example.test{}", bare.display()))
+        .unwrap();
+    drop(local);
+    let scripts = tempfile::TempDir::new().unwrap();
+    let args = scripts.path().join("args");
+    let fake = scripts.path().join("fake-ssh");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\n\
+             for a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\n\
+             eval \"last=\\${{$#}}\"\n\
+             eval \"set -- $last\"\n\
+             service=$1\n\
+             shift\n\
+             exec git \"${{service#git-}}\" \"$@\"\n",
+            args.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let repo_path = fixture.local_path();
+    let mut sidecar = Sidecar::spawn_with_config_dir(&config_dir);
+
+    let refused = sidecar.call(
+        1,
+        "set_ssh_settings",
+        serde_json::json!({"settings": {"program": "/no/such/dir/browsitory-ssh"}}),
+    );
+    assert_eq!(
+        refused["error"]["message"],
+        "Couldn't find the SSH program '/no/such/dir/browsitory-ssh'. Use an absolute path, or \
+         the name of a program on PATH."
+    );
+    let unset = sidecar.call(2, "get_ssh_settings", serde_json::json!({}));
+    assert_eq!(unset["result"], serde_json::json!({"program": null}));
+
+    let program = fake.display().to_string();
+    let saved = sidecar.call(
+        3,
+        "set_ssh_settings",
+        serde_json::json!({"settings": {"program": program}}),
+    );
+    assert_eq!(saved["result"], serde_json::Value::Null, "{saved}");
+    let read = sidecar.call(4, "get_ssh_settings", serde_json::json!({}));
+    assert_eq!(read["result"], serde_json::json!({"program": program}));
+
+    sidecar.call(5, "open_repo", serde_json::json!({"path": repo_path}));
+    let (_, notifications) = sidecar.call_and_collect_notifications(
+        6,
+        "fetch_remote",
+        serde_json::json!({"repoPath": repo_path, "remoteName": "origin"}),
+        true,
+    );
+    assert!(
+        notifications
+            .iter()
+            .any(|n| n["params"]["phase"] == "Completed" && n["params"]["errorKind"].is_null()),
+        "{notifications:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&args).unwrap(),
+        format!("example.test\ngit-upload-pack '{}'\n", bare.display())
+    );
+}
+
 #[test]
 fn push_current_branch_and_push_tags_stream_notifications_through_the_sidecar() {
     let (local_dir, repo) = init_repo();

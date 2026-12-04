@@ -28,6 +28,9 @@ pub enum RepoError {
 ///
 /// Registers the guard for custom merge drivers (`merge_driver`, #1165), so merges in memory
 /// see it from the start too.
+///
+/// Registers the SSH transport that runs the SSH program set in Preferences (`ssh_program`,
+/// #1264); without one, SSH remotes keep libgit2's built-in transport.
 pub fn configure_libgit2() {
     git2::opts::strict_hash_verification(false);
     let timeout = i32::try_from(SERVER_TIMEOUT.as_millis()).unwrap_or(i32::MAX);
@@ -35,6 +38,7 @@ pub fn configure_libgit2() {
     // negative timeout.
     let _ = unsafe { git2::opts::set_server_timeout_in_milliseconds(timeout) };
     crate::merge_driver::register();
+    crate::ssh_program::register();
 }
 
 /// How long a socket read or write on a remote's connection may get nothing before the transfer
