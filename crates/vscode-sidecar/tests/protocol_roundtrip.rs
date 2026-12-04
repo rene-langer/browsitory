@@ -1776,7 +1776,7 @@ fn submodule_add_and_section_actions_through_the_sidecar() {
         }),
     );
     assert!(added.get("error").is_none(), "{added}");
-    assert_eq!(added["result"], serde_json::Value::Null, "{added}");
+    assert_eq!(added["result"], false, "{added}");
     for (id, method) in [
         (3, "sync_submodules"),
         (4, "init_all_submodules"),
@@ -1802,6 +1802,37 @@ fn submodule_add_and_section_actions_through_the_sidecar() {
     );
     assert_eq!(after["result"][0]["path"], "deps/child");
     assert_eq!(after["result"][0]["initialized"], true);
+}
+
+/// #1287: Add submodule takes the token typed for it; a server that never asked for it (a local
+/// path here) leaves nothing to save, so the reply is `false`.
+#[test]
+fn submodule_add_takes_a_typed_token_through_the_sidecar() {
+    let (child_dir, child) = init_repo();
+    write_file(child_dir.path(), "child.txt", "hello");
+    commit_all(&child, "child commit");
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "base");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let added = sidecar.call(
+        2,
+        "add_submodule",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "url": child_dir.path().to_str().unwrap(),
+            "path": "child",
+            "branch": null,
+            "https": {"username": "alice", "token": "tok"},
+        }),
+    );
+
+    assert!(added.get("error").is_none(), "{added}");
+    assert_eq!(added["result"], false, "{added}");
+    assert!(dir.path().join("child/child.txt").exists());
 }
 
 #[test]
@@ -2201,6 +2232,87 @@ fn fetch_remote_streams_transfer_progress_notifications_through_the_sidecar() {
     // of it. A relay that outlived its operation would surface here.
     let status = sidecar.call(3, "get_status", serde_json::json!({"repoPath": repo_path}));
     assert_eq!(status["id"], 3);
+}
+
+/// #1264: the SSH program saved through the sidecar is what its next SSH fetch runs: the binary
+/// installs the setting as the program source, read from `config.toml` as it connects.
+#[cfg(unix)]
+#[test]
+fn a_saved_ssh_program_runs_for_the_next_ssh_fetch() {
+    use std::os::unix::fs::PermissionsExt;
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_guard, config_dir) = ConfigDirGuard::new();
+    let fixture = local_and_bare_remote();
+    fixture.remote_commit("remote change");
+    let bare = fixture._remote_dir.path().to_path_buf();
+    let local = git2::Repository::open(fixture.local_dir.path()).unwrap();
+    local
+        .remote_set_url("origin", &format!("ssh://example.test{}", bare.display()))
+        .unwrap();
+    drop(local);
+    let scripts = tempfile::TempDir::new().unwrap();
+    let args = scripts.path().join("args");
+    let fake = scripts.path().join("fake-ssh");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\n\
+             for a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\n\
+             eval \"last=\\${{$#}}\"\n\
+             eval \"set -- $last\"\n\
+             service=$1\n\
+             shift\n\
+             exec git \"${{service#git-}}\" \"$@\"\n",
+            args.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let repo_path = fixture.local_path();
+    let mut sidecar = Sidecar::spawn_with_config_dir(&config_dir);
+
+    let refused = sidecar.call(
+        1,
+        "set_ssh_settings",
+        serde_json::json!({"settings": {"program": "/no/such/dir/browsitory-ssh"}}),
+    );
+    assert_eq!(
+        refused["error"]["message"],
+        "Couldn't find the SSH program '/no/such/dir/browsitory-ssh'. Use an absolute path, or \
+         the name of a program on PATH."
+    );
+    let unset = sidecar.call(2, "get_ssh_settings", serde_json::json!({}));
+    assert_eq!(unset["result"], serde_json::json!({"program": null}));
+
+    let program = fake.display().to_string();
+    let saved = sidecar.call(
+        3,
+        "set_ssh_settings",
+        serde_json::json!({"settings": {"program": program}}),
+    );
+    assert_eq!(saved["result"], serde_json::Value::Null, "{saved}");
+    let read = sidecar.call(4, "get_ssh_settings", serde_json::json!({}));
+    assert_eq!(read["result"], serde_json::json!({"program": program}));
+
+    sidecar.call(5, "open_repo", serde_json::json!({"path": repo_path}));
+    let (_, notifications) = sidecar.call_and_collect_notifications(
+        6,
+        "fetch_remote",
+        serde_json::json!({"repoPath": repo_path, "remoteName": "origin"}),
+        true,
+    );
+    assert!(
+        notifications
+            .iter()
+            .any(|n| n["params"]["phase"] == "Completed" && n["params"]["errorKind"].is_null()),
+        "{notifications:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&args).unwrap(),
+        format!("example.test\ngit-upload-pack '{}'\n", bare.display())
+    );
 }
 
 #[test]

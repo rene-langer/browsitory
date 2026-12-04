@@ -41,6 +41,8 @@ const EXIT_GRACE: Duration = Duration::from_secs(5);
 fn main() {
     // Before any repository is opened: process-wide libgit2 settings (#840).
     git_core::repo::configure_libgit2();
+    // SSH remotes use the SSH program from Preferences, if any (#1264).
+    config::use_ssh_program_setting();
     dispatch::canonicalize_saved_repo_paths();
 
     let stdin = io::stdin();

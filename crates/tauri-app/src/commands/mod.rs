@@ -10,7 +10,8 @@ use tauri_plugin_dialog::DialogExt;
 use repo_service::wire::{
     hook_progress_dto, transfer_progress_dto, AppearanceSettingsDto, CommitMessageSettingsDto,
     DiffSettingsDto, ErrorDto, FetchSettingsDto, FontFamilyDto, KeybindingSettingsDto,
-    OpenRepoEntryDto, OpenRepoEntryInput, TransferProgressDto, UpdateSettingsDto, WorkspaceDto,
+    OpenRepoEntryDto, OpenRepoEntryInput, SshSettingsDto, TransferProgressDto, UpdateSettingsDto,
+    WorkspaceDto,
 };
 use repo_service::worker::{HookEvent, ReadHandle, TransferEvent, WorkerHandle, WorkerRegistry};
 
@@ -483,6 +484,21 @@ pub fn get_fetch_settings() -> Result<FetchSettingsDto, ErrorDto> {
 #[tauri::command]
 pub fn set_fetch_settings(settings: FetchSettingsDto) -> Result<(), ErrorDto> {
     config::set_fetch_settings(&settings.into()).map_err(ErrorDto::from_error)
+}
+
+/// The `[ssh]` table (#1264): the SSH program for SSH remotes.
+#[tauri::command]
+pub fn get_ssh_settings() -> Result<SshSettingsDto, ErrorDto> {
+    config::get_ssh_settings()
+        .map(SshSettingsDto::from)
+        .map_err(ErrorDto::from_error)
+}
+
+/// Saves the SSH program only when it names a program that exists.
+#[tauri::command]
+pub fn set_ssh_settings(settings: SshSettingsDto) -> Result<(), ErrorDto> {
+    git_core::ssh_program::check_ssh_program(settings.program.as_deref())?;
+    config::set_ssh_settings(&settings.into()).map_err(ErrorDto::from_error)
 }
 
 /// The `[keybindings]` table (#898): the user's keyboard shortcuts.

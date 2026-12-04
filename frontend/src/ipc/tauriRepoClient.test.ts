@@ -231,7 +231,10 @@ describe("tauriRepoClient submodules", () => {
   it("maps Add submodule and the section's actions to their Tauri commands (#1258, #1262)", async () => {
     vi.mocked(invoke).mockResolvedValue(undefined);
 
-    await tauriRepoClient.addSubmodule(TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev");
+    await tauriRepoClient.addSubmodule(TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev", {
+      username: "alice",
+      token: "tok",
+    });
     await tauriRepoClient.syncSubmodules(TEST_REPO_PATH, true);
     await tauriRepoClient.initAllSubmodules(TEST_REPO_PATH, false);
     await tauriRepoClient.updateAllSubmodules(TEST_REPO_PATH, true);
@@ -241,6 +244,7 @@ describe("tauriRepoClient submodules", () => {
       url: "https://example.test/lib.git",
       path: "libs/lib",
       branch: "dev",
+      https: { username: "alice", token: "tok" },
     });
     expect(invoke).toHaveBeenNthCalledWith(2, "sync_submodules", { repoPath: TEST_REPO_PATH, recursive: true });
     expect(invoke).toHaveBeenNthCalledWith(3, "init_all_submodules", { repoPath: TEST_REPO_PATH, recursive: false });
@@ -969,6 +973,14 @@ describe("tauriRepoClient external tools", () => {
     expect(invoke).toHaveBeenLastCalledWith("set_external_tool_settings", { settings: { editor: "code", terminal: null } });
     await tauriRepoClient.getGitTools("/repo");
     expect(invoke).toHaveBeenLastCalledWith("get_git_tools", { repoPath: "/repo" });
+  });
+
+  it("reads and saves the SSH program (#1264)", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    await tauriRepoClient.getSshSettings();
+    expect(invoke).toHaveBeenLastCalledWith("get_ssh_settings", undefined);
+    await tauriRepoClient.setSshSettings({ program: "ssh" });
+    expect(invoke).toHaveBeenLastCalledWith("set_ssh_settings", { settings: { program: "ssh" } });
   });
 });
 

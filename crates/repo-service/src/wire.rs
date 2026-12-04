@@ -3727,6 +3727,28 @@ impl From<FetchSettingsDto> for config::FetchSettings {
     }
 }
 
+/// The `[ssh]` preferences (#1264): the SSH program for SSH remotes, `null` for the built-in
+/// transport.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "SshSettings"))]
+#[serde(rename_all = "camelCase")]
+pub struct SshSettingsDto {
+    pub program: Option<String>,
+}
+
+impl From<config::SshSettings> for SshSettingsDto {
+    fn from(s: config::SshSettings) -> Self {
+        Self { program: s.program }
+    }
+}
+
+impl From<SshSettingsDto> for config::SshSettings {
+    fn from(d: SshSettingsDto) -> Self {
+        Self { program: d.program }
+    }
+}
+
 /// The `[keybindings]` preferences (#898): each shortcut the user changed, by id, with its keys
 /// as names ("mod+shift+k", "F4"); an empty list is a shortcut without keys. The frontend owns
 /// the ids and the key names and drops what it can't use.
@@ -4050,6 +4072,9 @@ pub enum ErrorKind {
     LockHeld,
     /// A fast-forward-only merge refused because the branches have diverged (#1033).
     NotFastForward,
+    /// A submodule's server asked for a credential that wasn't saved or typed (#1287): the Add
+    /// submodule dialog asks for a token.
+    MissingCredential,
 }
 
 impl ErrorKind {
@@ -4114,6 +4139,13 @@ impl ErrorKind {
             error.downcast_ref::<CredentialStoreError>()
         {
             Some(Self::CredentialStoreFailure)
+        } else if let Some(error) = error.downcast_ref::<git_core::submodule::SubmoduleError>() {
+            use git_core::submodule::SubmoduleError;
+            match error {
+                SubmoduleError::MissingCredential => Some(Self::MissingCredential),
+                SubmoduleError::CredentialStoreFailure => Some(Self::CredentialStoreFailure),
+                _ => None,
+            }
         } else {
             None
         }
@@ -4345,6 +4377,7 @@ mod ts_bindings {
             DiffSourceDto,
             MarkResolvedOutcomeDto,
             ExternalToolSettingsDto,
+            SshSettingsDto,
             UserCommandTargetDto,
             UserCommandDto,
             UserCommandInput,
@@ -4794,6 +4827,41 @@ mod error_kinds {
             ),
         ];
         for (error, kind) in cases {
+            assert_eq!(error.kind, kind, "{}", error.message);
+        }
+    }
+
+    /// #1287: a submodule's missing credential, also as the first of Update all's failures,
+    /// and its credential store failure.
+    #[test]
+    fn submodule_credential_failures_get_their_kind() {
+        use git_core::submodule::{SubmoduleError, SubmoduleFailure, SubmoduleFailures};
+        let failures = SubmoduleError::Failures(SubmoduleFailures {
+            failures: vec![
+                SubmoduleFailure {
+                    path: "a".into(),
+                    error: SubmoduleError::MissingCredential,
+                },
+                SubmoduleFailure {
+                    path: "b".into(),
+                    error: SubmoduleError::NotFound,
+                },
+            ],
+        });
+        let cases = [
+            (
+                SubmoduleError::MissingCredential,
+                ErrorKind::MissingCredential,
+            ),
+            (failures, ErrorKind::MissingCredential),
+            (
+                SubmoduleError::CredentialStoreFailure,
+                ErrorKind::CredentialStoreFailure,
+            ),
+            (SubmoduleError::SshAgentFailure, ErrorKind::Other),
+        ];
+        for (error, kind) in cases {
+            let error = ErrorDto::from_error(error);
             assert_eq!(error.kind, kind, "{}", error.message);
         }
     }

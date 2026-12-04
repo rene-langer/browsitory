@@ -227,6 +227,9 @@ impl ReqwestForgeApi {
 fn install_crypto_provider() {
     static INSTALL: std::sync::Once = std::sync::Once::new();
     INSTALL.call_once(|| {
+        // rustls 0.23.48 deprecates ring's provider for lacking post-quantum key exchange; its
+        // replacement, aws-lc-rs, is a licence decision for the owner (#1311).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
@@ -1298,6 +1301,7 @@ mod tests {
 
     #[test]
     fn builds_the_forge_client_after_another_crypto_provider_was_installed() {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         assert!(ReqwestForgeApi::new().client().is_ok());

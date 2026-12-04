@@ -233,6 +233,11 @@ timeouts to infinite and ignores it. The connect timeout stays the operating sys
 `crates/git-core/tests/server_timeout.rs` pins the value and that a stalled fetch fails once
 the timeout passes.
 
+Last, it registers the SSH transport that runs the SSH program from Preferences (see "SSH
+program" below); the hosts then install the setting as its source
+(`config::use_ssh_program_setting`). libgit2 doesn't lock its list of transports, so this must
+happen before any other thread connects to a remote.
+
 ### Blame and the history walks
 
 File history, line history and blame share one walk (`git_core::history`, #838/#839): each
@@ -2891,6 +2896,35 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
   first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
   git does and refuses a `file://` URL before writing it.
+- **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
+  checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
+  the configured URL, nested ones) asks the caller's provider through
+  `update_submodule_with_credentials` / `update_all_submodules_with_credentials`; the plain
+  `update_submodule` / `update_all_submodules` leave libgit2 without a callback. A clone's
+  submodules use the clone's provider. `add_submodule` takes a `credentials_for` callback, called
+  once with the URL the clone fetches from (a relative one resolved), so the caller can scope a
+  typed token to it. The provider's marker errors (`MISSING_CREDENTIAL_ERROR`,
+  `SSH_AGENT_FAILURE_ERROR`, `CREDENTIAL_STORE_FAILURE_ERROR`) become
+  `SubmoduleError::MissingCredential`, `SshAgentFailure` and `CredentialStoreFailure` (its
+  `From<git2::Error>`); the first two map to `ErrorKind::MissingCredential` and
+  `CredentialStoreFailure` in the reply. The worker's `SubmoduleCredentials` (repo-service)
+  authenticates like the remotes on the same host: an https URL gets the token saved for its
+  scheme, host and port under the user name of a remote there with an HTTPS token profile (each
+  checked-out submodule's `origin` first, then the superproject's remotes); anything else is
+  `RemoteCredentialProvider` without a profile (the SSH agent for SSH). Add submodule with a
+  typed token offers it as Clone does (`OneShotHttps`: once, to the resolved URL's origin);
+  once added, the submodule's `origin` gets the HTTPS profile and the token is saved under the
+  URL without user information, and the reply says whether saving failed.
+- **Relative URLs against a backslash remote (#1290).** libgit2's
+  `git_submodule_resolve_url` normalizes the relative URL's backslashes but not the remote's,
+  then joins with `/` only: against `C:\Users\…\upstream`, `../child` came out as a URL whose
+  `C:` read as an scp-like host ("failed to resolve address for C"). When the remote a relative
+  URL resolves against (HEAD's branch's remote, else `origin`, as libgit2 picks it) is a local
+  Windows path written with backslashes (a drive or a UNC path),
+  `resolve_against_backslash_path` resolves the URL first (`/`-separated, `..` never past the
+  drive or `//server/share`): libgit2's add setup gets the resolved URL, and `.gitmodules` the
+  relative one, as git keeps it. Every other remote is left to libgit2. Initialize and Sync of a
+  submodule whose `.gitmodules` holds a relative URL still resolve through libgit2 (#1304).
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add
@@ -3658,6 +3692,71 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
 
+## SSH program
+
+SSH remotes go through libgit2's built-in transport (libssh2, with the SSH agent or a key, see
+"Fetch all" for the credential provider) unless **Preferences → External tools → SSH program**
+names a program (#1264): OpenSSH's `ssh`, PuTTY's `plink`, or a wrapper, so the user's
+`~/.ssh/config`, ProxyJump, hardware keys and the program's own known-hosts check apply.
+
+- **The setting** is the `[ssh]` table of `config.toml` (`config::SshSettings`, a Browsitory
+  setting, never a git one, so no repository can set it), read and written through
+  `get_ssh_settings`/`set_ssh_settings` in both hosts. Saving runs
+  `git_core::ssh_program::check_ssh_program`: an absolute path, or a bare name found in an
+  absolute `PATH` entry (`process::find_program`, so neither the current folder nor a work tree
+  can supply it), no control characters. Blank is the built-in transport.
+- **The transport.** `repo::configure_libgit2` registers a factory for `ssh://`, `ssh+git://`
+  and `git+ssh://` with `libgit2_sys::git_transport_register` (git2's `register` can only return
+  git2 `Transport`s, and libgit2's own SSH transport isn't one); libgit2 also looks the `ssh://`
+  entry up for scp-like `[user@]host:path` URLs, so they're covered too. On each connection the
+  factory asks the source the hosts installed (`config::use_ssh_program_setting`, which reads
+  `config.toml` afresh, so a change applies to the next transfer in every window and the
+  sidecar):
+  - no program: `git_transport_smart` with libgit2's public `git_smart_subtransport_ssh`,
+    exactly the transport libgit2 builds without the registration;
+  - a program: `ProgramSubtransport`, a raw `git_smart_subtransport` that starts the program on
+    the first (`…_LS`) action and hands the same stream to the next, as libgit2's own SSH
+    transports do;
+  - a program that no longer resolves, or a `config.toml` that can't be read: the connection
+    fails with a message naming the setting. It never falls back to the built-in transport, which
+    would bypass what the user set up (a ProxyJump, a known-hosts policy).
+- **The command line** is an argv array, never a shell: `[-p PORT] [user@]host "git-upload-pack
+  '<path>'"` (or `git-receive-pack`), as git builds it. The path is single-quoted for the remote
+  shell (`'` and `!` escaped, git's `sq_quote`); `ssh://host/~user/r` sends `~user/r`. A user,
+  host or path starting with `-` is refused before anything runs (git's rule against
+  CVE-2017-1000117). `plink` and `tortoiseplink` (by file name, any case, `.exe` optional) get
+  PuTTY's `-P PORT` and always `-batch` (git adds it for tortoiseplink only; without a console a
+  plink prompt would wait forever). Any other name gets OpenSSH's options. git's `ssh.variant`
+  and `remote.<name>.uploadpack` aren't read.
+- **The process** starts as signers do (see "Commit signing"): a new session on Unix (no
+  controlling terminal, so OpenSSH asks through `SSH_ASKPASS` or not at all), no console window
+  on Windows, without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_PREFIX`. Its stdout
+  and stdin are pumped by a reader and a writer thread, so a read or write that gets nothing for
+  libgit2's server timeout (`SERVER_TIMEOUT`, read from libgit2 at each connection) kills its
+  process group and fails the transfer, as the server timeout ends a stalled libssh2 transfer.
+  Its stderr is drained into a 64 KiB tail: a program that exits unsuccessfully fails the
+  transfer with "The SSH program <path> exited with code N:" and its last three lines. Closing
+  the connection closes its stdin, gives it `DRAIN_GRACE` to exit and then kills it; it is
+  always reaped. The credential provider isn't asked for such a remote: the program signs in,
+  so a remote's **SSH agent** choice in Manage credentials doesn't apply.
+- **The background fetch** (`TransferOperation::BackgroundFetch`) runs the program with
+  `-o BatchMode=yes` (OpenSSH style) and `SSH_ASKPASS_REQUIRE=never` (`ssh_program::NoPrompts`,
+  a thread-local scope around `fetch_with`), so nothing the user didn't start asks for a
+  passphrase, a host key or a hardware key touch; plink has `-batch` anyway.
+- **Precedence (owner decision).** `core.sshCommand`, `GIT_SSH_COMMAND` and `GIT_SSH` are never
+  read, with either transport: the program from Preferences when set, else the built-in
+  transport (which never read them either). Both `core.sshCommand` and `GIT_SSH_COMMAND` are
+  shell command lines, and `core.sshCommand` can come from a repository's own `.git/config` (an
+  archive, a shared drive), so honouring it would let a repository run commands on a fetch;
+  options belong in `~/.ssh/config` or a saved PuTTY session. Pinned by
+  `crates/git-core/tests/ssh_program.rs` (`core.sshCommand` at the repository and user levels)
+  and `ssh_program_env.rs` (`GIT_SSH_COMMAND`, `GIT_SSH`, the pinning variables).
+- **Tests**: `ssh_program`'s unit tests (arguments, resolving, the session's timeouts and
+  process group), `crates/git-core/tests/ssh_program*.rs` with a stand-in program that runs
+  `git upload-pack`/`receive-pack` locally (Unix), plus the real `ssh` against a closed port on
+  every platform, and the sidecar's `a_saved_ssh_program_runs_for_the_next_ssh_fetch`, which
+  pins that the binary installs the setting.
+
 ## The settings file (`config.toml`)
 
 The `config` crate keeps the settings in one `config.toml` (`directories::ProjectDirs`, or
@@ -3890,7 +3989,7 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   `HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, `GNUPGHOME` and `LC_ALL=C`), so it holds
   even where a test changed the environment.
 - External tools (#1113): a test that needs a tool the workspace doesn't build (the `git` CLI,
-  `gpg`, `ssh-keygen`/`ssh-agent`/`ssh-add`, Git for Windows' `sh.exe`) starts with
+  `gpg`, `ssh`/`ssh-keygen`/`ssh-agent`/`ssh-add`, Git for Windows' `sh.exe`) starts with
   `if !test_support::require_tool("git") { return; }` (`test_support::require(what, found)` for
   something that isn't a program on PATH). Locally a missing tool skips the test with a note on
   stderr, written past the test harness's capture so it shows for a passing test; under CI (`CI`

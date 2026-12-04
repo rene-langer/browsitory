@@ -25,6 +25,7 @@ import type {
   Trailer,
   DiffSource,
   ExternalToolSettings,
+  SshSettings,
   UserCommand,
   UserCommandCheck,
   UserCommandContext,
@@ -329,8 +330,13 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     initSubmodule: (repoPath: string, path: string) => call<void>("init_submodule", { repoPath, path }),
     updateSubmodule: (repoPath: string, path: string, recursive: boolean) =>
       call<void>("update_submodule", { repoPath, path, recursive }),
-    addSubmodule: (repoPath: string, url: string, path: string, branch: string | null) =>
-      call<void>("add_submodule", { repoPath, url, path, branch }),
+    addSubmodule: (
+      repoPath: string,
+      url: string,
+      path: string,
+      branch: string | null,
+      https: { username: string; token: string } | null,
+    ) => call<boolean>("add_submodule", { repoPath, url, path, branch, https }),
     syncSubmodules: (repoPath: string, recursive: boolean) => call<void>("sync_submodules", { repoPath, recursive }),
     initAllSubmodules: (repoPath: string, recursive: boolean) =>
       call<void>("init_all_submodules", { repoPath, recursive }),
@@ -538,6 +544,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     getExternalToolSettings: () => call<ExternalToolSettings>("get_external_tool_settings"),
     setExternalToolSettings: (settings: ExternalToolSettings) =>
       call<void>("set_external_tool_settings", { settings }),
+    getSshSettings: () => call<SshSettings>("get_ssh_settings"),
+    setSshSettings: (settings: SshSettings) => call<void>("set_ssh_settings", { settings }),
     getGitTools: (repoPath: string) => call<GitTools>("get_git_tools", { repoPath }),
     listUserCommands: (repoPath: string | null) => call<UserCommands>("list_user_commands", { repoPath }),
     setUserCommands: (repoPath: string | null, commands: UserCommandInput[]) =>
