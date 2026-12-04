@@ -9,6 +9,10 @@ use git_core::remote::{CredentialProvider, TransferProgress, TransferReporter};
 use git_core::submodule::{add_submodule, AddSubmoduleOptions};
 use test_support::AuthServer;
 
+/// The remotes' host: a name that never resolves, so only a proxy reaches it. Not a loopback
+/// address, which WinHTTP (libgit2's HTTP on Windows) never sends through a proxy.
+const REMOTE_HOST: &str = "browsitory-test.invalid:8443";
+
 struct Quiet;
 impl TransferReporter for Quiet {
     fn report(&mut self, _event: TransferProgress) {}
@@ -26,11 +30,6 @@ impl CredentialProvider for NoCredentials {
     }
 }
 
-fn closed_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    listener.local_addr().expect("address").port()
-}
-
 #[test]
 fn clone_and_submodule_add_go_through_the_environment_s_proxy_as_git_clone_does() {
     if !test_support::require_tool("git") {
@@ -39,9 +38,8 @@ fn clone_and_submodule_add_go_through_the_environment_s_proxy_as_git_clone_does(
     let proxy = AuthServer::start();
     // `https://`: see `transfer_proxy.rs` for libgit2's `http://` through a proxy.
     std::env::set_var("https_proxy", &proxy.base);
-    let port = closed_port();
-    let url = format!("https://127.0.0.1:{port}/repo.git");
-    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
+    let url = format!("https://{REMOTE_HOST}/repo.git");
+    let expected = format!("CONNECT {REMOTE_HOST} HTTP/1.1");
     let dir = tempfile::TempDir::new().unwrap();
 
     let _ = clone_repo(

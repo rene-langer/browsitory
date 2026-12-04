@@ -1,6 +1,6 @@
 //! Fetch and push go through the proxy git would use (#1294): `remote.<name>.proxy`, then
 //! `http.proxy`. The proxy is `test_support::AuthServer`, which notes each request line; the
-//! remote's own port is closed, so a transfer that skipped the proxy never reaches anything.
+//! remote's host never resolves, so a transfer that skipped the proxy never reaches anything.
 //! The environment's proxy variables are `transfer_proxy_env.rs`'s.
 //!
 //! The remotes are `https://`: libgit2 1.9 tunnels those through the proxy (`CONNECT`), but
@@ -15,6 +15,10 @@ use git_core::remote::{
     fetch_remote, push_current_branch, CredentialProvider, TransferProgress, TransferReporter,
 };
 use test_support::AuthServer;
+
+/// The remotes' host: a name that never resolves, so only a proxy reaches it. Not a loopback
+/// address, which WinHTTP (libgit2's HTTP on Windows) never sends through a proxy.
+const REMOTE_HOST: &str = "browsitory-test.invalid:8443";
 
 struct Quiet;
 impl TransferReporter for Quiet {
@@ -31,12 +35,6 @@ impl CredentialProvider for NoCredentials {
     ) -> Result<git2::Cred, git2::Error> {
         Err(git2::Error::from_str("no credentials in this test"))
     }
-}
-
-/// A local port nothing listens on.
-fn closed_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    listener.local_addr().expect("address").port()
 }
 
 fn fetch(repo: &git2::Repository) {
@@ -69,7 +67,7 @@ fn the_remote_s_own_proxy_wins_over_http_proxy() {
     let proxy = AuthServer::start();
     let other = AuthServer::start();
     let (dir, repo) = init_repo();
-    let url = format!("https://127.0.0.1:{}/repo.git", closed_port());
+    let url = format!("https://{REMOTE_HOST}/repo.git");
     repo.remote("origin", &url).unwrap();
     let mut config = repo.config().unwrap();
     config.set_str("http.proxy", &other.base).unwrap();
@@ -95,14 +93,13 @@ fn a_fetch_tunnels_through_http_proxy_as_git_fetch_does() {
     }
     let proxy = AuthServer::start();
     let (dir, repo) = init_repo();
-    let port = closed_port();
-    repo.remote("origin", &format!("https://127.0.0.1:{port}/repo.git"))
+    repo.remote("origin", &format!("https://{REMOTE_HOST}/repo.git"))
         .unwrap();
     repo.config()
         .unwrap()
         .set_str("http.proxy", &proxy.base)
         .unwrap();
-    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
+    let expected = format!("CONNECT {REMOTE_HOST} HTTP/1.1");
 
     fetch(&repo);
     let ours = proxy.request_lines();
@@ -123,8 +120,7 @@ fn a_push_tunnels_through_http_proxy_as_git_push_does() {
     common::write_file(dir.path(), "a.txt", "a\n");
     common::commit_all(&repo, "first");
     let branch = repo.head().unwrap().shorthand().unwrap().to_string();
-    let port = closed_port();
-    repo.remote("origin", &format!("https://127.0.0.1:{port}/repo.git"))
+    repo.remote("origin", &format!("https://{REMOTE_HOST}/repo.git"))
         .unwrap();
     let mut config = repo.config().unwrap();
     config.set_str("http.proxy", &proxy.base).unwrap();
@@ -137,7 +133,7 @@ fn a_push_tunnels_through_http_proxy_as_git_push_does() {
             &format!("refs/heads/{branch}"),
         )
         .unwrap();
-    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
+    let expected = format!("CONNECT {REMOTE_HOST} HTTP/1.1");
 
     let _ = push_current_branch(
         &repo,
