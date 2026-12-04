@@ -291,6 +291,36 @@ fn adds_a_submodule_with_a_relative_url_against_an_origin_in_native_path_form() 
     assert_eq!(status, "A  .gitmodules\nA  child\n");
 }
 
+/// The same with `origin` written as a UNC path (`\\tmp\...\upstream`), which reaches the
+/// backslash resolution (#1290) on Linux too: resolved, it is `//tmp/.../child`, a path there.
+#[cfg(unix)]
+#[test]
+fn adds_a_submodule_with_a_relative_url_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = d.join("ours");
+    repo_with(&ours, &[("README", "super\n")]);
+    let upstream = format!("\\{}", text(&d.join("upstream")).replace('/', "\\"));
+    git_ok(&ours, &["remote", "add", "origin", &upstream]);
+
+    add(&ours, "../child", "child", None).unwrap();
+
+    let gitmodules = git_ok(
+        &ours,
+        &["config", "-f", ".gitmodules", "submodule.child.url"],
+    );
+    assert_eq!(gitmodules.trim(), "../child");
+    let config = git_ok(&ours, &["config", "submodule.child.url"]);
+    assert_eq!(config.trim(), format!("/{}", text(&d.join("child"))));
+    assert_eq!(common::read(&ours, "child/a.txt"), "a\n");
+    let status = git_ok(&ours, &["status", "--porcelain"]);
+    assert_eq!(status, "A  .gitmodules\nA  child\n");
+}
+
 /// A second submodule joins the first in `.gitmodules`.
 #[test]
 fn adds_a_second_submodule_as_git_does() {
