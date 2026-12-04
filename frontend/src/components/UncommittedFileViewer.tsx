@@ -7,7 +7,8 @@ import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useWholeFile } from "../state/useWholeFile";
 import { useDiffSizeLimit } from "../state/useDiffSizeLimit";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
-import { BlameUnavailableNote, BlameView } from "./BlameView";
+import { BlameUnavailableNote } from "./BlameView";
+import { BlameHistory } from "./BlameHistory";
 import { blameFailure, EMPTY_BLAME, isBlameRefusal, type BlameFailure } from "../lib/blame";
 import { ConflictResolutionPane } from "./ConflictResolutionPane";
 import styles from "./DiffPane.module.css";
@@ -313,7 +314,7 @@ export function UncommittedFileViewer({
           ) : error !== null ? (
             <InlineError message={error.message} hint={error.hint} onDismiss={() => setError(null)} onRetry={loadBlame} />
           ) : (
-            <BlameView blame={blame} path={entry.path} onSelectRow={onSelectRow} />
+            <BlameHistory client={client} repoPath={repoPath} blame={blame} path={entry.path} onSelectRow={onSelectRow} />
           )
         ) : isConflicted ? (
           <ConflictResolutionPane
