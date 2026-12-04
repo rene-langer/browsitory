@@ -459,7 +459,10 @@ fn write_zip<W: Write + Seek>(
 
     let mut zip = zip::ZipWriter::new(writer);
     zip.set_comment(commit.to_string())?;
+    // Unix modes on every platform: the zip crate defaults to DOS attributes on Windows, which
+    // drop the executable bit.
     let mut base: FullFileOptions = FileOptions::default()
+        .system(zip::System::Unix)
         .last_modified_time(dos_time(time))
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(i64::from(LEVEL)));
