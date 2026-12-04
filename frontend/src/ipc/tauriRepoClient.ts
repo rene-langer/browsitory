@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { error as logError } from "@tauri-apps/plugin-log";
 import { toCloneError, toRepoError } from "./RepoClient";
 import type {
+  ArchiveProgress,
   CloneOutcome,
   CloneRequest,
   FileDropEvent,
@@ -188,6 +189,22 @@ export const tauriRepoClient: RepoClient = {
         else stop = unlisten;
       },
       (error: unknown) => void logFrontendError("Listening for the operation log failed", error),
+    );
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      stop?.();
+    };
+  },
+  subscribeArchiveProgress: (listener: (progress: ArchiveProgress) => void) => {
+    let disposed = false;
+    let stop: (() => void) | null = null;
+    listen<ArchiveProgress>("archive-progress", ({ payload }) => listener(payload)).then(
+      (unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      },
+      (error: unknown) => void logFrontendError("Listening for an export's progress failed", error),
     );
     return () => {
       if (disposed) return;

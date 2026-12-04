@@ -26,6 +26,9 @@ export type WorkspaceDialog =
   | { kind: "deleteTag"; tagName: string }
   | { kind: "dropStash"; commitId: string }
   | { kind: "removeWorktree"; name: string }
+  // "Export as archive…" (#1303) of a commit, a tag's commit (`label` the tag) or a folder of it:
+  // the commit and tag menus, a folder's menu in All files and the palette.
+  | { kind: "exportArchive"; commitId: string; label: string | null; folder: string | null }
   // The Submodules section's + and the palette's "Add submodule…" (#1258).
   | { kind: "addSubmodule" }
   // A remote's Edit / Credentials / Remove dialog (`RemoteDialogs`).

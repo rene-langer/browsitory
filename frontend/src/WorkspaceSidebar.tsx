@@ -181,6 +181,7 @@ export function WorkspaceSidebar({
           onCheckoutCommit={announce((commitId) => `Checked out ${commitId.slice(0, 7)}`, appState.checkoutCommit, { undoable: true })}
           onGoToTag={(tag) => void goTo.goToTag(tag.name, tag.commitId)}
           onCompareTag={compare.compareBranch}
+          onExportArchive={(commitId, tag) => openDialog({ kind: "exportArchive", commitId, label: tag, folder: null })}
           currentBranch={appState.state.branches.find((branch) => branch.isCurrent)?.name ?? null}
           pushDisabled={repositoryOperationDisabled}
           operationDisabledReason={operationDisabledReason}

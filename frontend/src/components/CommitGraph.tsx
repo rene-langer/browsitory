@@ -103,6 +103,7 @@ function CommitGraphContent({
   onCompareCommits,
   onCompareWithWorkingTree,
   onSavePatch,
+  onExportArchive,
   remotes = [],
   onPushTag,
   onDeleteTag,
@@ -204,6 +205,11 @@ function CommitGraphContent({
   onCompareWithWorkingTree?: (commitId: string) => void;
   /** "Save as patch…" for the commit, or the selected commits (#448); ids oldest-first. Read-only. */
   onSavePatch?: (commitIdsOldestFirst: string[]) => void;
+  /**
+   * "Export as archive…" (#1303) of a commit (`label` `null`) or a tag badge's commit (`label` the
+   * tag). Read-only.
+   */
+  onExportArchive?: (commitId: string, label: string | null) => void;
   /** Push targets offered by a tag badge's menu. */
   remotes?: RemoteInfo[];
   /**
@@ -446,6 +452,9 @@ function CommitGraphContent({
     if (onSavePatch !== undefined) {
       items.push({ label: "Save as patch…", onSelect: () => onSavePatch([commitId]), group: "export" });
     }
+    if (onExportArchive !== undefined) {
+      items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, null), group: "export" });
+    }
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
@@ -578,6 +587,7 @@ function CommitGraphContent({
       onCheckoutCommit,
       onCompareTag,
       currentBranch,
+      onExportArchive: onExportArchive === undefined ? undefined : (id, tag) => onExportArchive(id, tag),
       onDeleteFromRemote: onDeleteTagFromRemote,
       onCopy: copyToClipboard,
       onDelete: setTagToDelete,

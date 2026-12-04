@@ -22,6 +22,7 @@ export function tagMenuItems({
   onCheckoutCommit,
   onCompareTag,
   currentBranch = null,
+  onExportArchive,
   onDeleteFromRemote,
   onCopy,
   onDelete,
@@ -43,6 +44,8 @@ export function tagMenuItems({
   onCompareTag?: (refName: string, label: string) => void;
   /** The checked-out branch, `null` on a detached HEAD ("Compare with HEAD"). */
   currentBranch?: string | null;
+  /** "Export as archive…" (#1303) of the tag's commit, named after the tag; read-only. */
+  onExportArchive?: (commitId: string, tag: string) => void;
   onDeleteFromRemote?: (tag: string) => void;
   onCopy?: CopyToClipboard;
   /** Opens the local-delete confirmation. */
@@ -84,6 +87,9 @@ export function tagMenuItems({
       onSelect: () => onCompareTag(`refs/tags/${tag}`, tag),
       group: "commit",
     });
+  }
+  if (commitId !== null && onExportArchive !== undefined) {
+    items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, tag), group: "commit" });
   }
   if (onCopy !== undefined) {
     items.push({ label: "Copy tag name", onSelect: () => onCopy(tag, "tag name"), group: "copy" });

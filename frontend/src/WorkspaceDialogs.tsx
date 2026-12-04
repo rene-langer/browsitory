@@ -7,6 +7,7 @@ import { DeleteTagMessage } from "./components/DeleteTagMessage";
 import { DeleteRemoteBranchDialog } from "./components/DeleteRemoteBranchDialog";
 import { DeleteRemoteTagDialog } from "./components/DeleteRemoteTagDialog";
 import { EditRestDialog } from "./components/EditRestDialog";
+import { ExportArchiveDialog } from "./components/ExportArchiveDialog";
 import { HookFailureDialog } from "./components/HookFailureDialog";
 import { MergeDialog } from "./components/MergeDialog";
 import { ParentPickerDialog } from "./components/ParentPickerDialog";
@@ -147,6 +148,7 @@ export function WorkspaceDialogs({
       : null;
   const pushDialogBranch = dialogOf(dialog, "push")?.localBranch ?? null;
   const createTagDialog = dialogOf(dialog, "createTag");
+  const exportArchiveDialog = dialogOf(dialog, "exportArchive");
   const createTagCommit =
     createTagDialog === null ? undefined : appState.state.commits.find((commit) => commit.id === createTagDialog.commitId);
   const mergeDialogBranch = dialogOf(dialog, "merge")?.branchName ?? null;
@@ -449,6 +451,22 @@ export function WorkspaceDialogs({
             return null;
           }}
           onCancel={() => closeDialog("createTag")}
+        />
+      )}
+      {active && exportArchiveDialog !== null && (
+        <ExportArchiveDialog
+          key={`${exportArchiveDialog.commitId}:${exportArchiveDialog.folder ?? ""}`}
+          repoPath={repoPath}
+          client={client}
+          commitId={exportArchiveDialog.commitId}
+          label={exportArchiveDialog.label}
+          folder={exportArchiveDialog.folder}
+          onExported={(outcome) => {
+            closeDialog("exportArchive");
+            const files = outcome.files === 1 ? "1 file" : `${outcome.files} files`;
+            pushToast(`Exported ${files} to ${outcome.path}`);
+          }}
+          onCancel={() => closeDialog("exportArchive")}
         />
       )}
       {active && rewordDialog !== null && (

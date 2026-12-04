@@ -61,6 +61,8 @@ export interface CommitTreeBrowserProps {
   onOpenLineHistory?: (path: string, revision: string, startLine: number, endLine: number) => void;
   /** "Folder history" (#447) on folder rows and in a file's header. */
   onOpenFolderHistory?: (folder: string) => void;
+  /** "Export folder as archive…" (#1303) in a folder row's menu. */
+  onExportFolder?: (folder: string) => void;
   externalTools?: ExternalToolsApi;
   /** Restores a file version to the work tree; omitted, there is no Restore action. */
   onRestoreFileVersion?: (commitId: string, path: string) => void | Promise<void>;
@@ -83,6 +85,7 @@ export function CommitTreeBrowser({
   onOpenFileHistory,
   onOpenLineHistory,
   onOpenFolderHistory,
+  onExportFolder,
   externalTools,
   onRestoreFileVersion,
   restoreBlockedReason = null,
@@ -170,7 +173,7 @@ export function CommitTreeBrowser({
       const content = open ? folderContent(entry.path, level + 1, key) : null;
       const toggle = () => toggleFolder(entry.path);
       const openMenu =
-        onOpenFolderHistory === undefined
+        onOpenFolderHistory === undefined && onExportFolder === undefined
           ? undefined
           : (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) =>
               setRowMenu({ folder: entry.path, ...anchor, returnFocusTo });
@@ -357,12 +360,19 @@ export function CommitTreeBrowser({
           treeContent.message
         )}
       </div>
-      {rowMenu !== null && onOpenFolderHistory !== undefined && (
+      {rowMenu !== null && (
         <ContextMenu
           x={rowMenu.x}
           y={rowMenu.y}
           returnFocusTo={rowMenu.returnFocusTo}
-          items={[{ label: `History of folder ${rowMenu.folder}`, onSelect: () => onOpenFolderHistory(rowMenu.folder) }]}
+          items={[
+            ...(onOpenFolderHistory === undefined
+              ? []
+              : [{ label: `History of folder ${rowMenu.folder}`, onSelect: () => onOpenFolderHistory(rowMenu.folder) }]),
+            ...(onExportFolder === undefined
+              ? []
+              : [{ label: "Export folder as archive…", onSelect: () => onExportFolder(rowMenu.folder) }]),
+          ]}
           onClose={() => setRowMenu(null)}
         />
       )}
