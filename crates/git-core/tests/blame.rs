@@ -624,7 +624,7 @@ fn a_changed_line_of_an_ignored_commit_goes_to_the_line_it_resembles_not_the_one
 }
 
 #[test]
-fn every_ignore_revs_file_counts_and_a_missing_one_and_comments_are_skipped() {
+fn every_ignore_revs_file_counts_and_comments_are_skipped() {
     let (_dir, repo) = init_repo();
     let one = commit_tree(&repo, &[("f", "a\nb\nc\n", REGULAR)], &[], "one");
     let two = commit_tree(&repo, &[("f", "a \nb\nc\n", REGULAR)], &[one], "two");
@@ -636,7 +636,7 @@ fn every_ignore_revs_file_counts_and_a_missing_one_and_comments_are_skipped() {
         &format!("# formatting\n\n{two}  # rustfmt\n"),
     );
     write_revs(&repo, "second", &format!("{three}\n"));
-    ignore_revs_files(&repo, &["first", "missing", "second"]);
+    ignore_revs_files(&repo, &["first", "second"]);
 
     let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
 
@@ -645,6 +645,38 @@ fn every_ignore_revs_file_counts_and_a_missing_one_and_comments_are_skipped() {
         expect(&[(one, "a "), (one, "b"), (one, "c ")])
     );
     assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+/// git stops with "could not open object name list" on a missing file unless its path starts
+/// with `:(optional)`. Blame skips it either way: a global
+/// `blame.ignoreRevsFile = .git-blame-ignore-revs` must not break blame in every repository
+/// without one. Not compared with git, which fails here.
+#[test]
+fn a_missing_ignore_revs_file_is_skipped() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\n", REGULAR)], &[], "one");
+    let two = commit_tree(&repo, &[("f", "a \nb \n", REGULAR)], &[one], "two");
+    set_head(&repo, two);
+    write_revs(&repo, "revs", &format!("{two}\n"));
+    ignore_revs_files(&repo, &["missing", ":(optional)also-missing", "revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(owners(&lines), expect(&[(one, "a "), (one, "b ")]));
+}
+
+#[test]
+fn an_optional_ignore_revs_file_is_read_when_it_exists() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\n", REGULAR)], &[], "one");
+    let two = commit_tree(&repo, &[("f", "a \nb \n", REGULAR)], &[one], "two");
+    set_head(&repo, two);
+    write_revs(&repo, "revs", &format!("{two}\n"));
+    ignore_revs_files(&repo, &[":(optional)revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(owners(&lines), expect(&[(one, "a "), (one, "b ")]));
 }
 
 /// git's docs say an empty value resets the list, but git keeps the config values in a sorted
