@@ -896,7 +896,9 @@ fn sqrti(value: i64) -> i64 {
     }
     let val = value as f32;
     let mut x = val;
-    loop {
+    // git loops until it converges, which takes under 20 steps for any count; the bound only
+    // keeps a broken computation from spinning forever.
+    for _ in 0..64 {
         let y = (x + val / x) / 2.0;
         let d = (y - x).abs();
         x = y;
