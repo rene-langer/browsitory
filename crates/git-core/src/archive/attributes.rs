@@ -203,8 +203,8 @@ impl ExportIgnore {
         }
     }
 
-    /// Whether `path` (`/`-separated, from the top of the commit) is left out. Only the files
-    /// of its folder and above count, which the walk guarantees for the pushed ones.
+    /// Whether `path` (`/`-separated, from the top of the commit) is left out. A file's rules
+    /// count only below its folder.
     pub(super) fn ignores(&self, path: &[u8], folder: bool) -> bool {
         let name = path
             .iter()
@@ -227,9 +227,6 @@ impl ExportIgnore {
         if rule.folder_only && !folder {
             return false;
         }
-        if rule.basename {
-            return self.matches_name(rule, &path[name..]);
-        }
         let base = &file.base;
         let rest = if base.is_empty() {
             path
@@ -241,6 +238,9 @@ impl ExportIgnore {
         } else {
             return false;
         };
+        if rule.basename {
+            return self.matches_name(rule, &path[name..]);
+        }
         let (text, literal) = match rule.text.strip_prefix(b"/") {
             Some(text) => (text, rule.literal.saturating_sub(1)),
             None => (&rule.text[..], rule.literal),
