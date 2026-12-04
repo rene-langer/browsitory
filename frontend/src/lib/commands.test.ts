@@ -980,6 +980,13 @@ describe("buildCommands", () => {
       expect(appState.deleteTag).not.toHaveBeenCalled();
     });
 
+    // #1300: the name comes from the dialog.
+    it("branch-from-stash opens the Branch from stash dialog", () => {
+      const { appState, command } = run("branch-from-stash:0");
+      expect(command?.label).toBe("Branch from stash: WIP…");
+      expect(appState.openDialog).toHaveBeenCalledWith({ kind: "branchFromStash", commitId: "ccc" });
+    });
+
     it("drop-stash opens the stash's drop confirmation instead of dropping", () => {
       const { appState, command } = run("drop-stash:0");
       expect(command?.label).toBe("Drop stash: WIP…");

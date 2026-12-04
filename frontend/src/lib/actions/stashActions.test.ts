@@ -50,6 +50,21 @@ describe("stashActions", () => {
     expect(actions.pop).toMatchObject({ label: "Pop", paletteLabel: "Pop stash: WIP", enabled: false });
     expect(actions.drop).toEqual({ label: "Drop…", paletteLabel: "Drop stash: WIP…", enabled: true, reason: undefined });
   });
+
+  // #1300: it applies the stash, so Apply's rules hold.
+  it("offers Branch from stash under Apply's rules", () => {
+    const entry = { index: 0, message: "WIP", commitId: "s", branch: null, timestamp: 1700000000, fileCount: 1, hasStagedChanges: false };
+    expect(stashActions({ apply: null, drop: null }, entry).branch).toEqual({
+      label: "Branch from stash…",
+      paletteLabel: "Branch from stash: WIP…",
+      enabled: true,
+      reason: undefined,
+    });
+    expect(stashActions({ apply: "Unstage or commit staged changes first.", drop: null }, entry).branch).toMatchObject({
+      enabled: false,
+      reason: "Unstage or commit staged changes first.",
+    });
+  });
 });
 
 describe("stashTitle and stashDetails (#657)", () => {

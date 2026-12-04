@@ -458,6 +458,26 @@ describe("StashPanel", () => {
   });
 });
 
+describe("StashPanel Branch from stash (#1300)", () => {
+  it("offers Branch from stash… for the stash whose menu is open", () => {
+    const onBranchFromStash = vi.fn();
+    renderPanel({ onBranchFromStash });
+
+    openMenu(/stash1fix/);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Branch from stash…" }));
+
+    expect(onBranchFromStash).toHaveBeenCalledWith(stashes[1]);
+  });
+
+  it("disables it with Apply's reason", () => {
+    renderPanel({ onBranchFromStash: vi.fn(), blockers: { apply: "Resolve conflicts first.", drop: null } });
+
+    openMenu(/stash1fix/);
+
+    expect(screen.getByRole("menuitem", { name: /Branch from stash…/ })).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
 describe("StashPanel pop and restore staged changes", () => {
   it("pops a stash with its index, not selecting it", () => {
     const onPopStash = vi.fn();
