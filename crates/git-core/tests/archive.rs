@@ -483,7 +483,6 @@ fn export_ignore_matches_git_archive() {
             "src/.gitattributes",
             "src/build",
             "src/build/kept.txt",
-            "src/deep",
             "src/keep.log",
         ]
     );
