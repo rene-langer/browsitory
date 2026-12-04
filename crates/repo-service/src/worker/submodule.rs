@@ -464,7 +464,11 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(credential.credtype(), git2::CredentialType::SSH_KEY.bits());
+        // libgit2's credential type is a C enum: `i32` on Windows, `u32` elsewhere.
+        assert_eq!(
+            i64::from(credential.credtype()),
+            i64::from(git2::CredentialType::SSH_KEY.bits())
+        );
     }
 
     /// The typed token goes to the keychain under the submodule's URL (without user
