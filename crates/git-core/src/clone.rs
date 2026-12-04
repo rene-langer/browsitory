@@ -14,7 +14,7 @@ use crate::remote::{
     contains_embedded_credentials, CredentialProvider, RemoteError, TransferErrorKind,
     TransferOperation, TransferPhase, TransferProgress, TransferReporter,
 };
-use crate::submodule::{init_submodule, list_submodules, update_submodule};
+use crate::submodule::{init_submodule, list_submodules, update_submodule_with_credentials};
 use crate::worktree_guard::{find_case_collision, CasePolicy, GuardSource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,7 +243,7 @@ pub(crate) fn clone_repo_with(
     let submodule_failures = if cancel() {
         None
     } else if opts.recurse_submodules {
-        update_all_submodules(&repo, cancel)
+        update_all_submodules(&repo, &mut **credentials.borrow_mut(), cancel)
     } else {
         Some(Vec::new())
     };
@@ -361,9 +361,10 @@ fn classify(error: git2::Error, branch_requested: bool, cancel: &dyn Fn() -> boo
 
 /// Best-effort: a submodule that can't be fetched (private URL, refused scheme) must not undo
 /// an otherwise good clone. Failures are reported by path. `None` means the user cancelled
-/// between submodules.
+/// between submodules. The submodules' fetches ask the clone's `credentials` (#1287).
 fn update_all_submodules(
     repo: &git2::Repository,
+    credentials: &mut dyn CredentialProvider,
     cancel: &dyn Fn() -> bool,
 ) -> Option<Vec<String>> {
     let submodules = match list_submodules(repo) {
@@ -376,7 +377,9 @@ fn update_all_submodules(
             return None;
         }
         if init_submodule(repo, &submodule.path)
-            .and_then(|()| update_submodule(repo, &submodule.path, true))
+            .and_then(|()| {
+                update_submodule_with_credentials(repo, &submodule.path, true, credentials)
+            })
             .is_err()
         {
             failures.push(submodule.path);

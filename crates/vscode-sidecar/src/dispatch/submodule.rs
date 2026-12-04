@@ -35,6 +35,7 @@ pub(super) fn update_submodule(
     Ok(Value::Null)
 }
 
+// No `Debug` derive on the two: they carry the HTTPS token.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AddSubmoduleParams {
@@ -42,15 +43,30 @@ pub(super) struct AddSubmoduleParams {
     url: String,
     path: String,
     branch: Option<String>,
+    https: Option<HttpsParams>,
 }
 
+#[derive(Deserialize)]
+pub(super) struct HttpsParams {
+    username: String,
+    token: String,
+}
+
+/// Whether the typed token couldn't be saved once the submodule was added (#1287).
 pub(super) fn add_submodule(params: AddSubmoduleParams, repos: &Repos) -> Result<Value, ErrorDto> {
-    worker_handle(repos, &params.repo_path)?.add_submodule(
+    let https = params
+        .https
+        .map(|input| repo_service::clone::HttpsCredentialInput {
+            username: input.username,
+            token: input.token,
+        });
+    let save_failed = worker_handle(repos, &params.repo_path)?.add_submodule_with_https(
         params.url,
         params.path,
         params.branch,
+        https,
     )?;
-    Ok(Value::Null)
+    Ok(Value::Bool(save_failed))
 }
 
 #[derive(Deserialize)]
