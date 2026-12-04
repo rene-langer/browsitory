@@ -113,3 +113,58 @@ fn saves_a_file_version_outside_the_repository() {
         }
     );
 }
+
+#[test]
+fn exports_an_archive_without_the_worker_even_once_it_stopped() {
+    let (dir, repo) = init_repo();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    write_file(dir.path(), "src/main.rs", "fn main() {}\n");
+    write_file(dir.path(), "README.md", "hi\n");
+    commit_all(&repo, "initial");
+    let id = head_id(&repo);
+    // Spawned from a subfolder, as a tab opened there is.
+    let worker = Worker::spawn(dir.path().join("src")).unwrap();
+    let handle = worker.handle();
+    assert!(worker.stop(Duration::from_secs(5)));
+    assert!(
+        handle
+            .get_commit_tree(id.clone(), String::new(), None)
+            .is_err(),
+        "the worker answers nothing any more"
+    );
+
+    let outside = TempDir::new().unwrap();
+    let destination = outside.path().join("export.zip");
+    let request = git_core::archive::ArchiveRequest {
+        commit_id: id,
+        folder: None,
+        prefix: "project/".into(),
+        format: git_core::archive::ArchiveFormat::TarGz,
+    };
+    let mut reports = Vec::new();
+    let summary = handle
+        .export_archive(&request, &destination, &mut |progress| {
+            reports.push(progress)
+        })
+        .unwrap();
+    assert_eq!(summary.format, git_core::archive::ArchiveFormat::Zip);
+    assert_eq!(summary.files, 2);
+    assert_eq!(
+        reports.last().copied(),
+        Some(git_core::archive::ArchiveProgress { done: 2, total: 2 })
+    );
+    let file = std::fs::File::open(&destination).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let names: Vec<String> = (0..archive.len())
+        .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "project/",
+            "project/README.md",
+            "project/src/",
+            "project/src/main.rs"
+        ]
+    );
+}

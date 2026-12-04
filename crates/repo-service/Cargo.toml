@@ -55,3 +55,5 @@ ts-rs = "12"
 git-core = { path = "../git-core", features = ["ts"] }
 test-support = { path = "../test-support" }
 tempfile = "3"
+# Reads an exported archive back in the worker test (#1303).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
