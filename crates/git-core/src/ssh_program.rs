@@ -964,6 +964,21 @@ mod tests {
     }
 
     #[test]
+    fn callbacks_answer_libgit2_with_zero_or_a_negative_error_and_its_message() {
+        assert_eq!(guarded(|| Ok(())), 0);
+        assert_eq!(guarded(|| Err("The SSH program broke.".to_string())), -1);
+        assert_eq!(
+            git2::Error::last_error(-1).message(),
+            "The SSH program broke."
+        );
+        assert_eq!(guarded(|| panic!("boom")), -1);
+        assert_eq!(
+            git2::Error::last_error(-1).message(),
+            "The SSH program transport failed unexpectedly."
+        );
+    }
+
+    #[test]
     fn an_at_sign_in_an_scp_like_path_is_not_a_user_name() {
         assert_eq!(
             args(OpenSsh, "example.com:org/a@b.git", UploadPack, false),
