@@ -1085,12 +1085,22 @@ export interface BlameCommit {
   authorName: string;
   /** Unix seconds. */
   timestamp: number;
+  /** The file before this commit (#1302): `null` where the commit added the file. */
+  previous: BlamePrevious | null;
+}
+
+/** A commit's first parent and the file's path there (renames followed). */
+export interface BlamePrevious {
+  commitId: string;
+  path: string;
 }
 
 export interface BlameLine {
   content: string;
   /** Its commit's index in `Blame.commits`. */
   commit: number;
+  /** Its number (1-based) in its commit's version of the file (#1302). */
+  origLine: number;
 }
 
 export type MergeOutcome =

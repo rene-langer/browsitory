@@ -617,14 +617,17 @@ impl From<Vec<git_core::blame::BlameLine>> for BlameDto {
                             short_id: line.short_id,
                             author_name: line.author_name,
                             timestamp: line.timestamp,
-                            previous: None,
+                            previous: line.previous.map(|previous| BlamePreviousDto {
+                                commit_id: previous.commit_id,
+                                path: previous.path,
+                            }),
                         });
                         commits.len() - 1
                     });
                 BlameLineDto {
                     content: line.content,
                     commit,
-                    orig_line: 0,
+                    orig_line: line.orig_line_number,
                 }
             })
             .collect();
