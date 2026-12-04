@@ -27,8 +27,8 @@ use commands::{
     get_file_sides, get_git_tools, get_graph_branch_selection, get_graph_remote_branch_selection,
     get_head_info, get_keybinding_settings, get_last_seen_version, get_line_history,
     get_merge_message, get_merge_options, get_patch, get_range_diff, get_range_files, get_reflog,
-    get_remote_upstreams, get_stash_files, get_status, get_status_with_stamp, get_undo_state,
-    get_update_settings, get_working_diff, get_working_tree_compare_diff,
+    get_remote_upstreams, get_ssh_settings, get_stash_files, get_status, get_status_with_stamp,
+    get_undo_state, get_update_settings, get_working_diff, get_working_tree_compare_diff,
     get_working_tree_compare_files, has_https_credential, ignore_path, init_repo, init_submodule,
     list_branches, list_font_families, list_open_repos, list_pull_requests, list_recent_authors,
     list_recent_repos, list_reflog_refs, list_remote_branches, list_remotes, list_stashes,
@@ -44,10 +44,10 @@ use commands::{
     scan_repos_in_root, search_commits, set_appearance_settings, set_commit_message_settings,
     set_current_upstream, set_diff_settings, set_external_tool_settings, set_fetch_settings,
     set_graph_branch_selection, set_graph_remote_branch_selection, set_keybinding_settings,
-    set_last_seen_version, set_merge_options, set_remote_auth_mode, set_update_settings,
-    stage_file, stage_hunk, stage_lines, start_merge, start_rebase, switch_branch, undo_last,
-    unstage_file, unstage_hunk, unstage_lines, update_remote_urls, update_submodule,
-    update_workspace, AppState, CloneState,
+    set_last_seen_version, set_merge_options, set_remote_auth_mode, set_ssh_settings,
+    set_update_settings, stage_file, stage_hunk, stage_lines, start_merge, start_rebase,
+    switch_branch, undo_last, unstage_file, unstage_hunk, unstage_lines, update_remote_urls,
+    update_submodule, update_workspace, AppState, CloneState,
 };
 // Edit the staged version of a file (#1261).
 use commands::{read_staged_text, write_staged_text};
@@ -315,6 +315,8 @@ commands![
     set_commit_message_settings,
     get_fetch_settings,
     set_fetch_settings,
+    get_ssh_settings,
+    set_ssh_settings,
     get_keybinding_settings,
     set_keybinding_settings,
     get_appearance_settings,
@@ -329,6 +331,8 @@ commands![
 fn main() {
     // Before any repository is opened: process-wide libgit2 settings (#840).
     git_core::repo::configure_libgit2();
+    // SSH remotes use the SSH program from Preferences, if any (#1264).
+    config::use_ssh_program_setting();
 
     // Installed before `.run()`, so it only fires once the log plugin below has a chance to
     // set up its logger: catches a worker thread panic (see worker/mod.rs's threading model

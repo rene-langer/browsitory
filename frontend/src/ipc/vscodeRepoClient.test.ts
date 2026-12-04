@@ -208,6 +208,8 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], messageOnly: false }), "amend_commit", { repoPath: "/r", message: "m", noVerify: false, author: null, trailers: [] }, { kind: "Committed", commitId: "c" }],
       [() => vscodeRepoClient.getDiffSettings(), "get_diff_settings", {}, { ignoreWhitespace: false, contextLines: 3, syntaxHighlight: true, wordWrap: "Auto", algorithm: "Minimal" as const, showWhitespace: false, expandUntracked: true, autoSplitWidth: 1000 }],
       [() => vscodeRepoClient.getFetchSettings(), "get_fetch_settings", {}, { autoFetchMinutes: 0 }],
+      [() => vscodeRepoClient.getSshSettings(), "get_ssh_settings", {}, { program: null }],
+      [() => vscodeRepoClient.setSshSettings({ program: "plink" }), "set_ssh_settings", { settings: { program: "plink" } }, null],
       [() => vscodeRepoClient.setFetchSettings({ autoFetchMinutes: 10 }), "set_fetch_settings", { settings: { autoFetchMinutes: 10 } }, null],
       [() => vscodeRepoClient.getKeybindingSettings(), "get_keybinding_settings", {}, { overrides: {} }],
       [() => vscodeRepoClient.setKeybindingSettings({ overrides: { refresh: ["F4"] } }), "set_keybinding_settings", { settings: { overrides: { refresh: ["F4"] } } }, null],
@@ -776,15 +778,15 @@ describe("vscodeRepoClient", () => {
   });
 
   it("wires addSubmodule and the Submodules section's actions (#1258, #1262)", async () => {
-    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null);
+    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null, null);
     expect(postMessage).toHaveBeenCalledWith({
       jsonrpc: "2.0",
       id: 1,
       method: "add_submodule",
-      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null },
+      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null, https: null },
     });
-    respond(1, null);
-    await expect(addPromise).resolves.toBeNull();
+    respond(1, false);
+    await expect(addPromise).resolves.toBe(false);
 
     const calls = [
       ["sync_submodules", () => vscodeRepoClient.syncSubmodules("/repo", false)],

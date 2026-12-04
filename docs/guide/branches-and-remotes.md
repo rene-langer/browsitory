@@ -80,8 +80,9 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     `***` that isn't the saved one is refused, like any other URL with a user name.
 
     **Manage credentials….** The dialog sets how the remote signs in: an HTTPS user name and
-    token, or your SSH agent. The token goes to your system's credential store, never into a
-    file. **Forget HTTPS credential** shows when a token is saved for the remote's HTTPS user
+    token, or your SSH agent. With an [SSH program](external-tools.md#ssh-program) set, an SSH
+    remote signs in through that program instead. The token goes to your system's credential
+    store, never into a file. **Forget HTTPS credential** shows when a token is saved for the remote's HTTPS user
     name, and disappears once it is forgotten. Opening the dialog never makes your system ask to
     unlock its credential store: until Browsitory has read or saved a token in this session (a
     fetch, pull or push you started, or **Save HTTPS credential**), it can't tell whether one is

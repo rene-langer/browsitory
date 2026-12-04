@@ -1,7 +1,7 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     AppearanceSettingsDto, CommitMessageSettingsDto, DiffSettingsDto, FetchSettingsDto,
-    FontFamilyDto, KeybindingSettingsDto, UpdateSettingsDto,
+    FontFamilyDto, KeybindingSettingsDto, SshSettingsDto, UpdateSettingsDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -50,6 +50,23 @@ pub(super) fn get_fetch_settings() -> Result<Value, ErrorDto> {
 
 pub(super) fn set_fetch_settings(params: SetFetchSettingsParams) -> Result<Value, ErrorDto> {
     config::set_fetch_settings(&params.settings.into()).map_err(ErrorDto::from_error)?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+pub(super) struct SetSshSettingsParams {
+    settings: SshSettingsDto,
+}
+
+pub(super) fn get_ssh_settings() -> Result<Value, ErrorDto> {
+    let settings = config::get_ssh_settings().map_err(ErrorDto::from_error)?;
+    serde_json::to_value(SshSettingsDto::from(settings)).map_err(ErrorDto::from_error)
+}
+
+/// Saves the SSH program (#1264) only when it names a program that exists.
+pub(super) fn set_ssh_settings(params: SetSshSettingsParams) -> Result<Value, ErrorDto> {
+    git_core::ssh_program::check_ssh_program(params.settings.program.as_deref())?;
+    config::set_ssh_settings(&params.settings.into()).map_err(ErrorDto::from_error)?;
     Ok(Value::Null)
 }
 

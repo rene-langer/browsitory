@@ -53,6 +53,49 @@ in the repository's root folder. Without a terminal setting Browsitory uses:
 A terminal command in Preferences can use `{dir}`, for example `kitty --directory {dir}` or
 `wezterm start --cwd {dir}`.
 
+## SSH program
+
+Fetch, pull, push and clone reach SSH remotes (`ssh://…` and `git@host:org/repo.git`) through
+Browsitory's built-in SSH, which signs in with your SSH agent. To use your own SSH setup
+instead (your `~/.ssh/config`, `ProxyJump`, hardware keys, your known hosts), set **SSH
+program** in **Preferences → External tools**, in the desktop app and in VSCode:
+
+- `ssh` (OpenSSH, also on Windows 10 and later), or its absolute path such as `/usr/bin/ssh` or
+  `C:\Windows\System32\OpenSSH\ssh.exe`
+- `plink` or `C:\Program Files\PuTTY\plink.exe` (PuTTY), which then uses your saved PuTTY
+  sessions and Pageant
+
+Enter only the program, without options: Browsitory starts it directly, never through a shell,
+with the options Git would use. Put options in `~/.ssh/config` (or a PuTTY session) instead. A
+program that can't be found is refused when you leave the field. Empty the field to go back to
+the built-in SSH.
+
+The program can't ask you anything in a terminal. OpenSSH asks for a passphrase through
+`SSH_ASKPASS` if you set one up, else signs in only with your agent or a key without a
+passphrase; an unknown host key fails the connection (connect once with `ssh` in a terminal to
+accept it). plink never asks. The automatic background fetch never lets the program ask.
+
+??? note "Details"
+    **`core.sshCommand`, `GIT_SSH_COMMAND` and `GIT_SSH` are ignored**, with the SSH program
+    and with the built-in SSH. Git runs them through a shell, and `core.sshCommand` can come
+    from a repository's own `.git/config`, which arrives with the folder (an archive, a shared
+    drive), so honouring it would let a repository run commands when you fetch. Set the
+    program here and the options in `~/.ssh/config`.
+
+    **Program names.** `plink` and `tortoiseplink` (with or without `.exe`) get PuTTY's options
+    (`-P` for a port, always `-batch`); every other program gets OpenSSH's (`-p` for a port).
+    The background fetch adds `-o BatchMode=yes` for OpenSSH-style programs.
+
+    **Errors.** When the program fails, the transfer fails with its exit code and the last lines
+    it printed. When it sends or takes nothing for two minutes, Browsitory stops it, as it does
+    a stalled connection of the built-in SSH. A remote whose user, host or path starts with `-`
+    is refused before the program runs. If the program set here is gone (uninstalled, moved),
+    SSH transfers fail with a message that says so until you change the setting; they never
+    switch to the built-in SSH on their own.
+
+    **Credentials.** A remote's **SSH agent** choice in **Manage credentials…** applies to the
+    built-in SSH only; with an SSH program, the program signs in.
+
 ## .gitignore and .gitattributes
 
 The same tab menu has **Open .gitignore** and **Open .gitattributes**, which open the file at

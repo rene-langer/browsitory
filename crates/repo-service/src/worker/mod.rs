@@ -483,7 +483,8 @@ pub(crate) enum Command {
         url: String,
         path: String,
         branch: Option<String>,
-        reply: Sender<Result<(), ErrorDto>>,
+        https: Option<crate::clone::HttpsCredentialInput>,
+        reply: Sender<Result<bool, ErrorDto>>,
     },
     SyncSubmodules {
         recursive: bool,

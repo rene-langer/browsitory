@@ -74,6 +74,8 @@ CommitMessageSettings/plain {"bodyRulers":[72],"showRuler":true,"spellCheck":tru
 CommitMessageSettings/several-rulers-no-spell-check {"bodyRulers":[50,72],"showRuler":true,"spellCheck":false,"summaryLimit":50}
 FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
+SshSettings/built-in {"program":null}
+SshSettings/program {"program":"/usr/bin/ssh"}
 KeybindingSettings/none {"overrides":{}}
 KeybindingSettings/rebound {"overrides":{"push":[],"refresh":["F5","mod+alt+r"]}}
 AppearanceSettings/default {"codeFont":null,"codeFontSize":null,"dateFormat":"Iso","tabSize":4,"timeFormat":"System","uiSize":"Normal"}
@@ -296,3 +298,4 @@ RepoErrorPayload/BlameUnavailable {"kind":"BlameUnavailable","message":"This fil
 RepoErrorPayload/BlameUnavailableBinary {"kind":"BlameUnavailable","message":"This file is binary, so it has no line-by-line blame."}
 RepoErrorPayload/LockHeld {"kind":"LockHeld","message":"failed to update the index: the index is locked; this might be due to a concurrent or crashed process; class=Index (10); code=Locked (-14)"}
 RepoErrorPayload/NotFastForward {"kind":"NotFastForward","message":"Can't fast-forward: 'feature' has diverged from the current branch."}
+RepoErrorPayload/MissingCredential {"kind":"MissingCredential","message":"This repository needs a username and token."}

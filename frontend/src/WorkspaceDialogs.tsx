@@ -524,10 +524,15 @@ export function WorkspaceDialogs({
         <AddSubmoduleDialog
           disabled={repositoryOperationDisabled}
           disabledReason={operationDisabledReason}
-          onAdd={async (url, path, branch) => {
-            const failure = await appState.addSubmodule(url, path, branch);
-            if (failure === null) closeDialog("addSubmodule");
-            return failure;
+          onAdd={async (url, path, branch, https) => {
+            const outcome = await appState.addSubmodule(url, path, branch, https);
+            if (outcome.failure === null) {
+              closeDialog("addSubmodule");
+              if (outcome.credentialSaveFailed) {
+                pushToast(`Added submodule ${path}, but the token couldn't be saved.`, { tone: "warning" });
+              }
+            }
+            return outcome;
           }}
           onCancel={() => closeDialog("addSubmodule")}
         />

@@ -291,6 +291,8 @@ methods!(|params, repos, stdout, route| {
     "set_commit_message_settings" => free set_commit_message_settings(SetCommitMessageSettingsParams),
     "get_fetch_settings" => free get_fetch_settings(),
     "set_fetch_settings" => free set_fetch_settings(SetFetchSettingsParams),
+    "get_ssh_settings" => free get_ssh_settings(),
+    "set_ssh_settings" => free set_ssh_settings(SetSshSettingsParams),
     "get_keybinding_settings" => free get_keybinding_settings(),
     "set_keybinding_settings" => free set_keybinding_settings(SetKeybindingSettingsParams),
     "get_appearance_settings" => free get_appearance_settings(),

@@ -508,3 +508,124 @@ fn the_branch_list_and_upstreams_count_a_moved_upstream_again_through_the_worker
 
     assert_eq!(counts(&handle), (Some(0), Some(1)));
 }
+
+fn git_ok(dir: &Path, args: &[&str]) {
+    let output = test_support::git(dir, args);
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
+/// A clone of a superproject whose submodule `child` has the URL `url`, the submodule
+/// initialized and not checked out; the folders to keep.
+fn fresh_submodule_at(url: &str) -> (TempDir, TempDir, std::path::PathBuf) {
+    let (source, local) = submodule_source();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let sup = dir.path();
+    let local = local.replace('\\', "/");
+    git_ok(
+        sup,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &local,
+            "child",
+        ],
+    );
+    git_ok(
+        sup,
+        &["config", "-f", ".gitmodules", "submodule.child.url", url],
+    );
+    git_ok(sup, &["add", ".gitmodules"]);
+    git_ok(
+        sup,
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "child",
+        ],
+    );
+    let clones = TempDir::new().unwrap();
+    let ours = clones.path().join("ours");
+    let from = sup.to_string_lossy().replace('\\', "/");
+    git_ok(clones.path(), &["clone", "-q", &from, "ours"]);
+    git_ok(&ours, &["submodule", "init"]);
+    drop(source);
+    (dir, clones, ours)
+}
+
+/// #1287: a private submodule server (here one that asks every request for a credential)
+/// fails Update, Update all and Add as a missing credential, which the frontend tells apart.
+#[test]
+fn a_submodule_that_needs_a_credential_fails_as_missing_credential() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let server = test_support::AuthServer::start();
+    let url = server.url("child.git");
+    let (_sup, _clones, ours) = fresh_submodule_at(&url);
+    let worker = Worker::spawn(ours.clone()).unwrap();
+    let handle = worker.handle();
+
+    let update = handle.update_submodule("child".into(), false).unwrap_err();
+    assert_eq!(update.kind, crate::wire::ErrorKind::MissingCredential);
+    assert_eq!(
+        update.message,
+        "This repository needs a username and token."
+    );
+
+    let all = handle.update_all_submodules(true).unwrap_err();
+    assert_eq!(all.kind, crate::wire::ErrorKind::MissingCredential);
+    assert_eq!(
+        all.message,
+        "Submodule child: This repository needs a username and token."
+    );
+
+    let add = handle
+        .add_submodule(server.url("other.git"), "other".into(), None)
+        .unwrap_err();
+    assert_eq!(add.kind, crate::wire::ErrorKind::MissingCredential);
+    assert!(!ours.join("other").exists());
+}
+
+/// #1287: a token typed for Add submodule that the server never asked for (a local URL) is
+/// neither saved nor recorded on the submodule's `origin`, and saving didn't fail.
+#[test]
+fn a_typed_token_the_server_never_asked_for_is_not_saved() {
+    let (_source, url) = submodule_source();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let store = super::remote::SharedCredentialStore::default();
+    let worker = Worker::spawn_with(
+        dir.path().to_path_buf(),
+        store.clone(),
+        super::forge::FakeForgeApi::queue(vec![]),
+    )
+    .unwrap();
+    let https = crate::clone::HttpsCredentialInput {
+        username: "alice".into(),
+        token: "tok".into(),
+    };
+
+    let save_failed = worker
+        .handle()
+        .add_submodule_with_https(url, "child".into(), None, Some(https))
+        .unwrap();
+
+    assert!(!save_failed);
+    assert!(store.0.lock().unwrap().is_empty());
+    let sub = Repository::open(dir.path().join("child")).unwrap();
+    assert_eq!(
+        git_core::remote::remote_auth_profile(&sub, "origin").unwrap(),
+        None
+    );
+}

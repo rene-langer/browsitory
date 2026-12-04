@@ -48,6 +48,7 @@ pub mod sequence_file;
 pub mod signing;
 #[doc(hidden)]
 pub mod sparse;
+pub mod ssh_program;
 pub mod stage;
 pub mod stash;
 pub mod status;

@@ -285,6 +285,9 @@ get_remote_upstreams/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"mess
 get_root_files/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: null, expected struct RepoPathParams"}}}
 get_root_files/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 get_root_files/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RepoPathParams"}}}
+get_ssh_settings/absent {"jsonrpc":"2.0","id":7,"result":{"program":null}}
+get_ssh_settings/empty {"jsonrpc":"2.0","id":7,"result":{"program":null}}
+get_ssh_settings/string {"jsonrpc":"2.0","id":7,"result":{"program":null}}
 get_stash_files/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct StashFilesParams","data":{"kind":"Other","message":"invalid type: null, expected struct StashFilesParams"}}}
 get_stash_files/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 get_stash_files/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct StashFilesParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct StashFilesParams"}}}
@@ -540,6 +543,9 @@ set_remote_auth_mode/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"mess
 set_repo_alias/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct SetRepoAliasParams","data":{"kind":"Other","message":"invalid type: null, expected struct SetRepoAliasParams"}}}
 set_repo_alias/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 set_repo_alias/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct SetRepoAliasParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct SetRepoAliasParams"}}}
+set_ssh_settings/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct SetSshSettingsParams","data":{"kind":"Other","message":"invalid type: null, expected struct SetSshSettingsParams"}}}
+set_ssh_settings/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `settings`","data":{"kind":"Other","message":"missing field `settings`"}}}
+set_ssh_settings/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct SetSshSettingsParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct SetSshSettingsParams"}}}
 set_update_settings/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct SetUpdateSettingsParams","data":{"kind":"Other","message":"invalid type: null, expected struct SetUpdateSettingsParams"}}}
 set_update_settings/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `settings`","data":{"kind":"Other","message":"missing field `settings`"}}}
 set_update_settings/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct SetUpdateSettingsParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct SetUpdateSettingsParams"}}}

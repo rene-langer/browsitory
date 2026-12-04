@@ -500,7 +500,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(AddSubmodule {
                 url: s("https://example.test/r.git"),
                 path: s("sub"),
-                branch: None
+                branch: None,
+                https: None
             }),
             "lock busy=Repository",
         ),
