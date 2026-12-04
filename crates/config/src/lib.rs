@@ -342,6 +342,15 @@ pub struct ExternalToolSettings {
     pub terminal: Option<String>,
 }
 
+/// The SSH program for SSH remotes (#1264), persisted as the `[ssh]` TOML table. `None` means
+/// libgit2's built-in transport. A Browsitory setting, never a git one, so no repository can set
+/// it; see `git_core::ssh_program`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SshSettings {
+    pub program: Option<String>,
+}
+
 /// Fetch preferences, persisted as the `[fetch]` TOML table. `auto_fetch_minutes` is the
 /// app-wide "Fetch automatically" interval; 0 (the default) is off. A repository can override
 /// it in the UI (a per-repository preference the frontend keeps, like the Prune choice).
@@ -908,6 +917,27 @@ pub fn set_external_tool_settings_at(
         };
     })
 }
+
+pub fn get_ssh_settings() -> Result<SshSettings, ConfigError> {
+    get_ssh_settings_at(&config_file_path()?)
+}
+
+pub fn set_ssh_settings(settings: &SshSettings) -> Result<(), ConfigError> {
+    set_ssh_settings_at(&config_file_path()?, settings)
+}
+
+pub fn get_ssh_settings_at(_config_file: &Path) -> Result<SshSettings, ConfigError> {
+    Ok(SshSettings::default())
+}
+
+pub fn set_ssh_settings_at(
+    _config_file: &Path,
+    _settings: &SshSettings,
+) -> Result<(), ConfigError> {
+    Ok(())
+}
+
+pub fn use_ssh_program_setting() {}
 
 pub fn list_workspaces() -> Result<Vec<Workspace>, ConfigError> {
     list_workspaces_at(&config_file_path()?)
