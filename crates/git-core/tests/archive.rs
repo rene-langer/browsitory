@@ -883,3 +883,30 @@ fn the_archive_grows_in_a_temporary_file_next_to_the_destination() {
     );
     assert_eq!(names_in(&folder), ["x.tar.gz"]);
 }
+
+/// `git archive` reads a `.gitattributes` that is a symbolic link in the tree as its blob: the
+/// link's target text is taken for the file's lines.
+#[test]
+fn a_symlinked_gitattributes_is_read_as_its_blob_as_with_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = common::init_repo();
+    let id = commit(
+        &repo,
+        &[
+            (".gitattributes", "a.txt export-ignore\n", LINK),
+            ("a.txt", "a\n", FILE),
+            ("sub/.gitattributes", "b.txt export-ignore\n", LINK),
+            ("sub/b.txt", "b\n", FILE),
+        ],
+    );
+    assert_same_as_git(dir.path(), &repo, id, None, "");
+    let out = tempfile::TempDir::new().unwrap();
+    let archive = out.path().join("x.zip");
+    ours(&repo, &request(id, None, "", ArchiveFormat::Zip), &archive);
+    assert_eq!(
+        paths(&read_zip(&archive).entries),
+        [".gitattributes", "sub", "sub/.gitattributes"]
+    );
+}
