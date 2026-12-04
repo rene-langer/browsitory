@@ -232,22 +232,23 @@ pub(super) fn amend(
         operation_id: op.id.clone(),
         source: super::hooks::HookSource::Commit,
     };
-    let _ = sign_off;
-    // Trailers before the hooks, as for a commit.
-    let result = git_core::commit::append_trailers(&message, &trailers).and_then(|message| {
-        let hooks = git_core::hooks::HookOptions {
-            no_verify,
-            cancel: Some(&cancel),
-            reporter: Some(&mut reporter),
-            ..Default::default()
-        };
-        // Reword… on HEAD (#981): the message only.
-        if message_only {
-            git_core::commit::reword_head(repo, &message, hooks)
-        } else {
-            git_core::commit::amend_head(repo, &message, author.as_ref(), hooks)
-        }
-    });
+    // Trailers and the sign-off before the hooks, as for a commit; Reword… adds neither.
+    let result = git_core::commit::append_trailers(&message, &trailers)
+        .and_then(|message| super::status::signed_off(repo, message, sign_off && !message_only))
+        .and_then(|message| {
+            let hooks = git_core::hooks::HookOptions {
+                no_verify,
+                cancel: Some(&cancel),
+                reporter: Some(&mut reporter),
+                ..Default::default()
+            };
+            // Reword… on HEAD (#981): the message only.
+            if message_only {
+                git_core::commit::reword_head(repo, &message, hooks)
+            } else {
+                git_core::commit::amend_head(repo, &message, author.as_ref(), hooks)
+            }
+        });
     op.clear();
     let _ = reply.send(super::status::commit_reply(result));
 }

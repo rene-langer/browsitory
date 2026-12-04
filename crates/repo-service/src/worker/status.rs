@@ -464,6 +464,19 @@ pub(super) fn commit_reply(
     }
 }
 
+/// `message` with the committer's sign-off when `sign_off` (#1299).
+pub(super) fn signed_off(
+    repo: &git2::Repository,
+    message: String,
+    sign_off: bool,
+) -> Result<String, git_core::commit::CommitError> {
+    if sign_off {
+        git_core::commit::append_signoff(repo, &message)
+    } else {
+        Ok(message)
+    }
+}
+
 /// Commits and replies; returns whether a commit landed. With `CommitHookSet::CleanMerge` (the
 /// loop remembers this exact merge as clean, see `merge::CleanMerge`) it runs `git merge`'s
 /// hooks and, once the commit landed, `post-merge 0`; both only if the merge is still in
@@ -489,21 +502,23 @@ pub(super) fn commit(
         operation_id: op.id.clone(),
         source: super::hooks::HookSource::Commit,
     };
-    let _ = sign_off;
-    // Before the hooks, so `prepare-commit-msg`/`commit-msg` see them (`git commit --trailer`).
-    let result = git_core::commit::append_trailers(&message, &trailers).and_then(|message| {
-        git_core::commit::commit_with(
-            repo,
-            &message,
-            set,
-            git_core::hooks::HookOptions {
-                no_verify,
-                cancel: Some(&cancel),
-                reporter: Some(&mut reporter),
-                ..Default::default()
-            },
-        )
-    });
+    // Before the hooks, so `prepare-commit-msg`/`commit-msg` see them (`git commit --trailer`,
+    // `-s`). The sign-off goes after the co-authors (#1299).
+    let result = git_core::commit::append_trailers(&message, &trailers)
+        .and_then(|message| signed_off(repo, message, sign_off))
+        .and_then(|message| {
+            git_core::commit::commit_with(
+                repo,
+                &message,
+                set,
+                git_core::hooks::HookOptions {
+                    no_verify,
+                    cancel: Some(&cancel),
+                    reporter: Some(&mut reporter),
+                    ..Default::default()
+                },
+            )
+        });
     let committed = result.is_ok();
     // Only when `git merge`'s hooks really ran: the merge may have been aborted (another
     // window, a terminal) between the loop choosing `set` and the commit. The cancel flag is the

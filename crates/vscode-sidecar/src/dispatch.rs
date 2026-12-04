@@ -487,6 +487,9 @@ struct CommitMessageParams {
     /// `amend_commit` only: Reword… on HEAD (#981), the message only.
     #[serde(default)]
     message_only: bool,
+    /// The committer's `Signed-off-by` after the trailers (#1299); not with `message_only`.
+    #[serde(default)]
+    sign_off: bool,
 }
 
 /// A hook event channel relayed as `hookProgress` notifications for `repo_path`.

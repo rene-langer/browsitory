@@ -19,8 +19,9 @@ pub async fn get_head_info(
 }
 
 /// `author` replaces HEAD's author name and email (keeping its time); `trailers` (absent: none)
-/// are appended before the hooks run. `message_only` (Reword… on HEAD, #981) keeps HEAD's tree and
-/// ignores `author` and `trailers`.
+/// are appended before the hooks run, then with `sign_off` the committer's `Signed-off-by`
+/// (#1299). `message_only` (Reword… on HEAD, #981) keeps HEAD's tree and ignores `author`,
+/// `trailers` and `sign_off`.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn amend_commit(
@@ -30,6 +31,7 @@ pub async fn amend_commit(
     author: Option<SignatureInputDto>,
     trailers: Option<Vec<TrailerDto>>,
     message_only: Option<bool>,
+    sign_off: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<CommitOutcomeDto, ErrorDto> {
@@ -42,11 +44,12 @@ pub async fn amend_commit(
                 if message_only.unwrap_or(false) {
                     w.reword_head(message, no_verify, event_tx)
                 } else {
-                    w.amend_commit(
+                    w.amend_commit_with_sign_off(
                         message,
                         no_verify,
                         author.map(Into::into),
                         to_trailers(trailers.unwrap_or_default()),
+                        sign_off.unwrap_or(false),
                         event_tx,
                     )
                 }
