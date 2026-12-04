@@ -103,7 +103,9 @@ fn id(ids: &BTreeMap<String, Oid>, name: &str) -> String {
 #[derive(Debug, PartialEq)]
 struct State {
     files: BTreeMap<&'static str, Option<String>>,
-    /// `BISECT_LOG` without git's `# status:` lines, whose wording differs between git versions.
+    /// `BISECT_LOG` without git's `# status:` lines, whose wording differs between git versions,
+    /// and without the quotes newer git versions put around the term in `# first 'bad' commit`
+    /// and `# possible first 'bad' commit` (older ones write `# first bad commit`).
     log: Option<Vec<String>>,
     refs: String,
     head: String,
@@ -134,7 +136,13 @@ fn state(dir: &Path) -> State {
     let log = read("BISECT_LOG").map(|text| {
         text.lines()
             .filter(|line| !line.starts_with("# status:"))
-            .map(str::to_string)
+            .map(|line| {
+                if line.starts_with("# first ") || line.starts_with("# possible first ") {
+                    line.replacen('\'', "", 2)
+                } else {
+                    line.to_string()
+                }
+            })
             .collect()
     });
     State {
@@ -173,6 +181,11 @@ fn git_progress(output: &str) -> Option<BisectProgress> {
         revisions_left: words[1].parse().unwrap(),
         steps: words[roughly + 1].parse().unwrap(),
     })
+}
+
+/// git's "<id> is the first bad commit" (newer versions: "first 'bad' commit").
+fn first_bad_line(line: &str) -> bool {
+    line.ends_with(" is the first bad commit") || line.ends_with(" is the first 'bad' commit")
 }
 
 fn bisect_info(repo: &Repository) -> BisectInfo {
@@ -232,7 +245,7 @@ fn bisect_both(
         let info = bisect_info(&repo);
         if let Some(line) = output
             .lines()
-            .find(|line| line.ends_with(" is the first bad commit"))
+            .find(|line| first_bad_line(line))
         {
             let first = line.split_whitespace().next().unwrap().to_string();
             assert_eq!(info.first_bad.as_deref(), Some(first.as_str()));
@@ -441,7 +454,7 @@ fn a_bisect_started_in_the_app_continues_and_resets_in_a_terminal() {
         ));
         if let Some(line) = output
             .lines()
-            .find(|line| line.ends_with(" is the first bad commit"))
+            .find(|line| first_bad_line(line))
         {
             found = Some(line.split_whitespace().next().unwrap().to_string());
             break;
