@@ -2862,15 +2862,76 @@ pub fn pop_stash(
 }
 
 /// "Branch from stash" (#1300), its first part: creates `name` at the commit `stash@{index}`
-/// was made on and switches to it.
+/// was made on and switches to it, after the checks that let the stash then apply there with
+/// its staged changes: Apply's (no conflicts, nothing staged), the switch's (no local change in
+/// its way), and no local change or untracked file at a path the stash changes or adds. git
+/// switches first and only then finds that the stash can't apply; this refuses before
+/// anything is created. `expected` as for [`apply_stash`].
 pub fn branch_from_stash_checkout(
     repo: &mut Repository,
     index: usize,
     expected: Option<&str>,
     name: &str,
 ) -> Result<(), crate::branch::BranchError> {
-    let _ = (repo, index, expected, name);
-    Err(git2::Error::from_str("not implemented").into())
+    crate::valueless_setting::refuse_for_merge::<crate::branch::BranchError>(repo)?;
+    ensure_stash_at(repo, index, expected)?;
+    let stash_id = repo
+        .reflog("refs/stash")?
+        .get(index)
+        .map(|entry| entry.id_new())
+        .ok_or_else(|| StashError::NotAStash(format!("stash@{{{index}}}")))?;
+    let stash = repo.find_commit(stash_id)?;
+    let base = stash.parent(0)?;
+    let mut repo_index = repo.index()?;
+    repo_index.read(false)?;
+    if repo_index.has_conflicts() {
+        return Err(StashError::UnresolvedConflicts.into());
+    }
+    refuse_filtered_stash(repo, index)?;
+    let head_tree = repo.head()?.peel_to_tree()?;
+    if repo
+        .diff_tree_to_index(Some(&head_tree), Some(&repo_index), None)?
+        .deltas()
+        .len()
+        > 0
+    {
+        return Err(StashError::StagedChanges.into());
+    }
+    let base_tree = base.tree()?;
+    if !crate::branch::changes_in_the_way(repo, &base_tree)?.is_empty() {
+        return Err(crate::branch::BranchError::LocalChanges(name.to_string()));
+    }
+    let mut stashed = std::collections::HashSet::new();
+    let mut add_paths = |diff: git2::Diff<'_>| {
+        for delta in diff.deltas() {
+            for path in [delta.old_file().path(), delta.new_file().path()]
+                .into_iter()
+                .flatten()
+            {
+                stashed.insert(path.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    };
+    add_paths(repo.diff_tree_to_tree(Some(&base_tree), Some(&stash.tree()?), None)?);
+    if let Ok(staged) = stash.parent(1) {
+        add_paths(repo.diff_tree_to_tree(Some(&base_tree), Some(&staged.tree()?), None)?);
+    }
+    if let Ok(untracked) = stash.parent(2) {
+        add_paths(repo.diff_tree_to_tree(None, Some(&untracked.tree()?), None)?);
+    }
+    let mut options = git2::StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
+    let overwritten = repo
+        .statuses(Some(&mut options))?
+        .iter()
+        .any(|entry| entry.path().is_ok_and(|path| stashed.contains(path)));
+    if overwritten {
+        return Err(StashError::WouldOverwrite.into());
+    }
+    crate::branch::create_branch(repo, name, &base.id().to_string())
 }
 
 /// `git stash branch <name> stash@{index}` (#1300): [`branch_from_stash_checkout`], then a pop
