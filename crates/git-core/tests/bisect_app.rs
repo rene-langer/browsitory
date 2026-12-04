@@ -235,17 +235,19 @@ fn bisect_both(
         .map(|(name, id)| (id.to_string(), name.clone()))
         .collect();
     let good_ids: Vec<String> = goods.iter().map(|good| id(&ids, good)).collect();
+    // The app starts with one good commit, so the twin marks any further ones after its start too.
     let mut start = vec![id(&ids, bad)];
-    start.extend(good_ids.iter().cloned());
+    start.extend(good_ids.first().cloned());
     let start_args: Vec<&str> = std::iter::once("start")
         .chain(start.iter().map(String::as_str))
         .collect();
 
     bisect::start(&repo, &start[0], good_ids.first().map(String::as_str)).unwrap();
+    let mut output = stdout(&git_bisect(twin_dir.path(), &start_args));
     for good in good_ids.iter().skip(1) {
         bisect::mark(&repo, BisectMark::Good, good).unwrap();
+        output = stdout(&git_bisect(twin_dir.path(), &["good", good]));
     }
-    let mut output = stdout(&git_bisect(twin_dir.path(), &start_args));
     let mut tested = Vec::new();
     for _ in 0..40 {
         assert_eq!(
@@ -995,4 +997,81 @@ fn an_octopus_merge_is_bisected_as_git_does() {
         let (tested, end) = bisect_both(OCTOPUS, "m", &["r"], bad_from(culprit));
         assert_eq!(end, End::FirstBad(culprit.to_string()), "tested {tested:?}");
     }
+}
+
+/// Main `r a1 a2 a3 a4`, `s1 s2` from `r`, `t1` from `a1`. With `s2` and `t1` good, the merge
+/// bases with `a4` are `r` and `a1`; git keeps only `a1` (`r` is its ancestor) and tests it, and
+/// once `a1` is good it tests no merge base again.
+const TWO_FORKS: Shape = &[
+    ("r", &[]),
+    ("a1", &["r"]),
+    ("s1", &["r"]),
+    ("t1", &["a1"]),
+    ("a2", &["a1"]),
+    ("s2", &["s1"]),
+    ("a3", &["a2"]),
+    ("a4", &["a3"]),
+];
+
+#[test]
+fn merge_bases_of_several_good_commits_are_reduced_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (tested, end) = bisect_both(TWO_FORKS, "a4", &["s2", "t1"], bad_from("a3"));
+    assert!(!tested.contains(&"r".to_string()), "tested {tested:?}");
+    assert_eq!(end, End::FirstBad("a3".to_string()));
+}
+
+/// From `r`: `c1 c2 c3` and a root `s1` merged with `c1` into `m`, both under the merge `t`. Of
+/// the six candidates `c3` and `m` each reach three, halfway; git weighs merges first and tests
+/// `m`.
+const HALFWAY_MERGE: Shape = &[
+    ("r", &[]),
+    ("c1", &["r"]),
+    ("c2", &["c1"]),
+    ("c3", &["c2"]),
+    ("s1", &["r"]),
+    ("m", &["c1", "s1"]),
+    ("t", &["c3", "m"]),
+];
+
+#[test]
+fn a_halfway_merge_is_tested_before_a_halfway_commit_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (tested, _end) = bisect_both(HALFWAY_MERGE, "t", &["r"], bad_from("c2"));
+    assert_eq!(tested.first().map(String::as_str), Some("m"));
+}
+
+/// Over 1024 candidates git takes a commit within `nr / 1024` of halfway: with 2048 the first
+/// one 2 away doesn't count, the one at exactly half does.
+#[test]
+fn a_long_history_tests_the_commit_git_tests_first() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = common::init_repo();
+    let mut ids = Vec::new();
+    for i in 0..2050 {
+        let parents: Vec<Oid> = ids.last().copied().into_iter().collect();
+        ids.push(commit(&repo, &parents, &format!("c{i}"), 1_700_000_000 + i));
+    }
+    let tip = *ids.last().unwrap();
+    repo.reference("refs/heads/main", tip, true, "test")
+        .unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    let (twin_dir, _twin) = common::twin(dir.path());
+
+    bisect::start(&repo, &tip.to_string(), Some(&ids[1].to_string())).unwrap();
+    let output = stdout(&git_bisect(
+        twin_dir.path(),
+        &["start", &tip.to_string(), &ids[1].to_string()],
+    ));
+
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+    assert_eq!(bisect_info(&repo).progress, git_progress(&output));
 }
