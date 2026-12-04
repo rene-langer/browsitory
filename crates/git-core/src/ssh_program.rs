@@ -222,22 +222,22 @@ fn parse_target(url: &str) -> Result<Target, String> {
 }
 
 fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
+    let mut out = Vec::with_capacity(text.len());
+    // Each step consumes at least one byte of `rest`, so the loop always ends.
+    let mut rest = text.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let hex = tail
+            .get(..2)
             .and_then(|pair| std::str::from_utf8(pair).ok())
             .and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        match (bytes[i], hex) {
+        match (first, hex) {
             (b'%', Some(byte)) => {
                 out.push(byte);
-                i += 3;
+                rest = &tail[2..];
             }
-            (byte, _) => {
-                out.push(byte);
-                i += 1;
+            _ => {
+                out.push(first);
+                rest = tail;
             }
         }
     }
