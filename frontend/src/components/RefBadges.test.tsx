@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { GraphCommit } from "../ipc/RepoClient";
+import { formatAbsoluteDate } from "../lib/formatDate";
 import { RefBadges } from "./RefBadges";
 import styles from "./CommitGraph.module.css";
 
@@ -25,6 +26,30 @@ describe("RefBadges", () => {
     expect(screen.queryByText("origin/old")).toBeNull();
     expect(screen.getByTitle("Tag v1.0")).toHaveTextContent("v1.0");
     expect(screen.getByTitle("Tag v1.0")).toHaveClass(styles.tagBadge);
+    expect(screen.getByTitle("Tag v1.1")).toBeInTheDocument();
+  });
+
+  it("gives an annotated tag's badge its tagger, date and message as the tooltip (#1297)", () => {
+    const tags = new Map([
+      [
+        "v1.0",
+        {
+          name: "v1.0",
+          targetId: "t",
+          commitId: commit.id,
+          annotated: true,
+          message: "Release 1.0\n",
+          taggerName: "Ada",
+          timestamp: 1_700_000_000,
+        },
+      ],
+    ]);
+    render(<RefBadges commit={commit} tagInfo={tags} />);
+    expect(screen.getByText("v1.0").closest("span")).toHaveAttribute(
+      "title",
+      `Tag v1.0\nAda, ${formatAbsoluteDate(1_700_000_000)}\n\nRelease 1.0`,
+    );
+    // Not listed (or lightweight): the plain title.
     expect(screen.getByTitle("Tag v1.1")).toBeInTheDocument();
   });
 
