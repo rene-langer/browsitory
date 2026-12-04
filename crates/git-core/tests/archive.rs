@@ -30,6 +30,11 @@ enum Kind {
     Symlink,
 }
 
+/// A tar entry's mode bits, uid, gid, user and group name and mtime.
+type TarMeta = (u32, u64, u64, String, String, u64);
+/// Year, month, day, hour, minute, second.
+type DosTime = (u16, u8, u8, u8, u8, u8);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     /// Without a folder's trailing `/`.
@@ -38,9 +43,9 @@ struct Entry {
     /// A file's bytes, a symlink's target; empty for a folder.
     content: Vec<u8>,
     /// tar: mode bits, uid, gid, user and group name, mtime. zip: `None`.
-    tar_meta: Option<(u32, u64, u64, String, String, u64)>,
+    tar_meta: Option<TarMeta>,
     /// zip: the DOS time (year, month, day, hour, minute, second) and the "UT" mtime.
-    zip_meta: Option<((u16, u8, u8, u8, u8, u8), Option<u32>)>,
+    zip_meta: Option<(DosTime, Option<u32>)>,
 }
 
 struct TarArchive {
