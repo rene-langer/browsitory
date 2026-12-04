@@ -92,20 +92,20 @@ impl Default for DefaultCloneService {
 ///
 /// The token goes only to the clone URL's scheme, host and port (#1126): libgit2 follows a
 /// redirect of the first request to another host and then asks for that host's credential.
-struct OneShotHttps<'a> {
+pub(crate) struct OneShotHttps<'a> {
     input: &'a HttpsCredentialInput,
     clone_origin: Option<url::Origin>,
-    offered: bool,
+    pub(crate) offered: bool,
 }
 
 /// `url`'s scheme, host and port, when its scheme is https.
-fn https_origin(url: &str) -> Option<url::Origin> {
+pub(crate) fn https_origin(url: &str) -> Option<url::Origin> {
     let parsed = url::Url::parse(url).ok()?;
     (parsed.scheme() == "https").then(|| parsed.origin())
 }
 
 impl<'a> OneShotHttps<'a> {
-    fn new(input: &'a HttpsCredentialInput, clone_url: &str) -> Self {
+    pub(crate) fn new(input: &'a HttpsCredentialInput, clone_url: &str) -> Self {
         Self {
             input,
             clone_origin: https_origin(clone_url),

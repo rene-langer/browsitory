@@ -1,7 +1,8 @@
-use crate::clone::HttpsCredentialInput;
+use crate::clone::{https_origin, HttpsCredentialInput, OneShotHttps};
 use crate::credentials::{CredentialService, CredentialStore, RemoteCredentialProvider};
 use crate::wire::ErrorDto;
-use git_core::remote::CredentialProvider;
+use git_core::remote::{url_without_user_info, CredentialProvider, RemoteAuthMode};
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::Sender;
 
 use git_core::submodule::{AddSubmoduleOptions, SubmoduleInfo};
@@ -18,14 +19,21 @@ pub(super) fn init(repo: &git2::Repository, path: String, reply: Sender<Result<(
     let _ = reply.send(result);
 }
 
-pub(super) fn update(
+pub(super) fn update<S: CredentialStore>(
     repo: &git2::Repository,
+    credentials: &CredentialService<S>,
     path: String,
     recursive: bool,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let result =
-        git_core::submodule::update_submodule(repo, &path, recursive).map_err(ErrorDto::from_error);
+    let mut provider = SubmoduleCredentials::new(repo, credentials);
+    let result = git_core::submodule::update_submodule_with_credentials(
+        repo,
+        &path,
+        recursive,
+        &mut provider,
+    )
+    .map_err(ErrorDto::from_error);
     let _ = reply.send(result);
 }
 
@@ -45,26 +53,97 @@ pub(super) fn add<S: CredentialStore>(
     reply: Sender<Result<bool, ErrorDto>>,
 ) {
     let AddRequest {
-        url, path, branch, ..
+        url,
+        path,
+        branch,
+        https,
     } = request;
     let options = AddSubmoduleOptions { url, path, branch };
-    let result = git_core::submodule::add_submodule(repo, &options, &mut |_| {
-        Box::new(RemoteCredentialProvider::new(credentials, None))
+    // The URL the clone fetches from, and whether the server took the typed token.
+    let resolved = RefCell::new(String::new());
+    let offered = Cell::new(false);
+    let result = git_core::submodule::add_submodule(repo, &options, &mut |url| {
+        *resolved.borrow_mut() = url.to_string();
+        match &https {
+            // As Clone with a typed token: offered once, to the URL's own host only.
+            Some(input) => Box::new(Offering {
+                inner: OneShotHttps::new(input, url),
+                offered: &offered,
+            }),
+            None => Box::new(SubmoduleCredentials::new(repo, credentials)),
+        }
     })
-    .map(|()| false)
+    .map(|()| match &https {
+        Some(input) if offered.get() => {
+            persist_https(repo, credentials, &options.path, &resolved.borrow(), input).is_err()
+        }
+        _ => false,
+    })
     .map_err(ErrorDto::from_error);
     let _ = reply.send(result);
 }
 
-/// Submodule fetches authenticate as the remotes on the same host do (#1287).
+/// [`OneShotHttps`], telling `offered` once it gave the token.
+struct Offering<'a> {
+    inner: OneShotHttps<'a>,
+    offered: &'a Cell<bool>,
+}
+
+impl CredentialProvider for Offering<'_> {
+    fn credential(
+        &mut self,
+        url: &str,
+        username: Option<&str>,
+        allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        let result = self.inner.credential(url, username, allowed);
+        self.offered.set(self.inner.offered);
+        result
+    }
+}
+
+/// Submodule fetches authenticate as the remotes on the same host do (#1287): an https URL
+/// with the token saved for its scheme, host and port under the user name of a remote there
+/// with a token profile (a checked-out submodule's `origin` first, then the superproject's
+/// remotes); anything else as a remote without a profile (the SSH agent for SSH).
 pub(crate) struct SubmoduleCredentials<'a, S: CredentialStore> {
     service: &'a CredentialService<S>,
+    users: Vec<(url::Origin, String)>,
 }
 
 impl<'a, S: CredentialStore> SubmoduleCredentials<'a, S> {
-    pub(crate) fn new(_repo: &git2::Repository, service: &'a CredentialService<S>) -> Self {
-        Self { service }
+    pub(crate) fn new(repo: &git2::Repository, service: &'a CredentialService<S>) -> Self {
+        let mut users = Vec::new();
+        let submodules = git_core::submodule::list_submodules(repo).unwrap_or_default();
+        for workdir in submodules
+            .into_iter()
+            .filter_map(|submodule| submodule.workdir)
+        {
+            if let Ok(sub) = git2::Repository::open(workdir) {
+                users.extend(https_users(&sub));
+            }
+        }
+        users.extend(https_users(repo));
+        Self { service, users }
     }
+}
+
+/// The origin of each of `repo`'s remotes with an HTTPS token profile, and its user name.
+fn https_users(repo: &git2::Repository) -> Vec<(url::Origin, String)> {
+    let remotes = git_core::remote::list_remotes(repo).unwrap_or_default();
+    remotes
+        .into_iter()
+        .filter_map(|remote| {
+            let profile = git_core::remote::remote_auth_profile(repo, &remote.name).ok()??;
+            let RemoteAuthMode::HttpsToken { username } = profile else {
+                return None;
+            };
+            Some((
+                https_origin(&url_without_user_info(&remote.fetch_url))?,
+                username,
+            ))
+        })
+        .collect()
 }
 
 impl<S: CredentialStore> CredentialProvider for SubmoduleCredentials<'_, S> {
@@ -74,19 +153,41 @@ impl<S: CredentialStore> CredentialProvider for SubmoduleCredentials<'_, S> {
         username: Option<&str>,
         allowed: git2::CredentialType,
     ) -> Result<git2::Cred, git2::Error> {
-        RemoteCredentialProvider::new(self.service, None).credential(url, username, allowed)
+        let profile = https_origin(&url_without_user_info(url))
+            .and_then(|origin| self.users.iter().find(|(host, _)| *host == origin))
+            .map(|(_, username)| RemoteAuthMode::HttpsToken {
+                username: username.clone(),
+            });
+        RemoteCredentialProvider::new(self.service, profile).credential(url, username, allowed)
     }
 }
 
-/// The token typed in Add submodule, saved for the new submodule at `path` once it was added.
+/// The token typed in Add submodule, saved once the submodule at `path` was added and its
+/// server took the token, as Clone saves one: the submodule's `origin` gets the HTTPS profile
+/// first, so a failure there leaves no keychain entry behind.
 pub(crate) fn persist_https<S: CredentialStore>(
-    _repo: &git2::Repository,
-    _service: &CredentialService<S>,
-    _path: &str,
-    _url: &str,
-    _input: &HttpsCredentialInput,
+    repo: &git2::Repository,
+    service: &CredentialService<S>,
+    path: &str,
+    url: &str,
+    input: &HttpsCredentialInput,
 ) -> Result<(), String> {
-    Ok(())
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| "a bare repository has no work tree".to_string())?;
+    let sub =
+        git2::Repository::open(workdir.join(path.trim())).map_err(|error| error.to_string())?;
+    git_core::remote::set_remote_auth_profile(
+        &sub,
+        "origin",
+        RemoteAuthMode::HttpsToken {
+            username: input.username.clone(),
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    service
+        .save_https(&url_without_user_info(url), &input.username, &input.token)
+        .map_err(|error| error.to_string())
 }
 
 pub(super) fn sync(repo: &git2::Repository, recursive: bool, reply: Sender<Result<(), ErrorDto>>) {
@@ -105,13 +206,16 @@ pub(super) fn init_all(
     let _ = reply.send(result);
 }
 
-pub(super) fn update_all(
+pub(super) fn update_all<S: CredentialStore>(
     repo: &git2::Repository,
+    credentials: &CredentialService<S>,
     recursive: bool,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
+    let mut provider = SubmoduleCredentials::new(repo, credentials);
     let result =
-        git_core::submodule::update_all_submodules(repo, recursive).map_err(ErrorDto::from_error);
+        git_core::submodule::update_all_submodules_with_credentials(repo, recursive, &mut provider)
+            .map_err(ErrorDto::from_error);
     let _ = reply.send(result);
 }
 

@@ -315,7 +315,7 @@ where
                 path,
                 recursive,
                 reply,
-            } => submodule::update(&self.repo, path, recursive, reply),
+            } => submodule::update(&self.repo, &self.credential_service, path, recursive, reply),
             Command::AddSubmodule {
                 url,
                 path,
@@ -340,7 +340,7 @@ where
                 submodule::init_all(&self.repo, recursive, reply)
             }
             Command::UpdateAllSubmodules { recursive, reply } => {
-                submodule::update_all(&self.repo, recursive, reply)
+                submodule::update_all(&self.repo, &self.credential_service, recursive, reply)
             }
             Command::RestoreReflogEntry {
                 reference,

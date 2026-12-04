@@ -4097,6 +4097,13 @@ impl ErrorKind {
             error.downcast_ref::<CredentialStoreError>()
         {
             Some(Self::CredentialStoreFailure)
+        } else if let Some(error) = error.downcast_ref::<git_core::submodule::SubmoduleError>() {
+            use git_core::submodule::SubmoduleError;
+            match error {
+                SubmoduleError::MissingCredential => Some(Self::MissingCredential),
+                SubmoduleError::CredentialStoreFailure => Some(Self::CredentialStoreFailure),
+                _ => None,
+            }
         } else {
             None
         }
