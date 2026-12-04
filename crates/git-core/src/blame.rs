@@ -476,12 +476,12 @@ fn pair_lines(olds: &[Vec<u16>], news: &[Vec<u16>]) -> Vec<Option<usize>> {
         let mut best = vec![0usize; (n + 1) * width];
         for i in 1..=n {
             for j in 1..=m {
-                let s = sim(i - 1, j - 1);
-                let mut value = best[(i - 1) * width + j].max(best[i * width + j - 1]);
-                if s > 0 {
-                    value = value.max(best[(i - 1) * width + j - 1] + s);
-                }
-                best[i * width + j] = value;
+                // A pair of no similarity adds nothing: the table never decreases along a row,
+                // so skipping a line is at least as good, and the walk back skips such pairs.
+                let pair = best[(i - 1) * width + j - 1] + sim(i - 1, j - 1);
+                best[i * width + j] = best[(i - 1) * width + j]
+                    .max(best[i * width + j - 1])
+                    .max(pair);
             }
         }
         let (mut i, mut j) = (n, m);
@@ -695,6 +695,56 @@ mod tests {
             ),
             [None, Some(0)]
         );
+    }
+
+    /// The greatest summed similarity of any order-keeping pairing of `news` with `olds`.
+    fn best_sum(olds: &[Vec<u16>], news: &[Vec<u16>]) -> usize {
+        let Some((first, rest)) = news.split_first() else {
+            return 0;
+        };
+        let skip = best_sum(olds, rest);
+        (0..olds.len())
+            .map(|j| similarity(first, &olds[j]) + best_sum(&olds[j + 1..], rest))
+            .fold(skip, usize::max)
+    }
+
+    #[test]
+    fn the_pairing_has_the_greatest_summed_similarity_of_any_in_order() {
+        const WORDS: [&str; 6] = ["foo", "bar", "bazz", "qux", "alpha", "beta"];
+        // A fixed pseudo-random sequence, so every run checks the same cases.
+        fn next(state: &mut u32, bound: usize) -> usize {
+            *state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (*state >> 16) as usize % bound
+        }
+        fn lines(state: &mut u32, count: usize) -> Vec<Vec<u16>> {
+            (0..count)
+                .map(|_| {
+                    let words = 1 + next(state, 2);
+                    let line: Vec<&str> = (0..words)
+                        .map(|_| WORDS[next(state, WORDS.len())])
+                        .collect();
+                    fingerprint(line.join(" ").as_bytes())
+                })
+                .collect()
+        }
+        let mut state: u32 = 12345;
+        for _ in 0..300 {
+            let old_count = 1 + next(&mut state, 4);
+            let olds = lines(&mut state, old_count);
+            let new_count = 1 + next(&mut state, 4);
+            let news = lines(&mut state, new_count);
+
+            let pairs = pair_lines(&olds, &news);
+
+            let sum: usize = pairs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, pair)| pair.map(|j| similarity(&news[i], &olds[j])))
+                .sum();
+            assert_eq!(sum, best_sum(&olds, &news), "{pairs:?}");
+            let paired: Vec<usize> = pairs.iter().flatten().copied().collect();
+            assert!(paired.windows(2).all(|w| w[0] < w[1]), "{pairs:?}");
+        }
     }
 
     #[test]
