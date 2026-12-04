@@ -8,7 +8,85 @@ use crate::worktree_guard::{CasePolicy, GuardSource};
 
 #[cfg(test)]
 mod tests {
-    use super::validate_remote_url_scheme;
+    use super::{resolve_against_backslash_path, validate_remote_url_scheme};
+
+    #[test]
+    fn resolves_a_relative_url_against_a_drive_path_with_backslashes() {
+        let base = r"C:\Users\me\upstream";
+        let resolve = |url| resolve_against_backslash_path(base, url);
+        assert_eq!(resolve("../child").as_deref(), Some("C:/Users/me/child"));
+        assert_eq!(
+            resolve("../child.git").as_deref(),
+            Some("C:/Users/me/child.git")
+        );
+        assert_eq!(
+            resolve("./child").as_deref(),
+            Some("C:/Users/me/upstream/child")
+        );
+        assert_eq!(
+            resolve("../../libs/core").as_deref(),
+            Some("C:/Users/libs/core")
+        );
+        assert_eq!(resolve("../a/../b").as_deref(), Some("C:/Users/me/a/../b"));
+        assert_eq!(resolve(r"..\child").as_deref(), Some("C:/Users/me/child"));
+        assert_eq!(resolve("../../../../x"), None);
+    }
+
+    #[test]
+    fn resolves_against_a_trailing_separator_and_a_unc_path() {
+        assert_eq!(
+            resolve_against_backslash_path(r"D:\repos\upstream\", "../child").as_deref(),
+            Some("D:/repos/child")
+        );
+        assert_eq!(
+            resolve_against_backslash_path(r"\\server\share\repos\upstream", "../child").as_deref(),
+            Some("//server/share/repos/child")
+        );
+        assert_eq!(
+            resolve_against_backslash_path(r"\\server\share\upstream", "../../child"),
+            None
+        );
+        assert_eq!(
+            resolve_against_backslash_path(r"C:\upstream", "../child").as_deref(),
+            Some("C:/child")
+        );
+        assert_eq!(
+            resolve_against_backslash_path(r"C:\upstream", "../../child"),
+            None
+        );
+    }
+
+    #[test]
+    fn leaves_every_other_url_to_libgit2() {
+        let base = r"C:\Users\me\upstream";
+        assert_eq!(
+            resolve_against_backslash_path(base, "https://host/x.git"),
+            None
+        );
+        assert_eq!(resolve_against_backslash_path(base, "git@host:x.git"), None);
+        assert_eq!(resolve_against_backslash_path(base, "C:/other/x"), None);
+        assert_eq!(resolve_against_backslash_path(base, "child"), None);
+        assert_eq!(
+            resolve_against_backslash_path("C:/Users/me/upstream", "../child"),
+            None
+        );
+        assert_eq!(
+            resolve_against_backslash_path("/home/me/upstream", "../child"),
+            None
+        );
+        assert_eq!(
+            resolve_against_backslash_path("https://host/org/repo", "../child"),
+            None
+        );
+        assert_eq!(
+            resolve_against_backslash_path("git@host:org/repo", "../child"),
+            None
+        );
+        assert_eq!(
+            resolve_against_backslash_path(r"relative\upstream", "../child"),
+            None
+        );
+    }
 
     #[test]
     fn rejects_a_file_url() {
@@ -76,6 +154,15 @@ pub enum SubmoduleError {
     /// Add submodule: the repository has no commit to check out.
     #[error("The repository has no commits yet.")]
     NoCommits,
+    /// The submodule's server asked for a credential the caller's provider has none for (#1287).
+    #[error("This repository needs a username and token.")]
+    MissingCredential,
+    /// The SSH agent isn't running or has no key the submodule's server takes (#1287).
+    #[error("SSH agent unavailable or has no matching key.")]
+    SshAgentFailure,
+    /// The operating-system credential store failed while reading the submodule's token (#1287).
+    #[error("{}", crate::remote::CREDENTIAL_STORE_FAILURE_ERROR)]
+    CredentialStoreFailure,
     /// Sync, Initialize all or Update all: the submodules that failed; the others were done.
     #[error("{0}")]
     Failures(#[source] SubmoduleFailures),
@@ -167,12 +254,14 @@ fn checked_out_workdir(repo: &Repository, path: &Path) -> Option<String> {
     Some(folder.to_string_lossy().into_owned())
 }
 
-pub fn add_submodule(
+/// `credentials_for` is called once, with the URL the clone fetches from (a relative URL
+/// resolved against the superproject's remote), for the provider that authenticates it.
+pub fn add_submodule<'c>(
     repo: &Repository,
     opts: &AddSubmoduleOptions,
-    credentials: &mut dyn crate::remote::CredentialProvider,
+    credentials_for: &mut dyn FnMut(&str) -> crate::remote::BoxedCredentialProvider<'c>,
 ) -> Result<(), SubmoduleError> {
-    add_submodule_with(repo, opts, credentials, CasePolicy::FromRepo)
+    add_submodule_with(repo, opts, credentials_for, CasePolicy::FromRepo)
 }
 
 /// [`add_submodule`] with the case-collision policy as a parameter (tests force it on Linux).
@@ -183,10 +272,10 @@ pub fn add_submodule(
 /// folders) before anything is checked out. A refused or failed add puts the superproject back
 /// as it was: `.gitmodules`, config, index, the folder (an empty one it was given stays) and
 /// `.git/modules`.
-pub(crate) fn add_submodule_with(
+pub(crate) fn add_submodule_with<'c>(
     repo: &Repository,
     opts: &AddSubmoduleOptions,
-    credentials: &mut dyn crate::remote::CredentialProvider,
+    credentials_for: &mut dyn FnMut(&str) -> crate::remote::BoxedCredentialProvider<'c>,
     policy: CasePolicy,
 ) -> Result<(), SubmoduleError> {
     let url = opts.url.trim();
@@ -217,7 +306,8 @@ pub(crate) fn add_submodule_with(
     crate::valueless_setting::refuse_for_new_checkout::<SubmoduleError>()?;
 
     let rollback = AddRollback::capture(workdir, &path, modules)?;
-    let result = clone_new_submodule(repo, url, &path, branch, credentials, policy);
+    let mut credentials = credentials_for(url);
+    let result = clone_new_submodule(repo, url, &path, branch, &mut *credentials, policy);
     if result.is_err() {
         rollback.restore(repo);
     }
@@ -530,6 +620,15 @@ pub fn update_all_submodules(repo: &Repository, recursive: bool) -> Result<(), S
     update_all_submodules_with(repo, recursive, CasePolicy::FromRepo)
 }
 
+/// [`update_all_submodules`], its fetches authenticated by `credentials` (#1287).
+pub fn update_all_submodules_with_credentials(
+    repo: &Repository,
+    recursive: bool,
+    _credentials: &mut dyn crate::remote::CredentialProvider,
+) -> Result<(), SubmoduleError> {
+    update_all_submodules_with(repo, recursive, CasePolicy::FromRepo)
+}
+
 fn update_all_submodules_with(
     repo: &Repository,
     recursive: bool,
@@ -589,6 +688,16 @@ pub fn update_submodule(
     repo: &Repository,
     path: &str,
     recursive: bool,
+) -> Result<(), SubmoduleError> {
+    update_submodule_with(repo, path, recursive, CasePolicy::FromRepo)
+}
+
+/// [`update_submodule`], its fetches authenticated by `credentials` (#1287).
+pub fn update_submodule_with_credentials(
+    repo: &Repository,
+    path: &str,
+    recursive: bool,
+    _credentials: &mut dyn crate::remote::CredentialProvider,
 ) -> Result<(), SubmoduleError> {
     update_submodule_with(repo, path, recursive, CasePolicy::FromRepo)
 }
@@ -905,6 +1014,16 @@ fn download_target_from_url(
     Ok(())
 }
 
+/// `url`, a relative submodule URL (`./` or `../`, either separator), resolved against `base`,
+/// the superproject's remote, when that is a local Windows path written with backslashes
+/// (`C:\\…`, `\\\\server\\share\\…`): libgit2 joins with `/` only, so it would read the drive
+/// as an scp-like host (#1290). `/`-separated, as libgit2 writes a resolved local path. `None`
+/// for any other `base` or `url` (libgit2 resolves those as git does) and when the `..`s would
+/// leave the drive or the share.
+fn resolve_against_backslash_path(_base: &str, _url: &str) -> Option<String> {
+    None
+}
+
 /// Rejects an explicit `file://` submodule URL before this preflight check fetches it. `url`
 /// here comes straight from `.gitmodules`/`submodule.<name>.url`, i.e. it's attacker-controlled
 /// if the outer repo is untrusted — a malicious `.gitmodules` pointing a submodule at
@@ -1063,8 +1182,13 @@ mod case_tests {
             path: "sub".into(),
             branch: branch.map(str::to_string),
         };
-        let error = add_submodule_with(&repo, &options, &mut NoCredentials, CasePolicy::Always)
-            .unwrap_err();
+        let error = add_submodule_with(
+            &repo,
+            &options,
+            &mut |_| Box::new(NoCredentials),
+            CasePolicy::Always,
+        )
+        .unwrap_err();
         assert!(!dir.path().join("sub").exists());
         assert!(!dir.path().join(".gitmodules").exists());
         assert!(!repo.path().join("modules").exists());

@@ -148,7 +148,7 @@ fn add(sup: &Path, url: &str, path: &str, branch: Option<&str>) -> Result<(), Su
         path: path.to_string(),
         branch: branch.map(str::to_string),
     };
-    add_submodule(&open(sup), &options, &mut NoCredentials)
+    add_submodule(&open(sup), &options, &mut |_| Box::new(NoCredentials))
 }
 
 /// What `git submodule add` leaves behind in `sup` for the submodule at `path`: `.gitmodules`,
@@ -259,6 +259,36 @@ fn adds_a_submodule_with_a_relative_url_as_git_does() {
     git_file_allowed(&theirs, &["submodule", "add", "-q", "../child", "child"]);
 
     assert_eq!(added_state(&ours, "child"), added_state(&theirs, "child"));
+}
+
+/// `origin` written as the operating system writes the path, backslashes on Windows (#1290):
+/// the relative URL resolves against it as `git submodule add ../child child` does there.
+/// `.gitmodules` keeps the relative URL, the config gets the child's path, `/`-separated.
+#[test]
+fn adds_a_submodule_with_a_relative_url_against_an_origin_in_native_path_form() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let ours = d.join("ours");
+    repo_with(&ours, &[("README", "super\n")]);
+    let upstream = d.join("upstream").to_string_lossy().into_owned();
+    git_ok(&ours, &["remote", "add", "origin", &upstream]);
+
+    add(&ours, "../child", "child", None).unwrap();
+
+    let gitmodules = git_ok(
+        &ours,
+        &["config", "-f", ".gitmodules", "submodule.child.url"],
+    );
+    assert_eq!(gitmodules.trim(), "../child");
+    let config = git_ok(&ours, &["config", "submodule.child.url"]);
+    assert_eq!(config.trim(), text(&d.join("child")));
+    assert_eq!(common::read(&ours, "child/a.txt"), "a\n");
+    let status = git_ok(&ours, &["status", "--porcelain"]);
+    assert_eq!(status, "A  .gitmodules\nA  child\n");
 }
 
 /// A second submodule joins the first in `.gitmodules`.
@@ -427,7 +457,7 @@ fn a_failed_staging_leaves_the_superproject_and_its_index_as_they_were() {
         branch: None,
     };
 
-    let error = add_submodule(&repo, &options, &mut NoCredentials).unwrap_err();
+    let error = add_submodule(&repo, &options, &mut |_| Box::new(NoCredentials)).unwrap_err();
 
     assert!(matches!(error, SubmoduleError::Git(_)), "{error:?}");
     let index = repo.index().unwrap();

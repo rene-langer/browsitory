@@ -38,9 +38,10 @@ pub(super) fn add<S: CredentialStore>(
     reply: Sender<Result<(), ErrorDto>>,
 ) {
     let options = AddSubmoduleOptions { url, path, branch };
-    let mut provider = RemoteCredentialProvider::new(credentials, None);
-    let result = git_core::submodule::add_submodule(repo, &options, &mut provider)
-        .map_err(ErrorDto::from_error);
+    let result = git_core::submodule::add_submodule(repo, &options, &mut |_| {
+        Box::new(RemoteCredentialProvider::new(credentials, None))
+    })
+    .map_err(ErrorDto::from_error);
     let _ = reply.send(result);
 }
 
