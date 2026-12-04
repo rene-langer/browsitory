@@ -185,40 +185,45 @@ pub(crate) fn clone_repo_with(
 
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
-    let result = {
-        let mut callbacks = RemoteCallbacks::new();
-        callbacks.credentials(|url, username, allowed| {
-            credentials.borrow_mut().credential(url, username, allowed)
-        });
-        callbacks.transfer_progress(|progress| {
-            if cancel() {
-                return false;
-            }
-            reporter.borrow_mut().report(TransferProgress {
-                operation_id: String::new(),
-                operation: TransferOperation::Clone,
-                phase: TransferPhase::Receiving,
-                current: progress.received_objects(),
-                total: progress.total_objects(),
-                received_bytes: progress.received_bytes(),
-                message: None,
+    let result = git2::Config::open_default()
+        .and_then(|config| crate::network::TlsSettings::prepare(&config))
+        .and_then(|tls| {
+            let mut callbacks = RemoteCallbacks::new();
+            callbacks.credentials(|url, username, allowed| {
+                credentials.borrow_mut().credential(url, username, allowed)
             });
-            true
+            callbacks.transfer_progress(|progress| {
+                if cancel() {
+                    return false;
+                }
+                reporter.borrow_mut().report(TransferProgress {
+                    operation_id: String::new(),
+                    operation: TransferOperation::Clone,
+                    phase: TransferPhase::Receiving,
+                    current: progress.received_objects(),
+                    total: progress.total_objects(),
+                    received_bytes: progress.received_bytes(),
+                    message: None,
+                });
+                true
+            });
+            tls.check_certificates(&mut callbacks);
+            let mut fetch = FetchOptions::new();
+            fetch
+                .remote_callbacks(callbacks)
+                .proxy_options(crate::network::proxy_options());
+
+            // No checkout yet: the tree is checked for case collisions first (#156).
+            let mut no_checkout = CheckoutBuilder::new();
+            no_checkout.dry_run();
+
+            let mut builder = RepoBuilder::new();
+            builder.fetch_options(fetch).with_checkout(no_checkout);
+            if let Some(branch) = branch {
+                builder.branch(branch);
+            }
+            builder.clone(url, &opts.dest)
         });
-        let mut fetch = FetchOptions::new();
-        fetch.remote_callbacks(callbacks);
-
-        // No checkout yet: the tree is checked for case collisions first (#156).
-        let mut no_checkout = CheckoutBuilder::new();
-        no_checkout.dry_run();
-
-        let mut builder = RepoBuilder::new();
-        builder.fetch_options(fetch).with_checkout(no_checkout);
-        if let Some(branch) = branch {
-            builder.branch(branch);
-        }
-        builder.clone(url, &opts.dest)
-    };
 
     let repo = match result {
         Ok(repo) => repo,

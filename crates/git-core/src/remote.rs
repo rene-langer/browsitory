@@ -827,13 +827,19 @@ fn fetch_with(
     // `connect_or_reset_options`), so the fetch is the same, but the caller learns when the
     // remote answered (`TransferReporter::connected`), and a network-level connect failure is
     // told apart from a failure later in the transfer (#462).
+    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
+    tls.check_certificates(&mut connect_callbacks);
     let local = !remote.url().is_ok_and(|url| !is_local_url(url));
     let mut connection = remote
-        .connect_auth(Direction::Fetch, Some(connect_callbacks), None)
+        .connect_auth(
+            Direction::Fetch,
+            Some(connect_callbacks),
+            Some(crate::network::proxy_options()),
+        )
         .map_err(|error| connect_error(cancel, error, local))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
@@ -874,8 +880,11 @@ fn fetch_with(
         });
         true
     });
+    tls.check_certificates(&mut callbacks);
     let mut options = FetchOptions::new();
-    options.remote_callbacks(callbacks);
+    options
+        .remote_callbacks(callbacks)
+        .proxy_options(crate::network::proxy_options());
 
     // libgit2's `git_remote_fetch`, step by step, so the caller is asked between downloading
     // and writing (#1064): `download` writes only a new pack, which no ref names yet.
@@ -1976,12 +1985,18 @@ fn push_refs(
     // Connect first, on its own, as a fetch does (`fetch_with`): `push` below reuses this
     // connection (libgit2's `connect_or_reset_options`), and the caller learns when the remote
     // answered (`TransferReporter::connected`) before anything is sent or written (#547).
+    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
+    tls.check_certificates(&mut connect_callbacks);
     let mut connection = remote
-        .connect_auth(Direction::Push, Some(connect_callbacks), None)
+        .connect_auth(
+            Direction::Push,
+            Some(connect_callbacks),
+            Some(crate::network::proxy_options()),
+        )
         .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
@@ -2036,8 +2051,11 @@ fn push_refs(
         Ok(())
     });
 
+    tls.check_certificates(&mut callbacks);
     let mut options = PushOptions::new();
-    options.remote_callbacks(callbacks);
+    options
+        .remote_callbacks(callbacks)
+        .proxy_options(crate::network::proxy_options());
     let pushed = connection
         .remote()
         .push(request.refspecs, Some(&mut options));
