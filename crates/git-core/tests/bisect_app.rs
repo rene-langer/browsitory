@@ -27,8 +27,15 @@ fn commit(repo: &Repository, parents: &[Oid], message: &str, seconds: i64) -> Oi
         .map(|id| repo.find_commit(*id).unwrap())
         .collect();
     let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
-    repo.commit(None, &sig, &sig, &format!("{message}\n"), &tree, &parent_refs)
-        .unwrap()
+    repo.commit(
+        None,
+        &sig,
+        &sig,
+        &format!("{message}\n"),
+        &tree,
+        &parent_refs,
+    )
+    .unwrap()
 }
 
 type Shape = &'static [(&'static str, &'static [&'static str])];
@@ -150,7 +157,11 @@ fn state(dir: &Path) -> State {
         log,
         refs: git_text(
             dir,
-            &["for-each-ref", "--format=%(refname) %(objectname)", "refs/bisect"],
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/bisect",
+            ],
         ),
         head: git_text(dir, &["rev-parse", "HEAD"]),
         head_ref: git_text(dir, &["symbolic-ref", "-q", "HEAD"]),
@@ -243,10 +254,7 @@ fn bisect_both(
             "after testing {tested:?}"
         );
         let info = bisect_info(&repo);
-        if let Some(line) = output
-            .lines()
-            .find(|line| first_bad_line(line))
-        {
+        if let Some(line) = output.lines().find(|line| first_bad_line(line)) {
             let first = line.split_whitespace().next().unwrap().to_string();
             assert_eq!(info.first_bad.as_deref(), Some(first.as_str()));
             assert!(info.possible_first_bad.is_empty());
@@ -285,7 +293,9 @@ fn bisect_both(
 }
 
 /// The answer of a bisect for a bug brought in by `culprit`: bad from it on.
-fn bad_from(culprit: &'static str) -> impl Fn(&Repository, &BTreeMap<String, Oid>, &str) -> BisectMark {
+fn bad_from(
+    culprit: &'static str,
+) -> impl Fn(&Repository, &BTreeMap<String, Oid>, &str) -> BisectMark {
     move |repo, ids, tested| {
         let (tested, culprit) = (ids[tested], ids[culprit]);
         if tested == culprit || repo.graph_descendant_of(tested, culprit).unwrap() {
@@ -327,7 +337,10 @@ fn a_bisect_through_merges_tests_the_commits_git_tests() {
     if !test_support::require_tool("git") {
         return;
     }
-    let culprits = MERGES.iter().map(|(name, _)| *name).filter(|name| *name != "r");
+    let culprits = MERGES
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| *name != "r");
     for culprit in culprits {
         let (tested, end) = bisect_both(MERGES, "a8", &["r"], bad_from(culprit));
         assert_eq!(end, End::FirstBad(culprit.to_string()), "tested {tested:?}");
@@ -452,10 +465,7 @@ fn a_bisect_started_in_the_app_continues_and_resets_in_a_terminal() {
             dir.path(),
             &[git_term(answer(&repo, &ids, &name))],
         ));
-        if let Some(line) = output
-            .lines()
-            .find(|line| first_bad_line(line))
-        {
+        if let Some(line) = output.lines().find(|line| first_bad_line(line)) {
             found = Some(line.split_whitespace().next().unwrap().to_string());
             break;
         }
@@ -527,7 +537,10 @@ fn reset_returns_to_a_detached_start() {
     let (twin_dir, _twin) = common::twin(dir.path());
 
     bisect::start(&repo, &id(&ids, "c8"), Some(&id(&ids, "c1"))).unwrap();
-    git_bisect(twin_dir.path(), &["start", &id(&ids, "c8"), &id(&ids, "c1")]);
+    git_bisect(
+        twin_dir.path(),
+        &["start", &id(&ids, "c8"), &id(&ids, "c1")],
+    );
     assert_eq!(bisect_info(&repo).started_from, id(&ids, "c7"));
     assert_eq!(state(dir.path()), state(twin_dir.path()));
 
@@ -555,7 +568,10 @@ fn marks_use_the_bisect_terms() {
     git_bisect(twin_dir.path(), &["old", &id(&ids, "c1")]);
     assert_eq!(state(dir.path()), state(twin_dir.path()));
     let info = bisect_info(&repo);
-    assert_eq!((info.term_bad.as_str(), info.term_good.as_str()), ("new", "old"));
+    assert_eq!(
+        (info.term_bad.as_str(), info.term_good.as_str()),
+        ("new", "old")
+    );
     assert_eq!(info.good, vec![id(&ids, "c1")]);
 
     let head = common::head_id(&repo).to_string();
@@ -574,7 +590,10 @@ fn a_bad_merge_base_is_reported_as_git_does() {
     let (dir, repo, ids) = history(FORKED);
     let (twin_dir, _twin) = common::twin(dir.path());
     bisect::start(&repo, &id(&ids, "a4"), Some(&id(&ids, "s2"))).unwrap();
-    git_bisect(twin_dir.path(), &["start", &id(&ids, "a4"), &id(&ids, "s2")]);
+    git_bisect(
+        twin_dir.path(),
+        &["start", &id(&ids, "a4"), &id(&ids, "s2")],
+    );
     assert_eq!(common::head_id(&repo), ids["r"]);
 
     let error = bisect::mark(&repo, BisectMark::Bad, &id(&ids, "r")).unwrap_err();
@@ -598,9 +617,15 @@ fn a_good_commit_after_the_bad_one_is_refused_as_git_does() {
     let (twin_dir, _twin) = common::twin(dir.path());
 
     let error = bisect::start(&repo, &id(&ids, "c4"), Some(&id(&ids, "c6"))).unwrap_err();
-    let git_start = git_bisect(twin_dir.path(), &["start", &id(&ids, "c4"), &id(&ids, "c6")]);
+    let git_start = git_bisect(
+        twin_dir.path(),
+        &["start", &id(&ids, "c4"), &id(&ids, "c6")],
+    );
     assert!(!git_start.status.success());
-    assert!(matches!(error, BisectError::GoodNotAncestor { .. }), "{error:?}");
+    assert!(
+        matches!(error, BisectError::GoodNotAncestor { .. }),
+        "{error:?}"
+    );
     assert_eq!(state(dir.path()), state(twin_dir.path()));
     assert_eq!(head_info(&repo).unwrap().bisect, None);
 
@@ -608,7 +633,10 @@ fn a_good_commit_after_the_bad_one_is_refused_as_git_does() {
     git_bisect(twin_dir.path(), &["start", &id(&ids, "c4")]);
     let error = bisect::mark(&repo, BisectMark::Good, &id(&ids, "c6")).unwrap_err();
     git_bisect(twin_dir.path(), &["good", &id(&ids, "c6")]);
-    assert!(matches!(error, BisectError::GoodNotAncestor { .. }), "{error:?}");
+    assert!(
+        matches!(error, BisectError::GoodNotAncestor { .. }),
+        "{error:?}"
+    );
     assert_eq!(state(dir.path()), state(twin_dir.path()));
 }
 
@@ -735,14 +763,18 @@ fn start_refuses_while_a_merge_is_paused() {
     }
     let (dir, repo, ids) = history(LINEAR);
     let side = commit(&repo, &[ids["c7"]], "side", 1_800_000_000);
-    repo.reference("refs/heads/side", side, true, "test").unwrap();
+    repo.reference("refs/heads/side", side, true, "test")
+        .unwrap();
     assert!(!git(dir.path(), &["merge", "side"]).status.success());
     let repo = Repository::open(repo.path()).unwrap();
     let before = state(dir.path());
 
     let error = bisect::start(&repo, &id(&ids, "c8"), Some(&id(&ids, "c1"))).unwrap_err();
 
-    assert!(matches!(error, BisectError::OperationInProgress(_)), "{error:?}");
+    assert!(
+        matches!(error, BisectError::OperationInProgress(_)),
+        "{error:?}"
+    );
     assert_eq!(state(dir.path()), before);
 }
 
