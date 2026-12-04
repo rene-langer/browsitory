@@ -677,7 +677,18 @@ fn head_info_dto_serializes_a_bisect() {
     }));
     assert_eq!(
         bisecting["bisect"],
-        serde_json::json!({ "startedFrom": "main" })
+        serde_json::json!({
+            "startedFrom": "main",
+            "termBad": "bad",
+            "termGood": "good",
+            "bad": null,
+            "good": [],
+            "skipped": [],
+            "firstBad": null,
+            "possibleFirstBad": [],
+            "progress": null,
+            "terminalOnly": false
+        })
     );
     let none = head(None);
     assert!(none.as_object().unwrap().contains_key("bisect"));
