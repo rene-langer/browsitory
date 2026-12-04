@@ -964,6 +964,14 @@ mod tests {
     }
 
     #[test]
+    fn an_at_sign_in_an_scp_like_path_is_not_a_user_name() {
+        assert_eq!(
+            args(OpenSsh, "example.com:org/a@b.git", UploadPack, false),
+            ["example.com", "git-upload-pack 'org/a@b.git'"]
+        );
+    }
+
+    #[test]
     fn a_percent_encoded_path_is_decoded() {
         assert_eq!(
             args(OpenSsh, "ssh://h/a%20b.git", UploadPack, false),
