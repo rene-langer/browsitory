@@ -2,7 +2,8 @@
 //! exported commit (never the work tree's or the index's), `$GIT_DIR/info/attributes` and the
 //! global attributes file. Attribute macros (`[attr]`) and the system file aren't read.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 use crate::wildmatch::{is_glob_special, wildmatch, Flags};
 
@@ -63,15 +64,16 @@ fn is_space(byte: u8) -> bool {
 /// the line, or `None` when the quoting is broken (git then skips the line).
 fn unquote(line: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let mut out = Vec::new();
-    let mut at = 1;
+    let mut bytes = line.get(1..)?.iter();
+    let octal = |byte: Option<u8>| {
+        byte.filter(|byte| (b'0'..=b'7').contains(byte))
+            .map(|byte| byte - b'0')
+    };
     loop {
-        let byte = *line.get(at)?;
-        at += 1;
-        match byte {
-            b'"' => return Some((out, &line[at..])),
+        match *bytes.next()? {
+            b'"' => return Some((out, bytes.as_slice())),
             b'\\' => {
-                let escaped = *line.get(at)?;
-                at += 1;
+                let escaped = *bytes.next()?;
                 let value = match escaped {
                     b'a' => 0x07,
                     b'b' => 0x08,
@@ -82,18 +84,15 @@ fn unquote(line: &[u8]) -> Option<(Vec<u8>, &[u8])> {
                     b'v' => 0x0b,
                     b'\\' | b'"' => escaped,
                     b'0'..=b'3' => {
-                        let digits = line.get(at..at + 2)?;
-                        if !digits.iter().all(|digit| (b'0'..=b'7').contains(digit)) {
-                            return None;
-                        }
-                        at += 2;
-                        ((escaped - b'0') << 6) | ((digits[0] - b'0') << 3) | (digits[1] - b'0')
+                        let (high, low) =
+                            (octal(bytes.next().copied())?, octal(bytes.next().copied())?);
+                        ((escaped - b'0') << 6) | (high << 3) | low
                     }
                     _ => return None,
                 };
                 out.push(value);
             }
-            _ => out.push(byte),
+            byte => out.push(byte),
         }
     }
 }
@@ -168,7 +167,10 @@ impl ExportIgnore {
             .as_ref()
             .and_then(|config| config.get_bool("core.ignorecase").ok())
             .unwrap_or(false);
-        let global = global_file(config.as_ref())
+        let attributes_file = config
+            .as_ref()
+            .and_then(|config| config.get_path("core.attributesfile").ok());
+        let global = global_file(attributes_file, &|name| std::env::var_os(name))
             .and_then(|path| std::fs::read(path).ok())
             .map(|bytes| File::parse(b"", &bytes));
         let info = std::fs::read(repo.commondir().join("info").join("attributes"))
@@ -282,24 +284,28 @@ impl ExportIgnore {
     }
 }
 
-/// `core.attributesFile`, else `$XDG_CONFIG_HOME/git/attributes` (`~/.config/git/attributes`).
-fn global_file(config: Option<&git2::Config>) -> Option<PathBuf> {
-    if let Some(path) = config.and_then(|config| config.get_path("core.attributesfile").ok()) {
-        return Some(path);
+/// An environment variable's value, as `std::env::var_os` gives it.
+type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+/// `core.attributesFile` (`attributes_file`), else `$XDG_CONFIG_HOME/git/attributes`, else
+/// `~/.config/git/attributes`.
+fn global_file(attributes_file: Option<PathBuf>, env: Env) -> Option<PathBuf> {
+    if attributes_file.is_some() {
+        return attributes_file;
     }
-    let xdg = std::env::var_os("XDG_CONFIG_HOME")
+    let xdg = env("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| home().map(|home| home.join(".config")))?;
+        .or_else(|| home(env).map(|home| home.join(".config")))?;
     Some(xdg.join("git").join("attributes"))
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
+fn home(env: Env) -> Option<PathBuf> {
+    env("HOME")
         .filter(|value| !value.is_empty())
+        .or_else(|| env("USERPROFILE"))
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .filter(|path| Path::new(path).is_absolute())
+        .filter(|path| path.is_absolute())
 }
 
 #[cfg(test)]
