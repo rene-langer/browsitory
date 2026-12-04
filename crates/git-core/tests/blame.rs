@@ -501,3 +501,332 @@ fn lines_reaching_one_commit_under_two_paths_keep_their_own_paths() {
     );
     assert_matches_git(&repo, "HEAD", "h.txt", &lines);
 }
+
+// #1301: `blame.ignoreRevsFile`. Lines of an ignored commit pass to its parent: unchanged
+// lines as always, changed ones to the parent's line they most resemble, or by position.
+
+/// Sets `blame.ignoreRevsFile` to `values`, in order, in the repository's own config.
+fn ignore_revs_files(repo: &git2::Repository, values: &[&str]) {
+    let mut config = repo
+        .config()
+        .unwrap()
+        .open_level(git2::ConfigLevel::Local)
+        .unwrap();
+    for value in values {
+        // "a^" matches no existing value, so each one is added.
+        config
+            .set_multivar("blame.ignoreRevsFile", "a^", value)
+            .unwrap();
+    }
+}
+
+fn write_revs(repo: &git2::Repository, name: &str, text: &str) {
+    std::fs::write(repo.workdir().unwrap().join(name), text).unwrap();
+}
+
+#[test]
+fn lines_reformatted_by_an_ignored_commit_belong_to_the_commit_before() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\n", REGULAR)], &[], "one");
+    let format = commit_tree(&repo, &[("f", "a \nb \n", REGULAR)], &[one], "format");
+    set_head(&repo, format);
+    write_revs(&repo, ".git-blame-ignore-revs", &format!("{format}\n"));
+    ignore_revs_files(&repo, &[".git-blame-ignore-revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(owners(&lines), expect(&[(one, "a "), (one, "b ")]));
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+#[test]
+fn an_ignored_commit_keeps_the_lines_it_added_that_resemble_nothing_before() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(
+        &repo,
+        &[("f", "alpha\nbeta\ngamma\ndelta\n", REGULAR)],
+        &[],
+        "one",
+    );
+    let format = commit_tree(
+        &repo,
+        &[("f", "alpha \nbeta\nGAMMA LONG\nzzz\nqqq\ndelta\n", REGULAR)],
+        &[one],
+        "format",
+    );
+    let later = commit_tree(
+        &repo,
+        &[(
+            "f",
+            "alpha \nbeta\nGAMMA LONG\nzzz\nqqq\ndelta\nx\n",
+            REGULAR,
+        )],
+        &[format],
+        "later",
+    );
+    set_head(&repo, later);
+    write_revs(&repo, ".git-blame-ignore-revs", &format!("{format}\n"));
+    ignore_revs_files(&repo, &[".git-blame-ignore-revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(
+        owners(&lines),
+        expect(&[
+            (one, "alpha "),
+            (one, "beta"),
+            (one, "GAMMA LONG"),
+            (format, "zzz"),
+            (format, "qqq"),
+            (one, "delta"),
+            (later, "x"),
+        ])
+    );
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+#[test]
+fn a_changed_line_of_an_ignored_commit_goes_to_the_line_it_resembles_not_the_one_at_its_place() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(
+        &repo,
+        &[("f", "start\nfoo(alpha, beta)\nbar(gamma)\nend\n", REGULAR)],
+        &[],
+        "one",
+    );
+    let format = commit_tree(
+        &repo,
+        &[(
+            "f",
+            "start\n// a comment here\nfoo(alpha,beta)\nbar( gamma )\nend\n",
+            REGULAR,
+        )],
+        &[one],
+        "format",
+    );
+    set_head(&repo, format);
+    write_revs(&repo, "revs", &format!("{format}\n"));
+    ignore_revs_files(&repo, &["revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(
+        owners(&lines),
+        expect(&[
+            (one, "start"),
+            (format, "// a comment here"),
+            (one, "foo(alpha,beta)"),
+            (one, "bar( gamma )"),
+            (one, "end"),
+        ])
+    );
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+#[test]
+fn every_ignore_revs_file_counts_and_a_missing_one_and_comments_are_skipped() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\nc\n", REGULAR)], &[], "one");
+    let two = commit_tree(&repo, &[("f", "a \nb\nc\n", REGULAR)], &[one], "two");
+    let three = commit_tree(&repo, &[("f", "a \nb\nc \n", REGULAR)], &[two], "three");
+    set_head(&repo, three);
+    write_revs(
+        &repo,
+        "first",
+        &format!("# formatting\n\n{two}  # rustfmt\n"),
+    );
+    write_revs(&repo, "second", &format!("{three}\n"));
+    ignore_revs_files(&repo, &["first", "missing", "second"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(
+        owners(&lines),
+        expect(&[(one, "a "), (one, "b"), (one, "c ")])
+    );
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+/// git's docs say an empty value resets the list, but git keeps the config values in a sorted
+/// list, where the empty one comes first and so drops nothing.
+#[test]
+fn an_empty_ignore_revs_file_value_drops_nothing() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\n", REGULAR)], &[], "one");
+    let two = commit_tree(&repo, &[("f", "a \nb \n", REGULAR)], &[one], "two");
+    set_head(&repo, two);
+    write_revs(&repo, "revs", &format!("{two}\n"));
+    ignore_revs_files(&repo, &["revs", ""]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(owners(&lines), expect(&[(one, "a "), (one, "b ")]));
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+#[test]
+fn an_ignored_root_commit_keeps_its_lines() {
+    let (_dir, repo) = init_repo();
+    let one = commit_tree(&repo, &[("f", "a\nb\n", REGULAR)], &[], "one");
+    let two = commit_tree(&repo, &[("f", "a\nB\n", REGULAR)], &[one], "two");
+    set_head(&repo, two);
+    write_revs(&repo, "revs", &format!("{one}\n"));
+    ignore_revs_files(&repo, &["revs"]);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f").unwrap();
+
+    assert_eq!(owners(&lines), expect(&[(one, "a"), (two, "B")]));
+    assert_matches_git(&repo, "HEAD", "f", &lines);
+}
+
+// #1302: each line's number in its own commit and the file before that commit, as
+// `git blame --porcelain` gives them (`<commit> <orig line> <final line>` and `previous`).
+
+/// (orig line number, previous commit and path) of each line.
+type Origins = Vec<(usize, Option<(String, String)>)>;
+
+fn origins(lines: &[git_core::blame::BlameLine]) -> Origins {
+    lines
+        .iter()
+        .map(|l| {
+            (
+                l.orig_line_number,
+                l.previous
+                    .as_ref()
+                    .map(|p| (p.commit_id.clone(), p.path.clone())),
+            )
+        })
+        .collect()
+}
+
+/// When the git CLI is available, asserts that `git blame --porcelain` gives every line the
+/// same original line number and `previous` as `lines`.
+fn assert_origins_match_git(
+    repo: &git2::Repository,
+    path: &str,
+    lines: &[git_core::blame::BlameLine],
+) {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let output = test_support::git_command(repo.workdir().unwrap())
+        .args(["blame", "--porcelain", "HEAD", "--", path])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // A commit's `previous` follows its first header; later headers of it repeat none.
+    let mut previous_of = std::collections::HashMap::new();
+    let mut current = String::new();
+    let mut rows: Vec<(String, usize)> = Vec::new();
+    for line in stdout.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        let is_header = fields.len() >= 3
+            && fields[0].len() == 40
+            && fields[0].bytes().all(|b| b.is_ascii_hexdigit())
+            && fields[1].parse::<usize>().is_ok()
+            && fields[2].parse::<usize>().is_ok();
+        if is_header {
+            current = fields[0].to_string();
+            previous_of.entry(current.clone()).or_insert(None);
+            rows.push((current.clone(), fields[1].parse().unwrap()));
+        } else if let Some(rest) = line.strip_prefix("previous ") {
+            let (commit, file) = rest.split_once(' ').unwrap();
+            previous_of.insert(
+                current.clone(),
+                Some((commit.to_string(), file.to_string())),
+            );
+        }
+    }
+    let git: Origins = rows
+        .into_iter()
+        .map(|(commit, orig)| (orig, previous_of[&commit].clone()))
+        .collect();
+    assert_eq!(origins(lines), git, "origins differ from git blame");
+}
+
+fn previous(commit: git2::Oid, path: &str) -> Option<(String, String)> {
+    Some((commit.to_string(), path.to_string()))
+}
+
+#[test]
+fn each_line_knows_its_number_in_its_commit_and_the_file_before_that_commit() {
+    let (_dir, repo) = init_repo();
+    let c1 = commit_tree(&repo, &[("f.txt", "a\nb\nc\n", REGULAR)], &[], "c1");
+    let c2 = commit_tree(&repo, &[("f.txt", "X\na\nb\nc\n", REGULAR)], &[c1], "c2");
+    let c3 = commit_tree(&repo, &[("f.txt", "X\na\nb\nC\n", REGULAR)], &[c2], "c3");
+    set_head(&repo, c3);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f.txt").unwrap();
+
+    assert_eq!(
+        origins(&lines),
+        vec![
+            (1, previous(c1, "f.txt")),
+            (1, None),
+            (2, None),
+            (4, previous(c2, "f.txt")),
+        ]
+    );
+    assert_origins_match_git(&repo, "f.txt", &lines);
+}
+
+#[test]
+fn the_file_before_a_rename_with_an_edit_is_at_its_old_path() {
+    let (_dir, repo) = init_repo();
+    let c1 = commit_tree(
+        &repo,
+        &[("old.txt", "a\nb\nc\nd\ne\n", REGULAR)],
+        &[],
+        "add",
+    );
+    let c2 = commit_tree(
+        &repo,
+        &[("new.txt", "a\nB\nc\nd\ne\n", REGULAR)],
+        &[c1],
+        "rename and edit",
+    );
+    let c3 = commit_tree(
+        &repo,
+        &[("new.txt", "a\nB\nC\nd\ne\n", REGULAR)],
+        &[c2],
+        "edit",
+    );
+    set_head(&repo, c3);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "new.txt").unwrap();
+
+    assert_eq!(
+        origins(&lines),
+        vec![
+            (1, None),
+            (2, previous(c1, "old.txt")),
+            (3, previous(c2, "new.txt")),
+            (4, None),
+            (5, None),
+        ]
+    );
+    assert_origins_match_git(&repo, "new.txt", &lines);
+}
+
+#[test]
+fn a_file_added_after_the_root_commit_has_nothing_before_it() {
+    let (_dir, repo) = init_repo();
+    let c1 = commit_tree(&repo, &[("k.txt", "k\n", REGULAR)], &[], "c1");
+    let c2 = commit_tree(
+        &repo,
+        &[("k.txt", "k\n", REGULAR), ("f.txt", "a\nb\n", REGULAR)],
+        &[c1],
+        "add f",
+    );
+    set_head(&repo, c2);
+
+    let lines = git_core::blame::blame_file(&repo, "HEAD", "f.txt").unwrap();
+
+    assert_eq!(origins(&lines), vec![(1, None), (2, None)]);
+    assert_origins_match_git(&repo, "f.txt", &lines);
+}
