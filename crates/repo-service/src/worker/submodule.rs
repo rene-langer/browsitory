@@ -483,6 +483,63 @@ mod tests {
         );
     }
 
+    /// The typed token is saved only when the server took it; a failed save is reported.
+    #[test]
+    fn saves_the_typed_token_only_once_the_server_took_it() {
+        let input = HttpsCredentialInput {
+            username: "alice".into(),
+            token: "tok".into(),
+        };
+        let saved = std::cell::RefCell::new(Vec::new());
+        let save = |result: Result<(), String>| {
+            let saved = &saved;
+            move |input: &HttpsCredentialInput| {
+                saved.borrow_mut().push(input.username.clone());
+                result
+            }
+        };
+
+        assert!(!super::save_offered_token(None, true, save(Ok(()))));
+        assert!(!super::save_offered_token(
+            Some(&input),
+            false,
+            save(Ok(()))
+        ));
+        assert!(saved.borrow().is_empty());
+        assert!(!super::save_offered_token(Some(&input), true, save(Ok(()))));
+        assert!(super::save_offered_token(
+            Some(&input),
+            true,
+            save(Err("locked".into()))
+        ));
+        assert_eq!(*saved.borrow(), ["alice", "alice"]);
+    }
+
+    /// `Offering` tells once the token went out: only to the URL's own https host.
+    #[test]
+    fn offering_tells_when_the_token_went_out() {
+        let input = HttpsCredentialInput {
+            username: "alice".into(),
+            token: "tok".into(),
+        };
+        let offered = std::cell::Cell::new(false);
+        let mut provider = super::Offering {
+            inner: crate::clone::OneShotHttps::new(&input, "https://example.test/org/child.git"),
+            offered: &offered,
+        };
+
+        assert_eq!(
+            ask(&mut provider, "https://other.test/org/child.git"),
+            Err(MISSING_CREDENTIAL_ERROR.to_string())
+        );
+        assert!(!offered.get());
+        assert_eq!(
+            ask(&mut provider, "https://example.test/org/child.git"),
+            Ok(())
+        );
+        assert!(offered.get());
+    }
+
     /// The typed token goes to the keychain under the submodule's URL (without user
     /// information) and the submodule's `origin` gets the HTTPS profile.
     #[test]
