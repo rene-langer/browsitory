@@ -1085,3 +1085,8 @@ function DesktopExternalTools({ client, repoPath }: { client: RepoClient; repoPa
     </PreferencesSection>
   );
 }
+
+/** "SSH": the SSH program for SSH remotes (#1264). */
+export function SshSection(_props: { client: RepoClient }) {
+  return null;
+}
