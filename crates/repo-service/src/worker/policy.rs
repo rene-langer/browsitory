@@ -479,6 +479,12 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         }
         Command::CreateWorktree { branch, .. } => P::locked().gated(Gate::Branch(branch.clone())),
 
+        // Bisect (#1278): moves HEAD like a checkout, but records nothing: its refs and
+        // `BISECT_*` files lie outside the snapshots, so an undo would move HEAD under the bisect.
+        Command::BisectStart { .. } | Command::BisectMark { .. } | Command::BisectReset { .. } => {
+            P::locked().gated(Refused)
+        }
+
         // Moving HEAD.
         Command::CheckoutCommit { commit_id, .. } => {
             P::recorded(format!("Check out {}", short(commit_id)), Full).gated(Refused)
@@ -748,6 +754,9 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ContinueSequence,
         AbortSequence,
         ResetToCommit,
+        BisectStart,
+        BisectMark,
+        BisectReset,
         CheckoutCommit,
         ForcePushCurrentBranch,
         PushCurrentBranch,

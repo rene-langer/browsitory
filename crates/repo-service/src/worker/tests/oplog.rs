@@ -489,3 +489,56 @@ fn an_entry_ends_before_the_command_replies() {
     );
     assert_eq!(entries[0].outcome, OperationOutcome::Succeeded);
 }
+
+/// #1278: bisect's start (bad, and good when given), marks and reset.
+#[test]
+fn bisect_actions_are_logged() {
+    let (dir, repo) = init_repo();
+    let mut ids = Vec::new();
+    for i in 1..=4 {
+        write_file(dir.path(), "a.txt", &format!("{i}"));
+        commit_all(&repo, &format!("c{i}"));
+        ids.push(repo.head().unwrap().target().unwrap().to_string());
+    }
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    handle
+        .bisect_start(ids[3].clone(), Some(ids[0].clone()), no_events())
+        .unwrap();
+    let skipped = handle.get_head_info().unwrap().head_id.unwrap();
+    handle
+        .bisect_mark(
+            git_core::bisect::BisectMark::Skip,
+            skipped.clone(),
+            no_events(),
+        )
+        .unwrap();
+    let good = handle.get_head_info().unwrap().head_id.unwrap();
+    handle
+        .bisect_mark(
+            git_core::bisect::BisectMark::Good,
+            good.clone(),
+            no_events(),
+        )
+        .unwrap();
+    handle.bisect_reset(no_events()).unwrap();
+
+    let entries = log(&handle);
+    let start = named(&entries, "Start bisect");
+    assert_eq!(start.target.as_deref(), Some(&ids[3][..7]));
+    assert_eq!(params(start), [("Good", &ids[0][..7])]);
+    assert_eq!(start.outcome, OperationOutcome::Succeeded);
+    assert_eq!(
+        named(&entries, "Skip in bisect").target.as_deref(),
+        Some(&skipped[..7])
+    );
+    assert_eq!(
+        named(&entries, "Mark good").target.as_deref(),
+        Some(&good[..7])
+    );
+    assert_eq!(
+        named(&entries, "Reset bisect").outcome,
+        OperationOutcome::Succeeded
+    );
+}

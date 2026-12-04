@@ -4591,3 +4591,59 @@ fn graph_order_author_dates_and_stash_bases_round_trip_through_the_sidecar() {
         "{stashes}"
     );
 }
+
+/// #1278: bisect start, mark and reset with their parameters as the webview sends them, and the
+/// bisect in `get_head_info`.
+#[test]
+fn bisect_round_trips_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    let mut ids = Vec::new();
+    for i in 1..=4 {
+        write_file(dir.path(), "a.txt", &format!("{i}"));
+        commit_all(&repo, &format!("c{i}"));
+        ids.push(repo.head().unwrap().target().unwrap().to_string());
+    }
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let started = sidecar.call(
+        2,
+        "bisect_start",
+        serde_json::json!({"repoPath": repo_path, "bad": ids[3], "good": null}),
+    );
+    assert!(started.get("error").is_none(), "{started}");
+    assert_eq!(started["result"], serde_json::Value::Null, "{started}");
+    let marked = sidecar.call(
+        3,
+        "bisect_mark",
+        serde_json::json!({"repoPath": repo_path, "mark": "Good", "commitId": ids[0]}),
+    );
+    assert!(marked.get("error").is_none(), "{marked}");
+    assert_eq!(marked["result"], serde_json::Value::Null, "{marked}");
+    let head = sidecar.call(
+        4,
+        "get_head_info",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    let bisect = &head["result"]["bisect"];
+    assert_eq!(bisect["bad"], ids[3], "{head}");
+    assert_eq!(bisect["good"], serde_json::json!([ids[0]]), "{head}");
+    assert_eq!(bisect["termGood"], "good", "{head}");
+    assert!(bisect["progress"]["revisionsLeft"].is_number(), "{head}");
+
+    let reset = sidecar.call(
+        5,
+        "bisect_reset",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert!(reset.get("error").is_none(), "{reset}");
+    assert_eq!(reset["result"], serde_json::Value::Null, "{reset}");
+    let head = sidecar.call(
+        6,
+        "get_head_info",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(head["result"]["bisect"], serde_json::Value::Null, "{head}");
+    assert_eq!(head["result"]["headId"], ids[3], "{head}");
+}

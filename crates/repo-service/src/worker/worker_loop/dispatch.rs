@@ -8,7 +8,7 @@ use crate::credentials::CredentialStore;
 use crate::pull_requests::ForgeApi;
 use crate::worker::state_lock::StateGuard;
 use crate::worker::{
-    branch, fetch_all, forge, history, merge, patch, rebase, reflog, remote, stash, status,
+    bisect, branch, fetch_all, forge, history, merge, patch, rebase, reflog, remote, stash, status,
     submodule, tag, tools, tree, undo, worktree, Command,
 };
 
@@ -583,6 +583,44 @@ where
                 mode,
                 reply,
             } => history::reset(&self.repo, commit_id, mode, reply),
+            Command::BisectStart {
+                bad,
+                good,
+                operation_id,
+                events,
+                reply,
+            } => bisect::start(
+                &self.repo,
+                bad,
+                good,
+                remote::TransferOp::new(operation_id),
+                events,
+                reply,
+            ),
+            Command::BisectMark {
+                mark,
+                commit_id,
+                operation_id,
+                events,
+                reply,
+            } => bisect::mark(
+                &self.repo,
+                mark,
+                commit_id,
+                remote::TransferOp::new(operation_id),
+                events,
+                reply,
+            ),
+            Command::BisectReset {
+                operation_id,
+                events,
+                reply,
+            } => bisect::reset(
+                &self.repo,
+                remote::TransferOp::new(operation_id),
+                events,
+                reply,
+            ),
             Command::CheckoutCommit {
                 commit_id,
                 operation_id,
