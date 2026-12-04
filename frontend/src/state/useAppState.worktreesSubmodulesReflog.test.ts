@@ -96,7 +96,7 @@ describe("useAppState", () => {
     },
   );
 
-  it("adds a submodule, resolving to null, then refreshes status and submodules (#1258)", async () => {
+  it("adds a submodule, resolving to no failure, then refreshes status and submodules (#1258)", async () => {
     let statusCalls = 0;
     let submoduleCalls = 0;
     const added: unknown[] = [];
@@ -111,18 +111,19 @@ describe("useAppState", () => {
       },
       addSubmodule: async (...args) => {
         added.push(args);
+        return false;
       },
     });
     const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
 
     await act(() => result.current.refresh());
-    let outcome: string | null = "not set";
+    let outcome: unknown = "not set";
     await act(async () => {
-      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", "dev");
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", "dev", null);
     });
 
-    expect(outcome).toBeNull();
-    expect(added).toEqual([[TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev"]]);
+    expect(outcome).toEqual({ failure: null, missingCredential: false, credentialSaveFailed: false });
+    expect(added).toEqual([[TEST_REPO_PATH, "https://example.test/lib.git", "libs/lib", "dev", null]]);
     expect(statusCalls).toBe(2);
     expect(submoduleCalls).toBe(2);
   });
@@ -135,13 +136,14 @@ describe("useAppState", () => {
     });
     const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
 
-    let outcome: string | null = null;
+    let outcome: unknown = null;
     await act(async () => {
-      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", null);
+      outcome = await result.current.addSubmodule("https://example.test/lib.git", "libs/lib", null, null);
     });
 
-    expect(outcome).toBe("Couldn't add submodule libs/lib: 'libs/lib' already exists.");
-    expect(result.current.state.errorSource).toEqual({ error: outcome, source: "dialog" });
+    const failure = "Couldn't add submodule libs/lib: 'libs/lib' already exists.";
+    expect(outcome).toEqual({ failure, missingCredential: false, credentialSaveFailed: false });
+    expect(result.current.state.errorSource).toEqual({ error: failure, source: "dialog" });
   });
 
   it.each([

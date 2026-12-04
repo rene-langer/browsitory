@@ -7,7 +7,7 @@ function renderDialog(overrides: Partial<Parameters<typeof AddSubmoduleDialog>[0
   const props = {
     disabled: false,
     disabledReason: null,
-    onAdd: vi.fn(async () => null as string | null),
+    onAdd: vi.fn(async () => ({ failure: null as string | null, missingCredential: false })),
     onCancel: vi.fn(),
     ...overrides,
   };
@@ -26,7 +26,7 @@ describe("AddSubmoduleDialog (#1258)", () => {
     expect(field("Folder")).toHaveValue("lib");
     fireEvent.click(screen.getByRole("button", { name: "Add submodule" }));
 
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("https://example.test/org/lib.git", "lib", null));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("https://example.test/org/lib.git", "lib", null, null));
   });
 
   it("keeps a folder the user typed, and passes a branch", async () => {
@@ -38,7 +38,7 @@ describe("AddSubmoduleDialog (#1258)", () => {
     expect(field("Folder")).toHaveValue(" libs/core ");
     fireEvent.click(screen.getByRole("button", { name: "Add submodule" }));
 
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("../core.git", "libs/core", "dev"));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("../core.git", "libs/core", "dev", null));
   });
 
   it("says what is missing while the URL or the folder is empty", () => {
@@ -55,7 +55,10 @@ describe("AddSubmoduleDialog (#1258)", () => {
   });
 
   it("shows a failure inline and keeps what was typed", async () => {
-    const onAdd = vi.fn(async () => "Couldn't add submodule lib: 'lib' already exists.");
+    const onAdd = vi.fn(async () => ({
+      failure: "Couldn't add submodule lib: 'lib' already exists.",
+      missingCredential: false,
+    }));
     renderDialog({ onAdd });
 
     fireEvent.change(field("URL"), { target: { value: "https://example.test/lib.git" } });

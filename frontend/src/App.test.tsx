@@ -1975,7 +1975,7 @@ describe("App", () => {
 
     // #1258: the palette's Add submodule… opens the same dialog as the section's +.
     it("adds a submodule from the palette's dialog, which closes once it is added", async () => {
-      const addSubmodule = vi.fn().mockResolvedValue(undefined);
+      const addSubmodule = vi.fn().mockResolvedValue(false);
       const client = confirmClient({ addSubmodule });
       render(<App client={client} />);
       await screen.findByRole("listbox", { name: "Commit history" });
@@ -1985,7 +1985,9 @@ describe("App", () => {
         target: { value: "https://example.test/lib.git" },
       });
       fireEvent.click(within(dialog).getByRole("button", { name: "Add submodule", hidden: true }));
-      await waitFor(() => expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null));
+      await waitFor(() =>
+        expect(addSubmodule).toHaveBeenCalledWith("/repos/a", "https://example.test/lib.git", "lib", null, null),
+      );
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add submodule", hidden: true })).toBeNull());
     });
   });

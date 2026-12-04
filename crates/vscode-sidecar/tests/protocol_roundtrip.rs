@@ -1776,7 +1776,7 @@ fn submodule_add_and_section_actions_through_the_sidecar() {
         }),
     );
     assert!(added.get("error").is_none(), "{added}");
-    assert_eq!(added["result"], serde_json::Value::Null, "{added}");
+    assert_eq!(added["result"], false, "{added}");
     for (id, method) in [
         (3, "sync_submodules"),
         (4, "init_all_submodules"),

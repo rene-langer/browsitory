@@ -776,15 +776,15 @@ describe("vscodeRepoClient", () => {
   });
 
   it("wires addSubmodule and the Submodules section's actions (#1258, #1262)", async () => {
-    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null);
+    const addPromise = vscodeRepoClient.addSubmodule("/repo", "../lib", "libs/lib", null, null);
     expect(postMessage).toHaveBeenCalledWith({
       jsonrpc: "2.0",
       id: 1,
       method: "add_submodule",
-      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null },
+      params: { repoPath: "/repo", url: "../lib", path: "libs/lib", branch: null, https: null },
     });
-    respond(1, null);
-    await expect(addPromise).resolves.toBeNull();
+    respond(1, false);
+    await expect(addPromise).resolves.toBe(false);
 
     const calls = [
       ["sync_submodules", () => vscodeRepoClient.syncSubmodules("/repo", false)],
