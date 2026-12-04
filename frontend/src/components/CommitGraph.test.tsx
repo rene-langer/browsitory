@@ -823,7 +823,7 @@ describe("CommitGraph", () => {
 
   it("exports a commit as an archive from its menu, also while busy (#1303)", () => {
     const onExportArchive = vi.fn();
-    renderChain({ operationsBlocked: true, onExportArchive });
+    renderChain({ operationsBlocked: true, onSavePatch: vi.fn(), onExportArchive });
     fireEvent.contextMenu(row("C"));
     const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
     expect(labels.indexOf("Export as archive…")).toBe(labels.indexOf("Save as patch…") + 1);

@@ -433,16 +433,15 @@ describe("CommitTreeBrowser as an ARIA tree (#1240)", () => {
 
   it("exports a folder as an archive from its menu, with or without the folder history (#1303)", async () => {
     const onExportFolder = vi.fn();
-    const { unmount } = await renderLoaded({ onExportFolder });
+    const { rerenderWith } = await renderLoaded({ onExportFolder });
     focusRow("src");
     press("F10", { shiftKey: true });
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Export folder as archive…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Export folder as archive…" }));
     expect(onExportFolder).toHaveBeenCalledWith("src");
     expect(row("src")).toHaveAttribute("aria-expanded", "false");
-    unmount();
 
-    await renderLoaded({ onExportFolder, onOpenFolderHistory: vi.fn() });
+    rerenderWith({ onOpenFolderHistory: vi.fn() });
     fireEvent.contextMenu(row("src"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "History of folder src",
