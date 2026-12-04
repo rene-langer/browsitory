@@ -2327,6 +2327,7 @@ pub fn stash_files() -> Cases<git_core::stash::StashFiles> {
 }
 
 /// #1158: a file's blame, each commit once; the second commit's line sits between the first's.
+/// #1302: each line's number in its commit, and the file before the commit where it had one.
 pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
     let line = |line_number: usize, content: &str, commit: &str, author: &str, timestamp: i64| {
         git_core::blame::BlameLine {
@@ -2340,13 +2341,26 @@ pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
             previous: None,
         }
     };
+    let before = |mut line: git_core::blame::BlameLine, orig: usize, commit: &str, path: &str| {
+        line.orig_line_number = orig;
+        line.previous = Some(git_core::blame::BlamePrevious {
+            commit_id: commit.repeat(40),
+            path: path.to_string(),
+        });
+        line
+    };
     vec![
         case("empty", Vec::new()),
         case(
             "twoCommits",
             vec![
                 line(1, "fn main() {", "1", "Ada Lovelace", 1_700_000_300),
-                line(2, "    run();", "2", "Grace Hopper", 1_700_000_400),
+                before(
+                    line(2, "    run();", "2", "Grace Hopper", 1_700_000_400),
+                    5,
+                    "1",
+                    "src/old.rs",
+                ),
                 line(3, "}", "1", "Ada Lovelace", 1_700_000_300),
             ],
         ),

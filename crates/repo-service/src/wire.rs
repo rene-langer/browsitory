@@ -576,15 +576,30 @@ pub struct BlameCommitDto {
     pub short_id: String,
     pub author_name: String,
     pub timestamp: i64, // Unix seconds, UTC
+    /// The file before this commit (#1302), for "Blame before this change": `null` where the
+    /// commit added the file.
+    pub previous: Option<BlamePreviousDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BlamePrevious"))]
+#[serde(rename_all = "camelCase")]
+pub struct BlamePreviousDto {
+    pub commit_id: String,
+    pub path: String,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "BlameLine"))]
+#[serde(rename_all = "camelCase")]
 pub struct BlameLineDto {
     pub content: String,
     /// The line's commit: its index in `BlameDto::commits`.
     pub commit: usize,
+    /// The line's number (1-based) in its commit's version of the file (#1302).
+    pub orig_line: usize,
 }
 
 impl From<Vec<git_core::blame::BlameLine>> for BlameDto {
@@ -602,12 +617,14 @@ impl From<Vec<git_core::blame::BlameLine>> for BlameDto {
                             short_id: line.short_id,
                             author_name: line.author_name,
                             timestamp: line.timestamp,
+                            previous: None,
                         });
                         commits.len() - 1
                     });
                 BlameLineDto {
                     content: line.content,
                     commit,
+                    orig_line: 0,
                 }
             })
             .collect();
@@ -4257,6 +4274,7 @@ mod ts_bindings {
             BlameDto,
             BlameCommitDto,
             BlameLineDto,
+            BlamePreviousDto,
             GraphCommitDto,
             FileHistoryEntryDto,
             FileHistoryPageDto,
@@ -4606,6 +4624,28 @@ mod blame_conversion {
             orig_line_number: 0,
             previous: None,
         }
+    }
+
+    /// #1302: each line's number in its commit and, once per commit, the file before it.
+    #[test]
+    fn lines_keep_their_number_in_their_commit_and_commits_the_file_before_them() {
+        let mut changed = line("b", "2");
+        changed.orig_line_number = 7;
+        changed.previous = Some(git_core::blame::BlamePrevious {
+            commit_id: "1".repeat(40),
+            path: "old.txt".into(),
+        });
+        let mut kept = line("a", "1");
+        kept.orig_line_number = 3;
+
+        let blame = BlameDto::from(vec![kept, changed]);
+
+        let orig: Vec<usize> = blame.lines.iter().map(|l| l.orig_line).collect();
+        assert_eq!(orig, [3, 7]);
+        assert!(blame.commits[0].previous.is_none());
+        let previous = blame.commits[1].previous.as_ref().unwrap();
+        assert_eq!(previous.commit_id, "1".repeat(40));
+        assert_eq!(previous.path, "old.txt");
     }
 
     #[test]
