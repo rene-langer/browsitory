@@ -5,6 +5,7 @@ import { failureError, type RunMutation, type RunMutationWithOutcome, type RunOp
 import { hookFailedMessage } from "../lib/hookFailure";
 import { failedOperation, FailureWithNextStep, hookNextStep } from "../lib/operationErrors";
 import { recordVisit, type VisitKind } from "../lib/navigationHistory";
+import { readSignOff } from "../lib/signOff";
 
 export interface StagingActions {
   // Selects a row and records it for Back/Forward (#618); `kind` `"step"` for a keyboard move
@@ -203,7 +204,11 @@ export function useStagingActions(
   const commit = useCallback(
     async (message: string, noVerify: boolean, trailers: Trailer[] = [], onCommitted?: (commitId: string) => void) => {
       const ok = await runMutationWithOutcome(async () => {
-        const outcome = await client.commit(repoPath, message, noVerify, trailers).catch((error: unknown) => {
+        // The repository's Sign off choice (#1299), read now: every way to commit honours it.
+        const request = readSignOff(repoPath)
+          ? client.commit(repoPath, message, noVerify, trailers, true)
+          : client.commit(repoPath, message, noVerify, trailers);
+        const outcome = await request.catch((error: unknown) => {
           // No `user.name`/`user.email`: the identity dialog offers to set them (#689).
           if (errorKind(error) === "MissingIdentity") setState((prev) => ({ ...prev, identityRequired: "commit" }));
           throw error;

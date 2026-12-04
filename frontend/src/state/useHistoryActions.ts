@@ -16,6 +16,7 @@ import type { RunMutation, RunMutationWithOutcome } from "./useMutationRunner";
 import { hookFailedMessage, type HookRetry } from "../lib/hookFailure";
 import { failedOperation, FailureWithNextStep, hookNextStep, type FailedOperation } from "../lib/operationErrors";
 import { failureError } from "./useMutationRunner";
+import { readSignOff } from "../lib/signOff";
 
 const NO_AMEND_OPTIONS: AmendOptions = { author: null, trailers: [] };
 
@@ -215,7 +216,9 @@ export function useHistoryActions(
   const amendCommit = useCallback(
     async (message: string, noVerify: boolean, options: AmendOptions = NO_AMEND_OPTIONS) => {
       const ok = await runMutationWithOutcome(async () => {
-        const outcome = await client.amendCommit(repoPath, message, noVerify, options).catch((error: unknown) => {
+        // The repository's Sign off choice (#1299), as for a commit.
+        const sent = readSignOff(repoPath) ? { ...options, signOff: true } : options;
+        const outcome = await client.amendCommit(repoPath, message, noVerify, sent).catch((error: unknown) => {
           // No `user.name`/`user.email`: the identity dialog offers to set them (#689).
           if (errorKind(error) === "MissingIdentity") setState((prev) => ({ ...prev, identityRequired: "amend" }));
           throw error;

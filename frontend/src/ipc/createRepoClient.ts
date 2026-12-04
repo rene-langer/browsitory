@@ -290,8 +290,15 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
-    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = []) =>
-      call<CommitOutcome>("commit", { repoPath, message, noVerify, trailers }),
+    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = [], signOff = false) =>
+      call<CommitOutcome>("commit", {
+        repoPath,
+        message,
+        noVerify,
+        trailers,
+        // Sent only when set (#1299), like `messageOnly`.
+        ...(signOff ? { signOff: true } : {}),
+      }),
     listBranches: (repoPath: string) => call<BranchInfo[]>("list_branches", { repoPath }),
     createBranch: (repoPath: string, name: string, startPoint: string, checkout: boolean) =>
       call<void>("create_branch", { repoPath, name, startPoint, checkout }),
@@ -402,6 +409,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<StashApplyOutcome>("apply_stash", { repoPath, index, commitId, restoreIndex }),
     popStash: (repoPath: string, index: number, commitId: string, restoreIndex: boolean) =>
       call<StashApplyOutcome>("pop_stash", { repoPath, index, commitId, restoreIndex }),
+    branchFromStash: (repoPath: string, name: string, index: number, commitId: string) =>
+      call<StashApplyOutcome>("branch_from_stash", { repoPath, name, index, commitId }),
     getStashFiles: (repoPath: string, commitId: string) =>
       call<StashFiles>("get_stash_files", { repoPath, commitId }),
     dropStash: (repoPath: string, index: number, commitId: string) =>
@@ -429,6 +438,7 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
         trailers: options?.trailers ?? [],
         // Sent only for Reword… on HEAD (#981); absent, the backend amends with the index.
         ...(options?.messageOnly === true ? { messageOnly: true } : {}),
+        ...(options?.signOff === true ? { signOff: true } : {}),
       }),
     getFileSides: (repoPath: string, path: string, source: DiffSource) =>
       call<FileSides>("get_file_sides", { repoPath, path, source }),

@@ -74,6 +74,7 @@ export function CommitBox({
   stagedCount,
   branchName,
   commitAndPush,
+  signOff,
 }: {
   /**
    * Resolves `true` once the commit landed. The message (and the co-author chips) are cleared
@@ -149,6 +150,11 @@ export function CommitBox({
     onCommitAndPush: (message: string, trailers: Trailer[]) => Promise<boolean>;
     disabledReason: string | null;
   };
+  /**
+   * "Sign off" in the button's menu (#1299): the repository's choice to add the committer's
+   * `Signed-off-by` to every commit and amend, which the owner sends; omit to hide it.
+   */
+  signOff?: { on: boolean; onToggle: (on: boolean) => void };
   /** Amend-last-commit mode; omit to hide the toggle entirely. */
   amend?: {
     /** headId !== null && no operation in progress. */
@@ -437,13 +443,24 @@ export function CommitBox({
   // Without a message Commit is disabled too: say so, unless a stronger reason is shown (#651).
   const showEmptyHint = !amendOn && emptyMessage && !showDisabledReason;
   const describedBy = showDisabledReason ? disabledReasonId : showEmptyHint ? messageHintId : undefined;
-  // The button's menu (#651, #1003): Commit and push, amend mode and co-authors. While amending,
-  // the button amends and the menu keeps only co-authors.
+  // The button's menu (#651, #1003): Commit and push, amend mode, co-authors and Sign off. While
+  // amending, the button amends and the menu keeps co-authors and Sign off.
   const coAuthorItem: ContextMenuItem[] = showCoAuthors
     ? [{ label: "Add co-author…", onSelect: () => setPickingCoAuthor(true) }]
     : [];
+  const signOffItem: ContextMenuItem[] =
+    signOff === undefined
+      ? []
+      : [
+          {
+            label: "Sign off",
+            checked: signOff.on,
+            title: "Add Signed-off-by with your name and email, as git commit -s does",
+            onSelect: () => signOff.onToggle(!signOff.on),
+          },
+        ];
   const menuItems: ContextMenuItem[] = amendOn
-    ? coAuthorItem
+    ? [...coAuthorItem, ...signOffItem]
     : [
         ...(commitAndPush === undefined
           ? []
@@ -457,6 +474,7 @@ export function CommitBox({
             ]),
         ...(amend?.available === true ? [{ label: "Amend last commit", onSelect: () => amend.onToggle(true) }] : []),
         ...coAuthorItem,
+        ...signOffItem,
       ];
   const buttonLabel = amendOn ? "Amend" : commitLabel(stagedCount, branchName);
 
