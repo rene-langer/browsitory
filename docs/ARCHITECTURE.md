@@ -2882,7 +2882,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `resolve_against_backslash_path` resolves the URL first (`/`-separated, `..` never past the
   drive or `//server/share`): libgit2's add setup gets the resolved URL, and `.gitmodules` the
   relative one, as git keeps it. Every other remote is left to libgit2. Initialize and Sync of a
-  submodule whose `.gitmodules` holds a relative URL still resolve through libgit2.
+  submodule whose `.gitmodules` holds a relative URL still resolve through libgit2 (#1304).
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add
