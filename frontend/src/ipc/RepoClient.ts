@@ -2004,6 +2004,12 @@ export interface RepoClient {
   abortSequence(repoPath: string, confirmed?: ConfirmedAbort | null): Promise<SequenceAbort>;
   resetToCommit(repoPath: string, commitId: string, mode: ResetMode): Promise<void>;
   checkoutCommit(repoPath: string, commitId: string): Promise<void>;
+  /** Starts a bisect with `bad` (and `good`): `git bisect start <bad> [<good>]` (#1278). */
+  bisectStart(repoPath: string, bad: string, good: string | null): Promise<void>;
+  /** Marks `commitId` in the bisect, then checks out the next commit to test. */
+  bisectMark(repoPath: string, mark: BisectMark, commitId: string): Promise<void>;
+  /** Ends the bisect where it started. */
+  bisectReset(repoPath: string): Promise<void>;
   /** Resolves with the transfer operation id; progress arrives via `subscribeTransferProgress`. */
   forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;

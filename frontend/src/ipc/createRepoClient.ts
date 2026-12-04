@@ -96,6 +96,7 @@ import type {
   UndoOutcome,
   UndoState,
   ResetMode,
+  BisectMark,
   RootFileName,
 } from "./RepoClient";
 import { validateRemoteUrls } from "./validateRemoteUrls";
@@ -478,6 +479,11 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     resetToCommit: (repoPath: string, commitId: string, mode: ResetMode) =>
       call<void>("reset_to_commit", { repoPath, commitId, mode }),
     checkoutCommit: (repoPath: string, commitId: string) => call<void>("checkout_commit", { repoPath, commitId }),
+    bisectStart: (repoPath: string, bad: string, good: string | null) =>
+      call<void>("bisect_start", { repoPath, bad, good }),
+    bisectMark: (repoPath: string, mark: BisectMark, commitId: string) =>
+      call<void>("bisect_mark", { repoPath, mark, commitId }),
+    bisectReset: (repoPath: string) => call<void>("bisect_reset", { repoPath }),
     forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean) =>
       call<string>("force_push_current_branch", { repoPath, remoteName, noVerify }),
     resolveAddDeleteConflict: (repoPath: string, path: string, choice: FileConflictChoice) =>
