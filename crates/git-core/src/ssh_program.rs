@@ -1228,6 +1228,32 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_program_that_fails_a_moment_after_closing_its_output_still_reports_it() {
+        let mut session = sh(
+            "exec 1>&-; sleep 0.3; echo 'Connection closed by remote host' >&2; exit 255",
+            Some(Duration::from_secs(10)),
+        );
+        assert_eq!(
+            read_all(&mut session).unwrap_err(),
+            "The SSH program /bin/sh exited with code 255: Connection closed by remote host"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_a_session_lets_the_program_finish_after_its_input_closes() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let marker = dir.path().join("finished");
+        let session = sh(
+            &format!("cat >/dev/null; sleep 0.3; touch '{}'", marker.display()),
+            Some(Duration::from_secs(10)),
+        );
+        drop(session);
+        assert!(marker.exists(), "the program was killed before it finished");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn closing_a_session_ends_a_program_that_ignores_its_input_closing() {
         let mut session = sh("echo $$; exec sleep 30", Some(Duration::from_secs(60)));
         let pid = pid_of(&mut session);
