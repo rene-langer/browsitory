@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { RebaseInfo, TerminalRebase, TerminalSequence } from "../ipc/RepoClient";
+import type { BisectInfo, RebaseInfo, TerminalRebase, TerminalSequence } from "../ipc/RepoClient";
 import { OperationStatusStrip } from "./OperationStatusStrip";
 import { describedByText } from "../test/describedBy";
 
@@ -774,5 +774,106 @@ describe("Continue names what it continues, as the palette does (#990)", () => {
     );
     expect(screen.getByRole("status")).toHaveTextContent("Editing 1a2b3c4: change the files, then Continue rebase");
     expect(screen.getByRole("button", { name: "Continue rebase" })).toBeInTheDocument();
+  });
+});
+
+describe("OperationStatusStrip — bisect from the app (#1278)", () => {
+  const bisect: BisectInfo = {
+    startedFrom: "main",
+    termBad: "bad",
+    termGood: "good",
+    bad: "c".repeat(40),
+    good: ["a".repeat(40)],
+    skipped: [],
+    firstBad: null,
+    possibleFirstBad: [],
+    progress: { revisionsLeft: 3, steps: 2 },
+    terminalOnly: false,
+  };
+  const HEAD = "0123456789abcdef0123456789abcdef01234567";
+
+  function strip(info: BisectInfo, extra: { pending?: boolean } = {}) {
+    const onBisectMark = vi.fn();
+    const onBisectReset = vi.fn();
+    render(
+      <OperationStatusStrip
+        merging={false}
+        operation={null}
+        rebaseProgress={null}
+        bisect={info}
+        headId={HEAD}
+        conflictCount={0}
+        onAbortMerge={noop}
+        onAbortRebase={noop}
+        onBisectMark={onBisectMark}
+        onBisectReset={onBisectReset}
+        {...extra}
+      />,
+    );
+    const element = screen.getByRole("status");
+    const buttons = () => within(element).getAllByRole("button").map((button) => button.textContent);
+    return { element, buttons, onBisectMark, onBisectReset };
+  }
+
+  it("tests HEAD with Good, Bad, Skip and Reset, saying how far it is", () => {
+    const { element, buttons, onBisectMark, onBisectReset } = strip(bisect);
+    expect(element).toHaveTextContent("Testing 0123456: 3 revisions left after this, about 2 steps.");
+    expect(buttons()).toEqual(["Good", "Bad", "Skip", "Reset bisect"]);
+    fireEvent.click(within(element).getByRole("button", { name: "Good" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Good", HEAD);
+    fireEvent.click(within(element).getByRole("button", { name: "Bad" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Bad", HEAD);
+    fireEvent.click(within(element).getByRole("button", { name: "Skip" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Skip", HEAD);
+    fireEvent.click(within(element).getByRole("button", { name: "Reset bisect" }));
+    expect(onBisectReset).toHaveBeenCalled();
+  });
+
+  it("says one revision and one step in the singular", () => {
+    const { element } = strip({ ...bisect, progress: { revisionsLeft: 1, steps: 1 } });
+    expect(element).toHaveTextContent("Testing 0123456: 1 revision left after this, about 1 step.");
+  });
+
+  it("names the buttons after the bisect's terms", () => {
+    const { buttons } = strip({ ...bisect, termBad: "new", termGood: "old" });
+    expect(buttons()).toEqual(["Old", "New", "Skip", "Reset bisect"]);
+  });
+
+  it("tests HEAD without counts when it isn't the commit git would test", () => {
+    const { element, buttons } = strip({ ...bisect, progress: null });
+    expect(element).toHaveTextContent("Testing 0123456.");
+    expect(buttons()).toEqual(["Good", "Bad", "Skip", "Reset bisect"]);
+  });
+
+  it("asks for the missing good or bad commit, with Reset only", () => {
+    const { element, buttons } = strip({ ...bisect, good: [], progress: null });
+    expect(element).toHaveTextContent("Mark a good commit in the graph.");
+    expect(buttons()).toEqual(["Reset bisect"]);
+    cleanup();
+    const second = strip({ ...bisect, bad: null, progress: null });
+    expect(second.element).toHaveTextContent("Mark a bad commit in the graph.");
+  });
+
+  it("shows the first bad commit once found, with Reset only", () => {
+    const { element, buttons } = strip({ ...bisect, firstBad: "f".repeat(40), progress: null });
+    expect(element).toHaveTextContent(`First bad commit: ${"f".repeat(7)}`);
+    expect(buttons()).toEqual(["Reset bisect"]);
+  });
+
+  it("says when only skipped commits are left", () => {
+    const { element, buttons } = strip({
+      ...bisect,
+      possibleFirstBad: ["1".repeat(40), "2".repeat(40), "3".repeat(40)],
+      progress: null,
+    });
+    expect(element).toHaveTextContent("Only skipped commits left: the first bad commit is one of 3.");
+    expect(buttons()).toEqual(["Reset bisect"]);
+  });
+
+  it("disables its buttons while another action runs, saying why", () => {
+    const { element } = strip(bisect, { pending: true });
+    for (const name of ["Good", "Bad", "Skip", "Reset bisect"]) {
+      expect(within(element).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+    }
   });
 });
