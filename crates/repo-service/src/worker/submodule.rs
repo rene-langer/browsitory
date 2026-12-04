@@ -73,14 +73,26 @@ pub(super) fn add<S: CredentialStore>(
             None => Box::new(SubmoduleCredentials::new(repo, credentials)),
         }
     })
-    .map(|()| match &https {
-        Some(input) if offered.get() => {
-            persist_https(repo, credentials, &options.path, &resolved.borrow(), input).is_err()
-        }
-        _ => false,
+    .map(|()| {
+        save_offered_token(https.as_ref(), offered.get(), |input| {
+            persist_https(repo, credentials, &options.path, &resolved.borrow(), input)
+        })
     })
     .map_err(ErrorDto::from_error);
     let _ = reply.send(result);
+}
+
+/// Saves the typed token with `save` only when the server took it (a public repository never
+/// asks, so a mistyped token is never saved); whether saving failed.
+fn save_offered_token(
+    https: Option<&HttpsCredentialInput>,
+    offered: bool,
+    save: impl FnOnce(&HttpsCredentialInput) -> Result<(), String>,
+) -> bool {
+    match https {
+        Some(input) if offered => save(input).is_err(),
+        _ => false,
+    }
 }
 
 /// [`OneShotHttps`], telling `offered` once it gave the token.
