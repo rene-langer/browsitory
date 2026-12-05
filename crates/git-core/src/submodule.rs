@@ -468,8 +468,7 @@ fn clone_new_submodule<'c>(
 ) -> Result<(), SubmoduleError> {
     // libgit2 can't resolve against a remote written with backslashes (#1290): it gets the
     // resolved URL then, and `.gitmodules` the relative one below, as git keeps it.
-    let resolved_here =
-        default_remote_url(repo).and_then(|base| resolve_against_backslash_path(&base, url));
+    let resolved_here = resolve_here(repo, url);
     let mut submodule = repo.submodule(
         resolved_here.as_deref().unwrap_or(url),
         Path::new(path),
@@ -605,6 +604,41 @@ fn sync_one(repo: &Repository, submodule: &mut git2::Submodule<'_>) -> Result<()
         crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
     }
     submodule.sync()?;
+    // libgit2 wrote its broken resolution against a backslash remote (#1304): overwrite it.
+    if let Some(resolved) = submodule.url()?.and_then(|url| resolve_here(repo, url)) {
+        repo.config()?
+            .set_str(&format!("submodule.{name}.url"), &resolved)?;
+        if let Some(sub) = open_checked_out(repo, submodule)? {
+            let remote = head_remote(&sub).unwrap_or_else(|| "origin".to_string());
+            sub.config()?
+                .set_str(&format!("remote.{remote}.url"), &resolved)?;
+        }
+    }
+    Ok(())
+}
+
+/// The remote whose URL libgit2's sync writes in a checked-out submodule: that of HEAD's
+/// branch, `None` for `origin`.
+fn head_remote(sub: &Repository) -> Option<String> {
+    let head = sub.head().ok().filter(|head| head.is_branch())?;
+    let branch = head.shorthand().ok()?;
+    sub.config()
+        .ok()?
+        .get_string(&format!("branch.{branch}.remote"))
+        .ok()
+}
+
+/// As `git submodule init` for one submodule: a URL already in the config is kept.
+fn init_one(repo: &Repository, submodule: &mut git2::Submodule<'_>) -> Result<(), SubmoduleError> {
+    let key = format!("submodule.{}.url", submodule.name()?);
+    let configured = repo.config()?.get_string(&key).is_ok();
+    submodule.init(false)?;
+    // libgit2 can't resolve against a backslash remote (#1304).
+    if !configured {
+        if let Some(resolved) = submodule.url()?.and_then(|url| resolve_here(repo, url)) {
+            repo.config()?.set_str(&key, &resolved)?;
+        }
+    }
     Ok(())
 }
 
@@ -624,16 +658,13 @@ fn init_in(
 ) -> Result<(), SubmoduleError> {
     for mut submodule in repo.submodules()? {
         let path = nested_path(prefix, &submodule);
-        let result = submodule
-            .init(false)
-            .map_err(SubmoduleError::from)
-            .and_then(|()| match recursive {
-                true => match open_checked_out(repo, &submodule)? {
-                    Some(nested) => init_in(&nested, &path, true, failures),
-                    None => Ok(()),
-                },
-                false => Ok(()),
-            });
+        let result = init_one(repo, &mut submodule).and_then(|()| match recursive {
+            true => match open_checked_out(repo, &submodule)? {
+                Some(nested) => init_in(&nested, &path, true, failures),
+                None => Ok(()),
+            },
+            false => Ok(()),
+        });
         if let Err(error) = result {
             failures.push(SubmoduleFailure { path, error });
         }
@@ -711,8 +742,7 @@ fn open_checked_out(
 }
 
 pub fn init_submodule(repo: &Repository, path: &str) -> Result<(), SubmoduleError> {
-    find_submodule(repo, path)?.init(false)?;
-    Ok(())
+    init_one(repo, &mut find_submodule(repo, path)?)
 }
 
 pub fn update_submodule(
@@ -1159,6 +1189,12 @@ fn resolve_against_backslash_path(base: &str, url: &str) -> Option<String> {
     }
     names.push(rest);
     Some(names.join("/"))
+}
+
+/// `url` resolved here where libgit2 can't: [`resolve_against_backslash_path`] against
+/// [`default_remote_url`].
+fn resolve_here(repo: &Repository, url: &str) -> Option<String> {
+    default_remote_url(repo).and_then(|base| resolve_against_backslash_path(&base, url))
 }
 
 /// The URL libgit2 resolves a relative submodule URL against: the remote of HEAD's branch,
