@@ -862,6 +862,41 @@ fn syncs_a_relative_url_against_an_origin_written_with_backslashes() {
     assert_eq!(gitmodules_url(&sup), "../child\n");
 }
 
+/// In a submodule on a branch that tracks another remote, Sync writes that remote's URL, as
+/// libgit2 and git do.
+#[cfg(unix)]
+#[test]
+fn syncs_into_the_remote_of_the_submodules_branch_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &text(&d.join("up")));
+    git_file_allowed(&sup, &["submodule", "update", "-q", "--init"]);
+    let sub = sup.join("child");
+    git_ok(&sub, &["checkout", "-q", "-B", "main"]);
+    git_ok(&sub, &["remote", "add", "mirror", "/elsewhere/mirror"]);
+    git_ok(&sub, &["config", "branch.main.remote", "mirror"]);
+    let origin_before = git_ok(&sub, &["config", "remote.origin.url"]);
+    git_ok(
+        &sup,
+        &["remote", "set-url", "origin", &backslashed(&d.join("up"))],
+    );
+
+    sync_submodules(&open(&sup), false).unwrap();
+
+    assert_eq!(
+        git_ok(&sub, &["config", "remote.mirror.url"]),
+        format!("/{}\n", text(&d.join("child")))
+    );
+    assert_eq!(
+        git_ok(&sub, &["config", "remote.origin.url"]),
+        origin_before
+    );
+}
+
 /// With a plain `origin`, Sync of a relative URL writes what `git submodule sync` does.
 #[test]
 fn syncs_a_relative_url_as_git_submodule_sync_does() {
