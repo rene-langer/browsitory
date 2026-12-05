@@ -254,6 +254,28 @@ copy detection. Its owners match libgit2's on this repository's files, except wh
 loses a file's origin (it then agrees with `git blame`). Like libgit2, it doesn't use git's
 indent heuristic, so a few ambiguous lines differ from `git blame`.
 
+Blame skips the commits `blame.ignoreRevsFile` lists (#1301, `blame::ignored_revisions`): every
+value, relative to the work tree, `~/` and `:(optional)` handled, a missing file or a line that
+isn't a full commit id skipped (git stops with an error on both). The values are a set: git
+sorts its list, so an empty value, which its docs say resets the list, drops nothing there
+either. An ignored commit's changed lines (those its first parent with the file doesn't explain
+by the normal diff) pass to that parent through `match_ignored`: within each hunk, an
+order-keeping pairing of new and old lines with the greatest summed similarity (shared
+non-whitespace byte pairs, ASCII case ignored), then an unpaired line takes the old line at its
+own offset when that one is free and the order holds; a line left over stays with the ignored
+commit (git's "unblamable" lines). This is our own matching, deliberately not a port of git's
+GPL `fuzzy_find_matching_lines`; the tests pin the cases where both agree (reformatted lines,
+lines only added, a comment line inserted above reformatted ones). A hunk over a million line
+pairs is matched by position only. `blame.markIgnoredLines`/`markUnblamableLines` aren't shown.
+
+Each blamed line also carries its number in its commit's version and its commit's `previous`
+(#1302, `BlameLine::previous`, `git blame --porcelain`'s field): the commit's first parent and
+the file's path there, the same path or libgit2's rename source; `None` for a root commit or
+one that added the file. The wire keeps `previous` once per commit (`BlameCommit.previous`) and
+the line number per line (`BlameLine.origLine`). The frontend's `BlameHistory` opens the blame
+of `previous` at that line for "Blame before this change" and keeps the stack for Back; the
+owners (`ReadOnlyFileSection`, `UncommittedFileViewer`) still load the file's own blame.
+
 File and line history keep their walk between calls (#860): the worker's `WalkCache` holds the
 two most recent file and two most recent line history walks (`history::HistoryWalks`), keyed
 by the start commit's walk (repository, start, grafts), the path and the lines. Each keeps the
@@ -1510,6 +1532,12 @@ certificate.
   recordable command; failed/no-op commands record nothing; operations that stop on conflicts
   stay pending until completed (one entry) or aborted (none). Discards during the pause are
   work-tree entries of their own (above, #1147).
+- **Branch from stash** (#1300) is two commands: `BranchFromStash` (recorded, `Full`: "Create
+  branch <name> from stash") checks that the stash can apply at its base, creates the branch
+  there and switches, then `WorkerHandle::branch_from_stash` sends an unrecorded `PopStash`.
+  The undo stack doesn't cover stashes, so an entry covering the pop would on Undo put the work
+  tree back without the stash's changes after the stash was dropped. With the pop outside it,
+  Undo after a pop that changed files finds the work tree changed and refuses; nothing is lost.
 - **Command policy** (`repo-service::worker::policy`, #485): one function, `policy::of`, states
   for every worker `Command` the undo entry it records (label and snapshot scope), whether it
   takes the state lock, is refused while that lock stays busy (and with which text), has its
@@ -2507,6 +2535,15 @@ of a detached start, then git's `bisect_clean_state`).
 - Commit trailers (`Co-authored-by` from the commit box) are appended by the worker with
   `git_core::commit::append_trailers` *before* `commit`/`amend_head`, so `prepare-commit-msg` and
   `commit-msg` see them, as with `git commit --trailer`.
+- Sign off (#1299): `Commit`/`AmendCommit` carry `sign_off`, and the worker then adds the
+  committer's `Signed-off-by` (`git_core::commit::append_signoff`, from `repo.signature()`) after
+  the trailers, before the hooks, as `git commit -s`; Reword… never. Its trailer block is git's
+  (`git interpret-trailers`: all trailers, or a sign-off or cherry-pick line and at least a
+  quarter trailers) and it is skipped only when the block already ends with that line, so it can
+  differ from `append_trailers`' stricter block for co-authors. The frontend keeps the choice
+  per repository in `localStorage` (`lib/signOff.ts`) and the commit and amend actions read it
+  when they send, so every way to commit (the box, Commit and push, the palette, a retry
+  without hooks) honours it; the client sends `signOff` only when set.
 
 ## Worktree writes and symlinks
 

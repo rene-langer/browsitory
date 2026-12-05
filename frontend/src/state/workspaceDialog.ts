@@ -25,6 +25,8 @@ export type WorkspaceDialog =
   // confirmations as the tag, stash and worktree panels'.
   | { kind: "deleteTag"; tagName: string }
   | { kind: "dropStash"; commitId: string }
+  // Branch from stash… (#1300): the new branch's name, for the stash with that commit.
+  | { kind: "branchFromStash"; commitId: string }
   | { kind: "removeWorktree"; name: string }
   // The Submodules section's + and the palette's "Add submodule…" (#1258).
   | { kind: "addSubmodule" }

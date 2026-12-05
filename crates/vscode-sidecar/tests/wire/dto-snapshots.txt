@@ -257,7 +257,7 @@ PullStrategy/FastForwardOnly "FastForwardOnly"
 StashFiles/with-untracked {"tracked":["a.txt"],"untracked":["new.txt"],"untrackedCommitId":"1616161616161616161616161616161616161616"}
 StashFiles/tracked-only {"tracked":["a.txt"],"untracked":[],"untrackedCommitId":null}
 Blame/empty {"commits":[],"lines":[]}
-Blame/twoCommits {"commits":[{"authorName":"Ada Lovelace","commitId":"1111111111111111111111111111111111111111","shortId":"1111111","timestamp":1700000300},{"authorName":"Grace Hopper","commitId":"2222222222222222222222222222222222222222","shortId":"2222222","timestamp":1700000400}],"lines":[{"commit":0,"content":"fn main() {"},{"commit":1,"content":"    run();"},{"commit":0,"content":"}"}]}
+Blame/twoCommits {"commits":[{"authorName":"Ada Lovelace","commitId":"1111111111111111111111111111111111111111","previous":null,"shortId":"1111111","timestamp":1700000300},{"authorName":"Grace Hopper","commitId":"2222222222222222222222222222222222222222","previous":{"commitId":"1111111111111111111111111111111111111111","path":"src/old.rs"},"shortId":"2222222","timestamp":1700000400}],"lines":[{"commit":0,"content":"fn main() {","origLine":1},{"commit":1,"content":"    run();","origLine":5},{"commit":0,"content":"}","origLine":3}]}
 MergeOutcome/UpToDate {"kind":"UpToDate"}
 MergeOutcome/FastForwarded {"kind":"FastForwarded"}
 MergeOutcome/Merged {"kind":"Merged"}

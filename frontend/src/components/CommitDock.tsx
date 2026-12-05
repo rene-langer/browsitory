@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { GraphCommit, HeadInfo, RepoClient } from "../ipc/RepoClient";
 import { messageHistoryEntries, readCommitMessages, recentBranchCommits } from "../lib/commitMessageHistory";
 import { isSplitting, rebaseInterruption } from "../lib/operationStatus";
+import { readSignOff, writeSignOff } from "../lib/signOff";
 import type { CommitBoxPosition } from "../lib/layoutPreferences";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
@@ -70,6 +71,20 @@ export function CommitDock({
     commitFlow,
   } = useWorkspaceActions();
   const { settings: commitMessageSettings } = useCommitMessageSettingsContext();
+  // Sign off (#1299), per repository; the commit and amend actions read it when they send.
+  const [signOffRepo, setSignOffRepo] = useState(repoPath);
+  const [signOff, setSignOff] = useState(() => readSignOff(repoPath));
+  if (signOffRepo !== repoPath) {
+    setSignOffRepo(repoPath);
+    setSignOff(readSignOff(repoPath));
+  }
+  const toggleSignOff = useCallback(
+    (on: boolean) => {
+      writeSignOff(repoPath, on);
+      setSignOff(on);
+    },
+    [repoPath],
+  );
   const loadRecentAuthors = useCallback(() => client.listRecentAuthors(repoPath), [client, repoPath]);
   // `commit.template` (#1276), read again after each commit (HEAD moves) so a changed setting
   // shows; none while it can't be read.
@@ -193,6 +208,7 @@ export function CommitDock({
           onCommit={onCommit}
           stagedCount={stagedCount}
           branchName={commitFlow?.branch}
+          signOff={{ on: signOff, onToggle: toggleSignOff }}
           commitAndPush={
             commitFlow === undefined
               ? undefined

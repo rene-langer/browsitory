@@ -86,6 +86,78 @@ fn commit_appends_trailers_and_refuses_an_invalid_one() {
     );
 }
 
+const SIGN_OFF: &str = "Signed-off-by: Test User <test@example.com>";
+
+/// #1299: the sign-off comes after the co-authors, in the same trailer block.
+#[test]
+fn a_signed_off_commit_ends_with_the_committers_sign_off_after_its_co_authors() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("a.txt".into()).unwrap();
+
+    handle
+        .commit_with_sign_off(
+            "Add a".into(),
+            false,
+            vec![co_author("Ada <ada@x.org>")],
+            true,
+            mpsc::channel().0,
+        )
+        .unwrap();
+
+    assert_eq!(
+        head_commit_message(&repo),
+        format!("Add a\n\nCo-authored-by: Ada <ada@x.org>\n{SIGN_OFF}\n")
+    );
+}
+
+#[test]
+fn a_signed_off_amend_signs_off_once() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("a.txt".into()).unwrap();
+    handle
+        .commit("Add a".into(), false, vec![], mpsc::channel().0)
+        .unwrap();
+
+    handle
+        .amend_commit_with_sign_off("Add a".into(), false, None, vec![], true, mpsc::channel().0)
+        .unwrap();
+    assert_eq!(head_commit_message(&repo), format!("Add a\n\n{SIGN_OFF}\n"));
+
+    // Amending again with the signed-off message, as the commit box loads it.
+    handle
+        .amend_commit_with_sign_off(
+            format!("Add a\n\n{SIGN_OFF}\n"),
+            false,
+            None,
+            vec![],
+            true,
+            mpsc::channel().0,
+        )
+        .unwrap();
+    assert_eq!(head_commit_message(&repo), format!("Add a\n\n{SIGN_OFF}\n"));
+}
+
+#[test]
+fn without_sign_off_no_sign_off_is_added() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("a.txt".into()).unwrap();
+
+    handle
+        .commit_with_sign_off("Add a".into(), false, vec![], false, mpsc::channel().0)
+        .unwrap();
+
+    assert_eq!(head_commit_message(&repo), "Add a");
+}
+
 #[test]
 fn an_empty_message_with_trailers_is_refused_for_commit_and_amend() {
     let (dir, repo) = init_repo();

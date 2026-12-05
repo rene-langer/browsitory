@@ -47,6 +47,18 @@ pub(super) fn pop(
     let _ = reply.send(result);
 }
 
+pub(super) fn branch_from(
+    repo: &mut git2::Repository,
+    name: &str,
+    index: usize,
+    commit_id: &str,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let result = git_core::stash::branch_from_stash_checkout(repo, index, Some(commit_id), name)
+        .map_err(ErrorDto::from_error);
+    let _ = reply.send(result);
+}
+
 pub(super) fn files(
     repo: &mut git2::Repository,
     commit_id: String,
@@ -101,6 +113,24 @@ impl WorkerHandle {
             restore_index,
             reply,
         })
+    }
+
+    /// Branch from stash (#1300): creates `name` at the commit `stash@{index}` (which must still
+    /// be `commit_id`) was made on, switches to it, then pops the stash there with its staged
+    /// changes.
+    pub fn branch_from_stash(
+        &self,
+        name: String,
+        index: usize,
+        commit_id: String,
+    ) -> Result<StashApplyOutcome, ErrorDto> {
+        self.request(|reply| Command::BranchFromStash {
+            name,
+            index,
+            commit_id: commit_id.clone(),
+            reply,
+        })?;
+        self.pop_stash(index, commit_id, true)
     }
 
     /// Drops `stash@{index}` if it is still the stash `commit_id`.

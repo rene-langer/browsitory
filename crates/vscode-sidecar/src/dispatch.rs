@@ -414,6 +414,7 @@ methods!(|params, repos, stdout, route| {
     "save_stash" => main save_stash(SaveStashParams, repos),
     "apply_stash" => main apply_stash(StashApplyParams, repos),
     "pop_stash" => main pop_stash(StashApplyParams, repos),
+    "branch_from_stash" => main branch_from_stash(BranchFromStashParams, repos),
     "get_stash_files" => read get_stash_files(StashFilesParams, repos),
     "drop_stash" => main drop_stash(StashIndexParams, repos),
     "get_blame" => read get_blame(GetBlameParams, repos),
@@ -502,6 +503,9 @@ struct CommitMessageParams {
     /// `amend_commit` only: Reword… on HEAD (#981), the message only.
     #[serde(default)]
     message_only: bool,
+    /// The committer's `Signed-off-by` after the trailers (#1299); not with `message_only`.
+    #[serde(default)]
+    sign_off: bool,
 }
 
 /// A hook event channel relayed as `hookProgress` notifications for `repo_path`.

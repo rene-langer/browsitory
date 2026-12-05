@@ -215,6 +215,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     applyStash: vi.fn(),
     popStash: vi.fn(),
     dropStash: vi.fn(),
+    branchFromStash: vi.fn(),
     getMergeOptions: vi.fn(),
     mergeBranch: vi.fn(),
     mergePull: vi.fn(),
@@ -981,6 +982,13 @@ describe("buildCommands", () => {
       expect(command?.label).toBe("Delete tag v1.0…");
       expect(appState.openDialog).toHaveBeenCalledWith({ kind: "deleteTag", tagName: "v1.0" });
       expect(appState.deleteTag).not.toHaveBeenCalled();
+    });
+
+    // #1300: the name comes from the dialog.
+    it("branch-from-stash opens the Branch from stash dialog", () => {
+      const { appState, command } = run("branch-from-stash:0");
+      expect(command?.label).toBe("Branch from stash: WIP…");
+      expect(appState.openDialog).toHaveBeenCalledWith({ kind: "branchFromStash", commitId: "ccc" });
     });
 
     it("drop-stash opens the stash's drop confirmation instead of dropping", () => {
@@ -3083,6 +3091,7 @@ describe("command ids and groups", () => {
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
+      ["branch-from-stash:0", "Stash"],
       ["stage-selected-files", "Diff"],
       ["switch-branch:feature", "Branches"],
       ["switch-repo:/other", "Repositories"],

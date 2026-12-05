@@ -10,8 +10,8 @@ use tauri::Manager;
 
 use commands::{
     abort_merge, abort_rebase, abort_sequence, add_remote, amend_commit, apply_commit_change,
-    apply_patch, apply_stash, background_fetch, cancel_clone, cancel_search, cancel_transfer,
-    checkout_commit, cherry_pick, cherry_pick_many, clear_current_upstream,
+    apply_patch, apply_stash, background_fetch, branch_from_stash, cancel_clone, cancel_search,
+    cancel_transfer, checkout_commit, cherry_pick, cherry_pick_many, clear_current_upstream,
     clear_graph_branch_selection, clear_graph_remote_branch_selection, clear_undo_history,
     clone_repo, close_repo, commit, commits_since, continue_sequence, count_search_matches,
     create_branch, create_pull_request, create_tag, create_worktree, delete_branch,
@@ -265,6 +265,7 @@ commands![
     save_stash,
     apply_stash,
     pop_stash,
+    branch_from_stash,
     get_stash_files,
     drop_stash,
     get_blame,

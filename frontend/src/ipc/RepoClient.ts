@@ -211,6 +211,8 @@ export interface AmendOptions {
    * staged and out of the commit. `author` and `trailers` are then ignored.
    */
   messageOnly?: boolean;
+  /** The committer's `Signed-off-by` after the trailers (#1299); not with `messageOnly`. */
+  signOff?: boolean;
 }
 
 /**
@@ -1119,12 +1121,22 @@ export interface BlameCommit {
   authorName: string;
   /** Unix seconds. */
   timestamp: number;
+  /** The file before this commit (#1302): `null` where the commit added the file. */
+  previous: BlamePrevious | null;
+}
+
+/** A commit's first parent and the file's path there (renames followed). */
+export interface BlamePrevious {
+  commitId: string;
+  path: string;
 }
 
 export interface BlameLine {
   content: string;
   /** Its commit's index in `Blame.commits`. */
   commit: number;
+  /** Its number (1-based) in its commit's version of the file (#1302). */
+  origLine: number;
 }
 
 export type MergeOutcome =
@@ -1789,9 +1801,10 @@ export interface RepoClient {
   /**
    * Commits the index, running the commit hooks unless `noVerify` (which skips `pre-commit` and
    * `commit-msg`). A failing gate hook resolves `HookFailed`; only real failures reject. Hook
-   * progress arrives on `subscribeHookProgress`.
+   * progress arrives on `subscribeHookProgress`. `signOff` adds the committer's `Signed-off-by`
+   * after the trailers, as `git commit -s` (#1299).
    */
-  commit(repoPath: string, message: string, noVerify: boolean, trailers?: Trailer[]): Promise<CommitOutcome>;
+  commit(repoPath: string, message: string, noVerify: boolean, trailers?: Trailer[], signOff?: boolean): Promise<CommitOutcome>;
   listBranches(repoPath: string): Promise<BranchInfo[]>;
   /** Creates `name` at `startPoint`; with `checkout` it switches to it too (#656). */
   createBranch(repoPath: string, name: string, startPoint: string, checkout: boolean): Promise<void>;
@@ -1935,6 +1948,12 @@ export interface RepoClient {
   applyStash(repoPath: string, index: number, commitId: string, restoreIndex: boolean): Promise<StashApplyOutcome>;
   /** Like `applyStash`, then drops the stash, but only when it applied without conflicts. */
   popStash(repoPath: string, index: number, commitId: string, restoreIndex: boolean): Promise<StashApplyOutcome>;
+  /**
+   * Branch from stash (#1300), `git stash branch`: creates `name` at the commit `stash@{index}`
+   * (still `commitId`) was made on, switches to it and pops the stash there with its staged
+   * changes. Refused before anything changes when the stash couldn't apply there.
+   */
+  branchFromStash(repoPath: string, name: string, index: number, commitId: string): Promise<StashApplyOutcome>;
   /** Files of the stash whose commit is `commitId`; rejects for an id that is not a stash. */
   getStashFiles(repoPath: string, commitId: string): Promise<StashFiles>;
   dropStash(repoPath: string, index: number, commitId: string): Promise<void>;

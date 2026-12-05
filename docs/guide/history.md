@@ -3,7 +3,11 @@
 Click a commit in the graph to see the files it changed and their diffs. **Blame** on a file
 shows who last changed each line: the commit's short SHA, author and date once for each run of
 lines from the same commit, colored like the diff. Click the SHA to go to that commit; **Back to
-diff** in the file's header returns to the diff. A merge commit's diff is against its first
+diff** in the file's header returns to the diff. The clock button after the SHA (also **Blame
+before this change** in a line's right-click menu) shows the blame of the file as it was just
+before that commit, at the path it had there, scrolled to that line: the way to dig past a
+reformatting or a refactoring. **Back** above it returns. A commit that added the file has
+nothing before it, and the button says so. A merge commit's diff is against its first
 parent: **Changes compared with** above the diff names that parent and lets you pick another
 one. **All files** above the list browses every file of the commit
 instead (see [Files at a commit](files-at-a-commit.md)). Each row shows the branches and tags that point at the commit,
@@ -301,6 +305,24 @@ expands them all). The list shows its first 200 files; "N more files not shown."
 **Blame** of a long file draws only the lines on screen, so it scrolls smoothly however long the
 file is. A file over 20 MB has no blame: the view says how large it is instead, without reading
 the file. A binary file says it has no line-by-line blame.
+
+**Ignored revisions.** Blame skips the commits listed in the files the `blame.ignoreRevsFile`
+setting names, conventionally `.git-blame-ignore-revs`, as `git blame`, GitHub and GitLab do: a
+line a skipped commit changed (a `rustfmt`, `black` or `prettier` run) shows the commit before
+it. Set it once with `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+??? note "Details: ignored revisions"
+    Every `blame.ignoreRevsFile` value counts; a relative path is read from the top of the work
+    tree, and `~/` is your home folder. Each line of such a file is one full commit id; `#`
+    starts a comment. A file that doesn't exist is skipped (git stops with an error unless the
+    path starts with `:(optional)`), so a global setting doesn't break blame in repositories
+    without the file, and a line that isn't a commit id is skipped too. A line the skipped
+    commit only changed goes to the line of the commit before that it most resembles (in the
+    same changed block, in order), else to the line at the same place in the block; a line it
+    added with nothing like it before stays with the skipped commit, as `git blame` leaves such
+    lines. This matching is Browsitory's own and agrees with git's on reformatted lines and
+    added ones; on other edits the two can pick a different line. Lines aren't marked as
+    coming through a skipped commit (`blame.markIgnoredLines`).
 
 With a screen reader, each line of a diff is read with what it is and its line number, such as
 "Added line 12", "Removed line 7" or "Unchanged line 3", before its text; the `+`/`−` markers

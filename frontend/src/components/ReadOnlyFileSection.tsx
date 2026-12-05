@@ -8,7 +8,8 @@ import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useWholeFile } from "../state/useWholeFile";
 import { useDiffSizeLimit } from "../state/useDiffSizeLimit";
 import { LineHistoryButton } from "./LineHistoryButton";
-import { BlameUnavailableNote, BlameView } from "./BlameView";
+import { BlameUnavailableNote } from "./BlameView";
+import { BlameHistory } from "./BlameHistory";
 import { blameFailure, EMPTY_BLAME, isBlameRefusal, type BlameFailure } from "../lib/blame";
 import { CollapseToggle } from "./CollapseToggle";
 import styles from "./DiffPane.module.css";
@@ -329,7 +330,7 @@ export function ReadOnlyFileSection({
                 onRetry={loadBlame}
               />
             ) : (
-              <BlameView blame={blame} path={path} onSelectRow={onSelectRow} />
+              <BlameHistory client={client} repoPath={repoPath} blame={blame} path={path} onSelectRow={onSelectRow} />
             )
           ) : showImage && previewSource !== undefined ? (
             <>

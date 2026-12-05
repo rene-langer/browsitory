@@ -131,6 +131,7 @@ function CommitGraphContent({
   onApplyStash,
   onPopStash,
   onDropStash,
+  onBranchFromStash,
 }: {
   status: StatusEntry[];
   commits: GraphCommit[];
@@ -283,6 +284,8 @@ function CommitGraphContent({
   onApplyStash?: (index: number, restoreIndex: boolean) => void;
   onPopStash?: (index: number, restoreIndex: boolean) => void;
   onDropStash?: (index: number) => void | Promise<unknown>;
+  /** Branch from stash… (#1300): opens its name dialog; omit to leave it out. */
+  onBranchFromStash?: (stash: StashEntry) => void;
 }) {
   const tagInfo = useMemo(() => new Map(tags.map((tag) => [tag.name, tag])), [tags]);
   const dateFormat = useDateFormat();
@@ -603,6 +606,7 @@ function CommitGraphContent({
         : [item(actions.applyUnstaged, () => onApplyStash?.(stash.index, false), "apply")]),
       item(actions.pop, () => onPopStash?.(stash.index, true), "apply"),
       ...(actions.popUnstaged === null ? [] : [item(actions.popUnstaged, () => onPopStash?.(stash.index, false), "apply")]),
+      ...(onBranchFromStash === undefined ? [] : [item(actions.branch, () => onBranchFromStash(stash), "apply")]),
       { ...item(actions.drop, () => setStashToDrop(stash), "drop"), destructive: true },
     ];
   }

@@ -54,6 +54,22 @@ pub async fn pop_stash(
         .into())
 }
 
+/// Branch from stash (#1300): `name` at the stash's commit, switched to, the stash popped there
+/// with its staged changes.
+#[tauri::command]
+pub async fn branch_from_stash(
+    repo_path: String,
+    name: String,
+    index: usize,
+    commit_id: String,
+    state: State<'_, AppState>,
+) -> Result<StashApplyOutcomeDto, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
+        .call(move |w| w.branch_from_stash(name, index, commit_id))
+        .await?
+        .into())
+}
+
 #[tauri::command]
 pub async fn get_stash_files(
     repo_path: String,

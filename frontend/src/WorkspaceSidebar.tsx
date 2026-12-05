@@ -123,6 +123,7 @@ export function WorkspaceSidebar({
           onApplyStash={(index, restoreIndex) => void appState.applyStash(index, restoreIndex)}
           onPopStash={(index, restoreIndex) => void appState.popStash(index, restoreIndex)}
           onDropStash={dropStash}
+          onBranchFromStash={(stash) => appState.openDialog({ kind: "branchFromStash", commitId: stash.commitId })}
           blockers={storedStashBlockers}
           revealRequest={sectionRevealRequest(revealRequest, "stash")}
         />

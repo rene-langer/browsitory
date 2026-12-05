@@ -36,13 +36,24 @@ export type BisectProgress = { revisionsLeft: number, steps: number, };
 
 export type Blame = { commits: Array<BlameCommit>, lines: Array<BlameLine>, };
 
-export type BlameCommit = { commitId: string, shortId: string, authorName: string, timestamp: number, };
+export type BlameCommit = { commitId: string, shortId: string, authorName: string, timestamp: number, 
+/**
+ * The file before this commit (#1302), for "Blame before this change": `null` where the
+ * commit added the file.
+ */
+previous: BlamePrevious | null, };
 
 export type BlameLine = { content: string, 
 /**
  * The line's commit: its index in `BlameDto::commits`.
  */
-commit: number, };
+commit: number, 
+/**
+ * The line's number (1-based) in its commit's version of the file (#1302).
+ */
+origLine: number, };
+
+export type BlamePrevious = { commitId: string, path: string, };
 
 export type BranchInfo = { name: string, isCurrent: boolean, upstream: string | null, ahead: number | null, behind: number | null, };
 

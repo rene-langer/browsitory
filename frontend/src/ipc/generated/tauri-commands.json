@@ -12,6 +12,7 @@
   "bisect_mark",
   "bisect_reset",
   "bisect_start",
+  "branch_from_stash",
   "cancel_clone",
   "cancel_search",
   "cancel_transfer",

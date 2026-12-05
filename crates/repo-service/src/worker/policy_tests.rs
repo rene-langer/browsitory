@@ -412,6 +412,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 message: s("Fix it\n\nBody"),
                 no_verify: false,
                 trailers: vec![],
+                sign_off: false,
                 operation_id: op(),
                 events: channel().0
             }),
@@ -646,6 +647,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (cmd!(GetStashFiles { commit_id: s(ONTO) }), "read"),
         (
+            cmd!(BranchFromStash {
+                name: s("topic"),
+                index: 0,
+                commit_id: s(ONTO)
+            }),
+            "undo(Full, Create branch topic from stash) lock busy=Repository hold gate",
+        ),
+        (
             cmd!(DropStash {
                 index: 0,
                 commit_id: s(ONTO)
@@ -844,6 +853,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 no_verify: false,
                 author: None,
                 trailers: vec![],
+                sign_off: false,
                 message_only: false,
                 operation_id: op(),
                 events: channel().0

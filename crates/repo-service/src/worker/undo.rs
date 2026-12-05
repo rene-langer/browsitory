@@ -1225,6 +1225,7 @@ mod tests {
                 message: "Fix parser\n\nbody".into(),
                 no_verify: false,
                 trailers: Vec::new(),
+                sign_off: false,
                 operation_id: "commit-1".into(),
                 events: channel().0,
                 reply: tx
@@ -1344,6 +1345,7 @@ mod tests {
             message: "x".repeat(200),
             no_verify: false,
             trailers: Vec::new(),
+            sign_off: false,
             operation_id: "commit-1".into(),
             events: channel().0,
             reply: tx,
@@ -1536,6 +1538,7 @@ mod tests {
                 no_verify: false,
                 author: None,
                 trailers: Vec::new(),
+                sign_off: false,
                 message_only: false,
                 operation_id: "amend-1".into(),
                 events: channel().0,

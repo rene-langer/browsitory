@@ -447,6 +447,9 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         }
         Command::PopStash { index, .. } => on("Pop stash", format!("stash@{{{index}}}")).reply(),
         Command::DropStash { index, .. } => on("Drop stash", format!("stash@{{{index}}}")).reply(),
+        Command::BranchFromStash { name, index, .. } => {
+            on("Branch from stash", format!("stash@{{{index}}} to {name}")).reply()
+        }
 
         // Merges and conflicts.
         Command::StartMerge {

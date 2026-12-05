@@ -415,3 +415,30 @@ describe("ReadOnlyFileSection", () => {
     expect(fetchDiff).toHaveBeenLastCalledWith({ ignoreWhitespace: false, contextLines: 3, algorithm: "Default" });
   });
 });
+
+// #1302: a commit's file's blame goes back past a line's commit.
+describe("ReadOnlyFileSection Blame before this change (#1302)", () => {
+  it("blames the line commit's parent in place, and Back returns to the commit's blame", async () => {
+    const atCommit = blameOf([
+      {
+        content: "changed line",
+        commitId: "bbb222",
+        shortId: "bbb2222",
+        authorName: "Someone",
+        timestamp: 2,
+        previous: { commitId: "aaa111", path: "old.txt" },
+      },
+    ]);
+    const older = blameOf([{ content: "original line", commitId: "aaa111", shortId: "aaa1111", authorName: "Rene", timestamp: 1 }]);
+    const getBlame = vi.fn(async (_repo: string, revision: string) => (revision === "abc" ? atCommit : older));
+    renderSection({ client: fakeRepoClient({ getBlame }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Blame" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Blame before bbb2222" }));
+
+    expect(await screen.findByText("original line")).toBeInTheDocument();
+    expect(getBlame).toHaveBeenLastCalledWith("/repo", "aaa111", "old.txt");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("changed line")).toBeInTheDocument();
+  });
+});

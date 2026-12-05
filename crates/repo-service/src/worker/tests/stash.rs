@@ -165,3 +165,88 @@ fn list_stashes_reads_a_stash_s_untracked_tree_only_once() {
     assert_eq!(again[1].file_count, 301);
     assert_eq!(again[1].has_staged_changes, first[0].has_staged_changes);
 }
+
+/// A repository with one stash of `file.txt` = "v2", made on `base`; HEAD has moved on since.
+fn stashed_on_base(dir: &std::path::Path, repo: &Repository) -> git2::Oid {
+    write_file(dir, "file.txt", "v1");
+    commit_all(repo, "base");
+    let base = repo.head().unwrap().target().unwrap();
+    write_file(dir, "file.txt", "v2");
+    git_core::stash::save_stash(
+        &mut Repository::open(dir).unwrap(),
+        &git_core::stash::StashOptions::default(),
+    )
+    .unwrap();
+    write_file(dir, "other.txt", "o");
+    commit_all(repo, "later");
+    base
+}
+
+/// #1300: the branch starts at the stash's commit, the stash is applied there and dropped, and
+/// Undo has a step for the branch and the switch.
+#[test]
+fn branch_from_stash_switches_to_a_new_branch_at_the_stash_and_pops_it() {
+    let (dir, repo) = init_repo();
+    let base = stashed_on_base(dir.path(), &repo);
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let id = handle.list_stashes().unwrap()[0].commit_id.clone();
+
+    assert_eq!(
+        handle.branch_from_stash("topic".into(), 0, id).unwrap(),
+        git_core::stash::StashApplyOutcome::Applied
+    );
+
+    let head = repo.head().unwrap();
+    assert_eq!(head.shorthand().ok(), Some("topic"));
+    assert_eq!(head.target(), Some(base));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("file.txt")).unwrap(),
+        "v2"
+    );
+    assert!(handle.list_stashes().unwrap().is_empty());
+    assert_eq!(
+        handle.get_undo_state().unwrap().undo.as_deref(),
+        Some("Create branch topic from stash")
+    );
+}
+
+/// The undo stack doesn't cover stashes: an Undo that put the work tree back as it was before
+/// would lose the dropped stash's changes. They must survive whatever Undo answers.
+#[test]
+fn undo_after_branch_from_stash_never_loses_the_stashed_changes() {
+    let (dir, repo) = init_repo();
+    stashed_on_base(dir.path(), &repo);
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let id = handle.list_stashes().unwrap()[0].commit_id.clone();
+    handle.branch_from_stash("topic".into(), 0, id).unwrap();
+
+    let _ = handle.undo();
+
+    let in_work_tree = std::fs::read_to_string(dir.path().join("file.txt")).unwrap() == "v2";
+    let in_a_stash = !handle.list_stashes().unwrap().is_empty();
+    assert!(in_work_tree || in_a_stash);
+}
+
+#[test]
+fn branch_from_stash_refuses_staged_changes_through_the_worker() {
+    let (dir, repo) = init_repo();
+    stashed_on_base(dir.path(), &repo);
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let id = handle.list_stashes().unwrap()[0].commit_id.clone();
+    write_file(dir.path(), "other.txt", "staged");
+    handle.stage_file("other.txt".into()).unwrap();
+
+    assert_eq!(
+        handle.branch_from_stash("topic".into(), 0, id).unwrap_err(),
+        crate::wire::ErrorDto::from(
+            git_core::stash::StashError::StagedChanges
+                .to_string()
+                .as_str()
+        )
+    );
+    assert!(repo.find_branch("topic", git2::BranchType::Local).is_err());
+    assert_eq!(handle.list_stashes().unwrap().len(), 1);
+}

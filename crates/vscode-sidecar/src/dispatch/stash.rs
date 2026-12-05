@@ -65,6 +65,28 @@ pub(super) fn pop_stash(params: StashApplyParams, repos: &Repos) -> Result<Value
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct BranchFromStashParams {
+    repo_path: String,
+    name: String,
+    index: usize,
+    commit_id: String,
+}
+
+/// Branch from stash (#1300).
+pub(super) fn branch_from_stash(
+    params: BranchFromStashParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let outcome = worker_handle(repos, &params.repo_path)?.branch_from_stash(
+        params.name,
+        params.index,
+        params.commit_id,
+    )?;
+    serde_json::to_value(StashApplyOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct StashFilesParams {
     repo_path: String,
     commit_id: String,

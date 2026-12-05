@@ -959,6 +959,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     setState,
     state.stashes,
     state.status,
+    mutationRunner.runMutationWithMessage,
   );
 
   const mergeRebase = useMergeRebaseActions(client, repoPath, runMutation, setState);

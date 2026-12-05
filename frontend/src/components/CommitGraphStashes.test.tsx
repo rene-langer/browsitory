@@ -173,6 +173,17 @@ describe("CommitGraph stash rows", () => {
     expect(onSelectRow).toHaveBeenCalledWith({ commitId: "stash000" });
   });
 
+  // #1300.
+  it("offers Branch from stash… with the other ways to apply it", () => {
+    const onBranchFromStash = vi.fn();
+    renderGraph({ onBranchFromStash });
+
+    fireEvent.contextMenu(stashRow());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Branch from stash…" }));
+
+    expect(onBranchFromStash).toHaveBeenCalledWith(expect.objectContaining({ commitId: "stash000", index: 0 }));
+  });
+
   it("asks before dropping the stash", () => {
     const { onDropStash } = renderGraph();
 

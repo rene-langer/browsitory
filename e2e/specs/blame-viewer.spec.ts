@@ -66,10 +66,11 @@ describe("Browsitory blame", () => {
     await browser.execute((el) => (el as HTMLElement).click(), blameButton);
 
     // Only the commit id at the start of a run of lines is a link (#986): "line one" is line 1,
-    // so its row holds the first commit's id. Its row is the code cell's parent `<tr>`.
+    // so its row holds the first commit's id. Its row is the code cell's parent `<tr>`, which
+    // also holds "Blame before this change" (#1302).
     const unchangedLineCell = await $("td*=line one");
     await unchangedLineCell.waitForExist();
-    const commitLink = await (await unchangedLineCell.parentElement()).$("button");
+    const commitLink = await (await unchangedLineCell.parentElement()).$('button[title^="Go to commit"]');
     await commitLink.waitForExist();
     await browser.execute((el) => (el as HTMLElement).click(), commitLink);
 
