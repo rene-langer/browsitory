@@ -2972,8 +2972,11 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   Windows path written with backslashes (a drive or a UNC path),
   `resolve_against_backslash_path` resolves the URL first (`/`-separated, `..` never past the
   drive or `//server/share`): libgit2's add setup gets the resolved URL, and `.gitmodules` the
-  relative one, as git keeps it. Every other remote is left to libgit2. Initialize and Sync of a
-  submodule whose `.gitmodules` holds a relative URL still resolve through libgit2 (#1304).
+  relative one, as git keeps it. Every other remote is left to libgit2. Initialize and Sync
+  (#1304) let libgit2 write as before, then overwrite what it wrote with the same resolution:
+  Initialize only when the config had no URL before (git's init keeps one), Sync into
+  `submodule.<name>.url` and the checked-out submodule's remote (that of its HEAD's branch,
+  else `origin`, as libgit2 picks it).
 - `stage_file`, `stage_hunk` and `stage_lines` (and the discard variants) refuse a path below a
   symlinked folder like git ("'d/f' is beyond a symbolic link."): the index→workdir diff would
   read through the link. Staging the link itself replaces the folder's index entries (`git add
@@ -3840,11 +3843,16 @@ its marketplace, the desktop app through its own updater.
   the undo state's `state.lock`). A tab restore opens all tabs at once, each `open_repo` moving its
   repository to the front of the recent list, and the sidecar runs each request on its own
   thread; without the lock the later write undid the earlier one. Where the lock file can't be
-  created or locked, or other processes hold it for 5 s without finishing a write, the write
-  goes ahead with only the in-process exclusion. Each writer that gets the lock moves the lock
-  file's length on by one (1 to 64 bytes, round and round), and a waiter that sees it move starts
-  its 5 s again (#1212): on the Windows runner a write takes about 200 ms, so one process's run
-  of 25 writes kept the lock past 5 s, and the waiters then wrote unlocked and undid writes.
+  created or locked, the write goes ahead with only the in-process exclusion. Each writer that
+  gets the lock moves the lock file's length on by one (1 to 64 bytes, round and round), and a
+  waiter that sees it move starts its 5 s again (#1212): on the Windows runner a write takes
+  about 200 ms, so one process's run of 25 writes kept the lock past 5 s. The holder also moves
+  it every second while it holds the lock (a `config-lock-beat` thread, #1308), so one write
+  that takes longer than 5 s (an `fsync` on a busy btrfs) is waited for too; only the time the
+  waiter slept counts, so a machine too busy to run it doesn't use up its wait. A holder that
+  shows no sign of life for 5 s (a frozen process) fails the write with `ConfigError::Locked`:
+  until #1308 the waiter then wrote unlocked, and the holder's rename of what it had read before
+  undid that change while both reported success.
   Getters read without the lock: the write replaces the file atomically (a
   temp file, synced, then renamed). A symlinked `config.toml` is resolved first, so the link
   stays and the file it points to is replaced. The rename is std's `fs::rename`
