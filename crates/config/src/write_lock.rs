@@ -144,14 +144,15 @@ mod tests {
         );
     }
 
-    /// A holder that finishes no write for the whole wait is stuck: the write goes ahead
-    /// unlocked rather than not at all.
+    /// A holder that shows no sign of life for the whole wait (here the lock taken by hand, as
+    /// a frozen process holds it) is waited for only so long.
     #[test]
     fn a_holder_that_finishes_nothing_is_waited_for_only_so_long() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("config.toml.lock");
         let wait = Duration::from_millis(500);
-        let stuck = lock_across_processes(&path, wait).expect("the stuck writer locks");
+        let stuck = File::create(&path).unwrap();
+        stuck.try_lock().expect("the stuck writer locks");
 
         let started = Instant::now();
         let waiter = lock_across_processes(&path, wait);
