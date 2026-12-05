@@ -85,7 +85,8 @@ and the others are still done.
       token: save one with **Manage credentials…** on a remote on that server, or, once the
       submodule is checked out, on its remote in its own tab.
     - A relative URL resolves against this repository's remote also when the remote is a local
-      Windows path written with backslashes (`C:\Users\…\upstream`).
+      Windows path written with backslashes (`C:\Users\…\upstream`), in Add submodule,
+      Initialize, Initialize all and Sync.
     - Add submodule, Sync, Initialize all and Update all record no undo entry, like Initialize
       and Update. **Undo** then applies to the action before them, and refuses it when the
       submodule changed what that undo would put back. To take an added submodule out again,

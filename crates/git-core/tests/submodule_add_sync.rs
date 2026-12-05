@@ -743,6 +743,195 @@ fn initializes_all_submodules_recursively_in_the_checked_out_ones() {
     assert_eq!(submodule_urls(&ours.join("a")).lines().count(), 1);
 }
 
+/// `path` written as a UNC path (`\\tmp\...`), which reaches the backslash resolution (#1290,
+/// #1304) on Linux too.
+#[cfg(unix)]
+fn backslashed(path: &Path) -> String {
+    format!("\\{}", text(path).replace('/', "\\"))
+}
+
+/// A clone at `d/name` of `up`, which holds `child` as the submodule `child` with the relative
+/// URL `../child`, its `origin` then set to `origin` (#1304). Not initialized.
+fn clone_with_relative_submodule(d: &Path, name: &str, origin: &str) -> PathBuf {
+    let up = d.join("up");
+    if !up.exists() {
+        repo_with(&up, &[("README", "up\n")]);
+        git_file_allowed(&up, &["submodule", "add", "-q", "../child", "child"]);
+        commit(&up, "add child");
+    }
+    git_ok(d, &["clone", "-q", &text(&up), name]);
+    let sup = d.join(name);
+    git_ok(&sup, &["remote", "set-url", "origin", origin]);
+    sup
+}
+
+#[cfg(unix)]
+fn gitmodules_url(sup: &Path) -> String {
+    git_ok(sup, &["config", "-f", ".gitmodules", "submodule.child.url"])
+}
+
+/// Initialize resolves `../child` against an `origin` written with backslashes as Add does
+/// (#1304): the config gets `//tmp/.../child`, `.gitmodules` keeps the relative URL.
+#[cfg(unix)]
+#[test]
+fn initializes_a_relative_url_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &backslashed(&d.join("up")));
+
+    git_core::submodule::init_submodule(&open(&sup), "child").unwrap();
+
+    assert_eq!(
+        git_ok(&sup, &["config", "submodule.child.url"]),
+        format!("/{}\n", text(&d.join("child")))
+    );
+    assert_eq!(gitmodules_url(&sup), "../child\n");
+}
+
+/// The same through Initialize all.
+#[cfg(unix)]
+#[test]
+fn initializes_all_with_a_relative_url_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &backslashed(&d.join("up")));
+
+    init_all_submodules(&open(&sup), false).unwrap();
+
+    assert_eq!(
+        git_ok(&sup, &["config", "submodule.child.url"]),
+        format!("/{}\n", text(&d.join("child")))
+    );
+    assert_eq!(gitmodules_url(&sup), "../child\n");
+}
+
+/// As `git submodule init`, a URL already in the config stays, whatever `origin` looks like.
+#[cfg(unix)]
+#[test]
+fn initialize_keeps_a_configured_url_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &backslashed(&d.join("up")));
+    git_ok(&sup, &["config", "submodule.child.url", "/elsewhere/child"]);
+
+    git_core::submodule::init_submodule(&open(&sup), "child").unwrap();
+    init_all_submodules(&open(&sup), false).unwrap();
+
+    assert_eq!(
+        git_ok(&sup, &["config", "submodule.child.url"]),
+        "/elsewhere/child\n"
+    );
+}
+
+/// Sync resolves it the same way, into the config and the checked-out submodule's remote.
+#[cfg(unix)]
+#[test]
+fn syncs_a_relative_url_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &text(&d.join("up")));
+    git_file_allowed(&sup, &["submodule", "update", "-q", "--init"]);
+    git_ok(
+        &sup,
+        &["remote", "set-url", "origin", &backslashed(&d.join("up"))],
+    );
+
+    sync_submodules(&open(&sup), false).unwrap();
+
+    let expected = format!("/{}\n", text(&d.join("child")));
+    assert_eq!(git_ok(&sup, &["config", "submodule.child.url"]), expected);
+    assert_eq!(
+        git_ok(&sup.join("child"), &["config", "remote.origin.url"]),
+        expected
+    );
+    assert_eq!(gitmodules_url(&sup), "../child\n");
+}
+
+/// In a submodule on a branch that tracks another remote, Sync writes that remote's URL, as
+/// libgit2 and git do.
+#[cfg(unix)]
+#[test]
+fn syncs_into_the_remote_of_the_submodules_branch_against_an_origin_written_with_backslashes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let sup = clone_with_relative_submodule(d, "sup", &text(&d.join("up")));
+    git_file_allowed(&sup, &["submodule", "update", "-q", "--init"]);
+    let sub = sup.join("child");
+    git_ok(&sub, &["checkout", "-q", "-B", "main"]);
+    git_ok(&sub, &["remote", "add", "mirror", "/elsewhere/mirror"]);
+    git_ok(&sub, &["config", "branch.main.remote", "mirror"]);
+    let origin_before = git_ok(&sub, &["config", "remote.origin.url"]);
+    git_ok(
+        &sup,
+        &["remote", "set-url", "origin", &backslashed(&d.join("up"))],
+    );
+
+    sync_submodules(&open(&sup), false).unwrap();
+
+    assert_eq!(
+        git_ok(&sub, &["config", "remote.mirror.url"]),
+        format!("/{}\n", text(&d.join("child")))
+    );
+    assert_eq!(
+        git_ok(&sub, &["config", "remote.origin.url"]),
+        origin_before
+    );
+}
+
+/// With a plain `origin`, Sync of a relative URL writes what `git submodule sync` does.
+#[test]
+fn syncs_a_relative_url_as_git_submodule_sync_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = dir.path();
+    sources(d);
+    let origin = text(&d.join("up"));
+    let ours = clone_with_relative_submodule(d, "ours", &origin);
+    let theirs = clone_with_relative_submodule(d, "theirs", &origin);
+    for sup in [&ours, &theirs] {
+        git_file_allowed(sup, &["submodule", "update", "-q", "--init"]);
+        git_ok(sup, &["config", "submodule.child.url", "/elsewhere/child"]);
+    }
+
+    sync_submodules(&open(&ours), false).unwrap();
+    git_ok(&theirs, &["submodule", "sync", "-q"]);
+
+    let urls = |sup: &Path| {
+        [
+            git_ok(sup, &["config", "submodule.child.url"]),
+            git_ok(&sup.join("child"), &["config", "remote.origin.url"]),
+        ]
+        .join("--\n")
+    };
+    assert_eq!(urls(&ours), urls(&theirs));
+    assert_ne!(
+        git_ok(&ours, &["config", "submodule.child.url"]),
+        "/elsewhere/child\n"
+    );
+}
+
 /// The commit checked out in the submodule at `path`, or `-` when it isn't checked out (an
 /// empty folder would show the superproject's).
 fn checked_out(sup: &Path, path: &str) -> String {

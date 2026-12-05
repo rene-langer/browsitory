@@ -24,6 +24,10 @@ pub enum ConfigError {
     /// A user command that can't be stored (#893), with the command's name and the problem.
     #[error("{0}")]
     InvalidUserCommand(String),
+    /// Another process has held the settings file's lock for 5 s without a sign of life
+    /// (#1308): the change isn't saved rather than saved over that process's.
+    #[error("another Browsitory window is stuck while saving settings; close it, then try again")]
+    Locked,
 }
 
 mod compat;
@@ -1202,7 +1206,7 @@ pub(crate) fn update_config<T>(
     path: &Path,
     change: impl FnOnce(&mut ConfigFile) -> T,
 ) -> Result<T, ConfigError> {
-    let _guard = write_lock::lock(path);
+    let _guard = write_lock::lock(path).map_err(|write_lock::Stuck| ConfigError::Locked)?;
     let original: toml::Table = match replace::read(path)? {
         Some(contents) => toml::from_str(&contents)?,
         None => toml::Table::new(),
