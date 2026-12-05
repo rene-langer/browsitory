@@ -1036,3 +1036,40 @@ fn the_other_windows_commit_is_refused_while_a_commit_hook_runs() {
         git2::Status::WT_NEW
     );
 }
+
+/// #1278: bisect moves HEAD and writes refs, so it waits for the lock like a checkout.
+#[test]
+fn bisect_is_refused_while_the_lock_stays_held() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    let first = commit_all(&repo, "first");
+    write_file(dir.path(), "a.txt", "b\n");
+    let second = commit_all(&repo, "second");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let guard = hold(&repo);
+    assert_eq!(
+        handle.bisect_start(
+            second.to_string(),
+            Some(first.to_string()),
+            mpsc::channel().0
+        ),
+        repo_busy()
+    );
+    assert_eq!(
+        handle.bisect_mark(
+            git_core::bisect::BisectMark::Good,
+            first.to_string(),
+            mpsc::channel().0
+        ),
+        repo_busy()
+    );
+    assert_eq!(handle.bisect_reset(mpsc::channel().0), repo_busy());
+    assert!(!repo.path().join("BISECT_START").exists());
+    drop(guard);
+    handle
+        .bisect_start(second.to_string(), None, mpsc::channel().0)
+        .unwrap();
+    assert!(repo.path().join("BISECT_START").exists());
+}

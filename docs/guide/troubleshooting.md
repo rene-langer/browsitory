@@ -26,6 +26,16 @@ moved, the log says why and the old folder is left as it was.
 
 Report problems on [GitHub](https://github.com/rene-langer/browsitory/issues).
 
+## A remote can't be reached behind a proxy or an internal CA
+
+When `git fetch` works but Browsitory's Fetch fails with a connection or certificate error, check
+the proxy and certificate settings git uses: Browsitory reads `http.proxy`,
+`remote.<name>.proxy`, the `https_proxy` environment variable, `http.sslVerify`,
+`http.sslCAInfo` and `http.sslCAPath` the same way (see
+[Branches and remotes](branches-and-remotes.md#pushing-and-upstreams), under Details, for
+the limits). Browsitory started from a desktop menu doesn't see variables set only in your shell's
+startup files; set `http.proxy` in your global git config instead.
+
 ## Another Git program is using the repository
 
 git writes the index, a branch or the config by first creating a lock file next to it

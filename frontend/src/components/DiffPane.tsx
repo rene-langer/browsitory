@@ -5,7 +5,7 @@ import { StashDiffPane } from "./StashDiffPane";
 import { NO_HEAD_INFO, type CommitView, type DiscardRequest, type FileHistoryFocus } from "./diffPaneShared";
 import { useState } from "react";
 import { DiffViewOptionsProvider } from "../state/DiffViewOptionsProvider";
-import type { ForgeRepository, GraphCommit, HeadInfo, RepoClient, StashEntry, StatusEntry } from "../ipc/RepoClient";
+import type { ForgeRepository, GraphCommit, HeadInfo, RepoClient, StashEntry, StatusEntry, TagInfo } from "../ipc/RepoClient";
 import type { SelectedRow } from "../state/useAppState";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
 import type { CommitDraft } from "./CommitBox";
@@ -60,12 +60,15 @@ function DiffPaneContent({
   discardBlockedReason = null,
   restoreBlockedReason = null,
   issueForge = null,
+  tags,
   onConflictFileOpenChange,
 }: {
   /** Passed through to `UncommittedDiffPane` (#980). */
   onConflictFileOpenChange?: (open: boolean) => void;
   // The forge repository a selected commit's `#123` links to (#612), else `null`.
   issueForge?: ForgeRepository | null;
+  // The repository's tags: a commit's annotated tags get a section in its details (#1297).
+  tags?: readonly TagInfo[];
   // Why Restore… can't run now (`operationBlockers`), else `null`.
   restoreBlockedReason?: string | null;
   // Why the selection's actions can't run now (another action is in progress), else `null`.
@@ -157,6 +160,7 @@ function DiffPaneContent({
       onViewChange={setCommitView}
       restoreBlockedReason={restoreBlockedReason}
       issueForge={issueForge}
+      tags={tags}
     />
   );
 }

@@ -11,6 +11,7 @@ import type {
   ForgeRepository,
   GraphCommit,
   RepoClient,
+  TagInfo,
 } from "../ipc/RepoClient";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
 import { CollapseAllToggle } from "./CollapseToggle";
@@ -62,6 +63,7 @@ export function CommitDiffPane({
   onViewChange,
   restoreBlockedReason,
   issueForge = null,
+  tags,
 }: {
   repoPath: string;
   client: RepoClient;
@@ -71,8 +73,9 @@ export function CommitDiffPane({
   view: CommitView;
   onViewChange: (view: CommitView) => void;
   restoreBlockedReason: string | null;
-  // Passed to `CommitHeader` (#612).
+  // Passed to `CommitHeader` (#612), as are the tags (#1297).
   issueForge?: ForgeRepository | null;
+  tags?: readonly TagInfo[];
 }) {
   const {
     onSelectRow,
@@ -222,6 +225,7 @@ export function CommitDiffPane({
         onSelectRow={onSelectRow}
         issueForge={issueForge}
         lineStats={commitStats}
+        tags={tags}
       />
       <div className={treeStyles.viewToggle} role="group" aria-label="Commit files">
         <button type="button" aria-pressed={view === "changes"} onClick={() => onViewChange("changes")}>

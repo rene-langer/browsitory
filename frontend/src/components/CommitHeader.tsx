@@ -8,6 +8,7 @@ import type {
   ForgeRepository,
   GraphCommit,
   RepoClient,
+  TagInfo,
 } from "../ipc/RepoClient";
 import type { SelectedRow } from "../state/useAppState";
 import { copyText } from "../lib/clipboard";
@@ -106,6 +107,105 @@ function ContainedIn({ details }: { details: CommitDetails }) {
   );
 }
 
+/**
+ * An annotated tag on the commit (#1297): its tagger and date, its full message with links, and
+ * its signature status (#1298), checked when the section first shows; an unsigned tag (or a
+ * failed check) has no signature row.
+ */
+function TagSection({
+  repoPath,
+  client,
+  tag,
+  issueForge,
+  onOpen,
+}: {
+  repoPath: string;
+  client: RepoClient;
+  tag: TagInfo;
+  issueForge: ForgeRepository | null;
+  onOpen: (url: string) => void;
+}) {
+  // undefined = still checking, null = unsigned or the check failed (row hidden).
+  const [signature, setSignature] = useState<CommitSignature | null | undefined>(undefined);
+  useEffect(() => {
+    let ignore = false;
+    Promise.resolve()
+      .then(() => client.getTagSignature(repoPath, tag.name))
+      .then((next) => {
+        if (!ignore) setSignature(next.status === "unsigned" ? null : next);
+      })
+      .catch(() => {
+        if (!ignore) setSignature(null);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [client, repoPath, tag.name]);
+  const heading = `Tag ${tag.name}`;
+  const message = (tag.message ?? "").trimEnd();
+  return (
+    <section className={styles.notes} aria-label={heading}>
+      <h3 className={styles.notesHeading}>{heading}</h3>
+      <dl className={styles.meta}>
+        {(tag.taggerName !== null || tag.timestamp !== null) && (
+          <>
+            <dt>Tagger</dt>
+            <dd>
+              {tag.taggerName}
+              {tag.taggerName !== null && tag.timestamp !== null && ", "}
+              {tag.timestamp !== null && <DateTime timestamp={tag.timestamp} />}
+            </dd>
+          </>
+        )}
+        {signature === undefined && (
+          <>
+            <dt>Signature</dt>
+            <dd className={styles.relative}>Checking signature…</dd>
+          </>
+        )}
+        {signature != null && signature.status !== "unsigned" && (
+          <>
+            <dt>Signature</dt>
+            <dd>
+              <SignatureRow signature={signature} status={signature.status} />
+            </dd>
+          </>
+        )}
+      </dl>
+      {message !== "" && (
+        <pre className={styles.body}>
+          <MessageText text={message} issueForge={issueForge} onOpen={onOpen} />
+        </pre>
+      )}
+    </section>
+  );
+}
+
+/** A checked signature: the status pill (icon and words), the signer and the short key. */
+function SignatureRow({
+  signature,
+  status,
+}: {
+  signature: CommitSignature;
+  status: Exclude<CommitSignature["status"], "unsigned">;
+}) {
+  const label = signatureLabel(status);
+  return (
+    <>
+      <span className={styles.signature} data-tone={label.tone} title={signature.detail ?? undefined}>
+        <SignatureIcon tone={label.tone} />
+        {label.text}
+      </span>
+      {signature.signer !== null && <span>{signature.signer}</span>}
+      {signature.key !== null && (
+        <code className={styles.sha} title={signature.key}>
+          {shortKey(signature.key)}
+        </code>
+      )}
+    </>
+  );
+}
+
 function refTitle(kind: string): string {
   return kind === "branch" ? "Local branch" : kind === "remote" ? "Remote branch" : "Tag";
 }
@@ -129,6 +229,7 @@ export function CommitHeader({
   onSelectRow,
   issueForge = null,
   lineStats,
+  tags = [],
 }: {
   repoPath: string;
   client: RepoClient;
@@ -145,6 +246,8 @@ export function CommitHeader({
   // "4 files changed, +120 −37" (#620); `undefined` while counting, `null` for a commit over the
   // backend's cap: no row then.
   lineStats?: CommitStats | null;
+  // The repository's tags; each annotated one on this commit gets a Tag section (#1297).
+  tags?: readonly TagInfo[];
 }) {
   const [message, setMessage] = useState<string | null>(null);
   // undefined = still checking, null = unsigned or the check failed (row hidden).
@@ -250,6 +353,11 @@ export function CommitHeader({
           </section>
         );
       })}
+      {tags
+        .filter((tag) => tag.annotated && tag.commitId === commitId)
+        .map((tag) => (
+          <TagSection key={tag.name} repoPath={repoPath} client={client} tag={tag} issueForge={issueForge} onOpen={openLink} />
+        ))}
       {openError !== null && (
         <InlineError message={openError.message} hint={openError.hint} onDismiss={() => setOpenError(null)} />
       )}
@@ -292,16 +400,7 @@ export function CommitHeader({
           <>
             <dt>Signature</dt>
             <dd>
-              <span className={styles.signature} data-tone={label.tone} title={signature.detail ?? undefined}>
-                <SignatureIcon tone={label.tone} />
-                {label.text}
-              </span>
-              {signature.signer !== null && <span>{signature.signer}</span>}
-              {signature.key !== null && (
-                <code className={styles.sha} title={signature.key}>
-                  {shortKey(signature.key)}
-                </code>
-              )}
+              <SignatureRow signature={signature} status={signature.status as Exclude<CommitSignature["status"], "unsigned">} />
             </dd>
           </>
         )}

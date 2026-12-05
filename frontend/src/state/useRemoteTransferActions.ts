@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { errorKind, type PullOutcome, type RemoteAuthMode, type RepoClient, type TransferProgress } from "../ipc/RepoClient";
 import { recordFetch } from "../lib/autoFetch";
 import { writeFetchPrune } from "../lib/fetchPrune";
-import { upstreamPushBranch } from "../lib/pushTarget";
+import { upstreamPushBranch, upstreamPushRemote } from "../lib/pushTarget";
 import { failureError, type MutationRunner } from "./useMutationRunner";
 import type { RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
@@ -25,6 +25,8 @@ import type { TransferSubject } from "../lib/transferCopy";
 /** What the actions read from the repository state when they run, not when they were made. */
 export interface RemoteTransferSnapshot {
   upstream: UpstreamInfo | null;
+  /** `HeadInfo.autoPushRemote`: where Push publishes a branch without an upstream (#1296). */
+  autoPushRemote: string | null;
   fetchPrune: boolean | null;
   currentBranch: string | null;
   remotes: RemoteInfo[];
@@ -427,25 +429,34 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
   );
   const pushCurrentBranch = useCallback(
     async (remoteName: string, noVerify = false) => {
-      // push.default does not choose where the current branch goes on its upstream's remote
-      // (e.g. `simple` with a differently named upstream): ask with Push to… (prefilled with
-      // that remote and the local name) instead of pushing. The backend refuses such a push too.
-      const { upstream, currentBranch } = latest.current;
-      if (upstream !== null && upstream.remoteName === remoteName && upstreamPushBranch(upstream) === null) {
+      // push.default does not choose where the current branch goes on its push remote (e.g.
+      // `simple` with a differently named upstream): ask with Push to… (prefilled with that
+      // remote and the local name) instead of pushing. The backend refuses such a push too.
+      const { upstream, currentBranch, autoPushRemote } = latest.current;
+      const onPushRemote = upstream !== null && upstreamPushRemote(upstream) === remoteName;
+      if (onPushRemote && upstreamPushBranch(upstream) === null) {
         const localBranch = currentBranch ?? upstream.localBranch;
         setState((prev) => ({ ...prev, dialog: { kind: "push", localBranch } }));
         return;
       }
-      const onUpstream = upstream !== null && upstream.remoteName === remoteName;
       const localBranch = currentBranch ?? upstream?.localBranch ?? "HEAD";
+      // push.autoSetupRemote: the backend pushes under the local name and sets the upstream.
+      const publishing = upstream === null && autoPushRemote === remoteName;
       const request = transferRequest("PushBranch", {
         subject: {
           kind: "push",
           localBranch,
-          target: onUpstream ? `${remoteName}/${upstreamPushBranch(upstream) ?? localBranch}` : remoteName,
+          target: onPushRemote
+            ? `${remoteName}/${upstreamPushBranch(upstream) ?? localBranch}`
+            : publishing
+              ? `${remoteName}/${localBranch}`
+              : remoteName,
           // The upstream's ahead count is what this push sends only when it goes to the upstream.
-          ahead: onUpstream && upstreamPushBranch(upstream) === upstream.remoteBranch ? (upstream.ahead ?? null) : null,
-          setUpstream: false,
+          ahead:
+            onPushRemote && remoteName === upstream.remoteName && upstreamPushBranch(upstream) === upstream.remoteBranch
+              ? (upstream.ahead ?? null)
+              : null,
+          setUpstream: publishing,
           force: false,
         },
         push: { operation: "PushBranch", remoteName },
@@ -465,7 +476,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
       // `lib/pushTarget.ts`), else the current branch's own name.
       // A stale-lease failure names the leased branch, else the current one.
       const { upstream, currentBranch } = latest.current;
-      const leased = upstream !== null && upstream.remoteName === remoteName ? upstreamPushBranch(upstream) : null;
+      const leased = upstream !== null && upstreamPushRemote(upstream) === remoteName ? upstreamPushBranch(upstream) : null;
       setState((prev) => ({ ...prev, forcePushOffer: null, dialog: withoutDialog(prev.dialog, "forcePush") }));
       const forcePushTarget = { remoteName, branch: leased ?? currentBranch ?? upstream?.localBranch ?? null };
       const request = transferRequest("ForcePushBranch", {

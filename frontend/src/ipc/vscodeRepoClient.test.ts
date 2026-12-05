@@ -1548,6 +1548,21 @@ describe("vscodeRepoClient", () => {
     await p7;
   });
 
+  it("wires bisect start, mark and reset (#1278)", async () => {
+    const p1 = vscodeRepoClient.bisectStart("/repo", "bad1", null);
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, method: "bisect_start", params: { repoPath: "/repo", bad: "bad1", good: null } });
+    respond(1, null);
+    await p1;
+    const p2 = vscodeRepoClient.bisectMark("/repo", "Bad", "abc");
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 2, method: "bisect_mark", params: { repoPath: "/repo", mark: "Bad", commitId: "abc" } });
+    respond(2, null);
+    await p2;
+    const p3 = vscodeRepoClient.bisectReset("/repo");
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 3, method: "bisect_reset", params: { repoPath: "/repo" } });
+    respond(3, null);
+    await p3;
+  });
+
   it("wires the undo commands", async () => {
     const methods = [
       ["getUndoState", "get_undo_state"],

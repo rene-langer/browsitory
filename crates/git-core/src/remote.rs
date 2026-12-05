@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use git2::{
     build::CheckoutBuilder, AutotagOption, BranchType, Cred, CredentialType, Direction, ErrorClass,
@@ -327,7 +327,10 @@ pub struct UpstreamInfo {
     pub ahead: Option<usize>,
     /// Commits on the remote-tracking ref not on the local branch; `None` as for `ahead`.
     pub behind: Option<usize>,
-    /// Where pushing `local_branch` to `remote_name` lands under `push.default` (see
+    /// The remote Push sends `local_branch` to, git's `@{push}` remote: `branch.<name>.pushRemote`,
+    /// else `remote.pushDefault`, else `remote_name` (#1295).
+    pub push_remote: String,
+    /// Where pushing `local_branch` to `push_remote` lands under `push.default` (see
     /// `resolve_push_target`); `None` when that needs the user's choice.
     pub push_branch: Option<String>,
 }
@@ -416,10 +419,12 @@ pub fn push_target(
     ))
 }
 
-/// The `push_branch` for an `UpstreamInfo` of `local_branch` tracking `remote/remote_branch`.
+/// The `push_branch` for an `UpstreamInfo` of `local_branch` tracking `remote/remote_branch`
+/// and pushing to `push_remote`.
 fn upstream_push_branch(
     config: &git2::Config,
     local_branch: &str,
+    push_remote: &str,
     remote_name: &str,
     remote_branch: &str,
 ) -> Result<Option<String>, git2::Error> {
@@ -428,13 +433,92 @@ fn upstream_push_branch(
         match resolve_push_target(
             push_default.as_deref(),
             local_branch,
-            remote_name,
+            push_remote,
             Some((remote_name, remote_branch)),
         ) {
             PushTarget::Branch { branch, .. } => Some(branch),
             PushTarget::NeedsChoice { .. } => None,
         },
     )
+}
+
+/// The remote named for pushing `local_branch` by `branch.<name>.pushRemote`, else by
+/// `remote.pushDefault` (git's `pushremote_for_branch`, #1295); `None` when neither is set and
+/// the push goes where a fetch comes from.
+fn configured_push_remote(
+    config: &git2::Config,
+    local_branch: &str,
+) -> Result<Option<String>, git2::Error> {
+    for key in [
+        format!("branch.{local_branch}.pushRemote"),
+        "remote.pushDefault".to_string(),
+    ] {
+        if let Some(remote) = config_string(config, &key)?.filter(|name| !name.is_empty()) {
+            return Ok(Some(remote));
+        }
+    }
+    Ok(None)
+}
+
+/// git's `remote_for_branch`: `branch.<name>.remote`, else the repository's only remote, else
+/// `origin`, whether or not a remote of that name exists (git then finds "No configured push
+/// destination"; `auto_push_remote` checks).
+fn default_remote(
+    repo: &Repository,
+    config: &git2::Config,
+    local_branch: &str,
+) -> Result<String, git2::Error> {
+    if let Some(remote) = config_string(config, &format!("branch.{local_branch}.remote"))? {
+        return Ok(remote);
+    }
+    let remotes = repo.remotes()?;
+    let names: Vec<&str> = remotes.iter().flatten().flatten().collect();
+    Ok(match names.as_slice() {
+        [only] => only.to_string(),
+        _ => "origin".to_string(),
+    })
+}
+
+/// With `push.autoSetupRemote`, a push of `local_branch`, which has no upstream, to
+/// `remote_name` goes to the branch's own name there and makes that its upstream (#1296). As in
+/// git it applies to `push.default` `simple` (or unset), `current` and `upstream`, the last only
+/// when `remote_name` is the branch's default remote (git refuses `upstream` to another).
+fn auto_sets_upstream(
+    repo: &Repository,
+    config: &git2::Config,
+    local_branch: &str,
+    remote_name: &str,
+) -> Result<bool, git2::Error> {
+    if !config_bool(config, "push.autoSetupRemote")?.unwrap_or(false)
+        || configured_upstream(config, local_branch)?.is_some()
+    {
+        return Ok(false);
+    }
+    Ok(match read_push_default(config)?.as_deref() {
+        Some("nothing" | "matching") => false,
+        Some("upstream" | "tracking") => default_remote(repo, config, local_branch)? == remote_name,
+        _ => true,
+    })
+}
+
+/// The remote a toolbar Push publishes `local_branch` to without asking: git's push remote
+/// (`configured_push_remote`, else `default_remote`) when `push.autoSetupRemote` applies to it
+/// (`auto_sets_upstream`) and it exists; `None` when Push must ask (#1296).
+pub(crate) fn auto_push_remote(
+    repo: &Repository,
+    local_branch: &str,
+) -> Result<Option<String>, git2::Error> {
+    let config = repo.config()?;
+    let remote = match configured_push_remote(&config, local_branch)? {
+        Some(remote) => remote,
+        None => default_remote(repo, &config, local_branch)?,
+    };
+    if repo.find_remote(&remote).is_err()
+        || !auto_sets_upstream(repo, &config, local_branch, &remote)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(remote))
 }
 
 /// `(remote, remote_branch)` from `branch.<local_branch>.remote` / `.merge`, or `None` when
@@ -655,6 +739,9 @@ pub enum RemoteError {
     /// A setting written without a value that libgit2 can't rewrite or read (#1180).
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// Signing an annotated tag failed (`tag.gpgSign`, #1298); no tag was written.
+    #[error(transparent)]
+    Sign(#[from] crate::signing::SignError),
 }
 
 impl RemoteError {
@@ -827,13 +914,19 @@ fn fetch_with(
     // `connect_or_reset_options`), so the fetch is the same, but the caller learns when the
     // remote answered (`TransferReporter::connected`), and a network-level connect failure is
     // told apart from a failure later in the transfer (#462).
+    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
+    tls.check_certificates(&mut connect_callbacks);
     let local = !remote.url().is_ok_and(|url| !is_local_url(url));
     let mut connection = remote
-        .connect_auth(Direction::Fetch, Some(connect_callbacks), None)
+        .connect_auth(
+            Direction::Fetch,
+            Some(connect_callbacks),
+            Some(crate::network::proxy_options()),
+        )
         .map_err(|error| connect_error(cancel, error, local))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
@@ -874,8 +967,11 @@ fn fetch_with(
         });
         true
     });
+    tls.check_certificates(&mut callbacks);
     let mut options = FetchOptions::new();
-    options.remote_callbacks(callbacks);
+    options
+        .remote_callbacks(callbacks)
+        .proxy_options(crate::network::proxy_options());
 
     // libgit2's `git_remote_fetch`, step by step, so the caller is asked between downloading
     // and writing (#1064): `download` writes only a new pack, which no ref names yet.
@@ -1000,7 +1096,9 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                 target_id: tag.target_id().to_string(),
                 commit_id,
                 annotated: true,
-                message: tag.message()?.map(str::to_string),
+                message: tag.message()?.map(|message| {
+                    crate::signing::tag_message_without_signature(message).to_string()
+                }),
                 tagger_name: tagger
                     .as_ref()
                     .and_then(|signature| signature.name().ok().map(str::to_string)),
@@ -1022,7 +1120,8 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
 }
 
 /// Tags `target` (a full commit id), or HEAD's commit when `None`. A lightweight tag without
-/// `message`, an annotated one with it. An id that names no commit is an error, and never a
+/// `message`, an annotated one with it, signed as `tag.gpgSign` or `tag.forceSignAnnotated` ask
+/// (`signing::create_tag_with`, bounded by `SIGN_TIMEOUT`). An id that names no commit is an error, and never a
 /// revision expression: `HEAD~1` or a short id is refused like an unknown id.
 pub fn create_tag(
     repo: &Repository,
@@ -1044,7 +1143,14 @@ pub fn create_tag(
     match message {
         Some(message) => {
             let tagger = repo.signature()?;
-            repo.tag(name, &target, &tagger, message, false)?;
+            crate::signing::create_tag_with(
+                repo,
+                name,
+                &target,
+                &tagger,
+                message,
+                &crate::signing::SignOptions::default(),
+            )?;
         }
         None => {
             repo.tag_lightweight(name, &target, false)?;
@@ -1061,7 +1167,9 @@ pub fn delete_tag(repo: &Repository, name: &str) -> Result<(), RemoteError> {
 }
 
 /// Pushes the current branch to `remote_name`, to the target `push_target` resolves from
-/// `push.default` (`PushTargetNeedsChoice` when it settles none; nothing is sent). `cancel` is
+/// `push.default` (`PushTargetNeedsChoice` when it settles none; nothing is sent). A branch
+/// without an upstream goes to its own name and gets that as its upstream when
+/// `push.autoSetupRemote` says so (`auto_sets_upstream`). `cancel` is
 /// checked once connected and at `push_negotiation` (before any data is sent); a cancel requested
 /// after that is ignored so a push that lands is never reported as cancelled — see `push_refs`.
 /// Runs the `pre-push` hook unless `no_verify`.
@@ -1073,6 +1181,20 @@ pub fn push_current_branch(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
+    let local = current_local_branch_name(repo)?;
+    if auto_sets_upstream(repo, &repo.config()?, &local, remote_name)? {
+        return push_branch(
+            repo,
+            remote_name,
+            &local,
+            &local,
+            true,
+            no_verify,
+            credentials,
+            reporter,
+            cancel,
+        );
+    }
     let (local, target) = current_push_destination(repo, remote_name)?;
     push_branch(
         repo,
@@ -1691,9 +1813,18 @@ pub fn current_upstream_cached(
 
     cache.begin(repo);
     let (ahead, behind) = ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch);
-    let push_branch = upstream_push_branch(&config, &local_branch, &remote_name, &remote_branch)?;
+    let push_remote =
+        configured_push_remote(&config, &local_branch)?.unwrap_or_else(|| remote_name.clone());
+    let push_branch = upstream_push_branch(
+        &config,
+        &local_branch,
+        &push_remote,
+        &remote_name,
+        &remote_branch,
+    )?;
     Ok(Some(UpstreamInfo {
         local_branch,
+        push_remote,
         remote_name,
         remote_branch,
         ahead,
@@ -1768,10 +1899,19 @@ pub fn remote_upstreams_cached(
             .unwrap_or(&merge_ref)
             .to_string();
         let (ahead, behind) = ahead_behind(repo, cache, local_branch, remote_name, &remote_branch);
-        let push_branch = upstream_push_branch(&config, local_branch, remote_name, &remote_branch)?;
+        let push_remote = configured_push_remote(&config, local_branch)?
+            .unwrap_or_else(|| remote_name.to_string());
+        let push_branch = upstream_push_branch(
+            &config,
+            local_branch,
+            &push_remote,
+            remote_name,
+            &remote_branch,
+        )?;
         upstreams.push(UpstreamInfo {
             local_branch: local_branch.to_string(),
             remote_name: remote_name.to_string(),
+            push_remote,
             remote_branch,
             ahead,
             behind,
@@ -1976,15 +2116,35 @@ fn push_refs(
     // Connect first, on its own, as a fetch does (`fetch_with`): `push` below reuses this
     // connection (libgit2's `connect_or_reset_options`), and the caller learns when the remote
     // answered (`TransferReporter::connected`) before anything is sent or written (#547).
+    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
+    tls.check_certificates(&mut connect_callbacks);
     let mut connection = remote
-        .connect_auth(Direction::Push, Some(connect_callbacks), None)
+        .connect_auth(
+            Direction::Push,
+            Some(connect_callbacks),
+            Some(crate::network::proxy_options()),
+        )
         .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
+    }
+    let mut refspecs = request.refspecs.to_vec();
+    if matches!(
+        request.operation,
+        TransferOperation::PushBranch | TransferOperation::ForcePushBranch
+    ) && config_bool(&repo.config()?, "push.followTags")?.unwrap_or(false)
+    {
+        let advertised: HashSet<String> = connection
+            .remote()
+            .list()?
+            .iter()
+            .map(|head| head.name().to_string())
+            .collect();
+        refspecs.extend(followed_tags(repo, request.refspecs, &advertised)?);
     }
     // `push` below sends, runs `pre-push` and writes tracking refs in one call, and may land on
     // the remote however it ends, so the caller must not give up on it from here on (#1064).
@@ -2036,12 +2196,57 @@ fn push_refs(
         Ok(())
     });
 
+    tls.check_certificates(&mut callbacks);
     let mut options = PushOptions::new();
-    options.remote_callbacks(callbacks);
-    let pushed = connection
-        .remote()
-        .push(request.refspecs, Some(&mut options));
+    options
+        .remote_callbacks(callbacks)
+        .proxy_options(crate::network::proxy_options());
+    let pushed = connection.remote().push(&refspecs, Some(&mut options));
     push_outcome(pushed, &state)
+}
+
+/// `push.followTags` (git's `--follow-tags`, #1296): a refspec for each annotated tag the remote
+/// doesn't have (`advertised` lacks its name) whose commit is reachable from what `refspecs`
+/// push. Lightweight tags and tags of a tree or blob never follow.
+fn followed_tags(
+    repo: &Repository,
+    refspecs: &[String],
+    advertised: &HashSet<String>,
+) -> Result<Vec<String>, git2::Error> {
+    let mut tips = Vec::new();
+    for refspec in refspecs {
+        let src = refspec
+            .trim_start_matches('+')
+            .split(':')
+            .next()
+            .unwrap_or("");
+        if !src.is_empty() {
+            tips.push(repo.revparse_single(src)?.peel_to_commit()?.id());
+        }
+    }
+    let mut followed = Vec::new();
+    for name in repo.tag_names(None)?.iter().flatten().flatten() {
+        let full = format!("refs/tags/{name}");
+        if advertised.contains(&full) {
+            continue;
+        }
+        let Some(target) = repo.find_reference(&full)?.target() else {
+            continue;
+        };
+        let Ok(tag) = repo.find_tag(target) else {
+            continue;
+        };
+        let Ok(commit) = tag.as_object().peel_to_commit() else {
+            continue;
+        };
+        let reachable = tips.iter().any(|&tip| {
+            tip == commit.id() || repo.graph_descendant_of(tip, commit.id()).unwrap_or(false)
+        });
+        if reachable {
+            followed.push(format!("{full}:{full}"));
+        }
+    }
+    Ok(followed)
 }
 
 /// The push's negotiation step (`push_negotiation`): cancels when asked, refuses a stale lease

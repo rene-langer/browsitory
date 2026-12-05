@@ -1,7 +1,21 @@
 import type { UpstreamInfo } from "../ipc/RepoClient";
 
+/** The remote Push sends `upstream.localBranch` to (git's `@{push}` remote, #1295). */
+export function upstreamPushRemote(upstream: UpstreamInfo): string {
+  return upstream.pushRemote ?? upstream.remoteName;
+}
+
 /**
- * The remote branch a push of `upstream.localBranch` to `upstream.remoteName` lands on, as the
+ * Where the toolbar's Push goes: the upstream's push remote, else the remote
+ * `push.autoSetupRemote` publishes the branch to (#1296), else `null` (the Push to… dialog).
+ */
+export function defaultPushRemote(upstream: UpstreamInfo | null, autoPushRemote: string | null | undefined): string | null {
+  if (upstream !== null) return upstreamPushRemote(upstream);
+  return autoPushRemote ?? null;
+}
+
+/**
+ * The remote branch a push of `upstream.localBranch` to its push remote lands on, as the
  * backend's `push.default` rule resolved it (`UpstreamInfo.pushBranch`), or `null` when the user
  * must choose (the Push to… dialog). An upstream without `pushBranch` is read as
  * `push.default=simple`: only a same-named upstream is pushed to.

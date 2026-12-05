@@ -30,6 +30,7 @@ use crate::pull_requests::{
 
 mod atomic_file;
 mod background_fetch;
+mod bisect;
 mod branch;
 mod cancel;
 mod compare;
@@ -174,6 +175,10 @@ pub(crate) enum Command {
     },
     GetCommitSignature {
         commit_id: String,
+        reply: Sender<Result<git_core::signing::CommitSignature, ErrorDto>>,
+    },
+    GetTagSignature {
+        tag_name: String,
         reply: Sender<Result<git_core::signing::CommitSignature, ErrorDto>>,
     },
     GetCommitDetails {
@@ -864,6 +869,27 @@ pub(crate) enum Command {
     ResetToCommit {
         commit_id: String,
         mode: git_core::reset::ResetMode,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// Bisect (#1278); `operation_id` (`bisect-<n>`) and `events`: `post-checkout` when HEAD
+    /// moved.
+    BisectStart {
+        bad: String,
+        good: Option<String>,
+        operation_id: cancel::OperationId,
+        events: Sender<HookEvent>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    BisectMark {
+        mark: git_core::bisect::BisectMark,
+        commit_id: String,
+        operation_id: cancel::OperationId,
+        events: Sender<HookEvent>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    BisectReset {
+        operation_id: cancel::OperationId,
+        events: Sender<HookEvent>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     /// `operation_id` (`checkout-<n>`) and `events`: `post-checkout` (#185).

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RemoteInfo, TagInfo } from "../ipc/RepoClient";
+import { formatAbsoluteDate } from "../lib/formatDate";
 import { TagPanel } from "./TagPanel";
 import { describedByText } from "../test/describedBy";
 import { layoutInPane, ROW } from "../test/virtualLayout";
@@ -66,6 +67,35 @@ const tagRow = (name: string) =>
 const tagRowButton = (name: string) => within(tagRow(name)).getByRole("button", { name: new RegExp(`^${name}`) });
 
 const openMenu = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+
+describe("TagPanel annotated tags (#1297)", () => {
+  it("shows an annotated tag's tagger, date and message as the row's tooltip", () => {
+    const annotated: TagInfo = {
+      ...tag,
+      name: "v2.0",
+      annotated: true,
+      message: "Release 2.0\n\nFixes the thing.\n",
+      taggerName: "Ada Lovelace",
+      timestamp: 1_700_000_000,
+    };
+    renderPanel({ tags: [annotated, tag] });
+
+    expect(within(tagRow("v2.0")).getByText("v2.0")).toHaveAttribute(
+      "title",
+      `Tag v2.0\nAda Lovelace, ${formatAbsoluteDate(1_700_000_000)}\n\nRelease 2.0\n\nFixes the thing.`,
+    );
+    expect(within(tagRow("v1.0.0")).getByText("v1.0.0")).toHaveAttribute("title", "v1.0.0");
+  });
+
+  it("shortens a long message in the tooltip", () => {
+    const message = Array.from({ length: 12 }, (_, line) => `line ${line + 1}`).join("\n");
+    const annotated: TagInfo = { ...tag, name: "v3.0", annotated: true, message, taggerName: "Ada", timestamp: 1_700_000_000 };
+    renderPanel({ tags: [annotated] });
+
+    const title = within(tagRow("v3.0")).getByText("v3.0").getAttribute("title") ?? "";
+    expect(title.endsWith("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n…")).toBe(true);
+  });
+});
 
 describe("TagPanel user commands (#895)", () => {
   it("lists the user commands set for tags and runs one on the tag", () => {

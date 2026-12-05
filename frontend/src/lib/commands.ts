@@ -21,6 +21,7 @@ import type { RootFileItem } from "./rootFiles";
 import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
 import { branchesAt, remoteBranchesAt } from "./graphSelection";
+import { defaultPushRemote } from "./pushTarget";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -456,16 +457,17 @@ function userCommandFamily({ userCommands, state, diff }: FamilyContext): Comman
 
 /**
  * Marks the commands the global shortcuts run (#646). Fetch and Push are the toolbar's: Fetch
- * from the upstream's remote (else the first remote), Push to the upstream, or the Push dialog
- * for a branch without one.
+ * from the upstream's remote (else the first remote), Push to the push remote (#1295) or where
+ * `push.autoSetupRemote` publishes the branch (#1296), else the Push dialog.
  */
 function withShortcuts(state: AppState, commands: Command[]): Command[] {
   const fetchRemote = state.upstream?.remoteName ?? state.remotes[0]?.name;
+  const pushRemote = defaultPushRemote(state.upstream, state.headInfo.autoPushRemote);
   const ids = new Map<string, ShortcutId>([
     ["show-shortcuts", "show-shortcuts"],
     ["refresh", "refresh"],
     ["pull", "pull"],
-    [state.upstream !== null ? `push-branch:${state.upstream.remoteName}` : "push-branch-to", "push"],
+    [pushRemote !== null ? `push-branch:${pushRemote}` : "push-branch-to", "push"],
     ["stage-all-files", "stage-all"],
     ["focus-commit-message", "focus-commit-message"],
     ["undo", "undo"],

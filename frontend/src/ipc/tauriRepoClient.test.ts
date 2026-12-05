@@ -609,6 +609,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false)],
     ["switchBranch", "subscribeHookProgress", () => tauriRepoClient.switchBranch("/r", "topic")],
     ["checkoutCommit", "subscribeHookProgress", () => tauriRepoClient.checkoutCommit("/r", "abc")],
+    ["bisectStart", "subscribeHookProgress", () => tauriRepoClient.bisectStart("/r", "abc", null)],
+    ["bisectMark", "subscribeHookProgress", () => tauriRepoClient.bisectMark("/r", "Good", "abc")],
+    ["bisectReset", "subscribeHookProgress", () => tauriRepoClient.bisectReset("/r")],
     ["mergeBranch", "subscribeHookProgress", () => tauriRepoClient.mergeBranch("/r", "topic", { fastForward: "Allow", squash: false })],
     ["cherryPick", "subscribeHookProgress", () => tauriRepoClient.cherryPick("/r", "abc")],
     ["revertCommit", "subscribeHookProgress", () => tauriRepoClient.revertCommit("/r", "abc")],
@@ -740,6 +743,14 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("reset_to_commit", { repoPath: "/repo", commitId: "abc", mode: "hard" });
     await tauriRepoClient.checkoutCommit("/repo", "abc");
     expect(invoke).toHaveBeenLastCalledWith("checkout_commit", { repoPath: "/repo", commitId: "abc" });
+    await tauriRepoClient.bisectStart("/repo", "bad1", "good1");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_start", { repoPath: "/repo", bad: "bad1", good: "good1" });
+    await tauriRepoClient.bisectStart("/repo", "bad1", null);
+    expect(invoke).toHaveBeenLastCalledWith("bisect_start", { repoPath: "/repo", bad: "bad1", good: null });
+    await tauriRepoClient.bisectMark("/repo", "Skip", "abc");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_mark", { repoPath: "/repo", mark: "Skip", commitId: "abc" });
+    await tauriRepoClient.bisectReset("/repo");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_reset", { repoPath: "/repo" });
     await tauriRepoClient.amendCommit("/repo", "msg", false);
     expect(invoke).toHaveBeenLastCalledWith("amend_commit", { repoPath: "/repo", message: "msg", noVerify: false, author: null, trailers: [] });
     await tauriRepoClient.getCommitSignature("/repo", "abc");
@@ -787,7 +798,7 @@ describe("tauriRepoClient rebase wiring", () => {
         editing: null, splitParts: 0,
         health: { kind: "Diverged", reason: "BranchMissing" },
       },
-      bisect: { startedFrom: "main" },
+      bisect: { startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: false },
       terminalSequence: {
         kind: "CherryPick",
         pausedOnConflict: false,

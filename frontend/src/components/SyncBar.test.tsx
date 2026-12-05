@@ -172,6 +172,35 @@ describe("SyncBar", () => {
     expect(props.onPush).toHaveBeenCalledWith("origin");
   });
 
+  it("pushes to the upstream's push remote and names it there (#1295)", () => {
+    const props = renderBar({
+      upstream: { ...upstream, localBranch: "fx", remoteBranch: "main", pushRemote: "fork", pushBranch: "fx" },
+    });
+    const push = screen.getByRole("button", { name: "Push" });
+    expect(push).toHaveAttribute("title", "Push to fork/fx (Ctrl+Shift+K)");
+    fireEvent.click(push);
+    expect(props.onPush).toHaveBeenCalledWith("fork");
+  });
+
+  it("asks where to push on the push remote when push.default chooses nothing there (#1295)", () => {
+    const props = renderBar({
+      upstream: { ...upstream, localBranch: "fx", remoteName: "fork", remoteBranch: "main", pushRemote: "origin", pushBranch: null },
+    });
+    const push = screen.getByRole("button", { name: "Push" });
+    expect(push).toHaveAttribute("title", "Choose where to push fx on origin… (Ctrl+Shift+K)");
+    fireEvent.click(push);
+    expect(props.onPush).toHaveBeenCalledWith("origin");
+  });
+
+  it("publishes a branch without an upstream to push.autoSetupRemote's remote, without the dialog (#1296)", () => {
+    const props = renderBar({ upstream: null, autoPushRemote: "fork" });
+    const push = screen.getByRole("button", { name: "Push" });
+    expect(push).toHaveAttribute("title", "Push this branch to fork and set its upstream (Ctrl+Shift+K)");
+    fireEvent.click(push);
+    expect(props.onPush).toHaveBeenCalledWith("fork");
+    expect(props.onPublish).not.toHaveBeenCalled();
+  });
+
   it("keeps Push disabled without upstream on a detached HEAD", () => {
     renderBar({ upstream: null, detachedAt: "abc1234" });
     expect(screen.getByRole("button", { name: "Push" })).toHaveAttribute("aria-disabled", "true");

@@ -321,7 +321,12 @@ export interface UpstreamInfo {
   ahead?: number | null;
   behind?: number | null;
   /**
-   * Where Push lands on `remoteName` under `push.default`; null when it does not choose (e.g.
+   * The remote Push sends the branch to: `branch.<name>.pushRemote`, else `remote.pushDefault`,
+   * else `remoteName` (#1295). Always sent by the backend; missing reads as `remoteName`.
+   */
+  pushRemote?: string;
+  /**
+   * Where Push lands on `pushRemote` under `push.default`; null when it does not choose (e.g.
    * `simple` with a differently named upstream) and the UI must ask. Always sent by the backend;
    * see `lib/pushTarget.ts` for how a missing value is read.
    */
@@ -333,6 +338,11 @@ export interface HeadInfo {
   headId: string | null;
   detachedAt: string | null;
   headPushed: boolean;
+  /**
+   * With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+   * upstream, while it has none (#1296); absent when Push asks where (the Push to… dialog).
+   */
+  autoPushRemote?: string;
   operation: OperationKind | null;
   /**
    * `operation`'s changes are already in HEAD; only git's state files are left (#240). Abort, the
@@ -416,10 +426,31 @@ export interface ConfirmedAbort {
   /** A step was paused on a conflict: the dialog warned that its changes and resolutions go. */
   pausedOnConflict: boolean;
 }
-/** `startedFrom` is what `git bisect reset` returns to: a branch name, or a commit id. */
+/**
+ * A bisect in progress, started in the app or a terminal (#1278). `startedFrom` is what Reset
+ * returns to: a branch name, or a commit id. `termBad`/`termGood` are "bad"/"good" unless it was
+ * started with other terms. `progress` is git's "N revisions left to test after this (roughly M
+ * steps)" while HEAD is the commit to test. `terminalOnly`: started with options only a terminal
+ * continues; marks are refused, Reset works.
+ */
 export interface BisectInfo {
   startedFrom: string;
+  termBad: string;
+  termGood: string;
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  firstBad: string | null;
+  possibleFirstBad: string[];
+  progress: BisectProgress | null;
+  terminalOnly: boolean;
 }
+export interface BisectProgress {
+  revisionsLeft: number;
+  steps: number;
+}
+/** What a commit is marked as in a bisect, in its terms (Good is `termGood`). */
+export type BisectMark = "Good" | "Bad" | "Skip";
 /** What changed outside Browsitory while a rebase was paused; the rebase can only be aborted. */
 export type RebaseDivergence = "HeadMoved" | "BranchMoved" | "BranchMissing" | "OtherOperation";
 export type RebaseHealth = { kind: "Paused" } | { kind: "Diverged"; reason: RebaseDivergence };
@@ -1707,6 +1738,8 @@ export interface RepoClient {
   // Full raw commit message (subject plus body).
   getCommitMessage(repoPath: string, commitId: string): Promise<string>;
   getCommitSignature(repoPath: string, commitId: string): Promise<CommitSignature>;
+  /** The signature status of the tag `tagName` (#1298); `unsigned` for a lightweight tag. */
+  getTagSignature(repoPath: string, tagName: string): Promise<CommitSignature>;
   stageFile(repoPath: string, path: string): Promise<void>;
   unstageFile(repoPath: string, path: string): Promise<void>;
   /** Stages `paths` as one undo step; rejects, staging none of them, when one fails (#528). */
@@ -2019,6 +2052,12 @@ export interface RepoClient {
   abortSequence(repoPath: string, confirmed?: ConfirmedAbort | null): Promise<SequenceAbort>;
   resetToCommit(repoPath: string, commitId: string, mode: ResetMode): Promise<void>;
   checkoutCommit(repoPath: string, commitId: string): Promise<void>;
+  /** Starts a bisect with `bad` (and `good`): `git bisect start <bad> [<good>]` (#1278). */
+  bisectStart(repoPath: string, bad: string, good: string | null): Promise<void>;
+  /** Marks `commitId` in the bisect, then checks out the next commit to test. */
+  bisectMark(repoPath: string, mark: BisectMark, commitId: string): Promise<void>;
+  /** Ends the bisect where it started. */
+  bisectReset(repoPath: string): Promise<void>;
   /** Resolves with the transfer operation id; progress arrives via `subscribeTransferProgress`. */
   forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;

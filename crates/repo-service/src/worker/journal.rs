@@ -147,6 +147,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetCommitStats { .. }
         | Command::GetCommitMessage { .. }
         | Command::GetCommitSignature { .. }
+        | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
@@ -510,6 +511,26 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         } => on("Reset", short(commit_id))
             .param("Mode", format!("{mode:?}"))
             .reply(),
+        Command::BisectStart { bad, good, .. } => {
+            let start = on("Start bisect", short(bad));
+            match good {
+                Some(good) => start.param("Good", short(good)),
+                None => start,
+            }
+            .reply()
+        }
+        Command::BisectMark {
+            mark, commit_id, ..
+        } => on(
+            match mark {
+                git_core::bisect::BisectMark::Good => "Mark good",
+                git_core::bisect::BisectMark::Bad => "Mark bad",
+                git_core::bisect::BisectMark::Skip => "Skip in bisect",
+            },
+            short(commit_id),
+        )
+        .reply(),
+        Command::BisectReset { .. } => entry("Reset bisect").reply(),
         Command::CheckoutCommit { commit_id, .. } => on("Check out", short(commit_id)).reply(),
 
         // Fetches, pulls and pushes.

@@ -394,7 +394,11 @@ pub struct UpstreamInfoDto {
     pub remote_branch: String,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
-    /// Where Push lands under `push.default`; null = ask with the Push to… dialog.
+    /// The remote Push sends the branch to: `branch.<name>.pushRemote`, else
+    /// `remote.pushDefault`, else `remoteName` (#1295).
+    pub push_remote: String,
+    /// Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
+    /// dialog.
     pub push_branch: Option<String>,
 }
 
@@ -509,6 +513,7 @@ impl From<git_core::remote::UpstreamInfo> for UpstreamInfoDto {
             remote_branch: upstream.remote_branch,
             ahead: upstream.ahead,
             behind: upstream.behind,
+            push_remote: upstream.push_remote,
             push_branch: upstream.push_branch,
         }
     }
@@ -1235,6 +1240,11 @@ pub struct HeadInfoDto {
     pub head_id: Option<String>,
     pub detached_at: Option<String>,
     pub head_pushed: bool,
+    /// With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+    /// upstream, while it has none (#1296); absent when Push asks where.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub auto_push_remote: Option<String>,
     pub operation: Option<git_core::repo::OperationKind>,
     /// `operation`'s changes are already in HEAD; only git's state files are left (#240). The next
     /// commit or amend clears them, and the commit box isn't pre-filled with the old message.
@@ -1243,7 +1253,7 @@ pub struct HeadInfoDto {
     pub commit_hooks: Vec<String>,
     pub sequence: Option<SequenceProgressDto>,
     pub rebase: Option<RebaseInfoDto>,
-    /// A `git bisect` started in a terminal: `{ "startedFrom": "main" }`, or `null`.
+    /// A `git bisect` in progress (started in the app or a terminal), or `null`.
     pub bisect: Option<BisectDto>,
     /// A `git cherry-pick A B C` / `git revert A B` started in a terminal and not finished, or
     /// `null` (#258).
@@ -1355,6 +1365,70 @@ impl From<git_core::pick::TerminalSequence> for TerminalSequenceDto {
 pub struct BisectDto {
     /// A branch name, or a commit id when the bisect started on a detached HEAD.
     pub started_from: String,
+    /// The session's terms: "bad" and "good" unless started with others (#1278).
+    pub term_bad: String,
+    pub term_good: String,
+    pub bad: Option<String>,
+    pub good: Vec<String>,
+    pub skipped: Vec<String>,
+    /// The first bad commit, once found.
+    pub first_bad: Option<String>,
+    /// Only skipped commits are left: the first bad commit is one of these.
+    pub possible_first_bad: Vec<String>,
+    /// git's "N revisions left to test after this (roughly M steps)", while HEAD is the commit
+    /// to test.
+    pub progress: Option<BisectProgressDto>,
+    /// Started with options only a terminal continues: marks are refused, Reset works.
+    pub terminal_only: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BisectProgress"))]
+#[serde(rename_all = "camelCase")]
+pub struct BisectProgressDto {
+    pub revisions_left: u32,
+    pub steps: u32,
+}
+
+impl From<git_core::repo::BisectInfo> for BisectDto {
+    fn from(info: git_core::repo::BisectInfo) -> Self {
+        Self {
+            started_from: info.started_from,
+            term_bad: info.term_bad,
+            term_good: info.term_good,
+            bad: info.bad,
+            good: info.good,
+            skipped: info.skipped,
+            first_bad: info.first_bad,
+            possible_first_bad: info.possible_first_bad,
+            progress: info.progress.map(|progress| BisectProgressDto {
+                revisions_left: progress.revisions_left,
+                steps: progress.steps,
+            }),
+            terminal_only: info.terminal_only,
+        }
+    }
+}
+
+/// What a commit is marked as in a bisect (#1278), in the session's terms.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BisectMark"))]
+pub enum BisectMarkDto {
+    Good,
+    Bad,
+    Skip,
+}
+
+impl From<BisectMarkDto> for git_core::bisect::BisectMark {
+    fn from(dto: BisectMarkDto) -> Self {
+        match dto {
+            BisectMarkDto::Good => Self::Good,
+            BisectMarkDto::Bad => Self::Bad,
+            BisectMarkDto::Skip => Self::Skip,
+        }
+    }
 }
 
 impl From<git_core::repo::HeadInfo> for HeadInfoDto {
@@ -1363,15 +1437,14 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             head_id: info.head_id,
             detached_at: info.detached_at,
             head_pushed: info.head_pushed,
+            auto_push_remote: info.auto_push_remote,
             operation: info.operation,
             operation_leftover: info.operation_leftover,
             squash_message: info.squash_message,
             commit_hooks: info.commit_hooks,
             sequence: info.sequence.map(SequenceProgressDto::from),
             rebase: info.rebase.map(RebaseInfoDto::from),
-            bisect: info.bisect.map(|bisect| BisectDto {
-                started_from: bisect.started_from,
-            }),
+            bisect: info.bisect.map(BisectDto::from),
             terminal_sequence: info.terminal_sequence.map(TerminalSequenceDto::from),
             terminal_rebase: info.terminal_rebase.map(TerminalRebaseDto::from),
             unborn_branch: info.unborn_branch,
@@ -4337,6 +4410,8 @@ mod ts_bindings {
             ConfirmedAbortDto,
             TerminalSequenceDto,
             BisectDto,
+            BisectProgressDto,
+            BisectMarkDto,
             RebaseInfoDto,
             RebaseHealthDto,
             RebaseAbortDto,

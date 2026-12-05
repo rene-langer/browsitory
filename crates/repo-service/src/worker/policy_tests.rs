@@ -140,6 +140,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (cmd!(GetCommitMessage { commit_id: s(ONTO) }), "read"),
         (cmd!(GetCommitSignature { commit_id: s(ONTO) }), "read"),
+        (cmd!(GetTagSignature { tag_name: s("v1") }), "read"),
         (cmd!(GetCommitDetails { commit_id: s(ONTO) }), "read"),
         (
             cmd!(GetBlame {
@@ -922,6 +923,31 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 mode: ResetMode::Soft
             }),
             "undo(Full, Reset to 707e824 (soft)) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(BisectStart {
+                bad: s(ONTO),
+                good: None,
+                operation_id: op(),
+                events: channel().0
+            }),
+            "lock busy=Repository gate",
+        ),
+        (
+            cmd!(BisectMark {
+                mark: git_core::bisect::BisectMark::Good,
+                commit_id: s(ONTO),
+                operation_id: op(),
+                events: channel().0
+            }),
+            "lock busy=Repository gate",
+        ),
+        (
+            cmd!(BisectReset {
+                operation_id: op(),
+                events: channel().0
+            }),
+            "lock busy=Repository gate",
         ),
         (
             cmd!(CheckoutCommit {

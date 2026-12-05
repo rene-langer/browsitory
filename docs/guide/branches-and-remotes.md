@@ -167,7 +167,11 @@ without dragging.
 ## Pushing and upstreams
 
 **Push** in the repository toolbar pushes the current branch to its upstream, and **Pull** pulls
-from it (see [The main window](main-window.md) and [Pulling](#pulling)). Point at the current
+from it (see [The main window](main-window.md) and [Pulling](#pulling)). In a fork workflow,
+where you pull from one remote and push to another, Push goes where `git push` goes:
+`branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote. Its tooltip
+names the target ("Push to fork/feat"), and so do the branch menu's **Push to ⟨remote⟩**, the
+toast after a fetch, **Commit and push** and Ctrl+Shift+K. Point at the current
 branch to see which remote branch it tracks ("Tracks origin/main"). **Clear upstream…** in its
 menu removes the setting (after asking); the branches themselves don't change. To set an upstream, use **Set upstream…** in the current branch's menu
 (it opens with the only remote, or `origin`, and the branch's own name filled in), or **Set as
@@ -177,7 +181,14 @@ upstream for current branch** on a remote branch.
 dialog asks for the remote (the branch's upstream remote, else `origin`), the remote branch name
 (the local name by default) and **Set as upstream**, which is on by default for a branch that
 has no upstream yet. The toolbar's **Push** opens the same dialog when the current branch has no
-upstream, so a new branch is published in one step.
+upstream, so a new branch is published in one step. With `push.autoSetupRemote = true` in your
+git config, Push skips the dialog, as `git push` does: it pushes the branch under its own name
+to the push remote (`remote.pushDefault`, else the only remote, else `origin`) and makes that its
+upstream.
+
+**Tags with a push.** With `push.followTags = true`, a push of a branch also sends the annotated
+tags the remote doesn't have yet that point at commits the branch contains, as
+`git push --follow-tags` does. Lightweight tags stay local; push them from the Tags panel.
 
 **Ahead/behind.** A local branch with an upstream shows `↑n` (commits to push) and `↓m` (commits
 to pull) next to its name, counted against the last fetch. Nothing is shown when the branch is
@@ -189,7 +200,19 @@ in sync, or when its upstream has never been fetched.
     tracking it — is not pushed onto `main`: **Push** opens **Push to…** with that remote and
     the branch's own name instead. Set `push.default=upstream` to push to the upstream branch,
     or `current` to push to the same name. With `nothing`, Push always asks. Force push follows
-    the same rule.
+    the same rule. On a push remote other than the upstream's, `simple` pushes to the same name,
+    like `current`.
+
+    **Proxy and certificates.** Fetch, pull, push, clone and submodule transfers use the proxy
+    git uses: `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then the `https_proxy`
+    and `http_proxy` environment variables (unless `no_proxy` names the host). libgit2 tunnels
+    `https://` remotes through it; a plain `http://` remote is reached directly, proxy or not.
+    `http.sslVerify = false` (or `GIT_SSL_NO_VERIFY`) accepts any server certificate.
+    `http.sslCAInfo` and `http.sslCAPath` (or `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH`) add the
+    certificates of an internal CA on Linux, where they are trusted besides the system's ones
+    until you quit Browsitory; on macOS and Windows add the CA to the system's certificate store
+    instead. The pull request client follows the proxy environment variables, not
+    `http.proxy`.
 
 ## Fetching
 

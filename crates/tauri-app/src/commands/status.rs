@@ -224,6 +224,20 @@ pub async fn get_commit_signature(
     ))
 }
 
+/// The signature status of the tag `tag_name` (#1298).
+#[tauri::command]
+pub async fn get_tag_signature(
+    repo_path: String,
+    tag_name: String,
+    state: State<'_, AppState>,
+) -> Result<CommitSignatureDto, ErrorDto> {
+    Ok(CommitSignatureDto::from(
+        repo_worker(&state, &repo_path)?
+            .read(move |w| w.get_tag_signature(tag_name))
+            .await?,
+    ))
+}
+
 /// Author, committer and the branches and tags that contain `commit_id` (#641).
 #[tauri::command]
 pub async fn get_commit_details(

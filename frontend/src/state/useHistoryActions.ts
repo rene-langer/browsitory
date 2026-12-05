@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   errorKind,
   type AmendOptions,
+  type BisectMark,
   type ConfirmedAbort,
   type HeadInfo,
   type PickOutcome,
@@ -39,6 +40,10 @@ export interface HistoryActions {
   abortSequence(confirmed?: ConfirmedAbort): Promise<SequenceAbort | null>;
   resetToCommit(commitId: string, mode: ResetMode): Promise<void>;
   checkoutCommit(commitId: string): Promise<void>;
+  /** Bisect (#1278): starts one with `bad` as the bad commit. */
+  bisectStart(bad: string): Promise<void>;
+  bisectMark(mark: BisectMark, commitId: string): Promise<void>;
+  bisectReset(): Promise<void>;
   // Resolves `true` once amended; see `StagingActions.commit`.
   amendCommit(message: string, noVerify: boolean, options?: AmendOptions): Promise<boolean>;
   /**
@@ -213,6 +218,19 @@ export function useHistoryActions(
     (commitId: string) => runMutation(() => client.checkoutCommit(repoPath, commitId), failedOperation.switchDetached(commitId)),
     [client, runMutation, repoPath],
   );
+  const bisectStart = useCallback(
+    (bad: string) => runMutation(() => client.bisectStart(repoPath, bad, null), failedOperation.bisectStart(bad)),
+    [client, runMutation, repoPath],
+  );
+  const bisectMark = useCallback(
+    (mark: BisectMark, commitId: string) =>
+      runMutation(() => client.bisectMark(repoPath, mark, commitId), failedOperation.bisectMark(commitId)),
+    [client, runMutation, repoPath],
+  );
+  const bisectReset = useCallback(
+    () => runMutation(() => client.bisectReset(repoPath), failedOperation.bisectReset()),
+    [client, runMutation, repoPath],
+  );
   const amendCommit = useCallback(
     async (message: string, noVerify: boolean, options: AmendOptions = NO_AMEND_OPTIONS) => {
       const ok = await runMutationWithOutcome(async () => {
@@ -283,6 +301,9 @@ export function useHistoryActions(
     abortSequence,
     resetToCommit,
     checkoutCommit,
+    bisectStart,
+    bisectMark,
+    bisectReset,
     amendCommit,
     rewordHead,
     setAmendMode,

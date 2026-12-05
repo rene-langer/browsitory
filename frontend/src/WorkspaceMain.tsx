@@ -259,6 +259,7 @@ export function WorkspaceMain({
             onRebaseSelection={appState.openRebaseSelection}
             headInfo={appState.state.headInfo}
             currentBranch={currentBranch}
+            tags={appState.state.tags}
             currentBranchShown={
               currentBranch === null ||
               appState.state.graphSelection.local === null ||
@@ -281,6 +282,9 @@ export function WorkspaceMain({
               )
             }
             onCheckoutCommit={announce((commitId) => `Checked out ${commitId.slice(0, 7)}`, appState.checkoutCommit, { undoable: true })}
+            onBisectStart={(commitId) => void appState.bisectStart(commitId)}
+            onBisectMark={(mark, commitId) => void appState.bisectMark(mark, commitId)}
+            onBisectReset={() => void appState.bisectReset()}
             onChooseParent={openCommitDialog}
             onRequestReset={(commitId, returnFocusTo) => openCommitDialog("Reset", commitId, returnFocusTo)}
             onEditHeadMessage={onEditHeadMessage}
@@ -340,6 +344,7 @@ export function WorkspaceMain({
         stashes={appState.state.stashes}
         restoreBlockedReason={operationDisabledReason}
         issueForge={issueForge}
+        tags={appState.state.tags}
         status={appState.state.status}
         refreshGeneration={appState.state.refreshGeneration}
         discardRequest={discardRequest}

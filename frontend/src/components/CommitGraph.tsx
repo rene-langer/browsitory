@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { Archive } from "lucide-react";
-import type { CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry } from "../ipc/RepoClient";
+import type { BisectInfo, BisectMark, CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry, TagInfo } from "../ipc/RepoClient";
 import { type CommitGraphLayout, useCommitGraphLayout } from "../lib/useCommitGraphLayout";
 import { laneColor } from "../lib/laneColors";
 import {
@@ -64,6 +64,7 @@ const PAGE_SIZE = 10;
 /** The next page of history loads once the rows in view come this close to the last one (#685). */
 export const LOAD_AHEAD_ROWS = 50;
 const NO_EXPANSIONS: Readonly<Record<string, MergeExpansion>> = {};
+const NO_TAGS: readonly TagInfo[] = [];
 const NO_COMMITS: GraphCommit[] = [];
 const NO_STASH_ROWS: ReadonlyMap<string, StashEntry> = new Map();
 const NOT_BLOCKED: StashBlockers = { apply: null, drop: null };
@@ -89,6 +90,9 @@ function CommitGraphContent({
   onCherryPickMany,
   onRevertMany,
   onCheckoutCommit,
+  onBisectStart,
+  onBisectMark,
+  onBisectReset,
   onChooseParent,
   onRequestReset,
   onEditHeadMessage,
@@ -104,6 +108,7 @@ function CommitGraphContent({
   onCompareWithWorkingTree,
   onSavePatch,
   remotes = [],
+  tags = NO_TAGS,
   onPushTag,
   onDeleteTag,
   onCreateTag,
@@ -166,6 +171,13 @@ function CommitGraphContent({
   onRevertMany?: (commitIdsOldestFirst: string[]) => void;
   onCheckoutCommit: (commitId: string) => void;
   /**
+   * Bisect (#1278): "Start bisect here (bad)" without a bisect; while one runs, the marks (in
+   * its terms) and "Reset bisect". Omitted: no such items.
+   */
+  onBisectStart?: (commitId: string) => void;
+  onBisectMark?: (mark: BisectMark, commitId: string) => void;
+  onBisectReset?: () => void;
+  /**
    * A merge commit's Cherry-pick… / Revert…: opens the parent picker. Like the reset dialog it
    * is rendered by `RepoWorkspace`, the one instance the command palette opens too (#514);
    * `returnFocusTo` is this list (#146).
@@ -207,6 +219,8 @@ function CommitGraphContent({
   onSavePatch?: (commitIdsOldestFirst: string[]) => void;
   /** Push targets offered by a tag badge's menu. */
   remotes?: RemoteInfo[];
+  /** The repository's tags: an annotated tag's badge shows its tagger, date and message (#1297). */
+  tags?: readonly TagInfo[];
   /**
    * Tag badge menu actions (push, branch, checkout, delete locally or on a remote). Without
    * `onPushTag`, tag badges have no menu and a right-click on them opens the commit menu. Badges
@@ -273,6 +287,7 @@ function CommitGraphContent({
   /** Branch from stash… (#1300): opens its name dialog; omit to leave it out. */
   onBranchFromStash?: (stash: StashEntry) => void;
 }) {
+  const tagInfo = useMemo(() => new Map(tags.map((tag) => [tag.name, tag])), [tags]);
   const dateFormat = useDateFormat();
   const dateColumn = useGraphDateColumn();
   const shownDate = (commit: GraphCommit) =>
@@ -438,6 +453,7 @@ function CommitGraphContent({
         { ...menuItem(actions.reset, () => onRequestReset(commitId, listElement), "head"), destructive: true },
       );
     }
+    items.push(...bisectItems(commitId));
     items.push(...editItems(commitId, isHead));
     if (onCompareWithWorkingTree !== undefined) {
       items.push({
@@ -452,6 +468,31 @@ function CommitGraphContent({
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
+    }
+    return items;
+  }
+
+  // Bisect (#1278): start here as the bad commit, or, while one runs, mark this commit or end
+  // the bisect. Starting and marking check commits out, so they wait like the other HEAD moves;
+  // a bisect only a terminal continues offers Reset only.
+  function bisectItems(commitId: string): ContextMenuItem[] {
+    const bisect = headInfo.bisect ?? null;
+    const moving = { disabled: operationsBlocked, title: busyTitle, group: "bisect" };
+    if (bisect === null) {
+      return onBisectStart === undefined
+        ? []
+        : [{ label: "Start bisect here (bad)", onSelect: () => onBisectStart(commitId), ...moving }];
+    }
+    const items: ContextMenuItem[] = [];
+    if (!bisect.terminalOnly && onBisectMark !== undefined) {
+      items.push(
+        { label: `Mark ${bisect.termGood}`, onSelect: () => onBisectMark("Good", commitId), ...moving },
+        { label: `Mark ${bisect.termBad}`, onSelect: () => onBisectMark("Bad", commitId), ...moving },
+        { label: "Skip", onSelect: () => onBisectMark("Skip", commitId), ...moving },
+      );
+    }
+    if (onBisectReset !== undefined) {
+      items.push({ label: "Reset bisect", onSelect: onBisectReset, group: "bisect" });
     }
     return items;
   }
@@ -1153,12 +1194,14 @@ function CommitGraphContent({
             currentBranch={currentBranch}
             detachedHead={headInfo.detachedAt !== null && headInfo.headId === commit.id}
             shownRemoteBranches={shownRemoteBranches}
+            tagInfo={tagInfo}
             onTagContextMenu={
               onPushTag === undefined
                 ? undefined
                 : (tag, event) => setTagMenu({ tag, commitId: commit.id, ...menuAnchor(event, event.currentTarget as Element) })
             }
           />
+          <BisectMarker bisect={headInfo.bisect ?? null} commitId={commit.id} />
           <span className={styles.commitSummary}>
             {commit.shortId} {commit.summary}
           </span>
@@ -1354,3 +1397,24 @@ function CommitRowLineStats({ stats }: { stats: CommitStats | null | undefined }
 
 /** Renders again only when its data changed (#844); see `stableMemo`. */
 export const CommitGraph = stableMemo(CommitGraphContent, "CommitGraph");
+
+/** A commit's mark in the bisect (#1278): the first bad commit, bad, good or skipped. */
+function BisectMarker({ bisect, commitId }: { bisect: BisectInfo | null; commitId: string }) {
+  if (bisect === null) return null;
+  const mark =
+    bisect.firstBad === commitId
+      ? { kind: "first-bad", text: `first ${bisect.termBad}`, label: `First ${bisect.termBad} commit` }
+      : bisect.bad === commitId
+        ? { kind: "bad", text: bisect.termBad, label: `Marked ${bisect.termBad} in the bisect` }
+        : bisect.good.includes(commitId)
+          ? { kind: "good", text: bisect.termGood, label: `Marked ${bisect.termGood} in the bisect` }
+          : bisect.skipped.includes(commitId)
+            ? { kind: "skip", text: "skip", label: "Skipped in the bisect" }
+            : null;
+  if (mark === null) return null;
+  return (
+    <span className={styles.bisectMark} data-mark={mark.kind} aria-label={mark.label} title={mark.label}>
+      {mark.text}
+    </span>
+  );
+}
