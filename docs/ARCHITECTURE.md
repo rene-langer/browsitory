@@ -1020,6 +1020,8 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `rebase-merge/`, `rebase-apply/` and `sequencer/`. The last four belong to a `git bisect`,
   `git rebase` or `git cherry-pick A B C` running in a terminal, so `git-core/src` never calls
   it (#249; the test `no_cleanup_state_in_git_core_src` in `tests/bisect.rs` keeps it that way).
+  The one place git-core deletes `BISECT_LOG` is `bisect::reset`, the app's `git bisect reset`
+  (see "Bisect").
   An operation's own files are removed by `commit::clear_operation_files` (`MERGE_HEAD`,
   `MERGE_MODE`, `MERGE_MSG`, `AUTO_MERGE`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`; missing files are
   fine, every file is tried, the first error is returned). libgit2's mixed and hard `git_reset`
@@ -2049,6 +2051,45 @@ certificate.
   whose commit landed but whose state stayed behind is rewound with the rest. `start` drops
   repeated commit ids (keeping the first), so no two steps share an id and a pick state always
   names exactly one step.
+
+## Bisect
+
+`git_core::bisect` (#1278) runs `git bisect` without the git CLI (libgit2 has no bisect API) and
+keeps git's own state, so a bisect moves between the app and a terminal either way: the files
+`BISECT_START`, `BISECT_NAMES`, `BISECT_TERMS`, `BISECT_LOG`, `BISECT_EXPECTED_REV` and
+`BISECT_ANCESTORS_OK` in `repo.path()` and the refs `refs/bisect/<bad>`, `<good>-<id>` and
+`skip-<id>` (per worktree in git and libgit2), written in git's form and order. `start` is
+`git bisect start <bad> [<good>]`, `mark` is `git bisect <good|bad|skip> <id>` in the session's
+terms (custom terms work), `reset` is `git bisect reset` (switch back to the branch, or the commit
+of a detached start, then git's `bisect_clean_state`).
+
+- The commit to test is chosen by a port of git's `bisect.c`: candidates from a time-sorted walk
+  of bad minus the goods, reversed; `do_find_bisection`'s weights and early "approximately
+  halfway" return; `best_bisection`; with skipped commits `best_bisection_sorted` (distance, then
+  id) and `managed_skipped`/`skip_away` with git's pseudo-random index; the goods-are-ancestors
+  check with its merge base to test and its errors; "both good and bad"; the first bad commit or
+  "only skipped commits left". `tests/bisect_app.rs` compares every step with `git bisect` on a
+  twin (files, log, refs, HEAD, git's printed progress) for every first bad commit of a linear
+  history and one with merges, with skips, and hands bisects between the app and the CLI.
+  Candidates with equal commit times may come in another order than git's walk, and then a
+  different (equally valid) commit can be chosen.
+- Checkouts go through `branch::checkout_commit` (detached, its guards); `reset` through
+  `branch::switch_branch`. Deliberate difference: a start or mark checks out before it writes
+  anything, so a checkout refused over local changes (`BisectError::LocalChanges`) leaves the
+  bisect as it was; git records the mark first and leaves the checkout to `git bisect next`.
+  The errors git reports after recording a mark (bad merge base, goods not ancestors, both good
+  and bad) record it too; a failed start removes its state, as git's does.
+- Refused before writing: a start while a bisect runs, without a work tree or commit, or while
+  a merge, pick, revert, rebase or `git am` is paused; mark/reset without a bisect; marks in a
+  bisect started with `--first-parent`, `--no-checkout` or paths (`BisectInfo.terminal_only`;
+  reset still works and skips the checkout for `--no-checkout`, as git does).
+- `HeadInfo.bisect` (`bisect::info`) reads the terms, marks and files and runs the same choice
+  without writing: `first_bad`, `possible_first_bad`, and `progress` (git's "N revisions left to
+  test after this (roughly M steps)") while HEAD is the commit to test. Worker commands
+  `BisectStart`, `BisectMark`, `BisectReset` take the state lock, record no undo entry (the
+  bisect's refs and files lie outside the snapshots) and are refused while a stored rebase or
+  sequence is paused; each runs `post-checkout` when HEAD moved, as `git checkout` does inside
+  `git bisect`.
 
 ## Interactive rebase
 

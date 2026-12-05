@@ -959,6 +959,9 @@ export function RepoWorkspace({
         }
         sequence={appState.state.headInfo.sequence}
         bisect={appState.state.headInfo.bisect}
+        headId={appState.state.headInfo.headId}
+        onBisectMark={(mark, commitId) => void appState.bisectMark(mark, commitId)}
+        onBisectReset={() => void appState.bisectReset()}
         terminalSequence={terminalSequence}
         terminalRebase={appState.state.headInfo.terminalRebase}
         onAbortTerminalSequence={abortTerminalSequence}

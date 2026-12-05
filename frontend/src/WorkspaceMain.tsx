@@ -281,6 +281,9 @@ export function WorkspaceMain({
               )
             }
             onCheckoutCommit={announce((commitId) => `Checked out ${commitId.slice(0, 7)}`, appState.checkoutCommit, { undoable: true })}
+            onBisectStart={(commitId) => void appState.bisectStart(commitId)}
+            onBisectMark={(mark, commitId) => void appState.bisectMark(mark, commitId)}
+            onBisectReset={() => void appState.bisectReset()}
             onChooseParent={openCommitDialog}
             onRequestReset={(commitId, returnFocusTo) => openCommitDialog("Reset", commitId, returnFocusTo)}
             onEditHeadMessage={onEditHeadMessage}

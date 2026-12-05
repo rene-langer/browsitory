@@ -672,10 +672,30 @@ fn head_info_dto_serializes_a_bisect() {
     };
     let bisecting = head(Some(git_core::repo::BisectInfo {
         started_from: "main".into(),
+        term_bad: "bad".into(),
+        term_good: "good".into(),
+        bad: None,
+        good: Vec::new(),
+        skipped: Vec::new(),
+        first_bad: None,
+        possible_first_bad: Vec::new(),
+        progress: None,
+        terminal_only: false,
     }));
     assert_eq!(
         bisecting["bisect"],
-        serde_json::json!({ "startedFrom": "main" })
+        serde_json::json!({
+            "startedFrom": "main",
+            "termBad": "bad",
+            "termGood": "good",
+            "bad": null,
+            "good": [],
+            "skipped": [],
+            "firstBad": null,
+            "possibleFirstBad": [],
+            "progress": null,
+            "terminalOnly": false
+        })
     );
     let none = head(None);
     assert!(none.as_object().unwrap().contains_key("bisect"));
