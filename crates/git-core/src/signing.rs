@@ -463,18 +463,12 @@ fn signature_start(data: &[u8]) -> Option<usize> {
         b"-----BEGIN SIGNED MESSAGE-----",
     ];
     let mut start = None;
-    let mut line = 0;
-    while line < data.len() {
-        if OPENINGS
-            .iter()
-            .any(|opening| data[line..].starts_with(opening))
-        {
-            start = Some(line);
+    let mut offset = 0;
+    for line in data.split_inclusive(|&byte| byte == b'\n') {
+        if OPENINGS.iter().any(|opening| line.starts_with(opening)) {
+            start = Some(offset);
         }
-        line = match data[line..].iter().position(|&byte| byte == b'\n') {
-            Some(end) => line + end + 1,
-            None => data.len(),
-        };
+        offset += line.len();
     }
     start
 }
