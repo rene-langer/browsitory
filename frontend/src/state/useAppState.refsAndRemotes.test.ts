@@ -21,6 +21,80 @@ describe("useAppState — refs and remotes (4b)", () => {
     expect(result.current.state.dialog).toEqual({ kind: "push", localBranch: "fx" });
   });
 
+  it("pushes to the upstream's push remote and names its branch there (#1295)", async () => {
+    const pushCurrentBranch = vi.fn(() => new Promise<string>(() => {}));
+    const client = transferClient({
+      listBranches: async () => [{ name: "fx", isCurrent: true }],
+      getCurrentUpstream: async () => ({
+        localBranch: "fx",
+        remoteName: "origin",
+        remoteBranch: "main",
+        ahead: 3,
+        behind: 0,
+        pushRemote: "fork",
+        pushBranch: "fx",
+      }),
+      pushCurrentBranch,
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+
+    await act(async () => {
+      void result.current.pushCurrentBranch("fork");
+    });
+
+    expect(pushCurrentBranch).toHaveBeenCalledWith(TEST_REPO_PATH, "fork", false);
+    expect(result.current.state.dialog).toBeNull();
+    // The ahead count is against origin/main, not what goes to fork.
+    expect(result.current.state.transferSubject).toEqual({
+      kind: "push", localBranch: "fx", target: "fork/fx", ahead: null, setUpstream: false, force: false,
+    });
+  });
+
+  it("opens Push to… when push.default chooses no target on the push remote (#1295)", async () => {
+    const pushCurrentBranch = vi.fn(async () => "push-1");
+    const client = transferClient({
+      listBranches: async () => [{ name: "fx", isCurrent: true }],
+      getCurrentUpstream: async () => ({
+        localBranch: "fx",
+        remoteName: "fork",
+        remoteBranch: "main",
+        pushRemote: "origin",
+        pushBranch: null,
+      }),
+      pushCurrentBranch,
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+
+    await act(() => result.current.pushCurrentBranch("origin"));
+
+    expect(pushCurrentBranch).not.toHaveBeenCalled();
+    expect(result.current.state.dialog).toEqual({ kind: "push", localBranch: "fx" });
+  });
+
+  it("publishes a branch without an upstream where push.autoSetupRemote sends it (#1296)", async () => {
+    const pushCurrentBranch = vi.fn(() => new Promise<string>(() => {}));
+    const base = transferClient();
+    const client = transferClient({
+      listBranches: async () => [{ name: "fresh", isCurrent: true }],
+      getCurrentUpstream: async () => null,
+      getHeadInfo: async (path) => ({ ...(await base.getHeadInfo(path)), autoPushRemote: "fork" }),
+      pushCurrentBranch,
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+
+    await act(async () => {
+      void result.current.pushCurrentBranch("fork");
+    });
+
+    expect(pushCurrentBranch).toHaveBeenCalledWith(TEST_REPO_PATH, "fork", false);
+    expect(result.current.state.transferSubject).toEqual({
+      kind: "push", localBranch: "fresh", target: "fork/fresh", ahead: null, setUpstream: true, force: false,
+    });
+  });
+
   it("treats an upstream without pushBranch like push.default=simple", async () => {
     const pushCurrentBranch = vi.fn(async () => "push-1");
     const client = transferClient({

@@ -394,7 +394,11 @@ pub struct UpstreamInfoDto {
     pub remote_branch: String,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
-    /// Where Push lands under `push.default`; null = ask with the Push to… dialog.
+    /// The remote Push sends the branch to: `branch.<name>.pushRemote`, else
+    /// `remote.pushDefault`, else `remoteName` (#1295).
+    pub push_remote: String,
+    /// Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
+    /// dialog.
     pub push_branch: Option<String>,
 }
 
@@ -509,6 +513,7 @@ impl From<git_core::remote::UpstreamInfo> for UpstreamInfoDto {
             remote_branch: upstream.remote_branch,
             ahead: upstream.ahead,
             behind: upstream.behind,
+            push_remote: upstream.push_remote,
             push_branch: upstream.push_branch,
         }
     }
@@ -1215,6 +1220,11 @@ pub struct HeadInfoDto {
     pub head_id: Option<String>,
     pub detached_at: Option<String>,
     pub head_pushed: bool,
+    /// With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+    /// upstream, while it has none (#1296); absent when Push asks where.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub auto_push_remote: Option<String>,
     pub operation: Option<git_core::repo::OperationKind>,
     /// `operation`'s changes are already in HEAD; only git's state files are left (#240). The next
     /// commit or amend clears them, and the commit box isn't pre-filled with the old message.
@@ -1407,6 +1417,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             head_id: info.head_id,
             detached_at: info.detached_at,
             head_pushed: info.head_pushed,
+            auto_push_remote: info.auto_push_remote,
             operation: info.operation,
             operation_leftover: info.operation_leftover,
             squash_message: info.squash_message,

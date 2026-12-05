@@ -5,7 +5,8 @@
 Tag any commit from the graph: right-click its row (or select it and press Enter, the Menu key or
 Shift+F10) and choose **Create tag…**. The dialog shows the commit the tag goes on. Give the tag
 a name (a name git can't use, or one another tag already has, is pointed out under the field), pick
-**Lightweight tag** or **Annotated tag** (an annotated tag needs a message), and
+**Lightweight tag** or **Annotated tag** (an annotated tag needs a message; it is signed when
+your git config sets `tag.gpgSign` or `tag.forceSignAnnotated`, see [Signing](signing.md#signing-tags)), and
 tick **Push the tag after creating it** to send it to a remote right away (pick the remote when
 there are several). The **+** button in the Tags panel's header and **Create tag at HEAD…** in
 the command palette tag the commit you have checked out, and **Create tag at ⟨commit⟩…** tags the commit selected in the graph. Undo removes
@@ -14,7 +15,8 @@ a tag you just created.
 ## The Tags panel
 
 Open **Tags** in the sidebar for the list of every local tag, including tags on commits the graph
-doesn't show, one line per tag with its kind (annotated or lightweight). Type in **Filter tags**
+doesn't show, one line per tag with its kind (annotated or lightweight). Point at an annotated
+tag to read its tagger, date and the start of its message. Type in **Filter tags**
 to find a tag by name. Click a tag, or press Enter or Space on it, to select its commit and
 scroll the graph there, without checking anything out (**Go to tag…** in the command palette does
 the same; see [Command palette](command-palette.md#go-to-a-commit-branch-tag-or-stash) for what
@@ -42,7 +44,11 @@ tag ⟨tag⟩ from remote…** for each tag.
 ## Tags in the graph
 
 Tags appear as outlined badges (with a tag icon) on commit rows in the graph, file history and
-search results. Right-click a badge in the graph to push that tag to a remote, create a branch
+search results. Point at an annotated tag's badge in the graph for its tagger, date and message.
+Selecting a commit with annotated tags shows a **Tag ⟨name⟩** section for each in the commit
+details: the tagger and date, the whole message (links work as in commit messages) and, for a
+signed tag, its **Signature** status, the same statuses as a commit's (see
+[Signing](signing.md)). Right-click a badge in the graph to push that tag to a remote, create a branch
 from it (**Branch from tag**), check out its commit (detached), delete the tag on a remote, or
 delete the local tag. The Tags panel remains the keyboard path for pushing and deleting tags;
 **Switch to tag … (detached)** in the command palette checks out a tag's commit.

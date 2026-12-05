@@ -119,6 +119,58 @@ describe("CommitHeader", () => {
     expect(await screen.findByText("Couldn't copy the SHA: Write permission denied.")).toBeInTheDocument();
   });
 
+  describe("annotated tags (#1297, #1298)", () => {
+    const tagged = {
+      name: "v1.0",
+      targetId: "tagobject",
+      commitId: FULL_ID,
+      annotated: true,
+      message: "Release 1.0\n\nSee https://example.com/notes\n",
+      taggerName: "Ada Lovelace",
+      timestamp: 1_700_000_500,
+    };
+
+    it("shows each annotated tag's tagger, date and full message, with links", async () => {
+      renderHeader({ tags: [tagged] });
+
+      const section = await screen.findByRole("region", { name: "Tag v1.0" });
+      expect(section).toHaveTextContent("Ada Lovelace");
+      expect(section).toHaveTextContent(formatAbsoluteDate(1_700_000_500));
+      expect(within(section).getByText(/Release 1\.0/)).toBeInTheDocument();
+      expect(within(section).getByRole("link", { name: "https://example.com/notes" })).toBeInTheDocument();
+    });
+
+    it("shows a signed tag's signature status, checked by tag name", async () => {
+      const getTagSignature = vi.fn(async () => ({
+        status: "good" as const,
+        format: "ssh" as const,
+        signer: "ada@example.com",
+        key: "SHA256:abcdefghijklmnopqrstuvwxyz",
+        detail: null,
+      }));
+      const client = fakeRepoClient({
+        getCommitMessage: vi.fn(async () => "Fix the thing\n"),
+        getTagSignature,
+      });
+      renderHeader({ client, tags: [tagged] });
+
+      const section = await screen.findByRole("region", { name: "Tag v1.0" });
+      expect(await within(section).findByText("Good signature")).toBeInTheDocument();
+      expect(within(section).getByText("ada@example.com")).toBeInTheDocument();
+      expect(getTagSignature).toHaveBeenCalledWith("/repo", "v1.0");
+    });
+
+    it("shows no signature row for an unsigned tag, and no section for a lightweight one", async () => {
+      const lightweight = { ...tagged, name: "light", annotated: false, message: null, taggerName: null, timestamp: null };
+      renderHeader({ tags: [tagged, lightweight] });
+
+      const section = await screen.findByRole("region", { name: "Tag v1.0" });
+      await waitFor(() => expect(within(section).queryByText(/Checking signature/)).toBeNull());
+      expect(within(section).queryByText(/signature/i)).toBeNull();
+      expect(screen.queryByRole("region", { name: "Tag light" })).toBeNull();
+    });
+  });
+
   describe("signature row", () => {
     it("is hidden for an unsigned commit", async () => {
       renderHeader();

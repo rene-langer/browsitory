@@ -28,6 +28,7 @@ mod mailmap;
 pub mod merge;
 mod merge_driver;
 mod message_text;
+mod network;
 pub mod os_error;
 mod outside_cone;
 mod partial_checkout;

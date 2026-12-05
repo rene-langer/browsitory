@@ -177,6 +177,10 @@ pub(crate) enum Command {
         commit_id: String,
         reply: Sender<Result<git_core::signing::CommitSignature, ErrorDto>>,
     },
+    GetTagSignature {
+        tag_name: String,
+        reply: Sender<Result<git_core::signing::CommitSignature, ErrorDto>>,
+    },
     GetCommitDetails {
         commit_id: String,
         reply: Sender<Result<git_core::commit_details::CommitDetails, ErrorDto>>,

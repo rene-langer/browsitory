@@ -1,4 +1,4 @@
-# Signing commits
+# Signing commits and tags
 
 Browsitory signs commits the way `git commit` does, from your git config. It has no setting of
 its own:
@@ -35,6 +35,17 @@ Selecting a signed commit shows a **Signature** row in the commit details:
 - **Bad signature**: the commit does not match its signature.
 - **Signature could not be checked**: for example gpg is not installed. Hover over it for the
   reason.
+
+## Signing tags
+
+An annotated tag is signed the way `git tag -m` signs it: when `tag.gpgSign = true` or
+`tag.forceSignAnnotated = true` is set. It uses the same key, programs and 2-minute limit as
+commits; `commit.gpgSign` alone doesn't sign tags. A tag whose signing fails isn't created. A
+lightweight tag has nowhere to keep a signature and stays unsigned (git would make it an annotated
+tag and ask for a message). Creating a tag has no **Cancel** while the signer runs.
+
+A signed tag's status shows in its **Tag** section of the commit details, like a commit's
+**Signature** row, checked as `git tag -v` checks it.
 
 ??? note "Details: settings a repository can't choose"
     Browsitory checks a signature as soon as you select the commit, by running gpg or

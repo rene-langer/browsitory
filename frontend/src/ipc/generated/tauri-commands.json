@@ -102,6 +102,7 @@
   "get_status",
   "get_status_with_stamp",
   "get_switch_conflicts",
+  "get_tag_signature",
   "get_undo_state",
   "get_update_settings",
   "get_working_diff",

@@ -319,7 +319,12 @@ export interface UpstreamInfo {
   ahead?: number | null;
   behind?: number | null;
   /**
-   * Where Push lands on `remoteName` under `push.default`; null when it does not choose (e.g.
+   * The remote Push sends the branch to: `branch.<name>.pushRemote`, else `remote.pushDefault`,
+   * else `remoteName` (#1295). Always sent by the backend; missing reads as `remoteName`.
+   */
+  pushRemote?: string;
+  /**
+   * Where Push lands on `pushRemote` under `push.default`; null when it does not choose (e.g.
    * `simple` with a differently named upstream) and the UI must ask. Always sent by the backend;
    * see `lib/pushTarget.ts` for how a missing value is read.
    */
@@ -331,6 +336,11 @@ export interface HeadInfo {
   headId: string | null;
   detachedAt: string | null;
   headPushed: boolean;
+  /**
+   * With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+   * upstream, while it has none (#1296); absent when Push asks where (the Push to… dialog).
+   */
+  autoPushRemote?: string;
   operation: OperationKind | null;
   /**
    * `operation`'s changes are already in HEAD; only git's state files are left (#240). Abort, the
@@ -1716,6 +1726,8 @@ export interface RepoClient {
   // Full raw commit message (subject plus body).
   getCommitMessage(repoPath: string, commitId: string): Promise<string>;
   getCommitSignature(repoPath: string, commitId: string): Promise<CommitSignature>;
+  /** The signature status of the tag `tagName` (#1298); `unsigned` for a lightweight tag. */
+  getTagSignature(repoPath: string, tagName: string): Promise<CommitSignature>;
   stageFile(repoPath: string, path: string): Promise<void>;
   unstageFile(repoPath: string, path: string): Promise<void>;
   /** Stages `paths` as one undo step; rejects, staging none of them, when one fails (#528). */

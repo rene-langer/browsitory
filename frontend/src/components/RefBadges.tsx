@@ -1,6 +1,8 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Tag } from "lucide-react";
-import type { GraphCommit } from "../ipc/RepoClient";
+import type { GraphCommit, TagInfo } from "../ipc/RepoClient";
+import { tagTitle } from "../lib/tagTitle";
+import { useDateFormat } from "../state/useDateFormat";
 import graphStyles from "./CommitGraph.module.css";
 
 /** Branch, remote-branch and tag badges for one commit row (graph, file history, search). */
@@ -17,6 +19,7 @@ export function RefBadges({
   currentBranch = null,
   onTagContextMenu,
   collapse = false,
+  tagInfo,
 }: {
   commit: GraphCommit;
   /** This commit is the detached HEAD: a HEAD badge goes first (#467). */
@@ -34,7 +37,10 @@ export function RefBadges({
   onTagContextMenu?: (tag: string, event: MouseEvent<HTMLSpanElement>) => void;
   /** Show the first badge and "+N" for the others (#1004). */
   collapse?: boolean;
+  /** The listed tags by name: an annotated tag's badge shows its tagger, date and message (#1297). */
+  tagInfo?: ReadonlyMap<string, TagInfo>;
 }) {
+  const dateFormat = useDateFormat();
   const remoteRefs =
     shownRemoteBranches === null
       ? commit.remoteBranchRefs
@@ -46,6 +52,10 @@ export function RefBadges({
     currentBranch !== null && commit.branchRefs.includes(currentBranch)
       ? [currentBranch, ...commit.branchRefs.filter((ref) => ref !== currentBranch)]
       : commit.branchRefs;
+  const badgeTitle = (tag: string) => {
+    const info = tagInfo?.get(tag);
+    return (info === undefined ? null : tagTitle(info, dateFormat)) ?? `Tag ${tag}`;
+  };
   const badges: { key: string; name: string; node: ReactNode }[] = [
     ...(detachedHead
       ? [
@@ -89,7 +99,7 @@ export function RefBadges({
         <span
           key={`tag:${tag}`}
           className={graphStyles.tagBadge}
-          title={`Tag ${tag}`}
+          title={badgeTitle(tag)}
           onContextMenu={
             onTagContextMenu === undefined
               ? undefined

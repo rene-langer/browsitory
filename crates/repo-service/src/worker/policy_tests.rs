@@ -140,6 +140,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (cmd!(GetCommitMessage { commit_id: s(ONTO) }), "read"),
         (cmd!(GetCommitSignature { commit_id: s(ONTO) }), "read"),
+        (cmd!(GetTagSignature { tag_name: s("v1") }), "read"),
         (cmd!(GetCommitDetails { commit_id: s(ONTO) }), "read"),
         (
             cmd!(GetBlame {

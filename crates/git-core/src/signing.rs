@@ -1,5 +1,5 @@
-//! Commit signing (OpenPGP via gpg, SSH via ssh-keygen) and signature verification. See
-//! `docs/superpowers/specs/2026-10-19-parity-batch3c-design.md`.
+//! Commit and tag signing (OpenPGP via gpg, SSH via ssh-keygen) and signature verification. See
+//! `docs/superpowers/specs/2026-10-19-parity-batch3c-design.md`; tags since #1298.
 //!
 //! The signing programs (`gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program`) and
 //! `gpg.ssh.allowedSignersFile` are read from the user's own config levels only (system, XDG,
@@ -12,7 +12,7 @@ use std::io::Write;
 use std::process::Command;
 use std::time::Duration;
 
-use git2::{Commit, ErrorCode, Oid, Repository, Signature, Tree};
+use git2::{Commit, ErrorCode, ObjectType, Oid, Repository, Signature, Tree};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,20 +121,38 @@ pub fn signing_config(repo: &Repository) -> Result<Option<SigningConfig>, SignEr
     if !config.get_bool("commit.gpgSign").unwrap_or(false) {
         return Ok(None);
     }
-    let format = match config_string(&config, "gpg.format").as_deref() {
+    signer_config(&config).map(Some)
+}
+
+/// How an annotated tag is signed, as `git tag -m` signs it: when `tag.gpgSign` or
+/// `tag.forceSignAnnotated` is set (#1298); `Ok(None)` otherwise. `commit.gpgSign` plays no part.
+pub fn tag_signing_config(repo: &Repository) -> Result<Option<SigningConfig>, SignError> {
+    let config = repo.config()?;
+    let sign = ["tag.gpgSign", "tag.forceSignAnnotated"]
+        .iter()
+        .any(|key| config.get_bool(key).unwrap_or(false));
+    if !sign {
+        return Ok(None);
+    }
+    signer_config(&config).map(Some)
+}
+
+/// The signer `gpg.format`, `user.signingKey` and the program settings name.
+fn signer_config(config: &git2::Config) -> Result<SigningConfig, SignError> {
+    let format = match config_string(config, "gpg.format").as_deref() {
         None | Some("openpgp") => SignatureFormat::OpenPgp,
         Some("ssh") => SignatureFormat::Ssh,
         Some(other) => return Err(SignError::UnsupportedFormat(other.to_string())),
     };
-    let key = config_string(&config, "user.signingKey");
+    let key = config_string(config, "user.signingKey");
     if format == SignatureFormat::Ssh && key.is_none() {
         return Err(SignError::MissingSshKey);
     }
-    Ok(Some(SigningConfig {
+    Ok(SigningConfig {
         format,
-        program: program_for(&config, format)?,
+        program: program_for(config, format)?,
         key,
-    }))
+    })
 }
 
 pub(crate) struct ProgramOutput {
@@ -393,6 +411,109 @@ pub fn create_commit_with(
     Ok(oid)
 }
 
+/// Writes the annotated tag `name` for `target` with `message`, signed when
+/// `tag_signing_config` asks (the signature follows the message, as `git tag -s` writes it), and
+/// points `refs/tags/<name>` at it, never over an existing tag. The signer runs before any ref
+/// is written, so a signing failure leaves no tag.
+pub fn create_tag_with(
+    repo: &Repository,
+    name: &str,
+    target: &git2::Object<'_>,
+    tagger: &Signature<'_>,
+    message: &str,
+    opts: &SignOptions<'_>,
+) -> Result<Oid, SignError> {
+    let Some(config) = tag_signing_config(repo)? else {
+        return Ok(repo.tag(name, target, tagger, message, false)?);
+    };
+    let kind = target
+        .kind()
+        .ok_or_else(|| git2::Error::from_str("tag target has no object type"))?;
+    let when = tagger.when();
+    let offset = when.offset_minutes().abs();
+    let mut buffer = format!(
+        "object {}\ntype {}\ntag {name}\ntagger {} <{}> {} {}{:02}{:02}\n\n{message}",
+        target.id(),
+        kind.str(),
+        tagger.name().unwrap_or_default(),
+        tagger.email().unwrap_or_default(),
+        when.seconds(),
+        when.sign(),
+        offset / 60,
+        offset % 60,
+    );
+    // The signature must start a line of its own for git to find it.
+    if !buffer.ends_with('\n') {
+        buffer.push('\n');
+    }
+    let signature = sign_buffer_with(&config, tagger, buffer.as_bytes(), opts)?;
+    buffer.push_str(&signature);
+    let oid = repo.odb()?.write(ObjectType::Tag, buffer.as_bytes())?;
+    repo.reference(&format!("refs/tags/{name}"), oid, false, "tag")?;
+    Ok(oid)
+}
+
+/// Where a signature starts in a signed tag's text: the last line that opens one, as git's
+/// `parse_signed_buffer` finds it; `None` when no line does.
+fn signature_start(data: &[u8]) -> Option<usize> {
+    const OPENINGS: [&[u8]; 4] = [
+        b"-----BEGIN PGP SIGNATURE-----",
+        b"-----BEGIN PGP MESSAGE-----",
+        b"-----BEGIN SSH SIGNATURE-----",
+        b"-----BEGIN SIGNED MESSAGE-----",
+    ];
+    let mut start = None;
+    let mut offset = 0;
+    for line in data.split_inclusive(|&byte| byte == b'\n') {
+        if OPENINGS.iter().any(|opening| line.starts_with(opening)) {
+            start = Some(offset);
+        }
+        offset += line.len();
+    }
+    start
+}
+
+/// A tag's message without the signature libgit2 keeps at its end.
+pub(crate) fn tag_message_without_signature(message: &str) -> &str {
+    match signature_start(message.as_bytes()) {
+        Some(start) => &message[..start],
+        None => message,
+    }
+}
+
+/// Signature status of the tag `name` (#1298), as `git tag -v` checks it: a lightweight tag
+/// or an annotated one without a signature is `Unsigned`. Errors and timeouts as for
+/// `verify_commit`.
+pub fn verify_tag(repo: &Repository, name: &str) -> Result<CommitSignature, SignError> {
+    verify_tag_with(repo, name, VERIFY_TIMEOUT)
+}
+
+/// `verify_tag` with an explicit verifier timeout.
+pub fn verify_tag_with(
+    repo: &Repository,
+    name: &str,
+    timeout: Duration,
+) -> Result<CommitSignature, SignError> {
+    let opts = SignOptions {
+        timeout,
+        ..SignOptions::default()
+    };
+    let target = repo
+        .find_reference(&format!("refs/tags/{name}"))?
+        .resolve()?
+        .target()
+        .ok_or_else(|| git2::Error::from_str("tag reference has no target"))?;
+    let odb = repo.odb()?;
+    let object = odb.read(target)?;
+    let data = object.data();
+    let start = match (object.kind(), signature_start(data)) {
+        (ObjectType::Tag, Some(start)) => start,
+        _ => return Ok(CommitSignature::new(SignatureStatus::Unsigned, None)),
+    };
+    let signature = String::from_utf8_lossy(&data[start..]).into_owned();
+    verify_payload(repo, &signature, &data[..start], &opts)
+}
+
 fn is_not_found(error: &git2::Error) -> bool {
     error.code() == ErrorCode::NotFound
 }
@@ -466,6 +587,16 @@ pub fn verify_commit_with(
         Err(error) => return Err(error.into()),
     };
     let signature = String::from_utf8_lossy(&signature).into_owned();
+    verify_payload(repo, &signature, &data, &opts)
+}
+
+/// Checks `signature` over `data` with the verifier its kind needs (a commit's or a tag's).
+fn verify_payload(
+    repo: &Repository,
+    signature: &str,
+    data: &[u8],
+    opts: &SignOptions<'_>,
+) -> Result<CommitSignature, SignError> {
     let config = repo.config()?;
     let format = if signature.starts_with("-----BEGIN PGP SIGNATURE-----") {
         SignatureFormat::OpenPgp
@@ -486,13 +617,13 @@ pub fn verify_commit_with(
     sig_file.flush()?;
     let sig_path = sig_file.path().to_string_lossy().into_owned();
     let result = match format {
-        SignatureFormat::OpenPgp => verify_gpg(&program, &sig_path, &data, &opts),
+        SignatureFormat::OpenPgp => verify_gpg(&program, &sig_path, data, opts),
         SignatureFormat::Ssh => {
             let allowed = crate::tools::trusted_string(&config, ALLOWED_SIGNERS)?
                 .map(|(path, _)| expand_tilde(&path).to_string_lossy().into_owned());
             let ignored = allowed.is_none()
                 && crate::tools::untrusted_string(&config, ALLOWED_SIGNERS)?.is_some();
-            verify_ssh(&program, &sig_path, allowed.as_deref(), &data, &opts).map(|mut result| {
+            verify_ssh(&program, &sig_path, allowed.as_deref(), data, opts).map(|mut result| {
                 if ignored && result.status == SignatureStatus::GoodUntrusted {
                     result.detail = Some(ALLOWED_SIGNERS_IGNORED.to_string());
                 }

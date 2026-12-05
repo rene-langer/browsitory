@@ -258,6 +258,7 @@ export function WorkspaceMain({
             onRebaseSelection={appState.openRebaseSelection}
             headInfo={appState.state.headInfo}
             currentBranch={currentBranch}
+            tags={appState.state.tags}
             currentBranchShown={
               currentBranch === null ||
               appState.state.graphSelection.local === null ||
@@ -342,6 +343,7 @@ export function WorkspaceMain({
         stashes={appState.state.stashes}
         restoreBlockedReason={operationDisabledReason}
         issueForge={issueForge}
+        tags={appState.state.tags}
         status={appState.state.status}
         refreshGeneration={appState.state.refreshGeneration}
         discardRequest={discardRequest}

@@ -1712,6 +1712,14 @@ certificate.
   - ssh: `find-principals` + `verify` against `gpg.ssh.allowedSignersFile`, falling back to
     `check-novalidate` (→ `GoodUntrusted`).
   - Unsigned commits never spawn a process; there is no cache.
+- Tags (#1298): `create_tag` writes an annotated tag through `signing::create_tag_with`, which
+  signs it when `tag.gpgSign` or `tag.forceSignAnnotated` is set (`tag_signing_config`, the
+  commit signer's settings otherwise): it builds git's tag text, ends the message with a newline,
+  appends the detached signature and writes the object, then the ref (never forced), bounded by
+  `SIGN_TIMEOUT` without a Cancel. A lightweight tag stays unsigned. `verify_tag` (read command
+  `get_tag_signature`) splits the tag object at the last line that opens a signature, as git's
+  `parse_signed_buffer`, and checks it with the same verifiers (`verify_payload`); libgit2 keeps
+  the signature in the tag's message, so `list_tags` cuts it off there.
 - Tests use real `gpg`/`ssh-keygen` with throwaway keys. Without them they skip locally and
   fail on CI (`test_support::require_tool`, see "Testing strategy"); the gpg tests run on Unix
   only.
@@ -3695,6 +3703,27 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   UI opens "Push to…" instead (`UpstreamInfo.push_branch` = null). The force-push lease reads the
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
+- **The push remote (#1295).** `UpstreamInfo.push_remote` is git's `@{push}` remote:
+  `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote, and
+  `push_branch` is resolved against it (another remote than the upstream's: `simple` acts like
+  `current`). Every Push entry point in the UI pushes there (`lib/pushTarget.ts`'s
+  `defaultPushRemote`). With `push.autoSetupRemote` and no upstream, `push_current_branch` pushes
+  under the local name and sets the upstream (`push.default` `simple`, `current`, and `upstream`
+  on the default remote, as `git push`), and `HeadInfo.auto_push_remote` names git's push remote
+  (pushRemote, pushDefault, the only remote, else `origin`) so Push needs no dialog (#1296).
+- **`push.followTags` (#1296).** After connecting, `push_refs` lists the remote's refs and adds a
+  refspec for each annotated local tag the remote lacks whose commit a pushed ref reaches
+  (`followed_tags`), for branch pushes only.
+- **Proxy and TLS (#1294).** Every connect, fetch, push, clone and submodule fetch passes
+  `network::proxy_options()` (libgit2's automatic lookup: `remote.<name>.proxy`,
+  `http.<url>.proxy`, `http.proxy`, then the proxy environment variables) and
+  `network::TlsSettings` (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`, with git's
+  `GIT_SSL_*` overrides): `verify` off installs a certificate callback that accepts any X.509
+  certificate; the CA file and folder go into libgit2's OpenSSL store
+  (`git2::opts::set_ssl_cert_file`/`_dir`), which is process-wide and only adds, so they are
+  trusted besides the system's CAs until the app quits, and only where libgit2 uses OpenSSL
+  (Linux and other non-macOS Unix). libgit2 1.9 tunnels only `https://` through a proxy; a plain
+  `http://` remote's requests go straight to its host. `core.sshCommand` stays unread (#1307).
 
 ## SSH program
 

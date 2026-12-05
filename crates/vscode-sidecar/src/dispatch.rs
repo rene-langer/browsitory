@@ -316,6 +316,7 @@ methods!(|params, repos, stdout, route| {
     "get_commit_stats" => read get_commit_stats(GetCommitStatsParams, repos),
     "get_commit_message" => read get_commit_message(GetCommitFilesParams, repos),
     "get_commit_signature" => read get_commit_signature(GetCommitFilesParams, repos),
+    "get_tag_signature" => read get_tag_signature(GetTagSignatureParams, repos),
     "get_commit_details" => read get_commit_details(GetCommitFilesParams, repos),
     "stage_file" => main stage_file(RepoFilePathParams, repos),
     "unstage_file" => main unstage_file(RepoFilePathParams, repos),
@@ -467,6 +468,13 @@ struct RepoPathParams {
 struct GetCommitFilesParams {
     repo_path: String,
     commit_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GetTagSignatureParams {
+    repo_path: String,
+    tag_name: String,
 }
 
 #[derive(Deserialize)]

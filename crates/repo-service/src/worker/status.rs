@@ -146,6 +146,15 @@ pub(super) fn get_commit_signature(
         .send(git_core::signing::verify_commit(repo, &commit_id).map_err(ErrorDto::from_error));
 }
 
+pub(super) fn get_tag_signature(
+    repo: &git2::Repository,
+    tag_name: String,
+    reply: Sender<Result<git_core::signing::CommitSignature, ErrorDto>>,
+) {
+    let _ =
+        reply.send(git_core::signing::verify_tag(repo, &tag_name).map_err(ErrorDto::from_error));
+}
+
 /// How long `get_commit_details` may spend checking which branches and tags contain a commit
 /// (#641); the rest are left unchecked and the answer says it is incomplete.
 const CONTAINMENT_BUDGET: std::time::Duration = std::time::Duration::from_millis(300);
@@ -882,6 +891,17 @@ impl ReadHandle {
     ) -> Result<git_core::signing::CommitSignature, ErrorDto> {
         self.read(|tx| Command::GetCommitSignature {
             commit_id,
+            reply: tx,
+        })
+    }
+
+    /// The signature status of the tag `tag_name` (#1298), as `git tag -v` checks it.
+    pub fn get_tag_signature(
+        &self,
+        tag_name: String,
+    ) -> Result<git_core::signing::CommitSignature, ErrorDto> {
+        self.read(|tx| Command::GetTagSignature {
+            tag_name,
             reply: tx,
         })
     }

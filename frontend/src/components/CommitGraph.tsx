@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { Archive } from "lucide-react";
-import type { BisectInfo, BisectMark, CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry } from "../ipc/RepoClient";
+import type { BisectInfo, BisectMark, CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry, TagInfo } from "../ipc/RepoClient";
 import { type CommitGraphLayout, useCommitGraphLayout } from "../lib/useCommitGraphLayout";
 import { laneColor } from "../lib/laneColors";
 import {
@@ -64,6 +64,7 @@ const PAGE_SIZE = 10;
 /** The next page of history loads once the rows in view come this close to the last one (#685). */
 export const LOAD_AHEAD_ROWS = 50;
 const NO_EXPANSIONS: Readonly<Record<string, MergeExpansion>> = {};
+const NO_TAGS: readonly TagInfo[] = [];
 const NO_COMMITS: GraphCommit[] = [];
 const NO_STASH_ROWS: ReadonlyMap<string, StashEntry> = new Map();
 const NOT_BLOCKED: StashBlockers = { apply: null, drop: null };
@@ -107,6 +108,7 @@ function CommitGraphContent({
   onCompareWithWorkingTree,
   onSavePatch,
   remotes = [],
+  tags = NO_TAGS,
   onPushTag,
   onDeleteTag,
   onCreateTag,
@@ -216,6 +218,8 @@ function CommitGraphContent({
   onSavePatch?: (commitIdsOldestFirst: string[]) => void;
   /** Push targets offered by a tag badge's menu. */
   remotes?: RemoteInfo[];
+  /** The repository's tags: an annotated tag's badge shows its tagger, date and message (#1297). */
+  tags?: readonly TagInfo[];
   /**
    * Tag badge menu actions (push, branch, checkout, delete locally or on a remote). Without
    * `onPushTag`, tag badges have no menu and a right-click on them opens the commit menu. Badges
@@ -280,6 +284,7 @@ function CommitGraphContent({
   onPopStash?: (index: number, restoreIndex: boolean) => void;
   onDropStash?: (index: number) => void | Promise<unknown>;
 }) {
+  const tagInfo = useMemo(() => new Map(tags.map((tag) => [tag.name, tag])), [tags]);
   const dateFormat = useDateFormat();
   const dateColumn = useGraphDateColumn();
   const shownDate = (commit: GraphCommit) =>
@@ -1185,6 +1190,7 @@ function CommitGraphContent({
             currentBranch={currentBranch}
             detachedHead={headInfo.detachedAt !== null && headInfo.headId === commit.id}
             shownRemoteBranches={shownRemoteBranches}
+            tagInfo={tagInfo}
             onTagContextMenu={
               onPushTag === undefined
                 ? undefined

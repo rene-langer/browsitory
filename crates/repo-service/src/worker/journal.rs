@@ -147,6 +147,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetCommitStats { .. }
         | Command::GetCommitMessage { .. }
         | Command::GetCommitSignature { .. }
+        | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
