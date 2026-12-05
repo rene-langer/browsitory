@@ -78,6 +78,32 @@
   text-decoration-thickness: 2px;
 }
 
+/* "Blame before this change" (#1302), after a run's commit id. */
+.before {
+  margin-left: var(--space-1);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.before:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-accent-fg);
+}
+
+.before:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* The line "Blame before" or Back came from (#1302). */
+.current {
+  background: var(--color-bg-subtle);
+}
+
 /* Why a file has no blame: over the size limit, or binary (#1158). */
 .unavailable {
   margin: 0;

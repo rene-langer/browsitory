@@ -160,3 +160,73 @@ describe("BlameView windowing (#1158)", () => {
     expect(cascadedValue(rules, "box-shadow")).toBe("inset 0 1px 0 var(--color-border)");
   });
 });
+
+// #1302: blame the file as it was before a line's commit.
+describe("BlameView Blame before this change (#1302)", () => {
+  const history = blameOf([
+    {
+      content: "fn a() {",
+      commitId: "aaa111",
+      shortId: "aaa1111",
+      authorName: "Rene",
+      timestamp: 1,
+    },
+    {
+      content: "    changed();",
+      commitId: "bbb222",
+      shortId: "bbb2222",
+      authorName: "Someone",
+      timestamp: 2,
+      origLine: 7,
+      previous: { commitId: "parent0", path: "src/old.rs" },
+    },
+    {
+      content: "    kept();",
+      commitId: "bbb222",
+      shortId: "bbb2222",
+      authorName: "Someone",
+      timestamp: 2,
+      origLine: 8,
+      previous: { commitId: "parent0", path: "src/old.rs" },
+    },
+  ]);
+
+  it("offers it once per run, for the commit's parent and the file's path there", () => {
+    const onBlameBefore = vi.fn();
+    render(<BlameView blame={history} onSelectRow={vi.fn()} onBlameBefore={onBlameBefore} />);
+
+    const button = screen.getByRole("button", { name: "Blame before bbb2222" });
+    fireEvent.click(button);
+
+    expect(onBlameBefore).toHaveBeenCalledWith({ commitId: "parent0", path: "src/old.rs", line: 7, before: "bbb2222" });
+  });
+
+  it("is disabled with the reason for a commit that added the file", () => {
+    render(<BlameView blame={history} onSelectRow={vi.fn()} onBlameBefore={vi.fn()} />);
+
+    const button = screen.getByRole("button", { name: "Blame before aaa1111" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "This commit added the file, so there is nothing before it to blame.");
+  });
+
+  it("is in a line's menu too, at that line", () => {
+    const onBlameBefore = vi.fn();
+    const onSelectRow = vi.fn();
+    const { container } = render(<BlameView blame={history} onSelectRow={onSelectRow} onBlameBefore={onBlameBefore} />);
+
+    fireEvent.contextMenu(container.querySelector('[data-line-number="3"]')!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Blame before this change" }));
+    expect(onBlameBefore).toHaveBeenCalledWith({ commitId: "parent0", path: "src/old.rs", line: 8, before: "bbb2222" });
+
+    fireEvent.contextMenu(container.querySelector('[data-line-number="3"]')!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Go to commit bbb2222" }));
+    expect(onSelectRow).toHaveBeenCalledWith({ commitId: "bbb222" });
+  });
+
+  it("marks the line it was opened at", () => {
+    const { container } = render(<BlameView blame={history} onSelectRow={vi.fn()} highlightLine={2} />);
+
+    expect(container.querySelector('[data-line-number="2"]')).toHaveAttribute("aria-current", "true");
+    expect(container.querySelector('[data-line-number="1"]')).not.toHaveAttribute("aria-current");
+  });
+});

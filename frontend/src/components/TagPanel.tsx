@@ -2,6 +2,8 @@ import { useState, type KeyboardEvent } from "react";
 import { MoreHorizontal, Plus, Tag } from "lucide-react";
 import type { RemoteInfo, TagInfo } from "../ipc/RepoClient";
 import { isMenuKey, rectAnchor } from "../lib/menuKeys";
+import { tagTitle } from "../lib/tagTitle";
+import { useDateFormat } from "../state/useDateFormat";
 import { useCopyToClipboard } from "../state/useCopyToClipboard";
 import { AccordionSection } from "./primitives/AccordionSection";
 import { ConfirmDialog } from "./primitives/ConfirmDialog";
@@ -86,6 +88,7 @@ export function TagPanel({
   const userCommandsApi = useUserCommandsContext();
   const userCommands = userCommandsProp ?? userCommandsApi?.commands ?? [];
   const onRunUserCommand = onRunUserCommandProp ?? userCommandsApi?.run;
+  const dateFormat = useDateFormat();
   const [remoteName, setRemoteName] = useState(remotes[0]?.name ?? "");
   // A set, in the order ticked: with thousands of tags, "Select all" and each row's checkbox
   // look names up in it (#1069).
@@ -266,7 +269,7 @@ export function TagPanel({
                     }
                   >
                     <Tag size={14} aria-hidden="true" className={styles.rowIcon} />
-                    <span className={styles.tagName} title={tag.name}>
+                    <span className={styles.tagName} title={tagTitle(tag, dateFormat) ?? tag.name}>
                       {tag.name}
                     </span>
                     <span className={styles.kind}>{tag.annotated ? "Annotated" : "Lightweight"}</span>

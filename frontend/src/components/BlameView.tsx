@@ -1,11 +1,14 @@
 import { startTransition, useEffect, useState } from "react";
-import type { Blame } from "../ipc/RepoClient";
+import { History } from "lucide-react";
+import type { Blame, BlameCommit } from "../ipc/RepoClient";
 import { formatAbsoluteDate, formatShortDate } from "../lib/formatDate";
 import { HIGHLIGHT_LINE_LIMIT, highlightLines, type Token } from "../lib/highlight";
 import { isAbortError } from "../lib/highlightWorkerProtocol";
 import { languageForPath, type HighlightLanguage } from "../lib/languageForPath";
 import { logFailure } from "../lib/logger";
 import { markRuns } from "../lib/wordDiff";
+import { menuAnchor } from "../lib/menuKeys";
+import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
 import type { SelectedRow } from "../state/useAppState";
 import { useDateFormat } from "../state/useDateFormat";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
@@ -50,6 +53,27 @@ function useBlameTokens(blame: Blame, lang: HighlightLanguage | null, enabled: b
 const ROW_SELECTOR = ":scope > table > tbody > tr";
 
 /**
+ * "Blame before this change" (#1302): the blame to open, of `path` at `commitId` (the line's
+ * commit's first parent), at `line` (the line's number in its commit's version, the nearest the
+ * parent has), before the commit `before` names (its short id).
+ */
+export interface BlameBefore {
+  commitId: string;
+  path: string;
+  line: number;
+  before: string;
+}
+
+/** Why "Blame before this change" can't run for a commit with nothing before it. */
+export const NOTHING_BEFORE = "This commit added the file, so there is nothing before it to blame.";
+
+function blameBefore(commit: BlameCommit, line: number): BlameBefore | null {
+  return commit.previous === null
+    ? null
+    : { commitId: commit.previous.commitId, path: commit.previous.path, line, before: commit.shortId };
+}
+
+/**
  * A file's blame (#986): line number and code (indentation kept, colored like the diff), with
  * the commit's short id, author and date once at the start of each run of lines from the same
  * commit. Only the short id is a link: it selects that commit. Only the lines in view render
@@ -59,18 +83,49 @@ export function BlameView({
   blame,
   path,
   onSelectRow,
+  onBlameBefore,
+  highlightLine,
 }: {
   blame: Blame;
   /** The file's path, for its syntax highlighting; without it the code is plain text. */
   path?: string;
   onSelectRow: (row: SelectedRow) => void;
+  /**
+   * "Blame before this change" (#1302): a button after each run's commit id and an item in each
+   * line's menu (right-click); omit to leave both out.
+   */
+  onBlameBefore?: (target: BlameBefore) => void;
+  /** A line (1-based) to scroll to and mark, the one "Blame before" or Back came from. */
+  highlightLine?: number;
 }) {
   const dateFormat = useDateFormat();
   const { settings } = useDiffSettingsContext();
   const tokens = useBlameTokens(blame, path === undefined ? null : languageForPath(path), settings.syntaxHighlight);
   const { commits, lines } = blame;
   const [list, setList] = useState<HTMLDivElement | null>(null);
-  const { start, end, padTop, padBottom } = useVirtualRows(list, lines.length, ROW_SELECTOR);
+  const { start, end, padTop, padBottom, scrollToIndex } = useVirtualRows(list, lines.length, ROW_SELECTOR);
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
+  useEffect(() => {
+    if (highlightLine !== undefined && highlightLine >= 1 && highlightLine <= lines.length) scrollToIndex(highlightLine - 1);
+    // Once per blame shown: scrolling away afterwards stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blame, highlightLine]);
+  const menuItems = (index: number): ContextMenuItem[] => {
+    const line = lines[index];
+    const commit = commits[line.commit];
+    const target = blameBefore(commit, line.origLine);
+    return [
+      { label: `Go to commit ${commit.shortId}`, onSelect: () => onSelectRow({ commitId: commit.commitId }) },
+      {
+        label: "Blame before this change",
+        disabled: target === null,
+        title: target === null ? NOTHING_BEFORE : `Blame ${target.path} as it was before ${commit.shortId}`,
+        onSelect: () => {
+          if (target !== null) onBlameBefore?.(target);
+        },
+      },
+    ];
+  };
   return (
     <div ref={setList} style={{ paddingTop: padTop, paddingBottom: padBottom }}>
       <table className={styles.table}>
@@ -81,11 +136,23 @@ export function BlameView({
             const commit = commits[line.commit];
             const runStart = index === 0 || lines[index - 1].commit !== line.commit;
             const lineTokens = tokens?.[index];
+            const current = highlightLine === lineNumber;
+            const target = blameBefore(commit, line.origLine);
+            const rowClass = runStart && index > 0 ? `${styles.row} ${styles.runStart}` : styles.row;
             return (
               <tr
                 key={lineNumber}
                 data-line-number={lineNumber}
-                className={runStart && index > 0 ? `${styles.row} ${styles.runStart}` : styles.row}
+                aria-current={current ? "true" : undefined}
+                className={current ? `${rowClass} ${styles.current}` : rowClass}
+                onContextMenu={
+                  onBlameBefore === undefined
+                    ? undefined
+                    : (event) => {
+                        event.preventDefault();
+                        setMenu({ ...menuAnchor(event, event.currentTarget), index });
+                      }
+                }
               >
                 <td className={styles.commit}>
                   {runStart && (
@@ -96,6 +163,20 @@ export function BlameView({
                       onClick={() => onSelectRow({ commitId: commit.commitId })}
                     >
                       {commit.shortId}
+                    </button>
+                  )}
+                  {runStart && onBlameBefore !== undefined && (
+                    <button
+                      type="button"
+                      className={styles.before}
+                      aria-label={`Blame before ${commit.shortId}`}
+                      title={target === null ? NOTHING_BEFORE : `Blame ${target.path} as it was before ${commit.shortId}`}
+                      disabled={target === null}
+                      onClick={() => {
+                        if (target !== null) onBlameBefore(target);
+                      }}
+                    >
+                      <History size={12} aria-hidden="true" />
                     </button>
                   )}
                 </td>
@@ -124,6 +205,9 @@ export function BlameView({
           })}
         </tbody>
       </table>
+      {menu !== null && menu.index < lines.length && (
+        <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.index)} onClose={() => setMenu(null)} />
+      )}
     </div>
   );
 }

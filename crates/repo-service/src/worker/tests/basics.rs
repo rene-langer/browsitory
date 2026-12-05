@@ -247,6 +247,31 @@ fn get_commit_signature_reports_unsigned_for_a_plain_commit() {
 }
 
 #[test]
+fn get_tag_signature_reports_unsigned_for_a_plain_tag_and_an_error_for_none() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "plain");
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.tag(
+        "v1",
+        head.as_object(),
+        &repo.signature().unwrap(),
+        "v1\n",
+        false,
+    )
+    .unwrap();
+
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let signature = worker.handle().get_tag_signature("v1".into()).unwrap();
+
+    assert_eq!(
+        signature.status,
+        git_core::signing::SignatureStatus::Unsigned
+    );
+    assert!(worker.handle().get_tag_signature("nope".into()).is_err());
+}
+
+#[test]
 fn workdir_is_the_work_tree_root_even_when_opened_from_a_subdirectory() {
     let (dir, repo) = init_repo();
     std::fs::create_dir(dir.path().join("sub")).unwrap();

@@ -943,6 +943,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     setState,
     snapshot: {
       upstream: state.upstream,
+      autoPushRemote: state.headInfo.autoPushRemote ?? null,
       fetchPrune: state.fetchPrune,
       currentBranch,
       remotes: state.remotes,
@@ -958,6 +959,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     setState,
     state.stashes,
     state.status,
+    mutationRunner.runMutationWithMessage,
   );
 
   const mergeRebase = useMergeRebaseActions(client, repoPath, runMutation, setState);

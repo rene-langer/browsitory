@@ -487,7 +487,10 @@ fn clone_new_submodule<'c>(
     let mut no_checkout = git2::build::CheckoutBuilder::new();
     no_checkout.dry_run();
     let mut options = git2::SubmoduleUpdateOptions::new();
-    options.fetch(fetch_options(Some(&mut *credentials)));
+    options.fetch(fetch_options(
+        &git2::Config::open_default()?,
+        Some(&mut *credentials),
+    )?);
     options.checkout(no_checkout);
     let sub = submodule.clone(Some(&mut options))?;
 
@@ -740,17 +743,26 @@ pub fn update_submodule_with_credentials(
 /// callback (a server that asks fails).
 type Credentials<'a> = Option<&'a mut dyn crate::remote::CredentialProvider>;
 
-/// Fetch options whose credential callback asks `credentials`.
-fn fetch_options(credentials: Credentials<'_>) -> git2::FetchOptions<'_> {
-    let mut fetch = git2::FetchOptions::new();
+/// Fetch options whose credential callback asks `credentials`, with the proxy and TLS settings
+/// of `config` (#1294): the submodule's own, or, for a clone, the user's (`git clone` reads no
+/// superproject's settings either).
+fn fetch_options<'a>(
+    config: &git2::Config,
+    credentials: Credentials<'a>,
+) -> Result<git2::FetchOptions<'a>, git2::Error> {
+    let tls = crate::network::TlsSettings::prepare(config)?;
+    let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(credentials) = credentials {
-        let mut callbacks = git2::RemoteCallbacks::new();
         callbacks.credentials(move |url, username, allowed| {
             credentials.credential(url, username, allowed)
         });
-        fetch.remote_callbacks(callbacks);
     }
+    tls.check_certificates(&mut callbacks);
+    let mut fetch = git2::FetchOptions::new();
     fetch
+        .remote_callbacks(callbacks)
+        .proxy_options(crate::network::proxy_options());
+    Ok(fetch)
 }
 
 /// `credentials` for one call, kept for the next.
@@ -868,7 +880,7 @@ fn guarded_update(
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
             let mut options = git2::SubmoduleUpdateOptions::new();
             options.checkout(checkout);
-            options.fetch(fetch_options(credentials));
+            options.fetch(fetch_options(&sub.config()?, credentials)?);
             submodule
                 .update(false, Some(&mut options))
                 .map_err(held())?;
@@ -882,7 +894,7 @@ fn guarded_update(
     no_checkout.dry_run();
     let mut options = git2::SubmoduleUpdateOptions::new();
     options.checkout(no_checkout);
-    options.fetch(fetch_options(credentials));
+    options.fetch(fetch_options(&git2::Config::open_default()?, credentials)?);
     submodule.update(false, Some(&mut options))?;
     let sub = submodule.open()?;
     let tree = sub.head()?.peel_to_tree()?;
@@ -1081,7 +1093,8 @@ fn download_target_from_origin(
 ) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
         let mut origin = repo.find_remote("origin")?;
-        origin.download::<&str>(&[], Some(&mut fetch_options(credentials)))?;
+        let mut options = fetch_options(&repo.config()?, credentials)?;
+        origin.download::<&str>(&[], Some(&mut options))?;
     }
     repo.find_commit(target_id)?;
     Ok(())
@@ -1096,9 +1109,10 @@ fn download_target_from_url(
     if repo.find_commit(target_id).is_err() {
         validate_remote_url_scheme(url)?;
         let mut remote = repo.remote_anonymous(url)?;
+        let mut options = fetch_options(&repo.config()?, credentials)?;
         remote.download(
             &["+refs/heads/*:refs/remotes/browsitory-preflight/*"],
-            Some(&mut fetch_options(credentials)),
+            Some(&mut options),
         )?;
     }
     repo.find_commit(target_id)?;

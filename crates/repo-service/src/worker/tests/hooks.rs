@@ -952,6 +952,7 @@ fn a_clean_merge_aborted_before_the_commit_runs_no_post_merge() {
         "after the abort".into(),
         false,
         Vec::new(),
+        false,
         git_core::commit::CommitHookSet::CleanMerge {
             head,
             merge_heads: Vec::new(),
@@ -1131,4 +1132,51 @@ fn cancel_transfer_stops_a_running_pre_commit_of_a_reword_of_head() {
     );
     // Generous bound: only proves the hook's `sleep 30` was not waited out.
     assert!(started.elapsed() < Duration::from_secs(25));
+}
+
+/// #1278: a bisect's checkouts run `post-checkout` as `git checkout` does inside `git bisect`:
+/// the start that checks out the first commit to test, and the reset back to main. A start that
+/// checks nothing out runs none.
+#[cfg(unix)]
+#[test]
+fn post_checkout_runs_when_a_bisect_moves_head() {
+    let (dir, repo) = init_repo();
+    let mut ids = Vec::new();
+    for i in 1..=4 {
+        write_file(dir.path(), "a.txt", &format!("{i}"));
+        commit_all(&repo, &format!("c{i}"));
+        ids.push(repo.head().unwrap().target().unwrap().to_string());
+    }
+    let record = dir.path().join("post-checkout.txt");
+    install_hook(
+        &repo,
+        "post-checkout",
+        &format!(r#"echo "$@" >> '{}'"#, record.display()),
+    );
+    std::fs::write(
+        dir.path().join(".gitignore"),
+        "post-checkout.txt\n.gitignore\n",
+    )
+    .unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    handle
+        .bisect_start(ids[3].clone(), None, no_events())
+        .unwrap();
+    assert!(!record.exists());
+    handle
+        .bisect_mark(
+            git_core::bisect::BisectMark::Good,
+            ids[0].clone(),
+            no_events(),
+        )
+        .unwrap();
+    let tested = handle.get_head_info().unwrap().head_id.unwrap();
+    handle.bisect_reset(no_events()).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&record).unwrap(),
+        format!("{} {tested} 1\n{tested} {} 1\n", ids[3], ids[3])
+    );
 }

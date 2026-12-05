@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   errorKind,
   type AmendOptions,
+  type BisectMark,
   type ConfirmedAbort,
   type HeadInfo,
   type PickOutcome,
@@ -16,6 +17,7 @@ import type { RunMutation, RunMutationWithOutcome } from "./useMutationRunner";
 import { hookFailedMessage, type HookRetry } from "../lib/hookFailure";
 import { failedOperation, FailureWithNextStep, hookNextStep, type FailedOperation } from "../lib/operationErrors";
 import { failureError } from "./useMutationRunner";
+import { readSignOff } from "../lib/signOff";
 
 const NO_AMEND_OPTIONS: AmendOptions = { author: null, trailers: [] };
 
@@ -38,6 +40,10 @@ export interface HistoryActions {
   abortSequence(confirmed?: ConfirmedAbort): Promise<SequenceAbort | null>;
   resetToCommit(commitId: string, mode: ResetMode): Promise<void>;
   checkoutCommit(commitId: string): Promise<void>;
+  /** Bisect (#1278): starts one with `bad` as the bad commit. */
+  bisectStart(bad: string): Promise<void>;
+  bisectMark(mark: BisectMark, commitId: string): Promise<void>;
+  bisectReset(): Promise<void>;
   // Resolves `true` once amended; see `StagingActions.commit`.
   amendCommit(message: string, noVerify: boolean, options?: AmendOptions): Promise<boolean>;
   /**
@@ -212,10 +218,25 @@ export function useHistoryActions(
     (commitId: string) => runMutation(() => client.checkoutCommit(repoPath, commitId), failedOperation.switchDetached(commitId)),
     [client, runMutation, repoPath],
   );
+  const bisectStart = useCallback(
+    (bad: string) => runMutation(() => client.bisectStart(repoPath, bad, null), failedOperation.bisectStart(bad)),
+    [client, runMutation, repoPath],
+  );
+  const bisectMark = useCallback(
+    (mark: BisectMark, commitId: string) =>
+      runMutation(() => client.bisectMark(repoPath, mark, commitId), failedOperation.bisectMark(commitId)),
+    [client, runMutation, repoPath],
+  );
+  const bisectReset = useCallback(
+    () => runMutation(() => client.bisectReset(repoPath), failedOperation.bisectReset()),
+    [client, runMutation, repoPath],
+  );
   const amendCommit = useCallback(
     async (message: string, noVerify: boolean, options: AmendOptions = NO_AMEND_OPTIONS) => {
       const ok = await runMutationWithOutcome(async () => {
-        const outcome = await client.amendCommit(repoPath, message, noVerify, options).catch((error: unknown) => {
+        // The repository's Sign off choice (#1299), as for a commit.
+        const sent = readSignOff(repoPath) ? { ...options, signOff: true } : options;
+        const outcome = await client.amendCommit(repoPath, message, noVerify, sent).catch((error: unknown) => {
           // No `user.name`/`user.email`: the identity dialog offers to set them (#689).
           if (errorKind(error) === "MissingIdentity") setState((prev) => ({ ...prev, identityRequired: "amend" }));
           throw error;
@@ -280,6 +301,9 @@ export function useHistoryActions(
     abortSequence,
     resetToCommit,
     checkoutCommit,
+    bisectStart,
+    bisectMark,
+    bisectReset,
     amendCommit,
     rewordHead,
     setAmendMode,

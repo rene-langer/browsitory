@@ -232,6 +232,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::PreviewPatch { .. }
         | Command::GetCommitMessage { .. }
         | Command::GetCommitSignature { .. }
+        | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
@@ -479,6 +480,12 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         }
         Command::CreateWorktree { branch, .. } => P::locked().gated(Gate::Branch(branch.clone())),
 
+        // Bisect (#1278): moves HEAD like a checkout, but records nothing: its refs and
+        // `BISECT_*` files lie outside the snapshots, so an undo would move HEAD under the bisect.
+        Command::BisectStart { .. } | Command::BisectMark { .. } | Command::BisectReset { .. } => {
+            P::locked().gated(Refused)
+        }
+
         // Moving HEAD.
         Command::CheckoutCommit { commit_id, .. } => {
             P::recorded(format!("Check out {}", short(commit_id)), Full).gated(Refused)
@@ -509,6 +516,16 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // (#174, #233).
         Command::SaveStash { .. } => P::locked().gated(StashSave),
         Command::ApplyStash { .. } | Command::PopStash { .. } => P::locked().gated(Refused),
+        // Branch from stash (#1300): the branch and the switch are recorded, as Create branch's
+        // are. The pop that follows is a command of its own, unrecorded like any pop: an entry
+        // covering it would on Undo put the work tree back without the stash's changes, while
+        // the stash is gone. Undo after a pop that changed files finds the work tree changed and
+        // refuses.
+        Command::BranchFromStash { name, .. } => P::recorded(
+            fit(format!("Create branch {name} from stash")),
+            Full,
+        )
+        .gated(Refused),
 
         // Operations that can pause.
         Command::StartMerge {
@@ -626,6 +643,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetCommitStats,
         GetCommitMessage,
         GetCommitSignature,
+        GetTagSignature,
         GetCommitDetails,
         GetBlame,
         GetFileHistory,
@@ -705,6 +723,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ApplyStash,
         PopStash,
         GetStashFiles,
+        BranchFromStash,
         DropStash,
         StartMerge,
         GetMergeDefaults,
@@ -748,6 +767,9 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ContinueSequence,
         AbortSequence,
         ResetToCommit,
+        BisectStart,
+        BisectMark,
+        BisectReset,
         CheckoutCommit,
         ForcePushCurrentBranch,
         PushCurrentBranch,

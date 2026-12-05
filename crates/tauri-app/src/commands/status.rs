@@ -224,6 +224,20 @@ pub async fn get_commit_signature(
     ))
 }
 
+/// The signature status of the tag `tag_name` (#1298).
+#[tauri::command]
+pub async fn get_tag_signature(
+    repo_path: String,
+    tag_name: String,
+    state: State<'_, AppState>,
+) -> Result<CommitSignatureDto, ErrorDto> {
+    Ok(CommitSignatureDto::from(
+        repo_worker(&state, &repo_path)?
+            .read(move |w| w.get_tag_signature(tag_name))
+            .await?,
+    ))
+}
+
 /// Author, committer and the branches and tags that contain `commit_id` (#641).
 #[tauri::command]
 pub async fn get_commit_details(
@@ -565,13 +579,16 @@ pub async fn set_identity(
         .await
 }
 
-/// `trailers` (absent: none) are appended before the hooks run.
+/// `trailers` (absent: none) and, with `sign_off`, the committer's `Signed-off-by` (#1299) are
+/// appended before the hooks run.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn commit(
     repo_path: String,
     message: String,
     no_verify: bool,
     trailers: Option<Vec<TrailerDto>>,
+    sign_off: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<CommitOutcomeDto, ErrorDto> {
@@ -580,10 +597,11 @@ pub async fn commit(
     Ok(CommitOutcomeDto::from(
         repo_worker(&state, &repo_path)?
             .call(move |w| {
-                w.commit(
+                w.commit_with_sign_off(
                     message,
                     no_verify,
                     to_trailers(trailers.unwrap_or_default()),
+                    sign_off.unwrap_or(false),
                     event_tx,
                 )
             })

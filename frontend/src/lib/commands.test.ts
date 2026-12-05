@@ -198,6 +198,9 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     abortSequence: vi.fn(),
     resetToCommit: vi.fn(),
     checkoutCommit: vi.fn(),
+    bisectStart: vi.fn(),
+    bisectMark: vi.fn(),
+    bisectReset: vi.fn(),
     amendCommit: vi.fn(),
     rewordHead: vi.fn(),
     setAmendMode: vi.fn(),
@@ -212,6 +215,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     applyStash: vi.fn(),
     popStash: vi.fn(),
     dropStash: vi.fn(),
+    branchFromStash: vi.fn(),
     getMergeOptions: vi.fn(),
     mergeBranch: vi.fn(),
     mergePull: vi.fn(),
@@ -978,6 +982,13 @@ describe("buildCommands", () => {
       expect(command?.label).toBe("Delete tag v1.0…");
       expect(appState.openDialog).toHaveBeenCalledWith({ kind: "deleteTag", tagName: "v1.0" });
       expect(appState.deleteTag).not.toHaveBeenCalled();
+    });
+
+    // #1300: the name comes from the dialog.
+    it("branch-from-stash opens the Branch from stash dialog", () => {
+      const { appState, command } = run("branch-from-stash:0");
+      expect(command?.label).toBe("Branch from stash: WIP…");
+      expect(appState.openDialog).toHaveBeenCalledWith({ kind: "branchFromStash", commitId: "ccc" });
     });
 
     it("drop-stash opens the stash's drop confirmation instead of dropping", () => {
@@ -3096,6 +3107,7 @@ describe("command ids and groups", () => {
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
+      ["branch-from-stash:0", "Stash"],
       ["stage-selected-files", "Diff"],
       ["switch-branch:feature", "Branches"],
       ["switch-repo:/other", "Repositories"],
@@ -3192,6 +3204,28 @@ describe("global shortcuts on palette commands (#646)", () => {
     expect(shortcutOf(untracked, "fetch-remote:backup")).toBe("fetch");
     expect(shortcutOf(untracked, "push-branch-to")).toBe("push");
     expect(untracked.some((command) => command.shortcut === "pull")).toBe(false);
+  });
+
+  it("pushes to the push remote, and publishes where push.autoSetupRemote sends a branch (#1295, #1296)", () => {
+    const remotes = [
+      { name: "fork", fetchUrl: "https://example.com/f.git", pushUrl: null, authMode: null, authUsername: null },
+      { name: "origin", fetchUrl: "https://example.com/o.git", pushUrl: null, authMode: null, authUsername: null },
+    ];
+    const triangular = buildPaletteCommands({
+      appState: makeAppState({
+        remotes,
+        upstream: { localBranch: "main", remoteName: "origin", remoteBranch: "main", pushRemote: "fork", pushBranch: "main" },
+      }),
+    });
+    expect(shortcutOf(triangular, "push-branch:fork")).toBe("push");
+    expect(shortcutOf(triangular, "push-branch:origin")).toBeUndefined();
+
+    const base = makeAppState().state.headInfo;
+    const auto = buildPaletteCommands({
+      appState: makeAppState({ remotes, upstream: null, headInfo: { ...base, autoPushRemote: "fork" } }),
+    });
+    expect(shortcutOf(auto, "push-branch:fork")).toBe("push");
+    expect(shortcutOf(auto, "push-branch-to")).toBeUndefined();
   });
 
   it("keeps the shortcut on a command that can't run now, with its reason", () => {

@@ -337,6 +337,30 @@ describe("history actions", () => {
     expect(checkoutCommit).toHaveBeenCalledWith(TEST_REPO_PATH, "c2");
   });
 
+  it("bisect start, mark and reset pass their arguments through (#1278)", async () => {
+    const bisectStart = vi.fn(async () => {});
+    const bisectMark = vi.fn(async () => {});
+    const bisectReset = vi.fn(async () => {});
+    const { result } = renderHook(() =>
+      useAppState(transferClient({ bisectStart, bisectMark, bisectReset }), TEST_REPO_PATH),
+    );
+    await act(() => result.current.bisectStart("c3"));
+    await act(() => result.current.bisectMark("Skip", "c2"));
+    await act(() => result.current.bisectReset());
+    expect(bisectStart).toHaveBeenCalledWith(TEST_REPO_PATH, "c3", null);
+    expect(bisectMark).toHaveBeenCalledWith(TEST_REPO_PATH, "Skip", "c2");
+    expect(bisectReset).toHaveBeenCalledWith(TEST_REPO_PATH);
+  });
+
+  it("a refused bisect mark shows its reason (#1278)", async () => {
+    const bisectMark = vi.fn(async () => {
+      throw new Error("No bisect is running.");
+    });
+    const { result } = renderHook(() => useAppState(transferClient({ bisectMark }), TEST_REPO_PATH));
+    await act(() => result.current.bisectMark("Good", "c2"));
+    expect(result.current.state.error).toContain("No bisect is running.");
+  });
+
   it("amendCommit turns amend mode off on success and keeps it on failure", async () => {
     let fail = true;
     const amendCommit = vi.fn(async (): Promise<CommitOutcome> => {

@@ -24,6 +24,12 @@ describe("branchActions", () => {
     expect(actions.setUpstream).toMatchObject({ label: "Set upstream…", enabled: true });
   });
 
+  it("names the push remote in Push to, not the upstream's (#1295)", () => {
+    const triangular = { ...upstream, pushRemote: "fork", pushBranch: "main" };
+    const actions = branchActions({ blockers: free, remoteCount: 2, upstream: triangular }, main);
+    expect(actions.pushToUpstream).toMatchObject({ label: "Push to fork", enabled: true });
+  });
+
   it("disables every action with the busy reason, which wins over a refusal", () => {
     const actions = branchActions({ blockers: busy, remoteCount: 0, upstream }, main);
     for (const action of [actions.checkout, actions.rename, actions.merge, actions.pushToUpstream!, actions.setUpstream!, actions.pushTo, actions.delete]) {

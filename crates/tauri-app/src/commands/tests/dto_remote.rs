@@ -33,6 +33,7 @@ fn upstream_info_dto_serializes_the_push_branch_including_null() {
         serde_json::to_value(UpstreamInfoDto::from(git_core::remote::UpstreamInfo {
             local_branch: "fx".into(),
             remote_name: "origin".into(),
+            push_remote: "origin".into(),
             remote_branch: "feature-x".into(),
             ahead: None,
             behind: None,

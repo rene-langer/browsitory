@@ -211,6 +211,8 @@ export interface AmendOptions {
    * staged and out of the commit. `author` and `trailers` are then ignored.
    */
   messageOnly?: boolean;
+  /** The committer's `Signed-off-by` after the trailers (#1299); not with `messageOnly`. */
+  signOff?: boolean;
 }
 
 /**
@@ -346,7 +348,12 @@ export interface UpstreamInfo {
   ahead?: number | null;
   behind?: number | null;
   /**
-   * Where Push lands on `remoteName` under `push.default`; null when it does not choose (e.g.
+   * The remote Push sends the branch to: `branch.<name>.pushRemote`, else `remote.pushDefault`,
+   * else `remoteName` (#1295). Always sent by the backend; missing reads as `remoteName`.
+   */
+  pushRemote?: string;
+  /**
+   * Where Push lands on `pushRemote` under `push.default`; null when it does not choose (e.g.
    * `simple` with a differently named upstream) and the UI must ask. Always sent by the backend;
    * see `lib/pushTarget.ts` for how a missing value is read.
    */
@@ -358,6 +365,11 @@ export interface HeadInfo {
   headId: string | null;
   detachedAt: string | null;
   headPushed: boolean;
+  /**
+   * With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+   * upstream, while it has none (#1296); absent when Push asks where (the Push to… dialog).
+   */
+  autoPushRemote?: string;
   operation: OperationKind | null;
   /**
    * `operation`'s changes are already in HEAD; only git's state files are left (#240). Abort, the
@@ -441,10 +453,31 @@ export interface ConfirmedAbort {
   /** A step was paused on a conflict: the dialog warned that its changes and resolutions go. */
   pausedOnConflict: boolean;
 }
-/** `startedFrom` is what `git bisect reset` returns to: a branch name, or a commit id. */
+/**
+ * A bisect in progress, started in the app or a terminal (#1278). `startedFrom` is what Reset
+ * returns to: a branch name, or a commit id. `termBad`/`termGood` are "bad"/"good" unless it was
+ * started with other terms. `progress` is git's "N revisions left to test after this (roughly M
+ * steps)" while HEAD is the commit to test. `terminalOnly`: started with options only a terminal
+ * continues; marks are refused, Reset works.
+ */
 export interface BisectInfo {
   startedFrom: string;
+  termBad: string;
+  termGood: string;
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  firstBad: string | null;
+  possibleFirstBad: string[];
+  progress: BisectProgress | null;
+  terminalOnly: boolean;
 }
+export interface BisectProgress {
+  revisionsLeft: number;
+  steps: number;
+}
+/** What a commit is marked as in a bisect, in its terms (Good is `termGood`). */
+export type BisectMark = "Good" | "Bad" | "Skip";
 /** What changed outside Browsitory while a rebase was paused; the rebase can only be aborted. */
 export type RebaseDivergence = "HeadMoved" | "BranchMoved" | "BranchMissing" | "OtherOperation";
 export type RebaseHealth = { kind: "Paused" } | { kind: "Diverged"; reason: RebaseDivergence };
@@ -1115,12 +1148,22 @@ export interface BlameCommit {
   authorName: string;
   /** Unix seconds. */
   timestamp: number;
+  /** The file before this commit (#1302): `null` where the commit added the file. */
+  previous: BlamePrevious | null;
+}
+
+/** A commit's first parent and the file's path there (renames followed). */
+export interface BlamePrevious {
+  commitId: string;
+  path: string;
 }
 
 export interface BlameLine {
   content: string;
   /** Its commit's index in `Blame.commits`. */
   commit: number;
+  /** Its number (1-based) in its commit's version of the file (#1302). */
+  origLine: number;
 }
 
 export type MergeOutcome =
@@ -1722,6 +1765,8 @@ export interface RepoClient {
   // Full raw commit message (subject plus body).
   getCommitMessage(repoPath: string, commitId: string): Promise<string>;
   getCommitSignature(repoPath: string, commitId: string): Promise<CommitSignature>;
+  /** The signature status of the tag `tagName` (#1298); `unsigned` for a lightweight tag. */
+  getTagSignature(repoPath: string, tagName: string): Promise<CommitSignature>;
   stageFile(repoPath: string, path: string): Promise<void>;
   unstageFile(repoPath: string, path: string): Promise<void>;
   /** Stages `paths` as one undo step; rejects, staging none of them, when one fails (#528). */
@@ -1783,9 +1828,10 @@ export interface RepoClient {
   /**
    * Commits the index, running the commit hooks unless `noVerify` (which skips `pre-commit` and
    * `commit-msg`). A failing gate hook resolves `HookFailed`; only real failures reject. Hook
-   * progress arrives on `subscribeHookProgress`.
+   * progress arrives on `subscribeHookProgress`. `signOff` adds the committer's `Signed-off-by`
+   * after the trailers, as `git commit -s` (#1299).
    */
-  commit(repoPath: string, message: string, noVerify: boolean, trailers?: Trailer[]): Promise<CommitOutcome>;
+  commit(repoPath: string, message: string, noVerify: boolean, trailers?: Trailer[], signOff?: boolean): Promise<CommitOutcome>;
   listBranches(repoPath: string): Promise<BranchInfo[]>;
   /** Creates `name` at `startPoint`; with `checkout` it switches to it too (#656). */
   createBranch(repoPath: string, name: string, startPoint: string, checkout: boolean): Promise<void>;
@@ -1929,6 +1975,12 @@ export interface RepoClient {
   applyStash(repoPath: string, index: number, commitId: string, restoreIndex: boolean): Promise<StashApplyOutcome>;
   /** Like `applyStash`, then drops the stash, but only when it applied without conflicts. */
   popStash(repoPath: string, index: number, commitId: string, restoreIndex: boolean): Promise<StashApplyOutcome>;
+  /**
+   * Branch from stash (#1300), `git stash branch`: creates `name` at the commit `stash@{index}`
+   * (still `commitId`) was made on, switches to it and pops the stash there with its staged
+   * changes. Refused before anything changes when the stash couldn't apply there.
+   */
+  branchFromStash(repoPath: string, name: string, index: number, commitId: string): Promise<StashApplyOutcome>;
   /** Files of the stash whose commit is `commitId`; rejects for an id that is not a stash. */
   getStashFiles(repoPath: string, commitId: string): Promise<StashFiles>;
   dropStash(repoPath: string, index: number, commitId: string): Promise<void>;
@@ -2036,6 +2088,12 @@ export interface RepoClient {
   abortSequence(repoPath: string, confirmed?: ConfirmedAbort | null): Promise<SequenceAbort>;
   resetToCommit(repoPath: string, commitId: string, mode: ResetMode): Promise<void>;
   checkoutCommit(repoPath: string, commitId: string): Promise<void>;
+  /** Starts a bisect with `bad` (and `good`): `git bisect start <bad> [<good>]` (#1278). */
+  bisectStart(repoPath: string, bad: string, good: string | null): Promise<void>;
+  /** Marks `commitId` in the bisect, then checks out the next commit to test. */
+  bisectMark(repoPath: string, mark: BisectMark, commitId: string): Promise<void>;
+  /** Ends the bisect where it started. */
+  bisectReset(repoPath: string): Promise<void>;
   /** Resolves with the transfer operation id; progress arrives via `subscribeTransferProgress`. */
   forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;

@@ -442,6 +442,31 @@ describe("tauriRepoClient transfer progress subscription", () => {
     });
   });
 
+  // Sign off (#1299): `signOff` goes on the wire only when set, for commit and amend.
+  it("sends signOff only when it is set", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Committed", commitId: "c" });
+    await tauriRepoClient.commit("/r", "m", false, [], true);
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [], signOff: true });
+    await tauriRepoClient.commit("/r", "m", false, [], false);
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [] });
+    await tauriRepoClient.amendCommit("/r", "m", false, { author: null, trailers: [], signOff: true });
+    expect(invoke).toHaveBeenLastCalledWith("amend_commit", {
+      repoPath: "/r",
+      message: "m",
+      noVerify: false,
+      author: null,
+      trailers: [],
+      signOff: true,
+    });
+  });
+
+  // Branch from stash (#1300).
+  it("invokes branch_from_stash with the name, index and the stash's commit", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Applied" });
+    await expect(tauriRepoClient.branchFromStash("/r", "topic", 1, "s1")).resolves.toEqual({ kind: "Applied" });
+    expect(invoke).toHaveBeenLastCalledWith("branch_from_stash", { repoPath: "/r", name: "topic", index: 1, commitId: "s1" });
+  });
+
   it("invokes the file sides, recent authors and commit message settings commands", async () => {
     vi.mocked(invoke).mockResolvedValue(null);
     await tauriRepoClient.getFileSides("/r", "a.png", { kind: "Unstaged" });
@@ -605,6 +630,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false)],
     ["switchBranch", "subscribeHookProgress", () => tauriRepoClient.switchBranch("/r", "topic")],
     ["checkoutCommit", "subscribeHookProgress", () => tauriRepoClient.checkoutCommit("/r", "abc")],
+    ["bisectStart", "subscribeHookProgress", () => tauriRepoClient.bisectStart("/r", "abc", null)],
+    ["bisectMark", "subscribeHookProgress", () => tauriRepoClient.bisectMark("/r", "Good", "abc")],
+    ["bisectReset", "subscribeHookProgress", () => tauriRepoClient.bisectReset("/r")],
     ["mergeBranch", "subscribeHookProgress", () => tauriRepoClient.mergeBranch("/r", "topic", { fastForward: "Allow", squash: false })],
     ["cherryPick", "subscribeHookProgress", () => tauriRepoClient.cherryPick("/r", "abc")],
     ["revertCommit", "subscribeHookProgress", () => tauriRepoClient.revertCommit("/r", "abc")],
@@ -736,6 +764,14 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("reset_to_commit", { repoPath: "/repo", commitId: "abc", mode: "hard" });
     await tauriRepoClient.checkoutCommit("/repo", "abc");
     expect(invoke).toHaveBeenLastCalledWith("checkout_commit", { repoPath: "/repo", commitId: "abc" });
+    await tauriRepoClient.bisectStart("/repo", "bad1", "good1");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_start", { repoPath: "/repo", bad: "bad1", good: "good1" });
+    await tauriRepoClient.bisectStart("/repo", "bad1", null);
+    expect(invoke).toHaveBeenLastCalledWith("bisect_start", { repoPath: "/repo", bad: "bad1", good: null });
+    await tauriRepoClient.bisectMark("/repo", "Skip", "abc");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_mark", { repoPath: "/repo", mark: "Skip", commitId: "abc" });
+    await tauriRepoClient.bisectReset("/repo");
+    expect(invoke).toHaveBeenLastCalledWith("bisect_reset", { repoPath: "/repo" });
     await tauriRepoClient.amendCommit("/repo", "msg", false);
     expect(invoke).toHaveBeenLastCalledWith("amend_commit", { repoPath: "/repo", message: "msg", noVerify: false, author: null, trailers: [] });
     await tauriRepoClient.getCommitSignature("/repo", "abc");
@@ -783,7 +819,7 @@ describe("tauriRepoClient rebase wiring", () => {
         editing: null, splitParts: 0,
         health: { kind: "Diverged", reason: "BranchMissing" },
       },
-      bisect: { startedFrom: "main" },
+      bisect: { startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: false },
       terminalSequence: {
         kind: "CherryPick",
         pausedOnConflict: false,

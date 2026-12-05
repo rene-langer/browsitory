@@ -15,6 +15,7 @@ use repo_service::wire::{
 };
 use repo_service::worker::{HookEvent, ReadHandle, TransferEvent, WorkerHandle, WorkerRegistry};
 
+mod bisect;
 mod branch;
 mod clone;
 mod compare;
@@ -41,6 +42,7 @@ mod watch;
 mod wire_snapshots;
 mod worktree;
 
+pub use bisect::{bisect_mark, bisect_reset, bisect_start};
 pub use branch::{
     count_commits_only_on_branch, create_branch, delete_branch, get_switch_conflicts,
     list_branches, rename_branch, stash_and_switch, switch_branch,
@@ -77,17 +79,20 @@ pub use rebase::{
 pub use reflog::{get_reflog, list_reflog_refs, restore_reflog_entry};
 pub use remote::*;
 pub use search::{cancel_search, count_search_matches, search_commits};
-pub use stash::{apply_stash, drop_stash, get_stash_files, list_stashes, pop_stash, save_stash};
+pub use stash::{
+    apply_stash, branch_from_stash, drop_stash, get_stash_files, list_stashes, pop_stash,
+    save_stash,
+};
 pub use status::{
     clear_graph_branch_selection, clear_graph_remote_branch_selection, commit,
     discard_all_unstaged, discard_file, discard_hunk, discard_lines, get_blame, get_change_stamp,
     get_commit_details, get_commit_diff, get_commit_files, get_commit_graph, get_commit_message,
     get_commit_rename_diff, get_commit_signature, get_commit_stats, get_file_history,
     get_graph_branch_selection, get_graph_remote_branch_selection, get_line_history, get_status,
-    get_status_with_stamp, get_working_diff, ignore_path, ignore_paths, list_untracked_folder,
-    locate_commit, read_staged_text, set_graph_branch_selection, set_graph_remote_branch_selection,
-    set_identity, stage_file, stage_hunk, stage_lines, stage_paths, unstage_file, unstage_hunk,
-    unstage_lines, unstage_paths, write_staged_text,
+    get_status_with_stamp, get_tag_signature, get_working_diff, ignore_path, ignore_paths,
+    list_untracked_folder, locate_commit, read_staged_text, set_graph_branch_selection,
+    set_graph_remote_branch_selection, set_identity, stage_file, stage_hunk, stage_lines,
+    stage_paths, unstage_file, unstage_hunk, unstage_lines, unstage_paths, write_staged_text,
 };
 pub use submodule::{
     add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,

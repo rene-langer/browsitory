@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 
 use super::{
-    spawn_hook_relay, worker_handle, CommitMessageParams, GetCommitFilesParams, RepoFilePathParams,
-    RepoPathParams, Repos,
+    spawn_hook_relay, worker_handle, CommitMessageParams, GetCommitFilesParams,
+    GetTagSignatureParams, RepoFilePathParams, RepoPathParams, Repos,
 };
 
 /// The repository's change stamp (#650), `{ refs, workTree }` (#685).
@@ -329,6 +329,15 @@ pub(super) fn get_commit_signature(
     serde_json::to_value(CommitSignatureDto::from(signature)).map_err(ErrorDto::from_error)
 }
 
+/// The signature status of the tag `tag_name` (#1298).
+pub(super) fn get_tag_signature(
+    params: GetTagSignatureParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let signature = worker_handle(repos, &params.repo_path)?.get_tag_signature(params.tag_name)?;
+    serde_json::to_value(CommitSignatureDto::from(signature)).map_err(ErrorDto::from_error)
+}
+
 /// Author, committer and the branches and tags that contain `commit_id` (#641).
 pub(super) fn get_commit_details(
     params: GetCommitFilesParams,
@@ -560,10 +569,11 @@ pub(super) fn commit(
 ) -> Result<Value, ErrorDto> {
     let (event_tx, event_rx) = mpsc::channel();
     spawn_hook_relay(params.repo_path.clone(), event_rx, Arc::clone(stdout));
-    let outcome = worker_handle(repos, &params.repo_path)?.commit(
+    let outcome = worker_handle(repos, &params.repo_path)?.commit_with_sign_off(
         params.message,
         params.no_verify,
         to_trailers(params.trailers),
+        params.sign_off,
         event_tx,
     )?;
     serde_json::to_value(CommitOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)

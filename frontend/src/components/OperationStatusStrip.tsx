@@ -1,5 +1,6 @@
 import type {
   BisectInfo,
+  BisectMark,
   OperationKind,
   RebaseInfo,
   SequenceProgress,
@@ -8,6 +9,8 @@ import type {
 } from "../ipc/RepoClient";
 import {
   bisectLabel,
+  bisectTesting,
+  bisectText,
   conflictReason,
   leftoverLabel,
   mergeContext,
@@ -38,8 +41,9 @@ const BUSY_REASON = "Another action is in progress.";
  * started in a terminal. Its Abort ends the whole sequence (`onAbortTerminalSequence`, #253).
  * A `git rebase` or `git am` started in a terminal shows as such, never as the merge its
  * `MERGE_MSG` suggests, with no buttons: it is continued or aborted in the terminal (#263).
- * When none of these is shown, a `git bisect` started in a terminal shows as information only:
- * it blocks nothing, and it is ended in the terminal (#250).
+ * When none of these is shown, a bisect (started here or in a terminal) shows where it stands; it
+ * blocks nothing (#250). While a commit is tested it offers Good, Bad and Skip for HEAD, and
+ * Reset always (#1278); one started with options only a terminal continues offers Reset only.
  * A merge, cherry-pick or revert whose changes are already in HEAD but whose state is left
  * (D7-A, or a duplicate pick that stopped as empty) says so, with Abort: the next commit or
  * amend clears it too (#240).
@@ -69,6 +73,9 @@ export function OperationStatusStrip({
   editingCommit = null,
   rebaseOnto = null,
   continueBlockedReason = null,
+  headId = null,
+  onBisectMark,
+  onBisectReset,
 }: {
   merging: boolean;
   operation: OperationKind | null;
@@ -108,6 +115,10 @@ export function OperationStatusStrip({
   rebaseOnto?: string | null;
   /** Why a rebase's Continue can't run besides conflicts: an edit stop's empty message (#995). */
   continueBlockedReason?: string | null;
+  /** The commit checked out: what the bisect's Good, Bad and Skip mark (#1278). */
+  headId?: string | null;
+  onBisectMark?: (mark: BisectMark, commitId: string) => void;
+  onBisectReset?: () => void;
 }) {
   const reason = conflictReason(conflictCount);
   // Why a strip button can't run while another action is pending (#748): visible, not a title.
@@ -180,10 +191,33 @@ export function OperationStatusStrip({
   }
   if (!merging && rebaseProgress === null) {
     if (bisect === null) return null;
+    const testing = bisectTesting(bisect) && headId !== null;
+    const markButton = (mark: BisectMark, term: string) => (
+      <ReasonButton reason={pendingReason} onClick={() => headId !== null && onBisectMark?.(mark, headId)}>
+        {capitalized(term)}
+      </ReasonButton>
+    );
     return (
       <div role="status" aria-label="Operation status" className={styles.strip}>
         <strong>{bisectLabel(bisect)}</strong>
-        <span>Use git bisect good, bad or reset in a terminal.</span>
+        <span>{bisectText(bisect, headId)}</span>
+        <span className={styles.spacer} />
+        {testing && onBisectMark !== undefined && (
+          <>
+            {markButton("Good", bisect.termGood)}
+            {markButton("Bad", bisect.termBad)}
+            {markButton("Skip", "skip")}
+          </>
+        )}
+        {onBisectReset !== undefined && (
+          <ReasonButton
+            reason={pendingReason}
+            title="Ends the bisect and returns to where it started."
+            onClick={onBisectReset}
+          >
+            Reset bisect
+          </ReasonButton>
+        )}
       </div>
     );
   }
@@ -273,4 +307,8 @@ export function OperationStatusStrip({
       </button>
     </div>
   );
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

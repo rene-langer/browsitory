@@ -35,6 +35,7 @@ export function StashPanel({
   onApplyStash,
   onPopStash,
   onDropStash,
+  onBranchFromStash,
   blockers,
   revealRequest,
 }: {
@@ -45,6 +46,8 @@ export function StashPanel({
   onPopStash: (index: number, restoreIndex: boolean) => void;
   // A promise settles when the drop has finished, failed or been refused.
   onDropStash: (index: number) => void | Promise<unknown>;
+  /** Branch from stash… (#1300): opens its name dialog; omit to leave it out. */
+  onBranchFromStash?: (stash: StashEntry) => void;
   // Why Apply/Pop and Drop can't run now (`stashBlockers`, shared with the stash view and the
   // palette, #509), shown as the disabled items' titles (issue #31/UX-003). Drop is blocked only
   // by an action in flight or a transfer: dropping a stash while resolving a paused merge, rebase
@@ -93,6 +96,7 @@ export function StashPanel({
       ...(actions.applyUnstaged === null ? [] : [menuItem(actions.applyUnstaged, () => onApplyStash(stash.index, false))]),
       menuItem(actions.pop, () => onPopStash(stash.index, true)),
       ...(actions.popUnstaged === null ? [] : [menuItem(actions.popUnstaged, () => onPopStash(stash.index, false))]),
+      ...(onBranchFromStash === undefined ? [] : [menuItem(actions.branch, () => onBranchFromStash(stash))]),
       {
         ...menuItem(actions.drop, () => {
           setDroppedCommitId(null);

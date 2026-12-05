@@ -1,5 +1,6 @@
 pub mod ahead_behind;
 pub mod archive;
+pub mod bisect;
 pub mod blame;
 pub mod branch;
 pub mod change_stamp;
@@ -28,6 +29,7 @@ mod mailmap;
 pub mod merge;
 mod merge_driver;
 mod message_text;
+mod network;
 pub mod os_error;
 mod outside_cone;
 mod partial_checkout;

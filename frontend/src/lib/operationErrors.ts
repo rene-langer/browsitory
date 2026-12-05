@@ -94,9 +94,15 @@ export const failedOperation = {
   applyStash: (index: number) =>
     op(`Couldn't apply stash@{${index}}`, "Commit or stash your changes, then apply it again."),
   popStash: (index: number) => op(`Couldn't pop stash@{${index}}`, "Commit or stash your changes, then pop it again."),
+  branchFromStash: (name: string) =>
+    op(`Couldn't create ${name} from the stash`, "Commit or stash your changes, then try again."),
   dropStash: (index: number) =>
     op(`Couldn't drop stash@{${index}}`, "Check that the stash still exists, then drop it again."),
   reset: (commitId: string) => op(`Couldn't reset to ${short(commitId)}`, unlocked("reset again")),
+  // Bisect (#1278): its refusals say what to do (reset first, commit or stash, …).
+  bisectStart: (commitId: string) => op(`Couldn't start a bisect at ${short(commitId)}`, null),
+  bisectMark: (commitId: string) => op(`Couldn't mark ${short(commitId)} in the bisect`, null),
+  bisectReset: () => op("Couldn't reset the bisect", null),
   commit: () => op("Couldn't commit", "Check the message and the staged changes, then commit again."),
   amend: () => op("Couldn't amend the last commit", "Check the message, then amend again."),
   /** A fast-forward-only merge of a diverged branch has its own kind (`NotFastForward`, #1033). */

@@ -254,6 +254,28 @@ copy detection. Its owners match libgit2's on this repository's files, except wh
 loses a file's origin (it then agrees with `git blame`). Like libgit2, it doesn't use git's
 indent heuristic, so a few ambiguous lines differ from `git blame`.
 
+Blame skips the commits `blame.ignoreRevsFile` lists (#1301, `blame::ignored_revisions`): every
+value, relative to the work tree, `~/` and `:(optional)` handled, a missing file or a line that
+isn't a full commit id skipped (git stops with an error on both). The values are a set: git
+sorts its list, so an empty value, which its docs say resets the list, drops nothing there
+either. An ignored commit's changed lines (those its first parent with the file doesn't explain
+by the normal diff) pass to that parent through `match_ignored`: within each hunk, an
+order-keeping pairing of new and old lines with the greatest summed similarity (shared
+non-whitespace byte pairs, ASCII case ignored), then an unpaired line takes the old line at its
+own offset when that one is free and the order holds; a line left over stays with the ignored
+commit (git's "unblamable" lines). This is our own matching, deliberately not a port of git's
+GPL `fuzzy_find_matching_lines`; the tests pin the cases where both agree (reformatted lines,
+lines only added, a comment line inserted above reformatted ones). A hunk over a million line
+pairs is matched by position only. `blame.markIgnoredLines`/`markUnblamableLines` aren't shown.
+
+Each blamed line also carries its number in its commit's version and its commit's `previous`
+(#1302, `BlameLine::previous`, `git blame --porcelain`'s field): the commit's first parent and
+the file's path there, the same path or libgit2's rename source; `None` for a root commit or
+one that added the file. The wire keeps `previous` once per commit (`BlameCommit.previous`) and
+the line number per line (`BlameLine.origLine`). The frontend's `BlameHistory` opens the blame
+of `previous` at that line for "Blame before this change" and keeps the stack for Back; the
+owners (`ReadOnlyFileSection`, `UncommittedFileViewer`) still load the file's own blame.
+
 File and line history keep their walk between calls (#860): the worker's `WalkCache` holds the
 two most recent file and two most recent line history walks (`history::HistoryWalks`), keyed
 by the start commit's walk (repository, start, grafts), the path and the lines. Each keeps the
@@ -1020,6 +1042,8 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `rebase-merge/`, `rebase-apply/` and `sequencer/`. The last four belong to a `git bisect`,
   `git rebase` or `git cherry-pick A B C` running in a terminal, so `git-core/src` never calls
   it (#249; the test `no_cleanup_state_in_git_core_src` in `tests/bisect.rs` keeps it that way).
+  The one place git-core deletes `BISECT_LOG` is `bisect::reset`, the app's `git bisect reset`
+  (see "Bisect").
   An operation's own files are removed by `commit::clear_operation_files` (`MERGE_HEAD`,
   `MERGE_MODE`, `MERGE_MSG`, `AUTO_MERGE`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`; missing files are
   fine, every file is tried, the first error is returned). libgit2's mixed and hard `git_reset`
@@ -1508,6 +1532,12 @@ certificate.
   recordable command; failed/no-op commands record nothing; operations that stop on conflicts
   stay pending until completed (one entry) or aborted (none). Discards during the pause are
   work-tree entries of their own (above, #1147).
+- **Branch from stash** (#1300) is two commands: `BranchFromStash` (recorded, `Full`: "Create
+  branch <name> from stash") checks that the stash can apply at its base, creates the branch
+  there and switches, then `WorkerHandle::branch_from_stash` sends an unrecorded `PopStash`.
+  The undo stack doesn't cover stashes, so an entry covering the pop would on Undo put the work
+  tree back without the stash's changes after the stash was dropped. With the pop outside it,
+  Undo after a pop that changed files finds the work tree changed and refuses; nothing is lost.
 - **Command policy** (`repo-service::worker::policy`, #485): one function, `policy::of`, states
   for every worker `Command` the undo entry it records (label and snapshot scope), whether it
   takes the state lock, is refused while that lock stays busy (and with which text), has its
@@ -1710,6 +1740,14 @@ certificate.
   - ssh: `find-principals` + `verify` against `gpg.ssh.allowedSignersFile`, falling back to
     `check-novalidate` (→ `GoodUntrusted`).
   - Unsigned commits never spawn a process; there is no cache.
+- Tags (#1298): `create_tag` writes an annotated tag through `signing::create_tag_with`, which
+  signs it when `tag.gpgSign` or `tag.forceSignAnnotated` is set (`tag_signing_config`, the
+  commit signer's settings otherwise): it builds git's tag text, ends the message with a newline,
+  appends the detached signature and writes the object, then the ref (never forced), bounded by
+  `SIGN_TIMEOUT` without a Cancel. A lightweight tag stays unsigned. `verify_tag` (read command
+  `get_tag_signature`) splits the tag object at the last line that opens a signature, as git's
+  `parse_signed_buffer`, and checks it with the same verifiers (`verify_payload`); libgit2 keeps
+  the signature in the tag's message, so `list_tags` cuts it off there.
 - Tests use real `gpg`/`ssh-keygen` with throwaway keys. Without them they skip locally and
   fail on CI (`test_support::require_tool`, see "Testing strategy"); the gpg tests run on Unix
   only.
@@ -2041,6 +2079,45 @@ certificate.
   whose commit landed but whose state stayed behind is rewound with the rest. `start` drops
   repeated commit ids (keeping the first), so no two steps share an id and a pick state always
   names exactly one step.
+
+## Bisect
+
+`git_core::bisect` (#1278) runs `git bisect` without the git CLI (libgit2 has no bisect API) and
+keeps git's own state, so a bisect moves between the app and a terminal either way: the files
+`BISECT_START`, `BISECT_NAMES`, `BISECT_TERMS`, `BISECT_LOG`, `BISECT_EXPECTED_REV` and
+`BISECT_ANCESTORS_OK` in `repo.path()` and the refs `refs/bisect/<bad>`, `<good>-<id>` and
+`skip-<id>` (per worktree in git and libgit2), written in git's form and order. `start` is
+`git bisect start <bad> [<good>]`, `mark` is `git bisect <good|bad|skip> <id>` in the session's
+terms (custom terms work), `reset` is `git bisect reset` (switch back to the branch, or the commit
+of a detached start, then git's `bisect_clean_state`).
+
+- The commit to test is chosen by a port of git's `bisect.c`: candidates from a time-sorted walk
+  of bad minus the goods, reversed; `do_find_bisection`'s weights and early "approximately
+  halfway" return; `best_bisection`; with skipped commits `best_bisection_sorted` (distance, then
+  id) and `managed_skipped`/`skip_away` with git's pseudo-random index; the goods-are-ancestors
+  check with its merge base to test and its errors; "both good and bad"; the first bad commit or
+  "only skipped commits left". `tests/bisect_app.rs` compares every step with `git bisect` on a
+  twin (files, log, refs, HEAD, git's printed progress) for every first bad commit of a linear
+  history and one with merges, with skips, and hands bisects between the app and the CLI.
+  Candidates with equal commit times may come in another order than git's walk, and then a
+  different (equally valid) commit can be chosen.
+- Checkouts go through `branch::checkout_commit` (detached, its guards); `reset` through
+  `branch::switch_branch`. Deliberate difference: a start or mark checks out before it writes
+  anything, so a checkout refused over local changes (`BisectError::LocalChanges`) leaves the
+  bisect as it was; git records the mark first and leaves the checkout to `git bisect next`.
+  The errors git reports after recording a mark (bad merge base, goods not ancestors, both good
+  and bad) record it too; a failed start removes its state, as git's does.
+- Refused before writing: a start while a bisect runs, without a work tree or commit, or while
+  a merge, pick, revert, rebase or `git am` is paused; mark/reset without a bisect; marks in a
+  bisect started with `--first-parent`, `--no-checkout` or paths (`BisectInfo.terminal_only`;
+  reset still works and skips the checkout for `--no-checkout`, as git does).
+- `HeadInfo.bisect` (`bisect::info`) reads the terms, marks and files and runs the same choice
+  without writing: `first_bad`, `possible_first_bad`, and `progress` (git's "N revisions left to
+  test after this (roughly M steps)") while HEAD is the commit to test. Worker commands
+  `BisectStart`, `BisectMark`, `BisectReset` take the state lock, record no undo entry (the
+  bisect's refs and files lie outside the snapshots) and are refused while a stored rebase or
+  sequence is paused; each runs `post-checkout` when HEAD moved, as `git checkout` does inside
+  `git bisect`.
 
 ## Interactive rebase
 
@@ -2458,6 +2535,15 @@ certificate.
 - Commit trailers (`Co-authored-by` from the commit box) are appended by the worker with
   `git_core::commit::append_trailers` *before* `commit`/`amend_head`, so `prepare-commit-msg` and
   `commit-msg` see them, as with `git commit --trailer`.
+- Sign off (#1299): `Commit`/`AmendCommit` carry `sign_off`, and the worker then adds the
+  committer's `Signed-off-by` (`git_core::commit::append_signoff`, from `repo.signature()`) after
+  the trailers, before the hooks, as `git commit -s`; Reword… never. Its trailer block is git's
+  (`git interpret-trailers`: all trailers, or a sign-off or cherry-pick line and at least a
+  quarter trailers) and it is skipped only when the block already ends with that line, so it can
+  differ from `append_trailers`' stricter block for co-authors. The frontend keeps the choice
+  per repository in `localStorage` (`lib/signOff.ts`) and the commit and amend actions read it
+  when they send, so every way to commit (the box, Commit and push, the palette, a retry
+  without hooks) honours it; the client sends `signOff` only when set.
 
 ## Worktree writes and symlinks
 
@@ -3654,6 +3740,27 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   UI opens "Push to…" instead (`UpstreamInfo.push_branch` = null). The force-push lease reads the
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
+- **The push remote (#1295).** `UpstreamInfo.push_remote` is git's `@{push}` remote:
+  `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote, and
+  `push_branch` is resolved against it (another remote than the upstream's: `simple` acts like
+  `current`). Every Push entry point in the UI pushes there (`lib/pushTarget.ts`'s
+  `defaultPushRemote`). With `push.autoSetupRemote` and no upstream, `push_current_branch` pushes
+  under the local name and sets the upstream (`push.default` `simple`, `current`, and `upstream`
+  on the default remote, as `git push`), and `HeadInfo.auto_push_remote` names git's push remote
+  (pushRemote, pushDefault, the only remote, else `origin`) so Push needs no dialog (#1296).
+- **`push.followTags` (#1296).** After connecting, `push_refs` lists the remote's refs and adds a
+  refspec for each annotated local tag the remote lacks whose commit a pushed ref reaches
+  (`followed_tags`), for branch pushes only.
+- **Proxy and TLS (#1294).** Every connect, fetch, push, clone and submodule fetch passes
+  `network::proxy_options()` (libgit2's automatic lookup: `remote.<name>.proxy`,
+  `http.<url>.proxy`, `http.proxy`, then the proxy environment variables) and
+  `network::TlsSettings` (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`, with git's
+  `GIT_SSL_*` overrides): `verify` off installs a certificate callback that accepts any X.509
+  certificate; the CA file and folder go into libgit2's OpenSSL store
+  (`git2::opts::set_ssl_cert_file`/`_dir`), which is process-wide and only adds, so they are
+  trusted besides the system's CAs until the app quits, and only where libgit2 uses OpenSSL
+  (Linux and other non-macOS Unix). libgit2 1.9 tunnels only `https://` through a proxy; a plain
+  `http://` remote's requests go straight to its host. `core.sshCommand` stays unread (#1307).
 
 ## SSH program
 

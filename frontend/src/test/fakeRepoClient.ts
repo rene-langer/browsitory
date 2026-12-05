@@ -69,6 +69,7 @@ export const EMPTY_RESULTS: Partial<RepoClient> = {
   searchCommits: async () => ({ commits: [], nextCursor: null, scanned: 0 }),
   cancelSearch: async () => {},
   getCommitSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
+  getTagSignature: async () => ({ status: "unsigned", format: null, signer: null, key: null, detail: null }),
   listWorktrees: async () => [],
   listSubmodules: async () => [],
   listReflogRefs: async () => [],

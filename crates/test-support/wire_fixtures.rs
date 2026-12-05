@@ -1620,6 +1620,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
             git_core::remote::UpstreamInfo {
                 local_branch: "main".to_string(),
                 remote_name: "origin".to_string(),
+                push_remote: "origin".to_string(),
                 remote_branch: "main".to_string(),
                 ahead: Some(1),
                 behind: Some(3),
@@ -1631,6 +1632,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
             git_core::remote::UpstreamInfo {
                 local_branch: "topic".to_string(),
                 remote_name: "origin".to_string(),
+                push_remote: "origin".to_string(),
                 remote_branch: "topic".to_string(),
                 ahead: None,
                 behind: None,
@@ -1878,6 +1880,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         head_id: None,
         detached_at: None,
         head_pushed: false,
+        auto_push_remote: None,
         operation: None,
         operation_leftover: false,
         squash_message: None,
@@ -1904,6 +1907,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 head_id: some("1212121212121212121212121212121212121212"),
                 detached_at: some("v1.0.0"),
                 head_pushed: true,
+                auto_push_remote: None,
                 operation: Some(OperationKind::Merge),
                 operation_leftover: true,
                 squash_message: some("Squashed commit of the following:\n"),
@@ -1912,6 +1916,18 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 rebase: Some(rebase_info(RebaseHealth::Paused)),
                 bisect: Some(git_core::repo::BisectInfo {
                     started_from: "main".to_string(),
+                    term_bad: "bad".to_string(),
+                    term_good: "good".to_string(),
+                    bad: some("1313131313131313131313131313131313131313"),
+                    good: strings(&["1414141414141414141414141414141414141414"]),
+                    skipped: strings(&["1515151515151515151515151515151515151515"]),
+                    first_bad: some("1616161616161616161616161616161616161616"),
+                    possible_first_bad: strings(&["1717171717171717171717171717171717171717"]),
+                    progress: Some(git_core::repo::BisectProgress {
+                        revisions_left: 3,
+                        steps: 2,
+                    }),
+                    terminal_only: true,
                 }),
                 terminal_sequence: Some(terminal_sequence(SequenceKind::CherryPick)),
                 terminal_rebase: Some(terminal_rebase(TerminalRebaseKind::Rebase)),
@@ -2344,6 +2360,7 @@ pub fn stash_files() -> Cases<git_core::stash::StashFiles> {
 }
 
 /// #1158: a file's blame, each commit once; the second commit's line sits between the first's.
+/// #1302: each line's number in its commit, and the file before the commit where it had one.
 pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
     let line = |line_number: usize, content: &str, commit: &str, author: &str, timestamp: i64| {
         git_core::blame::BlameLine {
@@ -2353,7 +2370,17 @@ pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
             short_id: commit.repeat(7),
             author_name: author.to_string(),
             timestamp,
+            orig_line_number: line_number,
+            previous: None,
         }
+    };
+    let before = |mut line: git_core::blame::BlameLine, orig: usize, commit: &str, path: &str| {
+        line.orig_line_number = orig;
+        line.previous = Some(git_core::blame::BlamePrevious {
+            commit_id: commit.repeat(40),
+            path: path.to_string(),
+        });
+        line
     };
     vec![
         case("empty", Vec::new()),
@@ -2361,7 +2388,12 @@ pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
             "twoCommits",
             vec![
                 line(1, "fn main() {", "1", "Ada Lovelace", 1_700_000_300),
-                line(2, "    run();", "2", "Grace Hopper", 1_700_000_400),
+                before(
+                    line(2, "    run();", "2", "Grace Hopper", 1_700_000_400),
+                    5,
+                    "1",
+                    "src/old.rs",
+                ),
                 line(3, "}", "1", "Ada Lovelace", 1_700_000_300),
             ],
         ),

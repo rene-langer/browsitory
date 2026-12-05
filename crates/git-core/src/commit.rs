@@ -227,6 +227,70 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
     Ok(out)
 }
 
+/// `git commit -s` (#1299): adds `Signed-off-by: <user.name> <user.email>` (the committer, as
+/// `repo.signature()` gives it) to `message`'s trailer block, or a new block after a blank line,
+/// unless the block's last line is already that sign-off. The block is the last paragraph
+/// (never the subject's) when it is all trailers, or holds a sign-off or `(cherry picked from
+/// commit` line and at least a quarter trailers, as `git interpret-trailers` finds it; a line
+/// led by whitespace continues the trailer before it and counts neither way. Trailing blank
+/// lines are dropped. A blank message is [`CommitError::EmptyMessage`], no identity
+/// [`CommitError::MissingIdentity`].
+pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, CommitError> {
+    if message.trim().is_empty() {
+        return Err(CommitError::EmptyMessage);
+    }
+    require_identity(repo)?;
+    let signature = repo.signature()?;
+    let sign_off = format!(
+        "Signed-off-by: {} <{}>",
+        String::from_utf8_lossy(signature.name_bytes()),
+        String::from_utf8_lossy(signature.email_bytes())
+    );
+    let body = message.trim_end();
+    let lines: Vec<&str> = body.split('\n').collect();
+    let paragraph = lines
+        .iter()
+        .rposition(|line| is_blank(line))
+        .filter(|&blank| lines[..blank].iter().any(|line| !is_blank(line)))
+        .map(|blank| &lines[blank + 1..]);
+    let in_block = paragraph.is_some_and(is_signoff_block);
+    if in_block && lines.last() == Some(&sign_off.as_str()) {
+        return Ok(message.to_string());
+    }
+    let mut out = String::with_capacity(body.len() + sign_off.len() + 3);
+    out.push_str(body);
+    out.push_str(if in_block { "\n" } else { "\n\n" });
+    out.push_str(&sign_off);
+    out.push('\n');
+    Ok(out)
+}
+
+/// Whether `paragraph` is a trailer block for [`append_signoff`].
+fn is_signoff_block(paragraph: &[&str]) -> bool {
+    const GENERATED: [&str; 2] = ["Signed-off-by: ", "(cherry picked from commit "];
+    let (mut trailers, mut others, mut generated) = (0usize, 0usize, false);
+    let mut after_trailer = false;
+    for line in paragraph {
+        // A continuation line counts neither as a trailer nor as other text, as in git.
+        if after_trailer && line.starts_with([' ', '\t']) {
+            continue;
+        } else if GENERATED.iter().any(|prefix| line.starts_with(prefix)) {
+            generated = true;
+            trailers += 1;
+            after_trailer = true;
+        } else if parse_trailer_line(line).is_some() {
+            trailers += 1;
+            after_trailer = true;
+        } else {
+            others += 1;
+            after_trailer = false;
+        }
+    }
+    // The paragraph isn't empty and starts with no continuation, so `others == 0` means at
+    // least one trailer.
+    others == 0 || (generated && trailers * 3 >= others)
+}
+
 fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
     let name = author.name.trim();
     let email = author.email.trim();

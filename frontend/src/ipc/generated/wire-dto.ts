@@ -39,17 +39,53 @@ export type BisectInfo = {
 /**
  * A branch name, or a commit id when the bisect started on a detached HEAD.
  */
-startedFrom: string, };
+startedFrom: string, 
+/**
+ * The session's terms: "bad" and "good" unless started with others (#1278).
+ */
+termBad: string, termGood: string, bad: string | null, good: Array<string>, skipped: Array<string>, 
+/**
+ * The first bad commit, once found.
+ */
+firstBad: string | null, 
+/**
+ * Only skipped commits are left: the first bad commit is one of these.
+ */
+possibleFirstBad: Array<string>, 
+/**
+ * git's "N revisions left to test after this (roughly M steps)", while HEAD is the commit
+ * to test.
+ */
+progress: BisectProgress | null, 
+/**
+ * Started with options only a terminal continues: marks are refused, Reset works.
+ */
+terminalOnly: boolean, };
+
+export type BisectMark = "Good" | "Bad" | "Skip";
+
+export type BisectProgress = { revisionsLeft: number, steps: number, };
 
 export type Blame = { commits: Array<BlameCommit>, lines: Array<BlameLine>, };
 
-export type BlameCommit = { commitId: string, shortId: string, authorName: string, timestamp: number, };
+export type BlameCommit = { commitId: string, shortId: string, authorName: string, timestamp: number, 
+/**
+ * The file before this commit (#1302), for "Blame before this change": `null` where the
+ * commit added the file.
+ */
+previous: BlamePrevious | null, };
 
 export type BlameLine = { content: string, 
 /**
  * The line's commit: its index in `BlameDto::commits`.
  */
-commit: number, };
+commit: number, 
+/**
+ * The line's number (1-based) in its commit's version of the file (#1302).
+ */
+origLine: number, };
+
+export type BlamePrevious = { commitId: string, path: string, };
 
 export type BranchInfo = { name: string, isCurrent: boolean, upstream: string | null, ahead: number | null, behind: number | null, };
 
@@ -252,14 +288,19 @@ firstParent?: boolean,
  */
 order?: GraphOrder, };
 
-export type HeadInfo = { headId: string | null, detachedAt: string | null, headPushed: boolean, operation: OperationKind | null, 
+export type HeadInfo = { headId: string | null, detachedAt: string | null, headPushed: boolean, 
+/**
+ * With `push.autoSetupRemote`, the remote Push publishes the current branch to, setting its
+ * upstream, while it has none (#1296); absent when Push asks where.
+ */
+autoPushRemote?: string, operation: OperationKind | null, 
 /**
  * `operation`'s changes are already in HEAD; only git's state files are left (#240). The next
  * commit or amend clears them, and the commit box isn't pre-filled with the old message.
  */
 operationLeftover: boolean, squashMessage: string | null, commitHooks: Array<string>, sequence: SequenceProgress | null, rebase: RebaseInfo | null, 
 /**
- * A `git bisect` started in a terminal: `{ "startedFrom": "main" }`, or `null`.
+ * A `git bisect` in progress (started in the app or a terminal), or `null`.
  */
 bisect: BisectInfo | null, 
 /**
@@ -585,7 +626,13 @@ export type UpdateSettings = { checkAutomatically: boolean, };
 
 export type UpstreamInfo = { localBranch: string, remoteName: string, remoteBranch: string, ahead: number | null, behind: number | null, 
 /**
- * Where Push lands under `push.default`; null = ask with the Push to… dialog.
+ * The remote Push sends the branch to: `branch.<name>.pushRemote`, else
+ * `remote.pushDefault`, else `remoteName` (#1295).
+ */
+pushRemote: string, 
+/**
+ * Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
+ * dialog.
  */
 pushBranch: string | null, };
 

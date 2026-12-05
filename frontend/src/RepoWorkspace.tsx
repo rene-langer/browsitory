@@ -96,6 +96,7 @@ import { useUserCommandRunner } from "./state/useUserCommandRunner";
 import { useUserCommands } from "./state/useUserCommands";
 import { NO_SELECTION } from "./lib/userCommands";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
+import { defaultPushRemote } from "./lib/pushTarget";
 
 // Toast copy for line-level stage/unstage/discard ("Staged 1 line", "Discarded 3 lines").
 const linesToast = (verb: string, n: number) => `${verb} ${n} ${n === 1 ? "line" : "lines"}`;
@@ -590,9 +591,10 @@ export function RepoWorkspace({
     else void pullCurrentUpstream();
   }, [pullCurrentUpstream, pushToast]);
   // A fetch that left the branch only ahead offers Push to its upstream (#999).
-  const latestPush = useRef({ reason: operationDisabledReason, remote: appState.state.upstream?.remoteName ?? null });
+  const pushRemote = defaultPushRemote(appState.state.upstream, appState.state.headInfo.autoPushRemote);
+  const latestPush = useRef({ reason: operationDisabledReason, remote: pushRemote });
   useEffect(() => {
-    latestPush.current = { reason: operationDisabledReason, remote: appState.state.upstream?.remoteName ?? null };
+    latestPush.current = { reason: operationDisabledReason, remote: pushRemote };
   });
   const { pushCurrentBranch } = appState;
   const pushFromToast = useCallback(() => {
@@ -958,6 +960,9 @@ export function RepoWorkspace({
         }
         sequence={appState.state.headInfo.sequence}
         bisect={appState.state.headInfo.bisect}
+        headId={appState.state.headInfo.headId}
+        onBisectMark={(mark, commitId) => void appState.bisectMark(mark, commitId)}
+        onBisectReset={() => void appState.bisectReset()}
         terminalSequence={terminalSequence}
         terminalRebase={appState.state.headInfo.terminalRebase}
         onAbortTerminalSequence={abortTerminalSequence}
@@ -1133,6 +1138,7 @@ export function RepoWorkspace({
           pullPending: appState.state.pendingPull !== null,
           pullStrategy,
           onPush: appState.pushCurrentBranch,
+          autoPushRemote: appState.state.headInfo.autoPushRemote ?? null,
           prune: effectiveFetchPrune(appState.state.fetchPrune, appState.state.remotes, appState.state.upstream),
           onFetchAll: appState.fetchAllRemotes,
           onTogglePrune: appState.setFetchPrune,

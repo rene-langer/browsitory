@@ -216,6 +216,12 @@ to filter all of them, or type a new
 co-author shows as a chip (× removes it) and is added to the message as a `Co-authored-by: Name
 <email>` trailer when you commit.
 
+**Sign off** in the same menu adds a `Signed-off-by: <your name> <your email>` line to every
+commit and amend, as `git commit -s` does, for projects that ask for it (the Developer
+Certificate of Origin). A check mark shows it is on; it stays on for this repository on this
+computer until you turn it off, and applies to **Commit**, **Commit and push**, amending and the
+command palette alike.
+
 The message you are writing, with its co-authors, is kept per repository on this computer
 until you commit or clear it: it comes back after a tab switch, closing and reopening the tab,
 quitting the app, closing the VSCode panel or reloading the window.
@@ -243,6 +249,12 @@ edit the field.
     `commit.cleanup` set to `verbatim` or `whitespace` they stay, and with `scissors` the
     scissors line and everything below it go. A template that is only comments leaves the box
     empty, and one that can't be read is skipped without a message.
+
+    The sign-off uses your git identity (`user.name` and `user.email`) and goes after the
+    co-authors, in the same block of trailers at the end of the message. It isn't added again
+    when the message already ends with the same line, as git does; a sign-off earlier in the
+    block doesn't count, so amending a commit whose last line is someone else's trailer adds
+    yours below it. **Reword…** never adds one.
 
     Co-author trailers go after any trailers the message already ends with, and never twice. The
     chips stay until the commit lands, so a failed hook keeps them, and **Commit without hooks**

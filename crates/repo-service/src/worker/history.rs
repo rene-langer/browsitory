@@ -220,6 +220,7 @@ pub(super) fn amend(
     no_verify: bool,
     author: Option<git_core::commit::SignatureInput>,
     trailers: Vec<git_core::commit::Trailer>,
+    sign_off: bool,
     message_only: bool,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
@@ -231,21 +232,23 @@ pub(super) fn amend(
         operation_id: op.id.clone(),
         source: super::hooks::HookSource::Commit,
     };
-    // Trailers before the hooks, as for a commit.
-    let result = git_core::commit::append_trailers(&message, &trailers).and_then(|message| {
-        let hooks = git_core::hooks::HookOptions {
-            no_verify,
-            cancel: Some(&cancel),
-            reporter: Some(&mut reporter),
-            ..Default::default()
-        };
-        // Reword… on HEAD (#981): the message only.
-        if message_only {
-            git_core::commit::reword_head(repo, &message, hooks)
-        } else {
-            git_core::commit::amend_head(repo, &message, author.as_ref(), hooks)
-        }
-    });
+    // Trailers and the sign-off before the hooks, as for a commit; Reword… adds neither.
+    let result = git_core::commit::append_trailers(&message, &trailers)
+        .and_then(|message| super::status::signed_off(repo, message, sign_off && !message_only))
+        .and_then(|message| {
+            let hooks = git_core::hooks::HookOptions {
+                no_verify,
+                cancel: Some(&cancel),
+                reporter: Some(&mut reporter),
+                ..Default::default()
+            };
+            // Reword… on HEAD (#981): the message only.
+            if message_only {
+                git_core::commit::reword_head(repo, &message, hooks)
+            } else {
+                git_core::commit::amend_head(repo, &message, author.as_ref(), hooks)
+            }
+        });
     op.clear();
     let _ = reply.send(super::status::commit_reply(result));
 }
@@ -328,12 +331,25 @@ impl WorkerHandle {
         trailers: Vec<git_core::commit::Trailer>,
         events: Sender<super::HookEvent>,
     ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
+        self.amend_commit_with_sign_off(message, no_verify, author, trailers, false, events)
+    }
+    /// [`Self::amend_commit`], with `sign_off` the committer's `Signed-off-by` (#1299).
+    pub fn amend_commit_with_sign_off(
+        &self,
+        message: String,
+        no_verify: bool,
+        author: Option<git_core::commit::SignatureInput>,
+        trailers: Vec<git_core::commit::Trailer>,
+        sign_off: bool,
+        events: Sender<super::HookEvent>,
+    ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
         let operation_id = self.cancelled.allocate("amend");
         self.request(|reply| Command::AmendCommit {
             message,
             no_verify,
             author,
             trailers,
+            sign_off,
             message_only: false,
             operation_id,
             events,
@@ -354,6 +370,7 @@ impl WorkerHandle {
             no_verify,
             author: None,
             trailers: Vec::new(),
+            sign_off: false,
             message_only: true,
             operation_id,
             events,

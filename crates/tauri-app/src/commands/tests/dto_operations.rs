@@ -110,6 +110,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         head_id: Some("abc".into()),
         detached_at: None,
         head_pushed: true,
+        auto_push_remote: None,
         operation: Some(git_core::repo::OperationKind::CherryPick),
         operation_leftover: true,
         squash_message: None,
@@ -131,6 +132,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         head_id: Some("abc".into()),
         detached_at: None,
         head_pushed: false,
+        auto_push_remote: None,
         operation: None,
         operation_leftover: false,
         squash_message: Some("Squashed commit of the following:\n".into()),
@@ -231,6 +233,7 @@ fn sequence_outcome_and_progress_dtos_serialize_tagged_camel_case() {
             head_id: None,
             detached_at: None,
             head_pushed: false,
+            auto_push_remote: None,
             operation: None,
             operation_leftover: false,
             squash_message: None,
@@ -496,6 +499,7 @@ fn head_info_with_rebase(health: git_core::rebase::RebaseHealth) -> serde_json::
         head_id: None,
         detached_at: None,
         head_pushed: false,
+        auto_push_remote: None,
         operation: Some(git_core::repo::OperationKind::CherryPick),
         operation_leftover: false,
         squash_message: None,
@@ -549,6 +553,7 @@ fn head_info_dto_serializes_a_terminal_sequence() {
             head_id: None,
             detached_at: None,
             head_pushed: false,
+            auto_push_remote: None,
             operation: None,
             operation_leftover: false,
             squash_message: None,
@@ -596,6 +601,7 @@ fn head_info_dto_serializes_a_terminal_rebase() {
             head_id: None,
             detached_at: None,
             head_pushed: false,
+            auto_push_remote: None,
             operation: None,
             operation_leftover: false,
             squash_message: None,
@@ -648,6 +654,7 @@ fn head_info_dto_serializes_a_bisect() {
             head_id: None,
             detached_at: None,
             head_pushed: false,
+            auto_push_remote: None,
             operation: None,
             operation_leftover: false,
             squash_message: None,
@@ -665,10 +672,30 @@ fn head_info_dto_serializes_a_bisect() {
     };
     let bisecting = head(Some(git_core::repo::BisectInfo {
         started_from: "main".into(),
+        term_bad: "bad".into(),
+        term_good: "good".into(),
+        bad: None,
+        good: Vec::new(),
+        skipped: Vec::new(),
+        first_bad: None,
+        possible_first_bad: Vec::new(),
+        progress: None,
+        terminal_only: false,
     }));
     assert_eq!(
         bisecting["bisect"],
-        serde_json::json!({ "startedFrom": "main" })
+        serde_json::json!({
+            "startedFrom": "main",
+            "termBad": "bad",
+            "termGood": "good",
+            "bad": null,
+            "good": [],
+            "skipped": [],
+            "firstBad": null,
+            "possibleFirstBad": [],
+            "progress": null,
+            "terminalOnly": false
+        })
     );
     let none = head(None);
     assert!(none.as_object().unwrap().contains_key("bisect"));

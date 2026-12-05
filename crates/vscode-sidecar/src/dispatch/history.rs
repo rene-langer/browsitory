@@ -71,7 +71,7 @@ pub(super) fn amend_commit(
     let outcome = if params.message_only {
         handle.reword_head(params.message, params.no_verify, event_tx)?
     } else {
-        handle.amend_commit(
+        handle.amend_commit_with_sign_off(
             params.message,
             params.no_verify,
             params.author.map(|a| git_core::commit::SignatureInput {
@@ -79,6 +79,7 @@ pub(super) fn amend_commit(
                 email: a.email,
             }),
             to_trailers(params.trailers),
+            params.sign_off,
             event_tx,
         )?
     };

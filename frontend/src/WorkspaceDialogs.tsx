@@ -24,6 +24,7 @@ import { ResetDialog } from "./components/ResetDialog";
 import { RewordDialog } from "./components/RewordDialog";
 import { ShortcutSheet } from "./components/ShortcutSheet";
 import { StashDialog } from "./components/StashDialog";
+import { BranchFromStashDialog } from "./components/BranchFromStashDialog";
 import type { GraphCommit, RepoClient } from "./ipc/RepoClient";
 import type { PushToast } from "./state/useToasts";
 import type { Command } from "./lib/commands";
@@ -161,6 +162,11 @@ export function WorkspaceDialogs({
   // Found by commit, as the indexes shift when another stash is pushed or dropped meanwhile.
   const dropStashEntry =
     dropStashDialog === null ? undefined : appState.state.stashes.find((stash) => stash.commitId === dropStashDialog.commitId);
+  const branchFromStashDialog = dialogOf(dialog, "branchFromStash");
+  const branchFromStashEntry =
+    branchFromStashDialog === null
+      ? undefined
+      : appState.state.stashes.find((stash) => stash.commitId === branchFromStashDialog.commitId);
   const removeWorktreeDialog = dialogOf(dialog, "removeWorktree");
   const removeWorktreeEntry =
     removeWorktreeDialog === null
@@ -521,6 +527,18 @@ export function WorkspaceDialogs({
             void appState.dropStash(dropStashEntry.index);
           }}
           onCancel={() => closeDialog("dropStash")}
+        />
+      )}
+      {active && branchFromStashDialog !== null && branchFromStashEntry !== undefined && (
+        // Branch from stash… (#1300), from the stash menus and the palette.
+        <BranchFromStashDialog
+          key={branchFromStashEntry.commitId}
+          stash={branchFromStashEntry}
+          branchNames={appState.state.branches.map((branch) => branch.name)}
+          disabled={repositoryOperationDisabled}
+          disabledReason={operationDisabledReason}
+          onCreate={(name) => appState.branchFromStash(branchFromStashEntry.index, name)}
+          onCancel={() => closeDialog("branchFromStash")}
         />
       )}
       {active && removeWorktreeDialog !== null && removeWorktreeEntry !== undefined && (

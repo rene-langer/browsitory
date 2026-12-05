@@ -99,6 +99,7 @@ import type {
   UndoOutcome,
   UndoState,
   ResetMode,
+  BisectMark,
   RootFileName,
 } from "./RepoClient";
 import { validateRemoteUrls } from "./validateRemoteUrls";
@@ -258,6 +259,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<string>("get_commit_message", { repoPath, commitId }),
     getCommitSignature: (repoPath: string, commitId: string) =>
       call<CommitSignature>("get_commit_signature", { repoPath, commitId }),
+    getTagSignature: (repoPath: string, tagName: string) =>
+      call<CommitSignature>("get_tag_signature", { repoPath, tagName }),
     stageFile: (repoPath: string, path: string) => call<void>("stage_file", { repoPath, path }),
     unstageFile: (repoPath: string, path: string) => call<void>("unstage_file", { repoPath, path }),
     stagePaths: (repoPath: string, paths: string[]) => call<void>("stage_paths", { repoPath, paths }),
@@ -294,8 +297,15 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
-    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = []) =>
-      call<CommitOutcome>("commit", { repoPath, message, noVerify, trailers }),
+    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = [], signOff = false) =>
+      call<CommitOutcome>("commit", {
+        repoPath,
+        message,
+        noVerify,
+        trailers,
+        // Sent only when set (#1299), like `messageOnly`.
+        ...(signOff ? { signOff: true } : {}),
+      }),
     listBranches: (repoPath: string) => call<BranchInfo[]>("list_branches", { repoPath }),
     createBranch: (repoPath: string, name: string, startPoint: string, checkout: boolean) =>
       call<void>("create_branch", { repoPath, name, startPoint, checkout }),
@@ -411,6 +421,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<StashApplyOutcome>("apply_stash", { repoPath, index, commitId, restoreIndex }),
     popStash: (repoPath: string, index: number, commitId: string, restoreIndex: boolean) =>
       call<StashApplyOutcome>("pop_stash", { repoPath, index, commitId, restoreIndex }),
+    branchFromStash: (repoPath: string, name: string, index: number, commitId: string) =>
+      call<StashApplyOutcome>("branch_from_stash", { repoPath, name, index, commitId }),
     getStashFiles: (repoPath: string, commitId: string) =>
       call<StashFiles>("get_stash_files", { repoPath, commitId }),
     dropStash: (repoPath: string, index: number, commitId: string) =>
@@ -438,6 +450,7 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
         trailers: options?.trailers ?? [],
         // Sent only for Reword… on HEAD (#981); absent, the backend amends with the index.
         ...(options?.messageOnly === true ? { messageOnly: true } : {}),
+        ...(options?.signOff === true ? { signOff: true } : {}),
       }),
     getFileSides: (repoPath: string, path: string, source: DiffSource) =>
       call<FileSides>("get_file_sides", { repoPath, path, source }),
@@ -490,6 +503,11 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     resetToCommit: (repoPath: string, commitId: string, mode: ResetMode) =>
       call<void>("reset_to_commit", { repoPath, commitId, mode }),
     checkoutCommit: (repoPath: string, commitId: string) => call<void>("checkout_commit", { repoPath, commitId }),
+    bisectStart: (repoPath: string, bad: string, good: string | null) =>
+      call<void>("bisect_start", { repoPath, bad, good }),
+    bisectMark: (repoPath: string, mark: BisectMark, commitId: string) =>
+      call<void>("bisect_mark", { repoPath, mark, commitId }),
+    bisectReset: (repoPath: string) => call<void>("bisect_reset", { repoPath }),
     forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean) =>
       call<string>("force_push_current_branch", { repoPath, remoteName, noVerify }),
     resolveAddDeleteConflict: (repoPath: string, path: string, choice: FileConflictChoice) =>

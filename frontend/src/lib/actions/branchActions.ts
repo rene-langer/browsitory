@@ -1,6 +1,7 @@
 import type { BranchInfo, UpstreamInfo } from "../../ipc/RepoClient";
 import type { OperationBlockers } from "../operationStatus";
 import { gate, NO_BRANCH, UNAVAILABLE_REASON, type MenuAction, type PaletteAction } from "./action";
+import { upstreamPushRemote } from "../pushTarget";
 
 export interface BranchActionContext {
   /** `operationBlockers` of the current state. */
@@ -52,7 +53,7 @@ export function branchActions(context: BranchActionContext, branch: BranchInfo):
       paletteLabel: `Merge ${name} into current branch…`,
       ...gate(blockers, isCurrent ? CURRENT_BRANCH : undefined),
     },
-    pushToUpstream: upstream === null ? null : { label: `Push to ${upstream.remoteName}`, ...gate(blockers) },
+    pushToUpstream: upstream === null ? null : { label: `Push to ${upstreamPushRemote(upstream)}`, ...gate(blockers) },
     setUpstream: isCurrent ? { label: "Set upstream…", ...gate(blockers) } : null,
     clearUpstream: upstream === null ? null : { label: "Clear upstream…", ...gate(blockers) },
     pushTo: {
