@@ -1,5 +1,7 @@
 import type {
   AmendOptions,
+  ArchiveOutcome,
+  ArchiveRequest,
   OperationLogPage,
   AppearanceSettings,
   FontFamily,
@@ -118,8 +120,8 @@ export type BackendCall = <T>(method: string, params?: Record<string, unknown>) 
  *   in Preferences itself.
  * - `listOpenRepos`: the Tauri command answers a `[entries, activePath]` tuple, the VSCode
  *   extension host an object (#1128).
- * - the two progress subscriptions and the repository watchers' reports: Tauri events on the
- *   desktop, JSON-RPC notifications in VSCode.
+ * - the progress subscriptions (transfers, hooks, archive exports) and the repository watchers'
+ *   reports: Tauri events on the desktop, JSON-RPC notifications in VSCode.
  * - file drops (#649, #818): the desktop webview's drag and drop events; the page's own in VSCode,
  *   whose Explorer drops the extension host turns into paths.
  * - `recoverFromFailedUpdate` (#1194): only the desktop app updates itself.
@@ -140,6 +142,7 @@ export type TransportSpecific =
   | "subscribeHookProgress"
   | "subscribeRepoWatch"
   | "subscribeOperationLog"
+  | "subscribeArchiveProgress"
   | "subscribeFileDrops"
   | "recoverFromFailedUpdate"
   | "subscribeHostRequests"
@@ -459,6 +462,9 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     // sidecar write (`savePatchFile` and `openPatchFile` show their dialogs there too).
     saveFileVersion: (repoPath: string, commitId: string, path: string) =>
       call<string | null>("save_file_version", { repoPath, commitId, path }),
+    // A native method in VSCode too (#1303): the save dialog there, then the sidecar writes.
+    exportArchive: (repoPath: string, request: ArchiveRequest) =>
+      call<ArchiveOutcome | null>("export_archive", { repoPath, request }),
     restoreFileVersion: (repoPath: string, commitId: string, path: string) =>
       call<void>("restore_file_version", { repoPath, commitId, path }),
     listRecentAuthors: (repoPath: string) => call<SignatureInput[]>("list_recent_authors", { repoPath }),

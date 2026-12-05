@@ -35,7 +35,9 @@ a page at a time; a screen reader reads the commit you move to (the file history
 results do the same). To jump to a commit, branch, tag or stash,
 use **Go to commit…** and the other Go to commands in the [command
 palette](command-palette.md#go-to-a-commit-branch-tag-or-stash), or click a branch or tag in the
-sidebar. To revert or apply only one file or hunk of a commit, or to save commits as a patch,
+sidebar. To export a commit's files as a `.zip` or `.tar.gz`, see
+[Exporting as an archive](files-at-a-commit.md#exporting-as-an-archive). To revert or apply
+only one file or hunk of a commit, or to save commits as a patch,
 see [Patches and partial reverts](patches.md).
 
 **Copying a commit's details.** A commit's menu (right-click its row, or the Menu key or

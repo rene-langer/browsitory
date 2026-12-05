@@ -1130,6 +1130,19 @@ describe("vscodeRepoClient", () => {
     expect(received).toHaveLength(1);
   });
 
+  it("delivers archiveProgress notifications to subscribed listeners and stops after unsubscribe (#1303)", () => {
+    const received: unknown[] = [];
+    const unsubscribe = vscodeRepoClient.subscribeArchiveProgress((progress) => received.push(progress));
+    const progress = { operationId: "export-1", done: 3, total: 10 };
+
+    notify("archiveProgress", progress);
+    expect(received).toEqual([progress]);
+
+    unsubscribe();
+    notify("archiveProgress", progress);
+    expect(received).toHaveLength(1);
+  });
+
   it("delivers transferProgress notifications to subscribed listeners and stops after unsubscribe", () => {
     const received: unknown[] = [];
     const unsubscribe = vscodeRepoClient.subscribeTransferProgress((p) => received.push(p));

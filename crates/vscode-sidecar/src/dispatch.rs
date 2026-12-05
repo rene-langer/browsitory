@@ -285,6 +285,7 @@ methods!(|params, repos, stdout, route| {
     "get_file_at_commit" => read get_file_at_commit(CommitFileParams, repos),
     "restore_file_version" => main restore_file_version(CommitFileParams, repos),
     "write_file_version" => read write_file_version(WriteFileVersionParams, repos),
+    "write_archive" => free write_archive(WriteArchiveParams, repos, stdout),
     "list_recent_authors" => read list_recent_authors(RepoPathParams, repos),
     "get_commit_template" => read get_commit_template(RepoPathParams, repos),
     "get_commit_message_settings" => free get_commit_message_settings(),

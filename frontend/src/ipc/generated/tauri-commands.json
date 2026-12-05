@@ -49,6 +49,7 @@
   "discard_hunk",
   "discard_lines",
   "drop_stash",
+  "export_archive",
   "fetch_all_remotes",
   "fetch_remote",
   "fold_staged_into",

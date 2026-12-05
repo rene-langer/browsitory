@@ -206,6 +206,7 @@
   "update_submodule",
   "update_workspace",
   "watch_repo",
+  "write_archive",
   "write_file_version",
   "write_staged_text"
 ]

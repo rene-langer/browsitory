@@ -26,3 +26,5 @@ repo-service = { path = "../repo-service", features = ["ts"] }
 test-support = { path = "../test-support" }
 git2 = "0.21"
 tempfile = "3"
+# Reads an exported archive back (#1303).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

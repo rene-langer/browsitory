@@ -2,5 +2,6 @@
   "check_merge_target",
   "read_file_version",
   "repo_workdir",
+  "write_archive",
   "write_file_version"
 ]

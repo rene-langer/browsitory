@@ -861,6 +861,7 @@ export function RepoWorkspace({
     onOpenFileHistory: fileHistory.open,
     onOpenLineHistory: fileHistory.openLines,
     onOpenFolderHistory: openFolderHistory,
+    onExportFolder: (commitId, folder) => openDialog({ kind: "exportArchive", commitId, label: null, folder }),
     externalTools,
     onRestoreFileVersion: (commitId, path) =>
       announce(`Restored ${path} from ${commitId.slice(0, 7)}`, appState.restoreFileVersion, { undoable: true })(commitId, path),

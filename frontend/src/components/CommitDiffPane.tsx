@@ -82,6 +82,7 @@ export function CommitDiffPane({
     onOpenFileHistory,
     onOpenLineHistory,
     onOpenFolderHistory,
+    onExportFolder,
     externalTools,
     onRestoreFileVersion,
     patchActions,
@@ -267,6 +268,7 @@ export function CommitDiffPane({
           onOpenFileHistory={onOpenFileHistory}
           onOpenLineHistory={onOpenLineHistory}
           onOpenFolderHistory={onOpenFolderHistory}
+          onExportFolder={onExportFolder === undefined ? undefined : (folder) => onExportFolder(commitId, folder)}
           externalTools={externalTools}
           onRestoreFileVersion={onRestoreFileVersion}
           restoreBlockedReason={restoreBlockedReason}

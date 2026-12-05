@@ -1,4 +1,5 @@
 import type {
+  ArchiveProgress,
   DroppedFile,
   FileDropEvent,
   HookProgress,
@@ -107,6 +108,7 @@ const hookProgressListeners = new Set<(event: HookProgress) => void>();
 const hostRequestListeners = new Set<(request: HostRequest) => void>();
 const repoWatchListeners = new Set<(event: RepoWatch) => void>();
 const operationLogListeners = new Set<(change: OperationLogChange) => void>();
+const archiveProgressListeners = new Set<(progress: ArchiveProgress) => void>();
 let focusTracked = false;
 
 function handleMessage(event: MessageEvent) {
@@ -143,6 +145,12 @@ function handleMessage(event: MessageEvent) {
     // An operation log entry added or ended (#888), relayed from the sidecar.
     const change = message.params as OperationLogChange;
     for (const listener of operationLogListeners) listener(change);
+    return;
+  }
+  if (message.method === "archiveProgress") {
+    // An archive export's progress (#1303), from the sidecar's `write_archive`.
+    const progress = message.params as ArchiveProgress;
+    for (const listener of archiveProgressListeners) listener(progress);
     return;
   }
   if (message.method === "hostRequest") {
@@ -373,6 +381,13 @@ export const vscodeRepoClient: RepoClient = {
     repoWatchListeners.add(listener);
     return () => {
       repoWatchListeners.delete(listener);
+    };
+  },
+  subscribeArchiveProgress: (listener: (progress: ArchiveProgress) => void) => {
+    ensureInitialized();
+    archiveProgressListeners.add(listener);
+    return () => {
+      archiveProgressListeners.delete(listener);
     };
   },
   subscribeOperationLog: (listener: (change: OperationLogChange) => void) => {

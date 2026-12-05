@@ -123,6 +123,8 @@ export interface WorkspaceActions {
   onOpenLineHistory?: (path: string, revision: string, startLine: number, endLine: number) => void;
   onOpenFolderHistory?: (folder: string) => void;
   externalTools?: ExternalToolsApi;
+  // "Export folder as archive…" (#1303) in a commit's All files tree.
+  onExportFolder?: (commitId: string, folder: string) => void;
   // "All files" view of a commit (#446): Restore… writes a file's version to the work tree.
   onRestoreFileVersion?: (commitId: string, path: string) => void | Promise<void>;
   // Revert / apply a commit's file or hunk, "Save as patch…" (#448).

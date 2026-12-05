@@ -175,6 +175,9 @@ export function WorkspaceMain({
   // #448: "Save as patch…" for commits (oldest first).
   const savePatchOfCommits = (commitIds: string[]) =>
     void appState.savePatch({ kind: "Commits", commitIds }, commitsPatchName(commitIds, appState.state.commits));
+  // #1303: "Export as archive…" for a commit, or a tag badge's commit named after the tag.
+  const exportArchive = (commitId: string, label: string | null) =>
+    appState.openDialog({ kind: "exportArchive", commitId, label, folder: null });
   const history = (
     <>
     {goTo.notice !== null && <GoToNotice notice={goTo.notice} onDismiss={goTo.dismissNotice} />}
@@ -238,6 +241,7 @@ export function WorkspaceMain({
             onCompareCommits={compare.compareCommits}
             onCompareWithWorkingTree={compare.compareWorkingTree}
             onSavePatch={savePatchOfCommits}
+            onExportArchive={exportArchive}
             hasMore={appState.state.hasMoreHistory}
             loadingMore={appState.state.loadingMoreHistory}
             onLoadMore={() => void appState.loadMoreHistory()}

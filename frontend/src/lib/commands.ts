@@ -756,6 +756,14 @@ function historyCommands({ appState, state, blockers, blocked, commit }: FamilyC
       () => appState.openDialog({ kind: "createTag", commitId }),
       "Tags",
     );
+    // The commit menu's "Export as archive…" (#1303): read-only, so offered while an operation
+    // runs too.
+    add({
+      id: "export-archive-selected",
+      label: `Export ${selectedCommit.shortId} as archive…`,
+      keywords: ["export", "archive", "zip", "tar", "download", "snapshot", "commit"],
+      run: () => appState.openDialog({ kind: "exportArchive", commitId, label: null, folder: null }),
+    });
     // The commit menu's rebase entries (#991): the planner onto the commit, or from it.
     offer("rebase-onto-selected", actions.rebaseOnto, ["rebase", "onto", "branch", "commit"], () =>
       appState.openRebasePlanner(commitId),

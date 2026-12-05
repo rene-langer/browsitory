@@ -1539,18 +1539,21 @@ dependencies = [
 name = "git-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "git2",
  "libc",
  "libgit2-sys",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tar",
  "tempfile",
  "test-support",
  "thiserror 2.0.21",
  "ts-rs",
  "unicode-normalization",
  "url",
+ "zip",
 ]
 
 [[package]]
@@ -3582,6 +3585,7 @@ dependencies = [
  "test-support",
  "ts-rs",
  "url",
+ "zip",
 ]
 
 [[package]]
@@ -5420,6 +5424,7 @@ dependencies = [
  "tempfile",
  "test-support",
  "ts-rs",
+ "zip",
 ]
 
 [[package]]
@@ -6328,6 +6333,7 @@ checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "libc",

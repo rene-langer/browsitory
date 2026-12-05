@@ -821,6 +821,18 @@ describe("CommitGraph", () => {
     expect(onCompareCommits).toHaveBeenLastCalledWith("B", "D");
   });
 
+  it("exports a commit as an archive from its menu, also while busy (#1303)", () => {
+    const onExportArchive = vi.fn();
+    renderChain({ operationsBlocked: true, onSavePatch: vi.fn(), onExportArchive });
+    fireEvent.contextMenu(row("C"));
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Export as archive…")).toBe(labels.indexOf("Save as patch…") + 1);
+    const item = screen.getByRole("menuitem", { name: "Export as archive…" });
+    expect(item).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(item);
+    expect(onExportArchive).toHaveBeenCalledWith("C", null);
+  });
+
   it("keeps Compare these commits enabled while an operation is pending", () => {
     renderChain({ operationsBlocked: true, onCompareCommits: vi.fn() });
     fireEvent.click(row("C"));
@@ -1749,6 +1761,27 @@ describe("CommitGraph — tag badges", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Compare with current branch" }));
 
     expect(onCompareTag).toHaveBeenCalledWith("refs/tags/v2.0", "v2.0");
+  });
+
+  it("exports a tag badge's commit as an archive named after the tag, also while busy (#1303)", () => {
+    const onExportArchive = vi.fn();
+    renderGraph({
+      remotes,
+      onPushTag: vi.fn(),
+      onDeleteTag: vi.fn(async () => {}),
+      onCompareTag: vi.fn(),
+      onExportArchive,
+      operationsBlocked: true,
+      operationsBlockedReason: "A transfer is in progress.",
+    });
+
+    fireEvent.contextMenu(screen.getByTitle("Tag v2.0"));
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Export as archive…")).toBe(labels.indexOf("Compare with current branch") + 1);
+    const item = screen.getByRole("menuitem", { name: "Export as archive…" });
+    expect(item).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(item);
+    expect(onExportArchive).toHaveBeenCalledWith(tagged[0].id, "v2.0");
   });
 
   it("offers Compare with HEAD on a tag badge while HEAD is detached, also while an operation runs (#119)", () => {

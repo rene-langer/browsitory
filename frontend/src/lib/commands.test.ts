@@ -1367,6 +1367,18 @@ describe("history commands", () => {
     expect(filtered.showAllGraphBranches).toHaveBeenCalled();
   });
 
+  it("exports the selected commit as an archive, also while an operation runs (#1303)", () => {
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const appState = makeAppState({ ...historyState, ...overrides });
+      const command = commandsFor(appState).find((c) => c.id === "export-archive-selected");
+      expect(command?.label).toBe("Export c2 as archive…");
+      command!.run();
+      expect(appState.openDialog).toHaveBeenCalledWith({ kind: "exportArchive", commitId: "c2", label: null, folder: null });
+    }
+    const nothingSelected = makeAppState({ ...historyState, selectedRow: "uncommitted" });
+    expect(commandsFor(nothingSelected).map((c) => c.id)).not.toContain("export-archive-selected");
+  });
+
   it("offers no branch filter for a selected commit without branches", () => {
     const ids = commandsFor(makeAppState(historyState)).map((command) => command.id);
     expect(ids).not.toContain("hide-branches-selected");
@@ -2767,6 +2779,7 @@ describe("command ids and groups", () => {
       ["close-tab", "Repositories"],
       ["create-tag-head", "Tags"],
       ["create-tag-selected", "Tags"],
+      ["export-archive-selected", "General"],
       ["decrease-context-lines", "Diff"],
       ["delete-remote-branch", "Remotes"],
       ["delete-remote-tag:v1.0", "Tags"],
@@ -2860,6 +2873,7 @@ describe("command ids and groups", () => {
       ["clone-repository", "General"],
       ["create-tag-head", "Tags"],
       ["create-tag-selected", "Tags"],
+      ["export-archive-selected", "General"],
       ["decrease-context-lines", "Diff"],
       ["discard-all-unstaged", "Diff"],
       ["discard-current-file", "Diff"],
@@ -2915,6 +2929,7 @@ describe("command ids and groups", () => {
       ["continue-sequence", "General"],
       ["create-tag-head", "Tags"],
       ["create-tag-selected", "Tags"],
+      ["export-archive-selected", "General"],
       ["decrease-context-lines", "Diff"],
       ["discard-all-unstaged", "Diff"],
       ["discard-current-file", "Diff"],
@@ -2966,6 +2981,7 @@ describe("command ids and groups", () => {
       ["clone-repository", "General"],
       ["create-tag-head", "Tags"],
       ["create-tag-selected", "Tags"],
+      ["export-archive-selected", "General"],
       ["decrease-context-lines", "Diff"],
       ["discard-all-unstaged", "Diff"],
       ["discard-current-file", "Diff"],

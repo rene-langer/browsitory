@@ -1009,6 +1009,7 @@ pub struct Worker {
     cancelled: CancelRegistry,
     search_generation: SearchGeneration,
     workdir: Option<PathBuf>,
+    git_dir: PathBuf,
     journal: Arc<crate::oplog::Journal>,
     /// Shared with the worker thread — see `lifecycle`.
     lifecycle: Arc<lifecycle::Lifecycle>,
@@ -1028,6 +1029,9 @@ pub struct WorkerHandle {
     search_generation: SearchGeneration,
     /// The work tree root, captured at spawn (`None` for a bare repository).
     workdir: Option<PathBuf>,
+    /// The repository's git folder, captured at spawn: what reads that open a repository of
+    /// their own, off the worker (the archive export, #1303), open.
+    git_dir: PathBuf,
     /// The repository's operation log (#887), shared with the worker thread.
     journal: Arc<crate::oplog::Journal>,
 }
@@ -1136,6 +1140,7 @@ impl Worker {
         #[cfg(test)]
         tests::add_user_config(&repo);
         let workdir = repo.workdir().map(std::path::Path::to_path_buf);
+        let git_dir = repo.path().to_path_buf();
         let journal = crate::oplog::journal(&registry::key_of(&repo));
         let worker_journal = Arc::clone(&journal);
         let (tx, rx) = mpsc::channel::<Command>();
@@ -1165,6 +1170,7 @@ impl Worker {
             cancelled,
             search_generation,
             workdir,
+            git_dir,
             journal,
             lifecycle,
         })
@@ -1187,6 +1193,7 @@ impl Worker {
             cancelled: self.cancelled.clone(),
             search_generation: Arc::clone(&self.search_generation),
             workdir: self.workdir.clone(),
+            git_dir: self.git_dir.clone(),
             journal: Arc::clone(&self.journal),
         }
     }

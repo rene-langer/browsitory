@@ -47,3 +47,41 @@ The file's header has these actions:
   as an unstaged change you can review, stage or discard. **Undo** brings back the file as it
   was before (see [Undo and redo](undo-redo.md)). Restore is unavailable while another action,
   a merge, rebase, cherry-pick or revert is in progress.
+
+## Exporting as an archive
+
+To hand someone the files of a commit without Git, for example the sources of a release, choose
+**Export as archive…** in the commit's menu in the graph (right-click it), in a tag's menu (its
+badge in the graph or its row in the Tags panel), or **Export ⟨commit⟩ as archive…** in the
+command palette for the selected commit. For one folder, right-click it in **All files** and
+choose **Export folder as archive…**. All of these work while another operation runs; the
+repository is not changed.
+
+In the dialog, pick **Zip (.zip)** or **Gzipped tar (.tar.gz)**. **Folder in the archive** is
+the folder every file goes in, `⟨repository⟩-⟨tag or short SHA⟩/` at first, so the files don't
+spill out where the archive is unpacked; clear it to put them at the top. **Export…** asks where
+to save the file; the name offered is `⟨repository⟩-⟨tag or short SHA⟩.zip` (or `.tar.gz`, with
+the folder's name added for a folder). If a file with that name exists, the save dialog asks
+before replacing it. The archive is written to a temporary file next to it first, so a failed
+export leaves an existing file as it was. A name ending in `.zip`, `.tar.gz` or `.tgz` decides
+the format; any other name is used as typed, with the format picked in the dialog. While the
+archive is written the dialog shows how many files are done; a notification names the file when
+it's finished.
+
+The archive holds what `git archive` would write for that commit: every file as Git stores it,
+the executable bit and symbolic links (as links, in both formats), folders, and submodules as
+empty folders (their files are in another repository). Every entry carries the commit's date,
+and the archive records the commit's SHA (`git get-tar-commit-id` reads it from a `.tar.gz`).
+Files marked `export-ignore` in the commit's own `.gitattributes`, in `.git/info/attributes` or
+in your global attributes file are left out, as `git archive` leaves them out.
+
+??? note "Details"
+    Unlike `git archive`, Browsitory writes every file exactly as stored: it applies no
+    line-ending conversion (`text`, `eol`, `core.autocrlf`), no `ident` and no `filter` (such as
+    Git LFS, whose files go in as their pointer files), and it doesn't expand `$Format:…$` in
+    files marked `export-subst`. Attribute macros (`[attr]` lines) and the system-wide
+    attributes file aren't read for `export-ignore`, and the tar modes follow Git's default
+    `tar.umask` (files `rw-rw-r--`, executables and folders `rwxrwxr-x`), whatever
+    `tar.umask` says. A folder export keeps the files' paths from the top of the repository
+    (`src/lib/…`), as `git archive <commit> -- src/lib` does. A zip stores the commit's time on
+    the committer's clock, plus the exact time in UTC.

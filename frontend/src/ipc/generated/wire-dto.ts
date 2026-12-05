@@ -3,6 +3,38 @@
 
 export type AppearanceSettings = { codeFont: string | null, codeFontSize: number | null, uiSize: UiSize, tabSize: number, dateFormat: DateFormat, timeFormat: TimeFormat, };
 
+export type ArchiveFormat = "Zip" | "TarGz";
+
+export type ArchiveOutcome = { path: string, format: ArchiveFormat, files: number, };
+
+export type ArchiveProgress = { operationId: string, 
+/**
+ * Files and symlinks written so far.
+ */
+done: number, total: number, };
+
+export type ArchiveRequest = { 
+/**
+ * Chosen by the frontend; the progress events carry it.
+ */
+operationId: string, commitId: string, 
+/**
+ * A folder of the commit, `null` for the whole tree.
+ */
+folder: string | null, 
+/**
+ * The folder every path goes in, `""` for none.
+ */
+prefix: string, 
+/**
+ * The format chosen; a picked name ending in `.zip`, `.tar.gz` or `.tgz` wins.
+ */
+format: ArchiveFormat, 
+/**
+ * The file name the save dialog offers.
+ */
+suggestedName: string, };
+
 export type BisectInfo = { 
 /**
  * A branch name, or a commit id when the bisect started on a detached HEAD.

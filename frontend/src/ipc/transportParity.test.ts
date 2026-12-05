@@ -51,6 +51,7 @@ const SUBSCRIPTIONS = [
   "subscribeHookProgress",
   "subscribeRepoWatch",
   "subscribeOperationLog",
+  "subscribeArchiveProgress",
   "subscribeFileDrops",
   "subscribeHostRequests",
 ] as const satisfies readonly Method[];
@@ -92,9 +93,10 @@ const TAURI_LOCAL = ["userCommandsBlocked"] as const satisfies readonly Method[]
 /**
  * Sidecar methods the webview never calls. The extension host itself calls them, to read file
  * versions for VSCode's diff and merge editors, to check a merge target before it opens the
- * merge editor, and to write a file version to the path picked in its save dialog.
+ * merge editor, and to write a file version or an archive (#1303) to the path picked in its save
+ * dialog.
  */
-const SIDECAR_HOST_ONLY = ["check_merge_target", "read_file_version", "repo_workdir", "write_file_version"];
+const SIDECAR_HOST_ONLY = ["check_merge_target", "read_file_version", "repo_workdir", "write_archive", "write_file_version"];
 
 /**
  * Extension host methods the VSCode client calls from a subscription, not from a method of its

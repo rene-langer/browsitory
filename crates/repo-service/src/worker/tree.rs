@@ -119,3 +119,19 @@ impl ReadHandle {
         })
     }
 }
+
+impl WorkerHandle {
+    /// Writes the archive `request` describes to `destination` (#1303), on the calling thread
+    /// with a repository handle of its own: it only reads objects, so it never waits for the
+    /// worker or holds it up.
+    pub fn export_archive(
+        &self,
+        request: &git_core::archive::ArchiveRequest,
+        destination: &std::path::Path,
+        progress: &mut dyn FnMut(git_core::archive::ArchiveProgress),
+    ) -> Result<git_core::archive::ArchiveSummary, ErrorDto> {
+        let repo = git2::Repository::open(&self.git_dir).map_err(ErrorDto::from_error)?;
+        git_core::archive::write_archive(&repo, request, destination, progress)
+            .map_err(ErrorDto::from_error)
+    }
+}
