@@ -85,6 +85,40 @@ export function bisectLabel(bisect: BisectInfo): string {
   return start === "" ? "Bisecting" : `Bisecting (started from ${start})`;
 }
 
+/**
+ * A bisect that tests a commit (#1278): bad and good known, not ended, and the app can mark (not
+ * `terminalOnly`).
+ */
+export function bisectTesting(bisect: BisectInfo): boolean {
+  return (
+    !bisect.terminalOnly &&
+    bisect.bad !== null &&
+    bisect.good.length > 0 &&
+    bisect.firstBad === null &&
+    bisect.possibleFirstBad.length === 0
+  );
+}
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** Where a bisect stands, for the status strip (#1278). */
+export function bisectText(bisect: BisectInfo, headId: string | null): string {
+  if (bisect.terminalOnly) return "Started with options only git bisect in a terminal continues.";
+  if (bisect.firstBad !== null) return `First ${bisect.termBad} commit: ${bisect.firstBad.slice(0, 7)}`;
+  if (bisect.possibleFirstBad.length > 0) {
+    return `Only skipped commits left: the first ${bisect.termBad} commit is one of ${bisect.possibleFirstBad.length}.`;
+  }
+  if (bisect.bad === null && bisect.good.length === 0) {
+    return `Mark a ${bisect.termBad} and a ${bisect.termGood} commit in the graph.`;
+  }
+  if (bisect.bad === null) return `Mark a ${bisect.termBad} commit in the graph.`;
+  if (bisect.good.length === 0) return `Mark a ${bisect.termGood} commit in the graph.`;
+  const head = headId === null ? "" : ` ${headId.slice(0, 7)}`;
+  const progress = bisect.progress;
+  if (progress === null) return `Testing${head}.`;
+  return `Testing${head}: ${plural(progress.revisionsLeft, "revision")} left after this, about ${plural(progress.steps, "step")}.`;
+}
+
 /** The noun the UI uses for a sequence: "cherry-pick" / "revert". */
 export function sequenceNoun(kind: SequenceKind): string {
   return kind === "CherryPick" ? "cherry-pick" : "revert";

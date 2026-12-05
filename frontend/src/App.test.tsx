@@ -2469,12 +2469,52 @@ describe("App", () => {
       expect(await screen.findByText(/^Cherry-picked \S+$/)).toBeInTheDocument();
     });
 
+    it("starts a bisect from the graph and marks HEAD from the strip (#1278)", async () => {
+      const bisectStart = vi.fn<RepoClient["bisectStart"]>().mockResolvedValue(undefined);
+      const bisectMark = vi.fn<RepoClient["bisectMark"]>().mockResolvedValue(undefined);
+      let bisecting = false;
+      render(
+        <App
+          client={pickClient({
+            getHeadInfo: async () => ({
+              headId: "c2",
+              detachedAt: bisecting ? "c2" : null,
+              headPushed: false,
+              operation: null,
+              operationLeftover: false,
+              squashMessage: null,
+              commitHooks: [],
+              sequence: null,
+              rebase: null,
+              bisect: bisecting
+                ? { startedFrom: "main", termBad: "bad", termGood: "good", bad: "c2", good: ["c1"], skipped: [], firstBad: null, possibleFirstBad: [], progress: { revisionsLeft: 0, steps: 0 }, terminalOnly: false }
+                : null,
+              terminalSequence: null,
+              terminalRebase: null,
+            }),
+            bisectStart: async (...args) => {
+              bisecting = true;
+              return bisectStart(...args);
+            },
+            bisectMark,
+          })}
+        />,
+      );
+
+      fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Start bisect here (bad)" }));
+      await waitFor(() => expect(bisectStart).toHaveBeenCalledWith("/repos/a", "c1", null));
+      const strip = await screen.findByRole("status", { name: "Operation status" });
+      fireEvent.click(await within(strip).findByRole("button", { name: "Bad" }));
+      await waitFor(() => expect(bisectMark).toHaveBeenCalledWith("/repos/a", "Bad", "c2"));
+    });
+
     it("shows a terminal bisect in the strip and keeps cherry-pick, revert and reset enabled (#250)", async () => {
       const cherryPick = vi.fn<RepoClient["cherryPick"]>().mockResolvedValue({ kind: "Committed", commitId: "c3" });
       render(
         <App
           client={pickClient({
-            getHeadInfo: async () => ({ headId: "c2", detachedAt: "c2", headPushed: false, operation: null, operationLeftover: false, squashMessage: null, commitHooks: [], sequence: null, rebase: null, bisect: { startedFrom: "main" }, terminalSequence: null, terminalRebase: null }),
+            getHeadInfo: async () => ({ headId: "c2", detachedAt: "c2", headPushed: false, operation: null, operationLeftover: false, squashMessage: null, commitHooks: [], sequence: null, rebase: null, bisect: { startedFrom: "main", termBad: "bad", termGood: "good", bad: null, good: [], skipped: [], firstBad: null, possibleFirstBad: [], progress: null, terminalOnly: false }, terminalSequence: null, terminalRebase: null }),
             cherryPick,
           })}
         />,
@@ -2482,8 +2522,8 @@ describe("App", () => {
 
       const strip = await screen.findByRole("status", { name: "Operation status" });
       expect(strip).toHaveTextContent("Bisecting (started from main)");
-      expect(strip).toHaveTextContent("Use git bisect good, bad or reset in a terminal.");
-      expect(within(strip).queryByRole("button")).toBeNull();
+      expect(strip).toHaveTextContent("Mark a bad and a good commit in the graph.");
+      expect(within(strip).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reset bisect"]);
 
       fireEvent.contextMenu((await screen.findByText(/c1 one/)).closest("li")!);
       expect(screen.getByRole("menuitem", { name: "Revert (new commit on main)" })).not.toHaveAttribute("aria-disabled");

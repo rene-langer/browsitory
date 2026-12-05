@@ -705,23 +705,44 @@ pub(crate) fn paused_operation(repo: &git2::Repository) -> Option<OperationKind>
     }
 }
 
-/// A `git bisect` in progress (`BISECT_LOG` exists in this worktree's git folder).
+/// A `git bisect` in progress (`BISECT_LOG` exists in this worktree's git folder), started in
+/// the app or in a terminal (#1278).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BisectInfo {
     /// What `git bisect reset` returns to (`BISECT_START`): a branch name, or a commit id when
     /// the bisect started on a detached HEAD. Empty if the file is missing.
     pub started_from: String,
+    /// The session's terms (`BISECT_TERMS`): "bad" and "good" unless started with others.
+    pub term_bad: String,
+    pub term_good: String,
+    /// The commit marked bad (`refs/bisect/<bad>`).
+    pub bad: Option<String>,
+    /// The commits marked good (`refs/bisect/<good>-*`), by ref name.
+    pub good: Vec<String>,
+    /// The commits skipped (`refs/bisect/skip-*`), by ref name.
+    pub skipped: Vec<String>,
+    /// The first bad commit, once the bisect found it.
+    pub first_bad: Option<String>,
+    /// Only skipped commits are left: the first bad commit is one of these (git's "possible
+    /// first bad commit" list, newest first).
+    pub possible_first_bad: Vec<String>,
+    /// What git prints for the commit to test, while HEAD is that commit.
+    pub progress: Option<BisectProgress>,
+    /// Started with options the app doesn't continue (`--first-parent`, `--no-checkout`,
+    /// paths): marks are refused, reset works.
+    pub terminal_only: bool,
 }
 
-/// The bisect started in a terminal, if any.
+/// git's "Bisecting: N revisions left to test after this (roughly M steps)".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BisectProgress {
+    pub revisions_left: u32,
+    pub steps: u32,
+}
+
+/// The bisect in progress, if any.
 fn bisect_info(repo: &git2::Repository) -> Option<BisectInfo> {
-    if !repo.path().join("BISECT_LOG").exists() {
-        return None;
-    }
-    let started_from = std::fs::read_to_string(repo.path().join("BISECT_START"))
-        .map(|text| text.trim().to_string())
-        .unwrap_or_default();
-    Some(BisectInfo { started_from })
+    crate::bisect::info(repo)
 }
 
 /// A paused interactive rebase as the UI shows it.

@@ -36,6 +36,28 @@
   flex-shrink: 0;
 }
 
+/* A commit's mark in a bisect (#1278). */
+.bisectMark {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.bisectMark[data-mark="good"] {
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.bisectMark[data-mark="bad"],
+.bisectMark[data-mark="first-bad"] {
+  background: var(--color-danger);
+  color: var(--color-danger-text);
+}
+
 .remoteBranchBadge {
   font-size: var(--text-xs);
   line-height: 1.5;

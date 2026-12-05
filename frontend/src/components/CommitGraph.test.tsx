@@ -2584,3 +2584,123 @@ describe("CommitGraph — branches at a commit", () => {
     expect(screen.queryByRole("menuitem", { name: "Show only branches at this commit" })).toBeNull();
   });
 });
+
+describe("CommitGraph — bisect (#1278)", () => {
+  const chain: GraphCommit[] = [
+    { ...commits[0], id: "C", shortId: "C", summary: "C", parentIds: ["B"] },
+    { ...commits[0], id: "B", shortId: "B", summary: "B", parentIds: ["A"] },
+    { ...commits[0], id: "A", shortId: "A", summary: "A", parentIds: [] },
+  ];
+  const bisecting = {
+    startedFrom: "main",
+    termBad: "bad",
+    termGood: "good",
+    bad: "C",
+    good: ["A"],
+    skipped: [] as string[],
+    firstBad: null,
+    possibleFirstBad: [] as string[],
+    progress: { revisionsLeft: 0, steps: 0 },
+    terminalOnly: false,
+  };
+
+  function setup(overrides: Partial<ComponentProps<typeof CommitGraph>> = {}) {
+    const handlers = {
+      onSelectRow: vi.fn(),
+      onBranchFromCommit: vi.fn(),
+      onRebaseFromCommit: vi.fn(),
+      onBisectStart: vi.fn(),
+      onBisectMark: vi.fn(),
+      onBisectReset: vi.fn(),
+    };
+    render(
+      <CommitGraph
+        {...historyProps}
+        status={status}
+        commits={chain}
+        selectedRow="uncommitted"
+        operationsBlocked={false}
+        headInfo={{ ...NO_HEAD, headId: "C" }}
+        {...handlers}
+        {...overrides}
+      />,
+    );
+    const openMenu = (summary: string) =>
+      fireEvent.contextMenu(screen.getByText(`${summary} ${summary}`).closest("li")!);
+    return { ...handlers, openMenu };
+  }
+
+  it("starts a bisect with the commit as the bad one", () => {
+    const { openMenu, onBisectStart } = setup();
+    openMenu("C");
+    expect(screen.queryByRole("menuitem", { name: "Mark good" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start bisect here (bad)" }));
+    expect(onBisectStart).toHaveBeenCalledWith("C");
+  });
+
+  it("marks commits and resets while a bisect runs", () => {
+    const { openMenu, onBisectMark, onBisectReset } = setup({
+      headInfo: { ...NO_HEAD, headId: "B", bisect: bisecting },
+    });
+    openMenu("B");
+    expect(screen.queryByRole("menuitem", { name: "Start bisect here (bad)" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark good" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Good", "B");
+    openMenu("B");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark bad" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Bad", "B");
+    openMenu("B");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Skip" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Skip", "B");
+    openMenu("A");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Reset bisect" }));
+    expect(onBisectReset).toHaveBeenCalled();
+  });
+
+  it("names the marks after the bisect's terms", () => {
+    const { openMenu, onBisectMark } = setup({
+      headInfo: { ...NO_HEAD, headId: "B", bisect: { ...bisecting, termBad: "new", termGood: "old" } },
+    });
+    openMenu("B");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark old" }));
+    expect(onBisectMark).toHaveBeenLastCalledWith("Good", "B");
+    openMenu("B");
+    expect(screen.getByRole("menuitem", { name: "Mark new" })).toBeInTheDocument();
+  });
+
+  it("offers only Reset in a bisect only a terminal continues", () => {
+    const { openMenu } = setup({
+      headInfo: { ...NO_HEAD, headId: "B", bisect: { ...bisecting, terminalOnly: true } },
+    });
+    openMenu("B");
+    expect(screen.queryByRole("menuitem", { name: "Mark good" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Start bisect here (bad)" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Reset bisect" })).toBeInTheDocument();
+  });
+
+  it("disables starting and marking while operations are blocked, saying why", () => {
+    const { openMenu } = setup({ operationsBlocked: true, operationsBlockedReason: "A merge is in progress." });
+    openMenu("B");
+    const start = screen.getByRole("menuitem", { name: "Start bisect here (bad)" });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).toHaveAccessibleDescription("A merge is in progress.");
+  });
+
+  it("marks the good, bad and skipped commits in their rows", () => {
+    setup({
+      headInfo: { ...NO_HEAD, headId: "B", bisect: { ...bisecting, skipped: ["B"] } },
+    });
+    const row = (summary: string) => screen.getByText(`${summary} ${summary}`).closest("li")!;
+    expect(within(row("C")).getByLabelText("Marked bad in the bisect")).toHaveTextContent("bad");
+    expect(within(row("A")).getByLabelText("Marked good in the bisect")).toHaveTextContent("good");
+    expect(within(row("B")).getByLabelText("Skipped in the bisect")).toHaveTextContent("skip");
+  });
+
+  it("marks the first bad commit once found", () => {
+    setup({
+      headInfo: { ...NO_HEAD, headId: "B", bisect: { ...bisecting, bad: "B", firstBad: "B", progress: null } },
+    });
+    const row = screen.getByText("B B").closest("li")!;
+    expect(within(row).getByLabelText("First bad commit")).toHaveTextContent("first bad");
+  });
+});

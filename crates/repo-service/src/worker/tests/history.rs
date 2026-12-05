@@ -241,3 +241,101 @@ fn history_commands_round_trip_through_the_worker() {
         "worker survives a failed command"
     );
 }
+
+/// main: c1 … c6, each changing a.txt.
+fn six_commits() -> (TempDir, Repository, Vec<String>) {
+    let (dir, repo) = init_repo();
+    let mut ids = Vec::new();
+    for i in 1..=6 {
+        write_file(dir.path(), "a.txt", &format!("{i}\n"));
+        commit_all(&repo, &format!("c{i}"));
+        ids.push(repo.head().unwrap().target().unwrap().to_string());
+    }
+    (dir, repo, ids)
+}
+
+/// #1278: start with main's tip bad and c1 good, answer every commit to test (bad from c4 on),
+/// then reset back to main.
+#[test]
+fn bisects_through_the_worker() {
+    let (dir, _repo, ids) = six_commits();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    handle
+        .bisect_start(ids[5].clone(), Some(ids[0].clone()), no_events())
+        .unwrap();
+    let bisect = handle.get_head_info().unwrap().bisect.unwrap();
+    assert_eq!(bisect.bad.as_ref(), Some(&ids[5]));
+    assert_eq!(bisect.good, [ids[0].clone()]);
+    assert!(bisect.progress.is_some());
+
+    let mut tested = 0;
+    while handle
+        .get_head_info()
+        .unwrap()
+        .bisect
+        .unwrap()
+        .first_bad
+        .is_none()
+    {
+        let head = handle.get_head_info().unwrap().head_id.unwrap();
+        let position = ids.iter().position(|id| *id == head).unwrap();
+        let mark = if position >= 3 {
+            git_core::bisect::BisectMark::Bad
+        } else {
+            git_core::bisect::BisectMark::Good
+        };
+        handle.bisect_mark(mark, head, no_events()).unwrap();
+        tested += 1;
+        assert!(tested < 6, "no first bad commit");
+    }
+    let bisect = handle.get_head_info().unwrap().bisect.unwrap();
+    assert_eq!(bisect.first_bad.as_ref(), Some(&ids[3]));
+
+    handle.bisect_reset(no_events()).unwrap();
+    let info = handle.get_head_info().unwrap();
+    assert_eq!(info.bisect, None);
+    assert_eq!(info.detached_at, None);
+    assert_eq!(info.head_id.as_ref(), Some(&ids[5]));
+}
+
+/// #1278: a refused mark answers with the backend's reason and changes nothing.
+#[test]
+fn a_refused_bisect_mark_says_why() {
+    let (dir, _repo, ids) = six_commits();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let error = handle
+        .bisect_mark(
+            git_core::bisect::BisectMark::Good,
+            ids[0].clone(),
+            no_events(),
+        )
+        .unwrap_err();
+
+    assert_eq!(error.message, "No bisect is running.");
+    assert_eq!(handle.get_head_info().unwrap().bisect, None);
+}
+
+/// #1278: bisect records no undo entry, so Undo after a start reaches the entry before it (a
+/// stage) instead of moving HEAD back under the bisect.
+#[test]
+fn undo_after_a_bisect_start_leaves_the_bisect() {
+    let (dir, _repo, ids) = six_commits();
+    write_file(dir.path(), "b.txt", "b\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("b.txt".into()).unwrap();
+
+    handle
+        .bisect_start(ids[5].clone(), Some(ids[0].clone()), no_events())
+        .unwrap();
+    let head = handle.get_head_info().unwrap().head_id;
+    let _ = handle.undo();
+
+    let info = handle.get_head_info().unwrap();
+    assert_eq!(info.head_id, head);
+    assert!(info.bisect.is_some());
+}

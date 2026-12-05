@@ -233,8 +233,9 @@ resolve it and commit the step from Browsitory's commit box. Like `git commit`, 
 list of the remaining commits, so `git cherry-pick --continue` (or `git revert --continue`)
 carries on with them.
 
-While a `git bisect` runs, a bar says **Bisecting (started from main)** and "Use git bisect good,
-bad or reset in a terminal." It has no buttons: you end the bisect in the terminal.
+While a bisect runs, started in Browsitory or with `git bisect` in a terminal, a bar says
+**Bisecting (started from main)**, with **Good**, **Bad**, **Skip** and **Reset bisect** (see
+[Bisect](bisect.md)).
 
 ??? note "Details: a cherry-pick or revert started in a terminal"
     The list is removed only after its last commit. A squash merge in Browsitory keeps such a
@@ -276,7 +277,7 @@ bad or reset in a terminal." It has no buttons: you end the bisect in the termin
     removed commits are still in the reflog. **Abort** of a merge started during such a list
     removes only the merge, as git does.
 
-??? note "Details: a bisect started in a terminal"
+??? note "Details: during a bisect"
     As with git, you can cherry-pick, revert, rebase, reset, amend, commit, and use Undo and
     Redo, and none of them ends the bisect. Only the branch the bisect started from is
     protected, because `git bisect reset` returns to it. As with git, it can't be restored from

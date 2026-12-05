@@ -7,7 +7,32 @@ export type BisectInfo = {
 /**
  * A branch name, or a commit id when the bisect started on a detached HEAD.
  */
-startedFrom: string, };
+startedFrom: string, 
+/**
+ * The session's terms: "bad" and "good" unless started with others (#1278).
+ */
+termBad: string, termGood: string, bad: string | null, good: Array<string>, skipped: Array<string>, 
+/**
+ * The first bad commit, once found.
+ */
+firstBad: string | null, 
+/**
+ * Only skipped commits are left: the first bad commit is one of these.
+ */
+possibleFirstBad: Array<string>, 
+/**
+ * git's "N revisions left to test after this (roughly M steps)", while HEAD is the commit
+ * to test.
+ */
+progress: BisectProgress | null, 
+/**
+ * Started with options only a terminal continues: marks are refused, Reset works.
+ */
+terminalOnly: boolean, };
+
+export type BisectMark = "Good" | "Bad" | "Skip";
+
+export type BisectProgress = { revisionsLeft: number, steps: number, };
 
 export type Blame = { commits: Array<BlameCommit>, lines: Array<BlameLine>, };
 
@@ -227,7 +252,7 @@ export type HeadInfo = { headId: string | null, detachedAt: string | null, headP
  */
 operationLeftover: boolean, squashMessage: string | null, commitHooks: Array<string>, sequence: SequenceProgress | null, rebase: RebaseInfo | null, 
 /**
- * A `git bisect` started in a terminal: `{ "startedFrom": "main" }`, or `null`.
+ * A `git bisect` in progress (started in the app or a terminal), or `null`.
  */
 bisect: BisectInfo | null, 
 /**

@@ -11,6 +11,7 @@ use repo_service::worker::{HookEvent, WorkerRegistry};
 use serde::Deserialize;
 use serde_json::Value;
 
+mod bisect;
 mod branch;
 mod compare;
 mod forge;
@@ -36,6 +37,7 @@ mod user_commands;
 mod watch;
 mod worktree;
 
+use bisect::*;
 use branch::*;
 use compare::*;
 use forge::*;
@@ -395,6 +397,9 @@ methods!(|params, repos, stdout, route| {
     "abort_sequence" => main abort_sequence(AbortSequenceParams, repos),
     "reset_to_commit" => main reset_to_commit(ResetParams, repos),
     "checkout_commit" => main checkout_commit(CommitIdParams, repos, stdout),
+    "bisect_start" => main bisect_start(BisectStartParams, repos, stdout),
+    "bisect_mark" => main bisect_mark(BisectMarkParams, repos, stdout),
+    "bisect_reset" => main bisect_reset(RepoPathParams, repos, stdout),
     "push_tags" => main push_tags(PushTagsParams, repos, stdout),
     "fetch_all_remotes" => main fetch_all_remotes(FetchAllRemotesParams, repos, stdout),
     "background_fetch" => main background_fetch(BackgroundFetchParams, repos, stdout),
