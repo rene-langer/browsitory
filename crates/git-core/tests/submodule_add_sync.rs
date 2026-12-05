@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use git2::Repository;
 use git_core::remote::CredentialProvider;
 use git_core::submodule::{
-    add_submodule, init_all_submodules, init_submodule, sync_submodules, update_all_submodules,
+    add_submodule, init_all_submodules, sync_submodules, update_all_submodules,
     AddSubmoduleOptions, SubmoduleError,
 };
 
@@ -765,6 +765,7 @@ fn clone_with_relative_submodule(d: &Path, name: &str, origin: &str) -> PathBuf 
     sup
 }
 
+#[cfg(unix)]
 fn gitmodules_url(sup: &Path) -> String {
     git_ok(sup, &["config", "-f", ".gitmodules", "submodule.child.url"])
 }
@@ -782,7 +783,7 @@ fn initializes_a_relative_url_against_an_origin_written_with_backslashes() {
     sources(d);
     let sup = clone_with_relative_submodule(d, "sup", &backslashed(&d.join("up")));
 
-    init_submodule(&open(&sup), "child").unwrap();
+    git_core::submodule::init_submodule(&open(&sup), "child").unwrap();
 
     assert_eq!(
         git_ok(&sup, &["config", "submodule.child.url"]),
@@ -825,7 +826,7 @@ fn initialize_keeps_a_configured_url_against_an_origin_written_with_backslashes(
     let sup = clone_with_relative_submodule(d, "sup", &backslashed(&d.join("up")));
     git_ok(&sup, &["config", "submodule.child.url", "/elsewhere/child"]);
 
-    init_submodule(&open(&sup), "child").unwrap();
+    git_core::submodule::init_submodule(&open(&sup), "child").unwrap();
     init_all_submodules(&open(&sup), false).unwrap();
 
     assert_eq!(
