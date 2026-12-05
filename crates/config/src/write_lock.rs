@@ -144,6 +144,28 @@ mod tests {
         );
     }
 
+    /// #1308: one write can take longer than the wait (an `fsync` on a busy disk). Its writer
+    /// is alive, so the waiter keeps waiting instead of writing unlocked, where the slow
+    /// writer's rename would then undo its change.
+    #[test]
+    fn a_waiter_outlasts_one_write_that_takes_longer_than_the_wait() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("config.toml.lock");
+        let wait = Duration::from_secs(2);
+        let slow = lock_across_processes(&path, wait).expect("the slow writer locks");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(wait * 3);
+            drop(slow);
+        });
+
+        let waiter = lock_across_processes(&path, wait);
+        let locked = waiter.is_some();
+        drop(waiter);
+        writer.join().unwrap();
+
+        assert!(locked, "the waiter gave up while the slow write went on");
+    }
+
     /// A holder that shows no sign of life for the whole wait (here the lock taken by hand, as
     /// a frozen process holds it) is waited for only so long.
     #[test]

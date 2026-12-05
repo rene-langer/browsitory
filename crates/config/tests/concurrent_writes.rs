@@ -120,6 +120,62 @@ fn processes_writing_at_once_lose_no_change() {
     assert_eq!(stored, expected);
 }
 
+/// #1308: another process holds the lock without a sign of life for longer than the wait
+/// (frozen, or, as here, the lock taken by hand), and then writes what it read before plus its
+/// own change. A save that stops waiting must not have written unlocked meanwhile: the other
+/// write would undo it while both report success. It fails instead, and nothing is lost.
+#[test]
+fn a_save_that_stops_waiting_for_a_stuck_writer_loses_nothing() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("config.toml");
+    set_repo_alias_at(&file, Path::new("/repos/first"), Some("first")).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.path().join("config.toml.lock"))
+        .unwrap();
+    lock.try_lock().expect("the stuck writer locks");
+    let read = std::fs::read_to_string(&file).unwrap();
+    let (done, saved) = std::sync::mpsc::channel::<()>();
+    let stuck = {
+        let file = file.clone();
+        std::thread::spawn(move || {
+            // Writes once the save has given up, whenever that is.
+            let _ = saved.recv_timeout(std::time::Duration::from_secs(120));
+            let mut table: toml::Table = toml::from_str(&read).unwrap();
+            let mut alias = toml::Table::new();
+            alias.insert("repo_path".into(), "/repos/stuck".into());
+            alias.insert("alias".into(), "stuck".into());
+            table["repo_aliases"]
+                .as_array_mut()
+                .unwrap()
+                .push(alias.into());
+            std::fs::write(&file, toml::to_string(&table).unwrap()).unwrap();
+            lock.unlock().unwrap();
+        })
+    };
+
+    let result = set_repo_alias_at(&file, Path::new("/repos/waiting"), Some("waiting"));
+    done.send(()).unwrap();
+    stuck.join().unwrap();
+
+    let stored: Vec<String> = list_repo_aliases_at(&file)
+        .unwrap()
+        .into_iter()
+        .map(|alias| alias.alias)
+        .collect();
+    assert!(
+        result.is_err() || stored.contains(&"waiting".to_string()),
+        "the save reported success, but its change is gone: {stored:?}"
+    );
+    assert!(
+        result.is_err(),
+        "the save went ahead without the lock: {stored:?}"
+    );
+    assert_eq!(stored, ["first", "stuck"]);
+}
+
 /// A `config.toml` that is a link into a dotfiles folder stays a link, and the change lands in
 /// the file it points to.
 #[cfg(unix)]
