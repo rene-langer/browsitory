@@ -6,6 +6,104 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-05
+
+0.23.0 adds bisect from the app, a choice of SSH program, archive export, sign-off, branch from
+stash and blame before a change, signs annotated tags, and follows git's proxy, certificate and
+push settings. Changes in behaviour to know about:
+
+- Push goes where `git push` goes: `branch.<name>.pushRemote`, else `remote.pushDefault`, else the
+  upstream's remote. `push.followTags` and `push.autoSetupRemote` are honoured.
+- Fetch, pull, push, clone and submodule transfers use the proxy from `http.proxy` (and the
+  per-remote and per-URL keys) or the proxy environment variables, and honour `http.sslVerify`.
+- Annotated tags are signed when `tag.gpgSign` or `tag.forceSignAnnotated` is set.
+- A settings save that waits more than 5 s on a window that shows no sign of life now fails with
+  an error instead of writing without the lock.
+
+### Bisect
+
+- Added: bisect from the app. Right-click the broken commit and choose **Start bisect here (bad)**,
+  mark a working commit good, then answer **Good**, **Bad** or **Skip** in the status bar until it
+  names the first bad commit; **Reset bisect** returns to where you started. The graph menu marks
+  any commit, and marked commits carry a tag in the graph. Browsitory picks the commits to test
+  as git does and keeps git's own bisect state, so a bisect continues with `git bisect` in a
+  terminal and the other way round (#1278).
+- Changed: a bisect started in a terminal now shows where it stands and offers the same buttons,
+  instead of "Use git bisect good, bad or reset in a terminal." (#1278).
+
+### SSH program for SSH remotes
+
+- Added: **Preferences → External tools → SSH program** (desktop app and VSCode). Set it to
+  OpenSSH's `ssh` or PuTTY's `plink` and fetch, pull, push and clone reach SSH remotes through
+  that program, with your `~/.ssh/config`, ProxyJump, hardware keys and known hosts. Empty keeps
+  the built-in SSH, as before. The program runs without a shell; the background fetch never lets
+  it ask for anything. `core.sshCommand`, `GIT_SSH_COMMAND` and `GIT_SSH` stay ignored, since a
+  repository's own config could otherwise make Browsitory run commands (#1264).
+
+### Proxies, push settings and annotated tags
+
+- Fixed: fetch, pull, push, clone and submodule transfers ignored the proxy git uses
+  (`remote.<name>.proxy`, `http.proxy`, `https_proxy`) and `http.sslVerify`; on Linux they also
+  ignored `http.sslCAInfo` and `http.sslCAPath` (#1294).
+- Fixed: Push sent the branch to its upstream's remote, ignoring `branch.<name>.pushRemote` and
+  `remote.pushDefault`; every Push entry point now pushes there and names it (#1295).
+- Fixed: Push ignored `push.followTags` (annotated tags on the pushed commits now go along) and
+  `push.autoSetupRemote` (a new branch is now published without the Push to… dialog) (#1296).
+- Added: an annotated tag's tagger, date and message show in the Tags panel's and the graph
+  badge's tooltip and in a Tag section of the commit details (#1297).
+- Added: annotated tags are signed when `tag.gpgSign` or `tag.forceSignAnnotated` is set, and a
+  signed tag's signature status shows in its Tag section (#1298).
+
+### Sign off, branch from stash, ignored revisions and blame before a change
+
+- Added: **Sign off** in the commit button's menu adds `Signed-off-by: <your name> <your email>`
+  to every commit and amend, as `git commit -s` does (after any co-authors, not again when the
+  message already ends with it). The choice is kept per repository (#1299).
+- Added: **Branch from stash…** in a stash's menu (Stashes panel, graph) and the command palette
+  creates a branch at the commit the stash was made on, switches to it and pops the stash there
+  with its staged changes, as `git stash branch` does. It refuses before changing anything when
+  the stash couldn't apply there; the branch and the switch are one Undo step (#1300).
+- Added: Blame skips the commits listed in the files `blame.ignoreRevsFile` names
+  (`.git-blame-ignore-revs`), as `git blame`, GitHub and GitLab do: lines a formatting commit
+  changed show the commit before it (#1301).
+- Added: **Blame before this change** on each blame run (and in a line's right-click menu) shows
+  the file's blame just before that commit, at the path it had there, scrolled to the line;
+  **Back** returns (#1302).
+
+### Export as archive
+
+- Added: **Export as archive…** writes a commit, a tag's commit or one folder of it as a `.zip`
+  or `.tar.gz`, like `git archive`: executables and symbolic links kept, submodules as empty
+  folders, `export-ignore` honoured, an optional folder around the files. From the commit and
+  tag menus, a folder's menu in **All files** and the command palette; it shows its progress,
+  doesn't hold up the repository, and never replaces a file without the save dialog asking
+  (#1303).
+- Internal: the `tar`, `flate2` and `zip` crates, already in the dependency tree, are now direct
+  dependencies of `git-core` (#1303).
+
+### Submodule sign-in
+
+- Added: Add submodule takes a username and token for a private HTTPS repository, as Clone
+  does, and opens those fields when the repository asks for one; the token is saved once the
+  submodule is added (#1287).
+- Fixed: updating a submodule (Update, Update all, also recursively, and a clone's submodules)
+  ignored your SSH agent and saved HTTPS tokens, so a private submodule failed with a raw
+  authentication error. An HTTPS submodule now uses the token saved for a remote on the same
+  server, an SSH one your SSH agent; without a token the message says so (#1287).
+- Fixed: on Windows, Add submodule with a relative URL (`../lib.git`) failed with "failed to
+  resolve address for C" when the repository's remote was a local path written with
+  backslashes (#1290).
+
+### Submodule URLs and saving settings
+
+- Fixed: on Windows, Initialize, Initialize all and Sync of a submodule with a relative URL
+  (`../lib.git`) wrote a broken URL when the repository's remote was a local path written with
+  backslashes, and the next Update failed with "failed to resolve address for C". They now
+  write the URL git would; `.gitmodules` keeps the relative one (#1304).
+- Fixed: two windows saving settings at once could lose one change, without an error, when one
+  save took longer than 5 seconds (a busy disk). A save now waits as long as the other window is
+  still saving, and fails with a message instead of overwriting a window that is stuck (#1308).
+
 ## [0.22.0] - 2026-12-02
 
 0.22.0 adds submodules from the app, editing of the staged version of a file, branch filters
