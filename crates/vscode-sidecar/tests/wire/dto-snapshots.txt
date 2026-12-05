@@ -298,3 +298,4 @@ RepoErrorPayload/BlameUnavailable {"kind":"BlameUnavailable","message":"This fil
 RepoErrorPayload/BlameUnavailableBinary {"kind":"BlameUnavailable","message":"This file is binary, so it has no line-by-line blame."}
 RepoErrorPayload/LockHeld {"kind":"LockHeld","message":"failed to update the index: the index is locked; this might be due to a concurrent or crashed process; class=Index (10); code=Locked (-14)"}
 RepoErrorPayload/NotFastForward {"kind":"NotFastForward","message":"Can't fast-forward: 'feature' has diverged from the current branch."}
+RepoErrorPayload/MissingCredential {"kind":"MissingCredential","message":"This repository needs a username and token."}

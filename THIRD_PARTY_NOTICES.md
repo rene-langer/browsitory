@@ -1839,18 +1839,98 @@ SUCH DAMAGE.
 
 Rust crates linked into the desktop app and the VSCode extension's `bin/vscode-sidecar`, on every platform Browsitory is built for. Where a crate offers a choice of licences, Browsitory uses it under the one shown.
 
-- **Apache-2.0**: dpi 0.1.2, dunce 1.0.5, ring 0.17.14, sync_wrapper 1.0.2, tao 0.37.2
-- **BSD-3-Clause**: alloc-no-stdlib 3.0.0, alloc-stdlib 0.3.0, brotli 9.1.1, subtle 2.6.1
+- **Apache-2.0**: constant_time_eq 0.6.2, dpi 0.1.2, dunce 1.0.5, ring 0.17.14, sync_wrapper 1.0.2, tao 0.37.3
+- **BSD-3-Clause**: alloc-no-stdlib 3.0.0, alloc-stdlib 0.3.0, brotli 9.1.5, subtle 2.6.1
 - **CC0-1.0**: notify 8.2.2
-- **ISC**: inotify 0.11.5, inotify-sys 0.1.8, ring 0.17.14, rustls-webpki 0.103.16, untrusted 0.9.0
-- **MIT**: adler2 2.0.1, aes 0.9.4, aho-corasick 1.1.5, anyhow 1.0.104, apple-native-keyring-store 1.0.2, async-broadcast 0.7.2, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, atk 0.18.2, atk-sys 0.18.2, atomic-waker 1.1.2, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.12.1, block-padding 0.4.2, block2 0.6.2, blocking 1.7.0, brotli 9.1.1, brotli-decompressor 6.3.0, byteorder 1.5.0, bytes 1.12.1, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, cbc 0.2.1, cfb 0.14.0, cfg-if 1.0.5, cipher 0.5.2, cmov 0.5.4, concurrent-queue 2.5.0, const-oid 0.10.2, cookie 0.18.3, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, cpubits 0.1.1, cpufeatures 0.3.1, crc32fast 1.5.4, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, crypto-common 0.2.2, ctor 1.0.14, ctutils 0.4.8, dbus 0.9.12, deranged 0.5.9, digest 0.11.3, directories 6.0.0, dirs 7.0.0, dirs-sys 0.5.0, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, embed_plist 1.2.2, endi 1.1.1, enumflags2 0.7.12, equivalent 1.0.3, erased-serde 0.4.11, errno 0.3.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, fern 0.7.1, field-offset 0.3.6, filetime 0.2.29, flate2 1.1.11, fnv 1.0.7, fontconfig-parser 0.5.8, fontdb 0.24.0, foreign-types 0.5.0, foreign-types-shared 0.3.1, form_urlencoded 1.2.3, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-lite 2.6.1, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk 0.18.2, gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2, gdkx11-sys 0.18.2, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gio 0.18.4, gio-sys 0.18.1, git2 0.21.0, glib 0.18.5, glib-sys 0.18.1, glob 0.3.4, gobject-sys 0.18.0, gtk 0.18.2, gtk-sys 0.18.2, hashbrown 0.17.1, hex 0.4.3, hkdf 0.13.0, hmac 0.13.0, http 1.5.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, hybrid-array 0.4.15, hyper 1.12.0, hyper-rustls 0.27.10, hyper-util 0.1.21, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, infer 0.22.0, inout 0.2.5, ipnet 2.12.2, is-docker 0.2.0, is-wsl 0.4.0, itoa 1.0.18, javascriptcore-rs 1.1.2, javascriptcore-rs-sys 1.1.1, json-patch 4.2.0, jsonptr 0.7.1, keyboard-types 0.8.3, keyring 4.2.0, keyring-core 1.0.1, libc 0.2.191, libdbus-sys 0.2.7, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, libz-sys 1.1.33, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, memchr 2.8.3, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, minisign-verify 0.3.0, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mio 1.2.4, muda 0.20.0, nix 0.31.3, notify-types 2.3.0, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-conv 0.2.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_threads 0.1.8, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, once_cell 1.21.4, open 5.4.5, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, ordered-stream 0.2.0, osakit 0.3.1, pango 0.18.3, pango-sys 0.18.0, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, phf 0.13.1, phf_shared 0.13.1, pin-project-lite 0.2.17, piper 0.2.5, plist 1.10.3, png 0.18.1, polling 3.11.0, powerfmt 0.2.1, proc-macro2 1.0.107, quick-xml 0.42.0, quote 1.0.47, raw-window-handle 0.6.2, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, reqwest 0.13.5, rfd 0.17.2, roxmltree 0.20.0, rustix 1.1.6, rustls 0.23.46, rustls-native-certs 0.8.5, rustls-pki-types 1.15.1, rustls-platform-verifier 0.7.1, same-file 1.0.6, scopeguard 1.2.0, secret-service 5.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, serde_spanned 1.1.3, serde_with 3.24.0, serialize-to-javascript 0.1.2, sha2 0.11.2, signal-hook-registry 1.4.8, simd-adler32 0.3.10, siphasher 1.0.4, slab 0.4.12, smallvec 1.16.4, socket2 0.6.5, softbuffer 0.4.8, soup3 0.5.0, soup3-sys 0.5.0, stable_deref_trait 1.2.1, syn 3.0.9, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tauri 2.12.7, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.12.4, tauri-runtime-wry 2.12.5, tauri-utils 2.10.4, tempfile 3.27.0, thiserror 1.0.69, thiserror 2.0.21, time 0.3.55, time-core 0.1.9, tinyvec 1.13.3, tokio 1.54.1, tokio-rustls 0.26.6, tokio-util 0.7.20, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, try-lock 0.2.5, typed-path 0.13.0, typeid 1.0.3, typenum 1.20.1, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-segmentation 1.13.3, url 2.5.9, urlpattern 0.6.0, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.0, walkdir 2.5.0, want 0.3.2, web-time 1.1.0, webkit2gtk 2.0.2, webkit2gtk-sys 2.0.2, webview2-com 0.39.1, webview2-com-sys 0.39.1, winapi-util 0.1.11, window-vibrancy 0.8.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-native-keyring-store 1.1.0, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6, winnow 1.0.5, wry 0.57.1, x11 2.21.0, x11-dl 2.21.0, xattr 1.7.0, zbus 5.19.0, zbus-secret-service-keyring-store 1.0.1, zbus_names 4.3.5, zcheapstr 1.2.0, zeroize 1.9.1, zip 9.4.1, zmij 1.0.23, zvariant 5.15.1, zvariant_utils 4.2.0
+- **ISC**: inotify 0.11.5, inotify-sys 0.1.8, ring 0.17.14, rustls-webpki 0.103.17, untrusted 0.9.0
+- **MIT**: adler2 2.0.1, aes 0.9.4, aho-corasick 1.1.5, anyhow 1.0.105, apple-native-keyring-store 1.0.3, async-broadcast 0.7.2, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.8.0, atk 0.18.2, atk-sys 0.18.2, atomic-waker 1.1.2, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.12.1, block-padding 0.4.2, block2 0.6.2, blocking 1.7.0, brotli 9.1.5, brotli-decompressor 6.4.2, byteorder 1.5.1, bytes 1.12.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, cbc 0.2.1, cfb 0.14.0, cfg-if 1.0.5, cipher 0.5.2, cmov 0.5.4, concurrent-queue 2.5.0, const-oid 0.10.3, cookie 0.18.3, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, cpubits 0.1.1, cpufeatures 0.3.1, crc32fast 1.5.6, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, crypto-common 0.2.2, ctor 1.0.14, ctutils 0.4.8, dbus 0.9.12, deranged 0.5.9, digest 0.11.3, directories 6.0.0, dirs 7.0.0, dirs-sys 0.5.0, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, embed_plist 1.2.2, endi 1.1.1, enumflags2 0.7.12, equivalent 1.0.3, erased-serde 0.4.11, errno 0.3.15, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, fern 0.7.1, field-offset 0.3.6, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, fontconfig-parser 0.5.8, fontdb 0.24.0, foreign-types 0.5.0, foreign-types-shared 0.3.1, form_urlencoded 1.2.3, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-lite 2.7.0, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk 0.18.2, gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2, gdkx11-sys 0.18.2, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gio 0.18.4, gio-sys 0.18.1, git2 0.21.0, glib 0.18.5, glib-sys 0.18.1, glob 0.3.4, gobject-sys 0.18.0, gtk 0.18.2, gtk-sys 0.18.2, hashbrown 0.17.2, hex 0.4.3, hkdf 0.13.0, hmac 0.13.0, http 1.6.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, hybrid-array 0.4.15, hyper 1.13.0, hyper-rustls 0.27.10, hyper-util 0.1.21, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, infer 0.22.0, inout 0.2.6, ipnet 2.12.3, is-docker 0.2.0, is-wsl 0.4.0, itoa 1.0.19, javascriptcore-rs 1.1.2, javascriptcore-rs-sys 1.1.1, json-patch 4.2.0, jsonptr 0.7.1, keyboard-types 0.8.3, keyring 4.2.0, keyring-core 1.1.0, libc 0.2.191, libdbus-sys 0.2.7, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, libz-sys 1.1.33, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, memchr 2.8.3, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, minisign-verify 0.3.0, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mio 1.2.5, muda 0.20.0, nix 0.32.0, notify-types 2.3.1, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-conv 0.2.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_threads 0.1.8, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, once_cell 1.21.4, open 5.4.5, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, ordered-stream 0.2.0, osakit 0.3.1, pango 0.18.3, pango-sys 0.18.0, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, phf 0.13.1, phf_shared 0.13.1, pin-project-lite 0.2.19, piper 0.2.5, plist 1.10.5, png 0.18.1, polling 3.12.0, powerfmt 0.2.1, proc-macro2 1.0.107, quick-xml 0.42.0, quote 1.0.47, raw-window-handle 0.6.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, reqwest 0.13.5, rfd 0.17.2, roxmltree 0.20.0, rustix 1.1.6, rustls 0.23.48, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, same-file 1.0.6, scopeguard 1.2.0, secret-service 5.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, serde_spanned 1.1.3, serde_with 3.25.0, serialize-to-javascript 0.1.2, sha2 0.11.3, signal-hook-registry 1.4.8, simd-adler32 0.3.10, siphasher 1.0.4, slab 0.4.12, smallvec 1.16.6, socket2 0.6.5, softbuffer 0.4.8, soup3 0.5.0, soup3-sys 0.5.0, stable_deref_trait 1.2.1, syn 3.0.10, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tauri 2.12.7, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.12.4, tauri-runtime-wry 2.12.5, tauri-utils 2.10.4, tempfile 3.27.0, thiserror 1.0.69, thiserror 2.0.21, time 0.3.55, time-core 0.1.9, tinyvec 1.13.3, tokio 1.54.1, tokio-rustls 0.26.6, tokio-util 0.7.20, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, try-lock 0.2.5, typed-path 0.13.0, typeid 1.0.3, typenum 1.20.1, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-segmentation 1.13.3, url 2.5.9, urlpattern 0.6.0, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, walkdir 2.5.1, want 0.3.2, web-time 1.1.0, webkit2gtk 2.0.2, webkit2gtk-sys 2.0.2, webview2-com 0.39.1, webview2-com-sys 0.39.1, winapi-util 0.1.11, window-vibrancy 0.8.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-native-keyring-store 1.1.0, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6, winnow 1.0.5, wry 0.57.4, x11 2.21.0, x11-dl 2.21.0, xattr 1.7.0, zbus 5.19.0, zbus-secret-service-keyring-store 1.0.1, zbus_names 4.3.5, zcheapstr 1.4.0, zeroize 1.9.2, zip 9.9.0, zmij 1.0.23, zvariant 5.15.1, zvariant_utils 4.2.0
 - **MPL-2.0**: option-ext 0.2.0
 - **Unicode-3.0**: icu_collections 2.4.0, icu_locale_core 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, unicode-ident 1.0.27, unicode-normalization 0.1.26, writeable 0.6.4, yoke 0.8.4, zerofrom 0.1.8, zerotrie 0.2.5, zerovec 0.11.9
 - **Zlib**: slotmap 1.1.1
 
+### Apache-2.0: constant_time_eq 0.6.2 and 2 more
+
+Used by: constant_time_eq 0.6.2, dunce 1.0.5, sync_wrapper 1.0.2.
+
+```text
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+"License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.
+
+"Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.
+
+"Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity.
+
+"You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License.
+
+"Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.
+
+"Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types.
+
+"Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below).
+
+"Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof.
+
+"Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution."
+
+"Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:
+
+     (a) You must give any other recipients of the Work or Derivative Works a copy of this License; and
+
+     (b) You must cause any modified files to carry prominent notices stating that You changed the files; and
+
+     (c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and
+
+     (d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License.
+
+     You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!)  The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives.
+
+Copyright [yyyy] [name of copyright owner]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
 ### Apache-2.0: dpi 0.1.2 and 1 more
 
-Used by: dpi 0.1.2, tao 0.37.2.
+Used by: dpi 0.1.2, tao 0.37.3.
 
 ```text
 Apache License
@@ -2054,86 +2134,6 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-```
-
-### Apache-2.0: dunce 1.0.5 and 1 more
-
-Used by: dunce 1.0.5, sync_wrapper 1.0.2.
-
-```text
-Apache License
-Version 2.0, January 2004
-http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-"License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.
-
-"Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.
-
-"Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity.
-
-"You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License.
-
-"Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.
-
-"Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types.
-
-"Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below).
-
-"Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof.
-
-"Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution."
-
-"Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:
-
-     (a) You must give any other recipients of the Work or Derivative Works a copy of this License; and
-
-     (b) You must cause any modified files to carry prominent notices stating that You changed the files; and
-
-     (c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and
-
-     (d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License.
-
-     You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-
-APPENDIX: How to apply the Apache License to your work.
-
-To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!)  The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives.
-
-Copyright [yyyy] [name of copyright owner]
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
 ```
 
 ### Apache-2.0: ring 0.17.14
@@ -2624,7 +2624,7 @@ limitations under the License.
 
 ### BSD-3-Clause: alloc-no-stdlib 3.0.0 and 1 more
 
-Used by: alloc-no-stdlib 3.0.0, brotli 9.1.1.
+Used by: alloc-no-stdlib 3.0.0, brotli 9.1.5.
 
 ```text
 Copyright (c) 2016 Dropbox, Inc.
@@ -3443,9 +3443,9 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### ISC: rustls-webpki 0.103.16
+### ISC: rustls-webpki 0.103.17
 
-Used by: rustls-webpki 0.103.16.
+Used by: rustls-webpki 0.103.17.
 
 ```text
 Except as otherwise noted, this project is licensed under the following
@@ -3491,7 +3491,7 @@ Used by: untrusted 0.9.0.
 
 ### MIT: adler2 2.0.1 and 43 more
 
-Used by: adler2 2.0.1, anyhow 1.0.104, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, endi 1.1.1, erased-serde 0.4.11, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.6.1, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, x11 2.21.0, x11-dl 2.21.0, zmij 1.0.23, zvariant_utils 4.2.0.
+Used by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.8.0, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, endi 1.1.1, erased-serde 0.4.11, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde-untagged 0.1.9, serde_core 1.0.229, serde_json 1.0.154, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, x11 2.21.0, x11-dl 2.21.0, zmij 1.0.23, zvariant_utils 4.2.0.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -3554,7 +3554,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT: aho-corasick 1.1.5 and 3 more
 
-Used by: aho-corasick 1.1.5, byteorder 1.5.0, memchr 2.8.3, walkdir 2.5.0.
+Used by: aho-corasick 1.1.5, byteorder 1.5.1, memchr 2.8.3, walkdir 2.5.1.
 
 ```text
 The MIT License (MIT)
@@ -3580,9 +3580,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: apple-native-keyring-store 1.0.2 and 4 more
+### MIT: apple-native-keyring-store 1.0.3 and 4 more
 
-Used by: apple-native-keyring-store 1.0.2, keyring 4.2.0, keyring-core 1.0.1, windows-native-keyring-store 1.1.0, zbus-secret-service-keyring-store 1.0.1.
+Used by: apple-native-keyring-store 1.0.3, keyring 4.2.0, keyring-core 1.1.0, windows-native-keyring-store 1.1.0, zbus-secret-service-keyring-store 1.0.1.
 
 ```text
 Copyright (c) 2016 keyring Developers
@@ -3666,7 +3666,7 @@ SOFTWARE.
 
 ### MIT: atomic-waker 1.1.2 and 1 more
 
-Used by: atomic-waker 1.1.2, futures-lite 2.6.1.
+Used by: atomic-waker 1.1.2, futures-lite 2.7.0.
 
 ```text
 ===============================================================================
@@ -3746,7 +3746,7 @@ THE SOFTWARE.
 
 ### MIT: bitflags 1.3.2 and 13 more
 
-Used by: bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11.
+Used by: bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -3808,9 +3808,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: block2 0.6.2 and 39 more
+### MIT: block2 0.6.2 and 41 more
 
-Used by: block2 0.6.2, brotli-decompressor 6.3.0, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, minisign-verify 0.3.0, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, webview2-com 0.39.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6.
+Used by: block2 0.6.2, brotli-decompressor 6.4.2, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, minisign-verify 0.3.0, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, webview2-com 0.39.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6.
 
 ```text
 MIT License
@@ -3833,9 +3833,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: brotli 9.1.1
+### MIT: brotli 9.1.5
 
-Used by: brotli 9.1.1.
+Used by: brotli 9.1.5.
 
 ```text
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -3859,9 +3859,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: bytes 1.12.1
+### MIT: bytes 1.12.2
 
-Used by: bytes 1.12.1.
+Used by: bytes 1.12.2.
 
 ```text
 Copyright (c) 2018 Carl Lerche
@@ -3954,7 +3954,7 @@ SOFTWARE.
 
 ### MIT: cfg-if 1.0.5 and 8 more
 
-Used by: cfg-if 1.0.5, filetime 0.2.29, git2 0.21.0, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, socket2 0.6.5.
+Used by: cfg-if 1.0.5, filetime 0.2.30, git2 0.21.0, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, socket2 0.6.5.
 
 ```text
 Copyright (c) 2014 Alex Crichton
@@ -4048,9 +4048,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: const-oid 0.10.2 and 1 more
+### MIT: const-oid 0.10.3 and 1 more
 
-Used by: const-oid 0.10.2, cpufeatures 0.3.1.
+Used by: const-oid 0.10.3, cpufeatures 0.3.1.
 
 ```text
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -4177,9 +4177,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: crc32fast 1.5.4
+### MIT: crc32fast 1.5.6
 
-Used by: crc32fast 1.5.4.
+Used by: crc32fast 1.5.6.
 
 ```text
 MIT License
@@ -4544,9 +4544,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: errno 0.3.14
+### MIT: errno 0.3.15
 
-Used by: errno 0.3.14.
+Used by: errno 0.3.15.
 
 ```text
 Copyright (c) 2014 Chris Wong
@@ -4960,9 +4960,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: hashbrown 0.17.1
+### MIT: hashbrown 0.17.2
 
-Used by: hashbrown 0.17.1.
+Used by: hashbrown 0.17.2.
 
 ```text
 Copyright (c) 2016 Amanieu d'Antras
@@ -5084,9 +5084,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: http 1.5.0
+### MIT: http 1.6.0
 
-Used by: http 1.5.0.
+Used by: http 1.6.0.
 
 ```text
 Copyright (c) 2017 http-rs authors
@@ -5174,9 +5174,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: hyper 1.12.0
+### MIT: hyper 1.13.0
 
-Used by: hyper 1.12.0.
+Used by: hyper 1.13.0.
 
 ```text
 Copyright (c) 2014-2026 Sean McArthur
@@ -5202,7 +5202,7 @@ THE SOFTWARE.
 
 ### MIT: hyper-rustls 0.27.10 and 2 more
 
-Used by: hyper-rustls 0.27.10, rustls 0.23.46, rustls-native-certs 0.8.5.
+Used by: hyper-rustls 0.27.10, rustls 0.23.48, rustls-native-certs 0.8.5.
 
 ```text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -5382,9 +5382,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: inout 0.2.5
+### MIT: inout 0.2.6
 
-Used by: inout 0.2.5.
+Used by: inout 0.2.6.
 
 ```text
 Copyright (c) 2022-2025 The RustCrypto Project Developers
@@ -5415,9 +5415,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: ipnet 2.12.2
+### MIT: ipnet 2.12.3
 
-Used by: ipnet 2.12.2.
+Used by: ipnet 2.12.3.
 
 ```text
 Copyright 2017 Juniper Networks, Inc.
@@ -5941,9 +5941,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: mio 1.2.4
+### MIT: mio 1.2.5
 
-Used by: mio 1.2.4.
+Used by: mio 1.2.5.
 
 ```text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -5995,9 +5995,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: nix 0.31.3
+### MIT: nix 0.32.0
 
-Used by: nix 0.31.3.
+Used by: nix 0.32.0.
 
 ```text
 The MIT License (MIT)
@@ -6023,9 +6023,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: notify-types 2.3.0
+### MIT: notify-types 2.3.1
 
-Used by: notify-types 2.3.0.
+Used by: notify-types 2.3.1.
 
 ```text
 Copyright (c) 2023 Notify Contributors
@@ -6198,9 +6198,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: plist 1.10.3
+### MIT: plist 1.10.5
 
-Used by: plist 1.10.3.
+Used by: plist 1.10.5.
 
 ```text
 Copyright (c) 2015 Edward Barnard
@@ -6450,9 +6450,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: rustls-pki-types 1.15.1
+### MIT: rustls-pki-types 1.16.0
 
-Used by: rustls-pki-types 1.15.1.
+Used by: rustls-pki-types 1.16.0.
 
 ```text
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
@@ -6655,9 +6655,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: serde_with 3.24.0
+### MIT: serde_with 3.25.0
 
-Used by: serde_with 3.24.0.
+Used by: serde_with 3.25.0.
 
 ```text
 Copyright (c) 2015
@@ -6715,9 +6715,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: sha2 0.11.2
+### MIT: sha2 0.11.3
 
-Used by: sha2 0.11.2.
+Used by: sha2 0.11.3.
 
 ```text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -6842,9 +6842,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: smallvec 1.16.4
+### MIT: smallvec 1.16.6
 
-Used by: smallvec 1.16.4.
+Used by: smallvec 1.16.6.
 
 ```text
 Copyright (c) 2018 The Servo Project Developers
@@ -7240,7 +7240,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT: tracing-core 0.1.36 and 1 more
 
-Used by: tracing-core 0.1.36, zip 9.4.1.
+Used by: tracing-core 0.1.36, zip 9.9.0.
 
 ```text
 The MIT License (MIT)
@@ -7413,9 +7413,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: uuid 1.29.0
+### MIT: uuid 1.29.3
 
-Used by: uuid 1.29.0.
+Used by: uuid 1.29.3.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -7605,9 +7605,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: wry 0.57.1
+### MIT: wry 0.57.4
 
-Used by: wry 0.57.1.
+Used by: wry 0.57.4.
 
 ```text
 MIT License
@@ -7665,9 +7665,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: zcheapstr 1.2.0
+### MIT: zcheapstr 1.4.0
 
-Used by: zcheapstr 1.2.0.
+Used by: zcheapstr 1.4.0.
 
 ```text
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -7697,9 +7697,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: zeroize 1.9.1
+### MIT: zeroize 1.9.2
 
-Used by: zeroize 1.9.1.
+Used by: zeroize 1.9.2.
 
 ```text
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -8238,14 +8238,14 @@ the following restrictions:
 
 JavaScript packages bundled into the app's user interface.
 
-- **Apache-2.0 OR MIT**: @tauri-apps/api 2.12.5
-- **ISC**: @ungap/structured-clone 1.4.0, lucide-react 1.83.0
-- **MIT**: @shikijs/core 4.6.0, @shikijs/engine-javascript 4.6.0, @shikijs/engine-oniguruma 4.6.0, @shikijs/langs 4.6.0, @shikijs/primitive 4.6.0, @shikijs/themes 4.6.0, @shikijs/types 4.6.0, @shikijs/vscode-textmate 10.1.0, ccount 2.0.1, character-entities-html4 2.1.0, character-entities-legacy 3.0.0, comma-separated-tokens 2.0.3, dequal 2.0.3, devlop 1.1.0, hast-util-to-html 9.0.6, hast-util-whitespace 3.0.0, html-void-elements 3.0.0, mdast-util-to-hast 13.2.1, micromark-util-character 2.1.1, micromark-util-encode 2.0.1, micromark-util-sanitize-uri 2.0.1, micromark-util-symbol 2.0.1, micromark-util-types 2.0.3, oniguruma-parser 0.12.2, oniguruma-to-es 4.3.6, property-information 7.2.0, react 19.3.1, react-dom 19.3.1, regex 6.1.0, regex-recursion 6.0.2, regex-utilities 2.3.0, scheduler 0.28.0, shiki 4.6.0, space-separated-tokens 2.0.2, stringify-entities 4.0.4, trim-lines 3.0.1, unist-util-is 6.0.1, unist-util-position 5.0.0, unist-util-stringify-position 4.0.0, unist-util-visit 5.2.0, unist-util-visit-parents 6.1.0, vfile 6.0.3, vfile-message 4.0.4, zwitch 2.0.4
+- **Apache-2.0 OR MIT**: @tauri-apps/api 2.13.0
+- **ISC**: @ungap/structured-clone 1.4.0, lucide-react 1.87.0
+- **MIT**: @shikijs/core 4.6.0, @shikijs/engine-javascript 4.6.0, @shikijs/engine-oniguruma 4.6.0, @shikijs/langs 4.6.0, @shikijs/primitive 4.6.0, @shikijs/themes 4.6.0, @shikijs/types 4.6.0, @shikijs/vscode-textmate 10.1.0, ccount 2.0.1, character-entities-html4 2.1.0, character-entities-legacy 3.0.0, comma-separated-tokens 2.0.3, dequal 2.0.3, devlop 1.1.0, hast-util-to-html 9.0.7, hast-util-whitespace 3.0.0, html-void-elements 3.0.0, mdast-util-to-hast 13.2.2, micromark-util-character 2.1.1, micromark-util-encode 2.0.1, micromark-util-sanitize-uri 2.0.1, micromark-util-symbol 2.0.1, micromark-util-types 2.0.3, oniguruma-parser 0.12.2, oniguruma-to-es 4.3.6, property-information 7.2.0, react 19.3.1, react-dom 19.3.1, regex 6.1.0, regex-recursion 6.0.2, regex-utilities 2.3.0, scheduler 0.28.0, shiki 4.6.0, space-separated-tokens 2.0.2, stringify-entities 4.0.5, trim-lines 3.0.1, unist-util-is 6.0.1, unist-util-position 5.0.0, unist-util-stringify-position 4.0.0, unist-util-visit 5.2.0, unist-util-visit-parents 6.1.0, vfile 6.0.3, vfile-message 4.0.4, zwitch 2.0.4
 - **MIT OR Apache-2.0**: @tauri-apps/plugin-log 2.10.2, @tauri-apps/plugin-process 2.4.0, @tauri-apps/plugin-updater 2.14.1
 
-### Apache-2.0 OR MIT: @tauri-apps/api 2.12.5
+### Apache-2.0 OR MIT: @tauri-apps/api 2.13.0
 
-Used by: @tauri-apps/api 2.12.5.
+Used by: @tauri-apps/api 2.13.0.
 
 ```text
 MIT License
@@ -8293,9 +8293,9 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### ISC: lucide-react 1.83.0
+### ISC: lucide-react 1.87.0
 
-Used by: lucide-react 1.83.0.
+Used by: lucide-react 1.87.0.
 
 ```text
 ISC License
@@ -8429,9 +8429,9 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: comma-separated-tokens 2.0.3 and 6 more
+### MIT: comma-separated-tokens 2.0.3 and 5 more
 
-Used by: comma-separated-tokens 2.0.3, hast-util-whitespace 3.0.0, html-void-elements 3.0.0, mdast-util-to-hast 13.2.1, space-separated-tokens 2.0.2, unist-util-stringify-position 4.0.0, zwitch 2.0.4.
+Used by: comma-separated-tokens 2.0.3, hast-util-whitespace 3.0.0, html-void-elements 3.0.0, space-separated-tokens 2.0.2, unist-util-stringify-position 4.0.0, zwitch 2.0.4.
 
 ```text
 (The MIT License)
@@ -8515,9 +8515,9 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: hast-util-to-html 9.0.6 and 8 more
+### MIT: hast-util-to-html 9.0.7 and 9 more
 
-Used by: hast-util-to-html 9.0.6, micromark-util-character 2.1.1, micromark-util-encode 2.0.1, micromark-util-sanitize-uri 2.0.1, micromark-util-symbol 2.0.1, micromark-util-types 2.0.3, unist-util-visit 5.2.0, unist-util-visit-parents 6.1.0, vfile-message 4.0.4.
+Used by: hast-util-to-html 9.0.7, mdast-util-to-hast 13.2.2, micromark-util-character 2.1.1, micromark-util-encode 2.0.1, micromark-util-sanitize-uri 2.0.1, micromark-util-symbol 2.0.1, micromark-util-types 2.0.3, unist-util-visit 5.2.0, unist-util-visit-parents 6.1.0, vfile-message 4.0.4.
 
 ```text
 (The MIT License)
@@ -8600,9 +8600,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: property-information 7.2.0
+### MIT: property-information 7.2.0 and 1 more
 
-Used by: property-information 7.2.0.
+Used by: property-information 7.2.0, stringify-entities 4.0.5.
 
 ```text
 (The MIT License)
@@ -8713,9 +8713,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: stringify-entities 4.0.4 and 1 more
+### MIT: trim-lines 3.0.1
 
-Used by: stringify-entities 4.0.4, trim-lines 3.0.1.
+Used by: trim-lines 3.0.1.
 
 ```text
 (The MIT License)
