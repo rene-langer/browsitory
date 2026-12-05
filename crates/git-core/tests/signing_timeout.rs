@@ -8,7 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use git_core::signing::{
-    create_commit_with, verify_commit_with, HeadUpdate, SignError, SignOptions, SignatureStatus,
+    create_commit_with, verify_commit_with, verify_tag_with, HeadUpdate, SignError, SignOptions,
+    SignatureStatus,
 };
 
 /// An executable `#!/bin/sh` script `name` in `dir`.
@@ -319,4 +320,32 @@ fn cancelling_the_signer_of_a_continued_rebase_step_keeps_the_step_paused() {
         git_core::rebase::rebase_continue(&repo, &mut state).unwrap(),
         git_core::rebase::RebaseStepResult::Done
     );
+}
+
+#[test]
+fn a_hung_verifier_of_a_tag_reports_an_error_status_within_the_timeout() {
+    let bin = tempfile::TempDir::new().unwrap();
+    let (_dir, repo) = signing_repo(&script(bin.path(), "gpg", FAKE_SIGNATURE));
+    repo.config()
+        .unwrap()
+        .set_bool("tag.gpgSign", true)
+        .unwrap();
+    git_core::remote::create_tag(&repo, "v1", Some("Release 1\n"), None).unwrap();
+    common::user_config(&repo)
+        .set_str("gpg.program", &script(bin.path(), "gpg-hung", "sleep 30"))
+        .unwrap();
+    let started = Instant::now();
+
+    let result = verify_tag_with(&repo, "v1", Duration::from_millis(500)).unwrap();
+
+    assert_eq!(result.status, SignatureStatus::Error);
+    assert!(
+        result
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("timed out"),
+        "{result:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
 }

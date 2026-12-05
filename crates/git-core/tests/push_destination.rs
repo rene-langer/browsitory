@@ -304,7 +304,26 @@ fn head_info_offers_the_remote_git_push_would_publish_to() {
     if !test_support::require_tool("git") {
         return;
     }
-    let cases: [Case; 7] = [
+    let cases: [Case; 9] = [
+        (
+            "auto, push.default upstream",
+            &[
+                ("push.autoSetupRemote", "true"),
+                ("push.default", "upstream"),
+            ],
+            &[],
+            Some("origin"),
+        ),
+        (
+            "auto, push.default upstream to another remote",
+            &[
+                ("push.autoSetupRemote", "true"),
+                ("push.default", "upstream"),
+                ("remote.pushDefault", "fork"),
+            ],
+            &[],
+            None,
+        ),
         (
             "auto, origin",
             &[("push.autoSetupRemote", "true")],
