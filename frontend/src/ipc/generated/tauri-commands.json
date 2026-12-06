@@ -152,6 +152,7 @@
   "preview_patch",
   "prune_worktrees",
   "pull_current_upstream",
+  "pull_rebase",
   "push_branch",
   "push_current_branch",
   "push_tags",

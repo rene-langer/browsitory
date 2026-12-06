@@ -705,6 +705,25 @@ where
                 undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
                 let _ = reply.send(result);
             }
+            Command::PullRebase {
+                upstream_ref,
+                keep_merges,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let result = rebase::pull_rebase(
+                    &self.repo,
+                    &upstream_ref,
+                    keep_merges,
+                    self.operations.rebase_slot(),
+                    remote::TransferOp::new(operation_id),
+                    events,
+                );
+                let label = undo::start_rebase_label(&upstream_ref, None);
+                undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
+                let _ = reply.send(result);
+            }
             Command::RebaseCommitPart {
                 message,
                 operation_id,

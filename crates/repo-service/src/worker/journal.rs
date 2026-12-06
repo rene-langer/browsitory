@@ -486,6 +486,13 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::StartRebase { onto, plan, .. } => on("Rebase", onto)
             .param("Commits", plan.len().to_string())
             .reply(),
+        Command::PullRebase {
+            upstream_ref,
+            keep_merges,
+            ..
+        } => on("Pull with rebase", upstream_ref)
+            .param("Keep merges", keep_merges.to_string())
+            .reply(),
         Command::RebaseContinue { .. } => entry("Continue rebase").reply(),
         Command::RebaseCommitPart { message, .. } => {
             on("Commit part of a split", first_line(message)).reply()

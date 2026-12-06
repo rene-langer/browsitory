@@ -41,6 +41,24 @@ pub async fn start_rebase(
     ))
 }
 
+/// "Pull with rebase" onto `upstream_ref` (#1326), keeping merges with `keep_merges`
+/// (`pull.rebase=merges`); the signing program as for `start_rebase`.
+#[tauri::command]
+pub async fn pull_rebase(
+    repo_path: String,
+    upstream_ref: String,
+    keep_merges: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RebaseStepResultDto, ErrorDto> {
+    let events = hook_event_channel(app, &repo_path);
+    Ok(RebaseStepResultDto::from(
+        repo_worker(&state, &repo_path)?
+            .call(move |w| w.pull_rebase_reporting(upstream_ref, keep_merges, events))
+            .await?,
+    ))
+}
+
 /// The signing program as for `start_rebase`. `rest`: what an edit stop's changes not staged
 /// become (#884); without it, they refuse Continue (`RestLeft`).
 #[tauri::command]

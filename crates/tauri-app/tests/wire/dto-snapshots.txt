@@ -299,6 +299,7 @@ StashSwitchOutcome/Conflicted {"kind":"Conflicted","files":["a.txt"]}
 StashSwitchOutcome/NotReapplied {"kind":"NotReapplied","reason":"The stash list changed; refresh and try again."}
 PullStrategy/Merge "Merge"
 PullStrategy/Rebase "Rebase"
+PullStrategy/RebaseMerges "RebaseMerges"
 PullStrategy/FastForwardOnly "FastForwardOnly"
 StashFiles/with-untracked {"tracked":["a.txt"],"untracked":["new.txt"],"untrackedCommitId":"1616161616161616161616161616161616161616"}
 StashFiles/tracked-only {"tracked":["a.txt"],"untracked":[],"untrackedCommitId":null}

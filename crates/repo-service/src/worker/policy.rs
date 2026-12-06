@@ -537,6 +537,9 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::StartRebase { onto, edit, .. } => {
             P::recorded(start_rebase_label(onto, edit.as_ref()), Full).gated(Refused)
         }
+        Command::PullRebase { upstream_ref, .. } => {
+            P::recorded(start_rebase_label(upstream_ref, None), Full).gated(Refused)
+        }
         Command::FoldStaged { commit_id, .. } => {
             P::recorded(fold_staged_label(commit_id), Full).gated(Refused)
         }
@@ -751,6 +754,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         RestoreFileVersion,
         CommitsSince,
         StartRebase,
+        PullRebase,
         FoldStaged,
         RebaseContinue,
         RebaseCommitPart,

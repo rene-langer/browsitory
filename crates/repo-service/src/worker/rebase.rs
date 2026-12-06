@@ -152,6 +152,19 @@ pub(super) fn start(
     }
 }
 
+/// "Pull with rebase" (#1326): the rebase `git pull --rebase` runs, kept like a started rebase
+/// when it pauses; with `keep_merges` (`pull.rebase=merges`) the one that keeps merges.
+pub(super) fn pull_rebase(
+    _repo: &git2::Repository,
+    _upstream_ref: &str,
+    _keep_merges: bool,
+    _slot: RebaseSlot<'_>,
+    _op: super::remote::TransferOp,
+    _events: Sender<super::HookEvent>,
+) -> Result<RebaseStepResult, ErrorDto> {
+    Err("Pull with rebase isn't wired up yet".into())
+}
+
 /// Fold staged changes (#883): a fold that pauses is kept like a started rebase.
 pub(super) fn fold_staged(
     repo: &git2::Repository,
@@ -297,6 +310,33 @@ impl WorkerHandle {
             onto,
             plan,
             edit,
+            operation_id: self.cancelled.allocate("rebase"),
+            events,
+            reply: tx,
+        })
+    }
+
+    /// `pull_rebase_reporting` without anyone listening to the signing program.
+    #[allow(dead_code)]
+    pub fn pull_rebase(
+        &self,
+        upstream_ref: String,
+        keep_merges: bool,
+    ) -> Result<RebaseStepResult, ErrorDto> {
+        self.pull_rebase_reporting(upstream_ref, keep_merges, std::sync::mpsc::channel().0)
+    }
+
+    /// "Pull with rebase" onto `upstream_ref` (#1326), keeping merges with `keep_merges`; the
+    /// signing program as for `start_rebase_reporting`.
+    pub fn pull_rebase_reporting(
+        &self,
+        upstream_ref: String,
+        keep_merges: bool,
+        events: Sender<super::HookEvent>,
+    ) -> Result<RebaseStepResult, ErrorDto> {
+        self.request(|tx| Command::PullRebase {
+            upstream_ref,
+            keep_merges,
             operation_id: self.cancelled.allocate("rebase"),
             events,
             reply: tx,

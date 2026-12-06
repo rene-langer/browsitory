@@ -447,7 +447,7 @@ export type PullRequest = { id: string, number: number, title: string, url: stri
 
 export type PullRequestList = { pullRequests: Array<PullRequest>, truncated: boolean, };
 
-export type PullStrategy = "Merge" | "Rebase" | "FastForwardOnly";
+export type PullStrategy = "Merge" | "Rebase" | "RebaseMerges" | "FastForwardOnly";
 
 export type RebaseAbort = { restored: boolean, };
 
