@@ -481,3 +481,92 @@ describe("CommitHeader details (#641)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("CommitHeader Follows (#1323)", () => {
+  const jane = { name: "Jane Doe", email: "jane@example.com", timestamp: 1_700_000_000 };
+  const TAG_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  const withDescribe = (describe: CommitDetails["describe"], describeComplete = true) =>
+    fakeRepoClient({
+      getCommitMessage: vi.fn(async () => "Fix the thing\n"),
+      getCommitSignature: vi.fn(async () => UNSIGNED),
+      getCommitDetails: vi.fn(async () => ({
+        author: jane,
+        committer: jane,
+        branches: ["main"],
+        remoteBranches: [],
+        tags: [],
+        complete: true,
+        notes: [],
+        describe,
+        describeComplete,
+      })),
+    });
+  const row = (term: string) => screen.getByText(term, { selector: "dt" }).nextElementSibling as HTMLElement;
+
+  it("shows the nearest tag before the commit and how many commits after it", async () => {
+    renderHeader({
+      client: withDescribe({ tag: "v1.4.0", tagCommitId: TAG_COMMIT, distance: 12, text: "v1.4.0-12-gabc1234" }),
+    });
+
+    await screen.findByText("Follows", { selector: "dt" });
+    expect(row("Follows")).toHaveTextContent("v1.4.0 + 12 commits");
+  });
+
+  it("says one commit in the singular, and the tag alone when the commit is tagged", async () => {
+    renderHeader({ client: withDescribe({ tag: "v2", tagCommitId: TAG_COMMIT, distance: 1, text: "v2-1-gabc1234" }) });
+    await screen.findByText("Follows", { selector: "dt" });
+    expect(row("Follows")).toHaveTextContent("v2 + 1 commit");
+    expect(row("Follows")).not.toHaveTextContent("commits");
+    cleanup();
+
+    renderHeader({ client: withDescribe({ tag: "v3", tagCommitId: FULL_ID, distance: 0, text: "v3" }) });
+    await screen.findByText("Follows", { selector: "dt" });
+    expect(row("Follows")).toHaveTextContent(/^v3\b/);
+    expect(row("Follows")).not.toHaveTextContent("+");
+  });
+
+  it("has no Follows row when no tag is before the commit", async () => {
+    renderHeader({ client: withDescribe(null) });
+    await screen.findByText("Contained in", { selector: "dt" });
+    expect(screen.queryByText("Follows", { selector: "dt" })).toBeNull();
+  });
+
+  it("says so when the time ran out before every tag was checked", async () => {
+    renderHeader({ client: withDescribe(null, false) });
+    await screen.findByText("Follows", { selector: "dt" });
+    expect(row("Follows")).toHaveTextContent("Not every tag was checked.");
+  });
+
+  it("goes to the tag's commit when it is in the loaded history", async () => {
+    const onSelectRow = vi.fn();
+    renderHeader({
+      client: withDescribe({ tag: "v1.4.0", tagCommitId: TAG_COMMIT, distance: 12, text: "v1.4.0-12-gabc1234" }),
+      knownCommitIds: new Set([TAG_COMMIT]),
+      onSelectRow,
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Go to tag v1.4.0" }));
+    expect(onSelectRow).toHaveBeenCalledWith({ commitId: TAG_COMMIT });
+  });
+
+  it("shows the tag as text when its commit isn't loaded", async () => {
+    renderHeader({
+      client: withDescribe({ tag: "v1.4.0", tagCommitId: TAG_COMMIT, distance: 12, text: "v1.4.0-12-gabc1234" }),
+    });
+    await screen.findByText("Follows", { selector: "dt" });
+    expect(screen.queryByRole("button", { name: "Go to tag v1.4.0" })).toBeNull();
+    expect(within(row("Follows")).getByText("v1.4.0")).toHaveAttribute("data-kind", "tag");
+  });
+
+  it("copies the describe", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderHeader({
+      client: withDescribe({ tag: "v1.4.0", tagCommitId: TAG_COMMIT, distance: 12, text: "v1.4.0-12-gabc1234" }),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Copy describe" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("v1.4.0-12-gabc1234"));
+  });
+});
