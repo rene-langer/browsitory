@@ -69,14 +69,22 @@ fn pull_ff_only_is_fast_forward_only_unless_pull_rebase_says_otherwise() {
         .unwrap()
         .set_str("pull.rebase", "merges")
         .unwrap();
-    assert_eq!(pull_defaults(&repo), Some(PullStrategy::Rebase));
+    assert_eq!(pull_defaults(&repo), Some(PullStrategy::RebaseMerges));
 }
 
+/// `git pull` merges a diverged branch without asking when `pull.ff` is true or false and no
+/// rebase is set (#1329): git asks only when `pull.rebase` and `pull.ff` are both unset.
 #[test]
-fn pull_ff_other_than_only_sets_no_strategy() {
+fn pull_ff_true_or_false_is_a_merge() {
     let (_dir, repo) = init_repo();
-    repo.config().unwrap().set_str("pull.ff", "false").unwrap();
-    assert_eq!(pull_defaults(&repo), None);
+    for value in ["false", "true", "yes", "off", "1", "0", " FALSE "] {
+        repo.config().unwrap().set_str("pull.ff", value).unwrap();
+        assert_eq!(
+            pull_defaults(&repo),
+            Some(PullStrategy::Merge),
+            "pull.ff={value}"
+        );
+    }
 }
 
 #[test]
@@ -95,20 +103,17 @@ fn the_current_branchs_rebase_setting_wins_over_pull_rebase() {
 
 #[test]
 fn pull_rebase_values_map_like_git() {
-    for value in [
-        "true",
-        "YES",
-        "on",
-        "1",
-        "merges",
-        "m",
-        "interactive",
-        "i",
-        " true ",
-    ] {
+    for value in ["true", "YES", "on", "1", "interactive", "i", " true "] {
         assert_eq!(
             strategy_from_pull_rebase(value),
             Some(PullStrategy::Rebase),
+            "{value}"
+        );
+    }
+    for value in ["merges", "m", " MERGES "] {
+        assert_eq!(
+            strategy_from_pull_rebase(value),
+            Some(PullStrategy::RebaseMerges),
             "{value}"
         );
     }
