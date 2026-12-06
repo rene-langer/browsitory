@@ -22,6 +22,18 @@ pub(crate) fn proxy_options() -> git2::ProxyOptions<'static> {
     options
 }
 
+/// The proxy libgit2's automatic lookup picks for a transfer to the plain `http://` `url` of the
+/// remote `remote_name`; `None` for another scheme, or when no proxy applies.
+#[allow(dead_code)]
+fn plain_http_proxy_with(
+    _config: &git2::Config,
+    _remote_name: Option<&str>,
+    _url: &str,
+    _env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<String> {
+    None
+}
+
 /// `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath`, with git's environment overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TlsSettings {
