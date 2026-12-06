@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Blame, DiffHunk, DiffOptions, DiffSource, HunkOptions, RepoClient, StatusEntry } from "../ipc/RepoClient";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { imageMimeType, isSvgPath } from "../lib/imageTypes";
@@ -19,6 +19,8 @@ import { InlineError } from "./primitives/InlineError";
 import { isUntracked, statusLetter } from "../lib/statusLetter";
 import { useMarkResolved } from "./useMarkResolved";
 import { useNearView } from "./useNearView";
+import { EMPTY_LINES, useFindDocument } from "./findDocument";
+import { withFindMarks } from "./findMarks";
 
 type HunkCallback = (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void;
 type LineCallback = (
@@ -142,6 +144,17 @@ export function UncommittedFileViewer({
     algorithm: settings.algorithm,
     ...sizeLimit.options,
   };
+
+  // The find bar (#1345): in the stack each file's path is searched too; a file whose diff isn't
+  // loaded (not near the view yet, hidden, too large) counts as such.
+  const [pathElement, setPathElement] = useState<HTMLSpanElement | null>(null);
+  const pathLines = useMemo(() => (stacked ? [entry.path] : EMPTY_LINES), [stacked, entry.path]);
+  const diffNotLoaded =
+    mode === "diff" &&
+    !isConflicted &&
+    !showImage &&
+    (!seen || contentsHidden || error !== null || sizeLimit.tooLarge !== null || hunks === null);
+  const findAt = useFindDocument({ lines: pathLines, notLoadedFiles: diffNotLoaded ? 1 : 0, element: pathElement });
 
   // What the shown hunks were fetched for: a stacked diff coming back into view refetches only
   // when this changed meanwhile.
@@ -312,8 +325,14 @@ export function UncommittedFileViewer({
     >
       <div className={styles.viewerHeader}>
         {/* In the stack, a heading per file lets a screen reader move between them. */}
-        <span className={styles.path} role={stacked ? "heading" : undefined} aria-level={stacked ? 3 : undefined}>
-          {entry.path}
+        <span
+          ref={setPathElement}
+          className={styles.path}
+          role={stacked ? "heading" : undefined}
+          aria-level={stacked ? 3 : undefined}
+          data-find-path=""
+        >
+          {withFindMarks(entry.path, 0, findAt(0))}
         </span>
         {/* "Untracked" says it all; the rest name the side plainly (#1027). */}
         <span className={styles.viewerKind}>

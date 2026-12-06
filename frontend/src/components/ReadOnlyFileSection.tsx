@@ -1,5 +1,5 @@
 import { MoreHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Blame, CommitHunk, DiffHunk, DiffOptions, DiffSource, FileStats, RepoClient } from "../ipc/RepoClient";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import type { SelectedRow } from "../state/useAppState";
@@ -24,6 +24,8 @@ import { useUserCommandsContext } from "../state/userCommandsContext";
 import { isMenuKey, menuAnchor, rectAnchor } from "../lib/menuKeys";
 import { InlineError } from "./primitives/InlineError";
 import { LineStatsBadge } from "./LineStatsBadge";
+import { useFindDocument } from "./findDocument";
+import { withFindMarks } from "./findMarks";
 
 /**
  * A commit's file's revert/apply/save actions (#448). The hunk actions get the hunk as the view
@@ -161,6 +163,12 @@ export function ReadOnlyFileSection({
     algorithm: settings.algorithm,
     ...sizeLimit.options,
   };
+  // The find bar searches the file's path (#1345); a file whose diff isn't loaded counts as such.
+  const [pathElement, setPathElement] = useState<HTMLSpanElement | null>(null);
+  const pathLines = useMemo(() => [path], [path]);
+  const diffNotLoaded =
+    collapsed || (mode === "diff" && !showImage && (error !== null || sizeLimit.tooLarge !== null || hunks === null));
+  const findAt = useFindDocument({ lines: pathLines, notLoadedFiles: diffNotLoaded ? 1 : 0, element: pathElement });
   const hunkActions =
     patch === undefined
       ? undefined
@@ -260,7 +268,9 @@ export function ReadOnlyFileSection({
         }
       >
         <CollapseToggle collapsed={collapsed} path={path} onToggle={onToggleCollapse} />
-        <span className={styles.path}>{path}</span>
+        <span ref={setPathElement} className={styles.path} data-find-path="">
+          {withFindMarks(path, 0, findAt(0))}
+        </span>
         {oldPath != null && <span className={styles.renamedFrom}>Renamed from {oldPath}</span>}
         {lineStats !== undefined &&
           (lineStats.binary ? (

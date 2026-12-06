@@ -1,0 +1,18 @@
+/* The scope takes no box: its children lay out in the pane as if it weren't there. */
+.scope {
+  display: contents;
+}
+
+/* A match of the find bar (#1345), over word-diff marks and syntax colors; the current one also
+   has an outline, so it doesn't rest on color alone. */
+mark.match[data-find] {
+  background: var(--color-find-match-bg);
+  color: inherit;
+  border-radius: 2px;
+}
+
+mark.match[data-find="current"] {
+  background: var(--color-find-current-bg);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -1px;
+}
