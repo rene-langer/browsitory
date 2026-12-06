@@ -2095,10 +2095,11 @@ describe("DiffPane patch actions (#448)", () => {
       { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
       { path: "s.txt", oldPath: null, staged: true, kind: "Modified" },
     ], { patchActions });
-    const buttons = await screen.findAllByRole("button", { name: "Copy hunk" });
-    expect(buttons).toHaveLength(2);
-    fireEvent.click(buttons[0]!);
-    fireEvent.click(buttons[1]!);
+    // The pane shows the current file's diff: a.txt's first, then s.txt's.
+    fireEvent.click(await screen.findByRole("button", { name: "Copy hunk" }));
+    fireEvent.click(screen.getByRole("option", { name: /^s\.txt/ }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Changes in s.txt (staged)" })).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole("button", { name: "Copy hunk" }));
     const calls = patchActions.onCopyPatch.mock.calls.map(([source]) => source);
     expect(calls).toContainEqual({
       kind: "WorkingHunk",
@@ -2126,10 +2127,7 @@ describe("DiffPane patch actions (#448)", () => {
       { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
       { path: "s.txt", oldPath: null, staged: true, kind: "Modified" },
     ], { onOpenStashLines });
-    // Only the unstaged side stashes lines.
-    const buttons = await screen.findAllByRole("button", { name: "Stash hunk" });
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Stash hunk" }));
     expect(onOpenStashLines).toHaveBeenCalledWith({
       path: "a.txt",
       oldStart: 7,
@@ -2138,6 +2136,11 @@ describe("DiffPane patch actions (#448)", () => {
       lineIndices: [0, 1],
       expectedLines: ["old\n", "new\n"],
     });
+    // Only the unstaged side stashes lines.
+    fireEvent.click(screen.getByRole("option", { name: /^s\.txt/ }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Changes in s.txt (staged)" })).toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Unstage hunk" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stash hunk" })).toBeNull();
   });
 
   it("disables Stash hunk for an untracked file, with the reason (#1320)", async () => {

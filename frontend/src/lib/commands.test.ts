@@ -2796,7 +2796,8 @@ function groupOf(id: string): CommandGroup {
 // by id, so a builder must keep the ids, and each group is now declared by the builder instead of
 // derived from the id. #583 and #592 moved the remote, diff and tag commands that had fallen
 // under "General" into their family's group. #621 added "stage-modified-files" since, #619
-// "rebase-onto-branch:<name>", #1123 "clear-undo-history".
+// "rebase-onto-branch:<name>", #1123 "clear-undo-history", #1321 "apply-patch-from-clipboard" and
+// "copy-staged-patch".
 describe("command ids and groups", () => {
   const EXPECTED: Record<keyof typeof STATES, [string, CommandGroup][]> = {
     normal: [
@@ -2805,6 +2806,7 @@ describe("command ids and groups", () => {
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
+      ["apply-patch-from-clipboard", "Diff"],
       ["browse-remote-branches:origin", "Remotes"],
       ["checkout-selected", "General"],
       ["checkout-tag:v1.0", "Tags"],
@@ -2880,6 +2882,7 @@ describe("command ids and groups", () => {
       ["reveal-repository", "Repositories"],
       ["revert-selected", "General"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["save-stash", "Stash"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
@@ -2941,6 +2944,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
@@ -2995,6 +2999,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
@@ -3048,6 +3053,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["save-stash", "Stash"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
@@ -3074,6 +3080,7 @@ describe("command ids and groups", () => {
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
+      ["apply-patch-from-clipboard", "Diff"],
       ["apply-stash:0", "Stash"],
       ["browse-remote-branches:origin", "Remotes"],
       ["checkout-tag:v1.0", "Tags"],
