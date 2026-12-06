@@ -283,7 +283,8 @@ function BranchTreeContent({
       onSwitchBranch(branchName);
       return;
     }
-    const failure = await onCreateBranch(branchName, `${remoteName}/${branchName}`);
+    // The full ref: a short `origin/x` resolves to a tag or local branch of that name first (#1331).
+    const failure = await onCreateBranch(branchName, `refs/remotes/${remoteName}/${branchName}`);
     if (failure !== null) {
       setCheckoutError(failure);
       return;
