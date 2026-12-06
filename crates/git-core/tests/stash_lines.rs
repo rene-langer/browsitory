@@ -201,11 +201,42 @@ fn pop_brings_the_stashed_hunk_back() {
         read(dir.path(), "f.txt"),
         lines(0..30).replace("line 5\n", "line five\n")
     );
+    // The change left in the file goes first: the pop refuses over it, as git's does (below).
+    write_file(dir.path(), "f.txt", &lines(0..30));
 
     let outcome = pop_stash(&mut repo, 0, None, false).unwrap();
     assert_eq!(outcome, StashApplyOutcome::Applied);
-    assert_eq!(read(dir.path(), "f.txt"), two_changes());
+    assert_eq!(
+        read(dir.path(), "f.txt"),
+        lines(0..30).replace("line 25\n", "line twenty-five\n")
+    );
     assert_eq!(stash_count(&repo), 0);
+}
+
+#[test]
+fn pop_over_the_changes_left_in_the_file_is_refused_as_by_the_cli() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, mut repo) = two_unstaged_hunks();
+    let second = &hunks(&repo, "f.txt")[1];
+    stash(&repo, "f.txt", second, &changed(second), None).unwrap();
+    let (twin_dir, _twin) = twin(dir.path());
+
+    let result = pop_stash(&mut repo, 0, None, false);
+
+    assert!(
+        matches!(result, Err(StashError::WouldOverwrite)),
+        "{result:?}"
+    );
+    assert_eq!(stash_count(&repo), 1);
+    assert_eq!(
+        read(dir.path(), "f.txt"),
+        lines(0..30).replace("line 5\n", "line five\n")
+    );
+    let cli_pop = test_support::git(twin_dir.path(), &["stash", "pop"]);
+    assert!(!cli_pop.status.success(), "{cli_pop:?}");
+    assert_eq!(read(twin_dir.path(), "f.txt"), read(dir.path(), "f.txt"));
 }
 
 #[test]
