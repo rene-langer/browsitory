@@ -1085,3 +1085,78 @@ describe("the commit box's place (#1263)", () => {
     expect(follows(screen.getByRole("listbox", { name: "Staged changes" }), dock())).toBe(true);
   });
 });
+
+// #1354: a file whose name isn't UTF-8 has a path that is only git's quoting of it, so it gets no
+// row (no action can reach it) and a notice names it instead of hiding it.
+describe("files whose names aren't UTF-8 (#1354)", () => {
+  beforeEach(() => localStorage.clear());
+  const latin1: StatusEntry = { ...entry("caf\\351.txt", false, "New"), nonUtf8Path: true };
+  const unstagedList = () => screen.getByRole("listbox", { name: "Unstaged changes" });
+
+  it("names them in a notice, without a row to act on", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[latin1, entry("a.txt", false)]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc" }}
+      />,
+    );
+    expect(screen.getByText(/caf\\351\.txt has a name that isn't valid UTF-8/)).toHaveTextContent(
+      "caf\\351.txt has a name that isn't valid UTF-8, so Browsitory can't stage, discard or delete it. " +
+        "Use git on the command line for it.",
+    );
+    expect(within(unstagedList()).queryByRole("option", { name: /caf/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stage caf\\351.txt" })).toBeNull();
+  });
+
+  it("counts several files once each and names the first three", () => {
+    const names = ["a\\351", "b\\351", "c\\351", "d\\351"];
+    const staged: StatusEntry = { ...entry("a\\351", true), nonUtf8Path: true };
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[staged, ...names.map((name) => ({ ...entry(name, false), nonUtf8Path: true }))]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc" }}
+      />,
+    );
+    expect(screen.getByText(/4 files have names that aren't valid UTF-8/)).toHaveTextContent(
+      "4 files have names that aren't valid UTF-8, so Browsitory can't stage, discard or delete them: " +
+        "a\\351, b\\351, c\\351 and 1 more. Use git on the command line for them.",
+    );
+  });
+
+  it("doesn't call the tree clean when only such files changed", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[latin1]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc" }}
+      />,
+    );
+    expect(screen.queryByText("Working tree clean")).toBeNull();
+    expect(screen.getByText(/isn't valid UTF-8/)).toBeInTheDocument();
+  });
+
+  it("leaves them out of Stage all, Discard all… and Delete untracked…", () => {
+    const onStageAllFiles = vi.fn();
+    const onDiscardAllUnstaged = vi.fn();
+    const onDeleteUntracked = vi.fn();
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[latin1, entry("a.txt", false), entry("new.txt", false, "New")]}
+        actions={{ onStageAllFiles, onDiscardAllUnstaged, onDeleteUntracked }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+    expect(onStageAllFiles).toHaveBeenCalledWith(["a.txt", "new.txt"]);
+    fireEvent.click(screen.getByRole("button", { name: "Discard all…" }));
+    const discard = screen.getByRole("dialog", { name: "Discard all changes" });
+    fireEvent.click(within(discard).getByRole("button", { name: "Discard all" }));
+    expect([...(onDiscardAllUnstaged.mock.calls[0]?.[0] ?? [])].sort()).toEqual(["a.txt", "new.txt"]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete untracked…" }));
+    const untracked = screen.getByRole("dialog", { name: "Delete untracked files" });
+    fireEvent.click(within(untracked).getByRole("button", { name: "Delete 1 file" }));
+    expect(onDeleteUntracked).toHaveBeenCalledWith(["new.txt"]);
+  });
+});
