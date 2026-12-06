@@ -447,10 +447,14 @@ impl MessageCleanup {
         }
     }
 
-    /// What the message hooks get: the message with its whitespace cleaned up, its comment
-    /// lines kept (`clean_message_contents`).
+    /// What the message hooks get: the message with its last line completed (`git commit -m`'s
+    /// `strbuf_complete_line`) and, unless verbatim, its whitespace cleaned up, its comment lines
+    /// kept (`clean_message_contents`).
     fn before_hooks(&self, message: &str) -> String {
         match self.mode {
+            CleanupMode::Verbatim if !message.is_empty() && !message.ends_with('\n') => {
+                format!("{message}\n")
+            }
             CleanupMode::Verbatim => message.to_string(),
             _ => stripspace(message, None),
         }
