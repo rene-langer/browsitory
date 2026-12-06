@@ -43,6 +43,16 @@ pub enum WorktreeError {
         path.display()
     )]
     NotThisWorktree { path: PathBuf },
+    /// The worktree's private git folder holds submodule repositories, which removing it would
+    /// delete; `git worktree remove` refuses too (#1327).
+    #[error(
+        "This worktree has submodules ({}) whose repositories are stored with it: removing it \
+         would delete them, with any local branches, stashes and unpushed commits in them. git \
+         refuses too. If you no longer need them, remove the worktree with \
+         `git worktree remove --force`.",
+        names.join(", ")
+    )]
+    HasSubmodules { names: Vec<String> },
     #[error("Can't create the folder '{}': {reason}", path.display())]
     CreateFolder { path: PathBuf, reason: String },
     /// libgit2 failed to add the worktree; what it had written was removed again (#245).
