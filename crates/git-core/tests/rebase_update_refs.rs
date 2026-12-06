@@ -287,7 +287,10 @@ fn a_dropped_commit_s_branch_goes_to_the_commit_before_it() {
         |dir| {
             git_with(
                 dir,
-                &[("GIT_SEQUENCE_EDITOR", "sed -i.bak -e '/# t2$/s/^pick/drop/'")],
+                &[(
+                    "GIT_SEQUENCE_EDITOR",
+                    "sed -i.bak -e '/# t2$/s/^pick/drop/'",
+                )],
                 &["rebase", "-q", "-i", "main"],
             );
         },
@@ -330,7 +333,10 @@ fn a_paused_rebase_moves_the_branches_only_when_it_finishes() {
         |dir| {
             git_with(
                 dir,
-                &[("GIT_SEQUENCE_EDITOR", "sed -i.bak -e '/# t3$/s/^pick/edit/'")],
+                &[(
+                    "GIT_SEQUENCE_EDITOR",
+                    "sed -i.bak -e '/# t3$/s/^pick/edit/'",
+                )],
                 &["rebase", "-q", "-i", "main"],
             );
             git_ok(dir, &["rebase", "--continue"]);
