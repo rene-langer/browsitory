@@ -1,5 +1,7 @@
 import type {
   AmendOptions,
+  BranchCleanup,
+  BranchTipTime,
   ArchiveOutcome,
   ArchiveRequest,
   OperationLogPage,
@@ -320,6 +322,10 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<number>("count_commits_only_on_branch", { repoPath, name }),
     deleteBranch: (repoPath: string, name: string, force: boolean) =>
       call<void>("delete_branch", { repoPath, name, force }),
+    branchCleanup: (repoPath: string, target: string | null) =>
+      call<BranchCleanup>("branch_cleanup", { repoPath, target }),
+    deleteBranches: (repoPath: string, names: string[]) => call<void>("delete_branches", { repoPath, names }),
+    listBranchTipTimes: (repoPath: string) => call<BranchTipTime[]>("list_branch_tip_times", { repoPath }),
     renameBranch: (repoPath: string, oldName: string, newName: string) =>
       call<void>("rename_branch", { repoPath, oldName, newName }),
     listWorktrees: (repoPath: string) => call<WorktreeInfo[]>("list_worktrees", { repoPath }),
