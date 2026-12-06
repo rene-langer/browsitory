@@ -90,23 +90,14 @@ describe("useAppState git defaults (#652, #653, #656, #689)", () => {
     expect(result.current.state.identityRequired).toBeNull();
   });
 
-  it("a diverged pull's rebase picks every commit onto the upstream, without the planner", async () => {
-    const startRebase = vi.fn(async () => ({ kind: "Done" as const }));
-    const client = transferClient({
-      commitsSince: async () => [
-        { id: "a".repeat(40), shortId: "aaaaaaa", summary: "one", authorName: "A", timestamp: 0, merge: false },
-        { id: "b".repeat(40), shortId: "bbbbbbb", summary: "two", authorName: "A", timestamp: 0, merge: false },
-      ],
-      startRebase,
-    });
+  it("a diverged pull's rebase is the backend's pull rebase, without the planner (#1326)", async () => {
+    const pullRebase = vi.fn(async () => ({ kind: "Done" as const }));
+    const client = transferClient({ pullRebase });
     const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
 
     await act(() => result.current.rebasePull("refs/remotes/origin/main"));
 
-    expect(startRebase).toHaveBeenCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", [
-      { commitId: "a".repeat(40), action: { kind: "Pick" }, combinedMessage: null },
-      { commitId: "b".repeat(40), action: { kind: "Pick" }, combinedMessage: null },
-    ]);
+    expect(pullRebase).toHaveBeenCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", false);
     expect(result.current.state.rebaseOnto).toBeNull();
     expect(result.current.state.historyEditOutcome).toEqual({ message: "Rebased onto origin/main" });
   });
