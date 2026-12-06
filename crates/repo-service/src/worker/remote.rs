@@ -539,10 +539,21 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
 }
 
 /// Refuses a current-branch push before any transfer starts when `push.default` does not settle
-/// its target (the frontend then offers "Push to…"); the reply carries git-core's static,
-/// secret-free message. Other resolution errors are left to the transfer itself to report.
+/// its target, or the remote's push refspecs don't push the branch (#1325; the frontend then
+/// offers "Push to…"); the reply carries git-core's static, secret-free message. Other
+/// resolution errors are left to the transfer itself to report.
 fn unresolved_push_target(repo: &git2::Repository, remote_name: &str) -> Option<String> {
     match git_core::remote::current_push_target(repo, remote_name) {
+        Ok(git_core::remote::PushTarget::NotPushed {
+            remote,
+            local_branch,
+        }) => Some(
+            git_core::remote::RemoteError::PushRefspecSkipsBranch {
+                remote,
+                local_branch,
+            }
+            .to_string(),
+        ),
         Ok(git_core::remote::PushTarget::NeedsChoice {
             remote,
             local_branch,
