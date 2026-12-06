@@ -443,6 +443,64 @@ fn a_pull_with_rebase_merges_runs_the_hooks_as_git_pull_does() {
     if !test_support::require_tool("git") {
         return;
     }
+    let (_up, dir) = pulled_clone(
+        |path| {
+            git(path, &["switch", "-q", "-c", "side"]);
+            commit_file(path, "s", "s\n", "s1");
+            git(path, &["switch", "-q", "main"]);
+            commit_file(path, "l", "l\n", "l1");
+            git(
+                path,
+                &["merge", "-q", "--no-edit", "-m", "merge side", "side"],
+            );
+        },
+        |up| commit_file(up, "u", "u\n", "u1"),
+    );
+    let ours = assert_rebase_merges_hooks_as_git_pull(dir.path());
+    assert_eq!(
+        ours[0],
+        format!("pre-rebase 1 {}", id(dir.path(), "origin/main"))
+    );
+    assert_eq!(ours.len(), 5);
+}
+
+/// A commit the upstream cherry-picked and one that becomes empty aren't listed, as from
+/// `git pull --rebase=merges`.
+#[test]
+fn a_pull_with_rebase_merges_lists_no_commit_it_left_out() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_up, dir) = pulled_clone(
+        |path| {
+            commit_file(path, "x", "x\n", "picked upstream");
+            commit_file(path, "y", "y\n", "kept");
+            commit_file(path, "w", "w\n", "becomes empty");
+        },
+        |up| {
+            commit_file(up, "x", "x\n", "the pick");
+            common::write_file(up, "v", "v\n");
+            git(up, &["add", "v"]);
+            commit_file(up, "w", "w\n", "w and v");
+        },
+    );
+    let ours = assert_rebase_merges_hooks_as_git_pull(dir.path());
+    let kept = id(dir.path(), "HEAD@{1}~1");
+    assert_eq!(
+        ours[1..],
+        [
+            "post-rewrite 1 rebase".to_string(),
+            format!("{kept} -> kept"),
+        ]
+    );
+}
+
+/// `up` (a), cloned, with `local` run in the clone and `upstream` in `up`, then fetched; HEAD
+/// on `main`, hooks logging.
+fn pulled_clone(
+    local: impl Fn(&Path),
+    upstream: impl Fn(&Path),
+) -> (tempfile::TempDir, tempfile::TempDir) {
     let (up_dir, _up) = common::init_repo();
     git(up_dir.path(), &["checkout", "-q", "-b", "main"]);
     commit_file(up_dir.path(), "a", "a\n", "a");
@@ -458,17 +516,16 @@ fn a_pull_with_rebase_merges_runs_the_hooks_as_git_pull_does() {
     ] {
         git(path, &["config", key, value]);
     }
-    git(path, &["switch", "-q", "-c", "side"]);
-    commit_file(path, "s", "s\n", "s1");
-    git(path, &["switch", "-q", "main"]);
-    commit_file(path, "l", "l\n", "l1");
-    git(
-        path,
-        &["merge", "-q", "--no-edit", "-m", "merge side", "side"],
-    );
-    commit_file(up_dir.path(), "u", "u\n", "u1");
+    local(path);
+    upstream(up_dir.path());
     git(path, &["fetch", "-q"]);
     install_hooks(path, &REBASE, &[]);
+    (up_dir, dir)
+}
+
+/// `rebase_merges` onto `origin/main` here and `git pull --rebase=merges` in a twin; the hook
+/// logs must match. Returns ours.
+fn assert_rebase_merges_hooks_as_git_pull(path: &Path) -> Vec<String> {
     let repo = Repository::open(path).unwrap();
     let (twin_dir, _twin) = common::twin(path);
     git(twin_dir.path(), &["pull", "-q", "--rebase=merges"]);
@@ -483,6 +540,5 @@ fn a_pull_with_rebase_merges_runs_the_hooks_as_git_pull_does() {
     assert_eq!(step, RebaseStepResult::Done);
     let ours = log(path, false);
     assert_eq!(ours, log(twin_dir.path(), false));
-    assert_eq!(ours[0], format!("pre-rebase 1 {}", id(path, "origin/main")));
-    assert_eq!(ours.len(), 5);
+    ours
 }
