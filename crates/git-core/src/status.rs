@@ -41,6 +41,9 @@ pub struct StatusEntry {
     /// The custom merge driver (`merge.<name>.driver`) Browsitory doesn't run (#1165): on a
     /// conflicted entry whose `merge` attribute (or `merge.default`) names a configured one.
     pub merge_driver: Option<String>,
+    /// The path (or a rename's old path) isn't valid UTF-8 (#1354): `path` is only a name to
+    /// show, git's quoting of the bytes (`caf\351.txt`), and no command can act on it.
+    pub non_utf8_path: bool,
 }
 
 /// An untracked folder with more files than this is listed as one entry (#845).
@@ -96,6 +99,7 @@ fn new_file(path: String) -> StatusEntry {
         working_tree_encoding: None,
         intent_to_add: false,
         merge_driver: None,
+        non_utf8_path: false,
     }
 }
 
@@ -165,6 +169,7 @@ pub(crate) fn entries(
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                non_utf8_path: false,
             });
             continue;
         }
@@ -203,6 +208,7 @@ pub(crate) fn entries(
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                non_utf8_path: false,
             });
         }
         if let Some(kind) = unstaged_kind(flags) {
@@ -223,6 +229,7 @@ pub(crate) fn entries(
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                non_utf8_path: false,
             });
         }
     }

@@ -317,6 +317,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
                     working_tree_encoding: None,
                     intent_to_add: false,
                     merge_driver: None,
+                    non_utf8_path: false,
                 },
             )
         })
@@ -333,6 +334,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     cases.push(case(
@@ -347,6 +349,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file under a filter driver Browsitory can't run (#1087).
@@ -362,6 +365,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file with a working-tree-encoding Browsitory can't convert (#1156).
@@ -377,6 +381,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: some("UTF-16LE-BOM"),
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file added with `git add -N` (#1173).
@@ -392,6 +397,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: true,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A conflicted file under a merge driver Browsitory doesn't run (#1165).
@@ -407,6 +413,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: some("ours"),
+            non_utf8_path: false,
         },
     ));
     cases
@@ -2104,6 +2111,7 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                non_utf8_path: false,
             }],
             stamp: git_core::change_stamp::ChangeStamp {
                 refs: "0123456789abcdef".to_string(),

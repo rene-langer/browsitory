@@ -150,6 +150,7 @@ fn status_entry_dto_always_serializes_old_path() {
         working_tree_encoding: None,
         intent_to_add: false,
         merge_driver: None,
+        non_utf8_path: false,
     });
     assert_eq!(
         serde_json::to_value(plain).unwrap(),
@@ -165,6 +166,7 @@ fn status_entry_dto_always_serializes_old_path() {
         working_tree_encoding: None,
         intent_to_add: false,
         merge_driver: None,
+        non_utf8_path: false,
     });
     assert_eq!(
         serde_json::to_value(renamed).unwrap()["oldPath"],
