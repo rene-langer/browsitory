@@ -152,9 +152,10 @@ fn an_identity_loses_the_characters_git_strips() {
 }
 
 /// With an email setting for one role only, git takes no email from anywhere else for the
-/// other role and writes an empty one (`ident_default_email`).
+/// other role and writes an empty one (`ident_default_email`). libgit2 can't write an empty
+/// email, so Browsitory refuses as for a missing one (owner decision).
 #[test]
-fn an_email_set_only_for_the_author_leaves_the_committer_email_empty_as_in_git() {
+fn an_email_set_only_for_the_author_is_refused_where_git_writes_an_empty_committer_email() {
     if !test_support::require_tool("git") {
         return;
     }
@@ -163,9 +164,11 @@ fn an_email_set_only_for_the_author_leaves_the_committer_email_empty_as_in_git()
         ("user.email", ""),
         ("author.email", "a@x"),
     ]);
-    let ours = commit_now(&mut repo, "ours").unwrap();
+    assert!(matches!(
+        commit_now(&mut repo, "ours"),
+        Err(CommitError::MissingIdentity)
+    ));
     let expected = ("U <a@x>".to_string(), "U <>".to_string());
-    assert_eq!(idents_of(&repo, &ours), expected);
     assert_eq!(git_commit_idents(dir.path(), "git"), expected);
 }
 
@@ -367,13 +370,34 @@ fn a_stash_of_chosen_files_has_the_author_and_committer_identities() {
     assert_eq!(git_idents(dir.path(), "stash@{0}"), expected);
 }
 
-/// libgit2's stash takes one signature for both: the author identity (owner decision; git
-/// writes the committer identity as committer).
+/// A whole stash with untracked files makes its commits itself (#1243), as `git stash -u`.
 #[test]
-fn a_whole_stash_is_made_by_the_author_identity() {
+fn a_whole_stash_with_untracked_files_has_the_author_and_committer_identities() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (dir, mut repo) = repo_with(SPLIT);
     write_file(dir.path(), "base.txt", "changed\n");
     git_core::stash::save_stash(&mut repo, &Default::default()).unwrap();
+    let expected = ("Auth <a@x>".to_string(), "U <c@x>".to_string());
+    assert_eq!(git_idents(dir.path(), "stash@{0}"), expected);
+    common::git_ok(dir.path(), &["stash", "drop", "-q"]);
+    write_file(dir.path(), "base.txt", "changed\n");
+    common::git_ok(dir.path(), &["stash", "push", "-q", "-u"]);
+    assert_eq!(git_idents(dir.path(), "stash@{0}"), expected);
+}
+
+/// libgit2's stash (a whole stash without untracked files) takes one signature for both: the
+/// author identity (owner decision; git writes the committer identity as committer).
+#[test]
+fn a_whole_stash_without_untracked_files_is_made_by_the_author_identity() {
+    let (dir, mut repo) = repo_with(SPLIT);
+    write_file(dir.path(), "base.txt", "changed\n");
+    let options = git_core::stash::StashOptions {
+        include_untracked: false,
+        ..Default::default()
+    };
+    git_core::stash::save_stash(&mut repo, &options).unwrap();
     let stash = repo
         .find_reference("refs/stash")
         .unwrap()

@@ -103,10 +103,10 @@ fn environment_variables_take_part_in_the_identity_as_in_git() {
     assert_eq!(ours, pair("EnvA <a@x>", "Com <envc@x>"));
     assert_eq!(ours, git);
 
-    // An empty email variable is an empty email.
+    // An empty email variable is an empty email in git, which libgit2 can't write: refused.
     let (ours, git) = both(&split, &[("GIT_AUTHOR_EMAIL", "")]);
-    assert_eq!(ours, pair("Auth <>", "Com <c@x>"));
-    assert_eq!(ours, git);
+    assert_eq!(ours, None);
+    assert_eq!(git, pair("Auth <>", "Com <c@x>"));
 
     // An empty name variable is refused.
     let (ours, git) = both(&split, &[("GIT_COMMITTER_NAME", "")]);
@@ -131,7 +131,8 @@ fn environment_variables_take_part_in_the_identity_as_in_git() {
     assert_eq!(ours, None);
     assert_eq!(git, None);
 
-    // With an email setting for another role, `EMAIL` isn't read either.
+    // With an email setting for another role, `EMAIL` isn't read either: git writes an empty
+    // committer email, Browsitory refuses.
     let (ours, git) = both(
         &[
             ("user.name", "U"),
@@ -140,6 +141,6 @@ fn environment_variables_take_part_in_the_identity_as_in_git() {
         ],
         &[("EMAIL", "e@x")],
     );
-    assert_eq!(ours, pair("U <a@x>", "U <>"));
-    assert_eq!(ours, git);
+    assert_eq!(ours, None);
+    assert_eq!(git, pair("U <a@x>", "U <>"));
 }
