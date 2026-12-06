@@ -143,4 +143,15 @@ fn environment_variables_take_part_in_the_identity_as_in_git() {
     );
     assert_eq!(ours, None);
     assert_eq!(git, pair("U <a@x>", "U <>"));
+
+    // An empty `EMAIL` gives none (git would guess one from the system).
+    let (ours, _) = both(&no_email, &[("EMAIL", "")]);
+    assert_eq!(ours, None);
+
+    // A `user.useConfigOnly` that isn't a boolean is refused, as git refuses it.
+    let mut bad_bool = no_email.to_vec();
+    bad_bool.push(("user.useConfigOnly", "maybe"));
+    let (ours, git) = both(&bad_bool, &[("EMAIL", "e@x")]);
+    assert_eq!(ours, None);
+    assert_eq!(git, None);
 }

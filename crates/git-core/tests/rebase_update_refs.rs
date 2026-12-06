@@ -448,3 +448,54 @@ fn a_paused_rebase_holds_its_stacked_branches_for_other_worktrees() {
     assert!(refused.contains("'stack1' is being rebased"), "{refused}");
     git_core::branch::delete_branch(&linked, "other", true).unwrap();
 }
+
+/// A `rebase.updateRefs` that isn't a boolean stops the rebase before it starts, as git stops.
+#[test]
+fn a_setting_that_is_not_a_boolean_is_refused() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(false);
+    git_ok(fixture.path(), &["config", "rebase.updateRefs", "maybe"]);
+    let before = fixture.branches();
+    let repo = fixture.repo();
+    assert!(git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[])).is_err());
+    assert_eq!(fixture.branches(), before);
+    assert!(!repo.head_detached().unwrap());
+    let output = test_support::git(fixture.path(), &["rebase", "-q", "main"]);
+    assert!(!output.status.success(), "{output:?}");
+}
+
+/// The stored rebase keeps the branches to update; a file whose branch isn't a branch, or
+/// whose step isn't in the plan, isn't loaded.
+#[test]
+fn the_stored_rebase_keeps_the_branches_to_update() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(true);
+    let repo = fixture.repo();
+    let (state, _) =
+        git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[("t3", RebaseAction::Edit)]))
+            .unwrap();
+    let names: Vec<&str> = state.update_refs.iter().map(|u| u.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["refs/heads/attip", "refs/heads/stack1", "refs/heads/stack2"]
+    );
+    let bytes = git_core::rebase_file::encode(&state).unwrap();
+    assert_eq!(git_core::rebase_file::decode(&bytes, &repo).unwrap(), state);
+
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let mut not_a_branch = json.clone();
+    not_a_branch["updateRefs"][0]["name"] = "refs/tags/attip".into();
+    let mut no_step = json;
+    no_step["updateRefs"][0]["step"] = 4.into();
+    for bad in [not_a_branch, no_step] {
+        let bytes = serde_json::to_vec(&bad).unwrap();
+        assert!(
+            git_core::rebase_file::decode(&bytes, &repo).is_err(),
+            "{bad}"
+        );
+    }
+}

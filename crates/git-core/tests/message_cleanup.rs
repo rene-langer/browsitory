@@ -93,6 +93,8 @@ fn whitespace_mode_is_the_default_one() {
 #[test]
 fn verbatim_keeps_the_message_as_typed() {
     assert_commit(&[("commit.cleanup", "verbatim")], MESSY, MESSY);
+    // `git commit -m` completes the last line, also verbatim.
+    assert_commit(&[("commit.cleanup", "verbatim")], "   ", "   \n");
 }
 
 #[test]
@@ -139,6 +141,8 @@ fn commit_verbose_cuts_the_message_at_the_scissors_line() {
     assert_commit(&[("commit.verbose", "true")], CUT, "subj\n");
     assert_commit(&[("commit.verbose", "2")], CUT, "subj\n");
     assert_commit(&[("commit.verbose", "false")], CUT, CUT);
+    assert_commit(&[("commit.verbose", "0")], CUT, CUT);
+    assert_commit(&[("commit.verbose", "-1")], CUT, CUT);
     assert_commit(
         &[("commit.verbose", "true"), ("commit.cleanup", "verbatim")],
         CUT,
