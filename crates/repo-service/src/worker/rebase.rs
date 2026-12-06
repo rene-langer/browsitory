@@ -155,14 +155,23 @@ pub(super) fn start(
 /// "Pull with rebase" (#1326): the rebase `git pull --rebase` runs, kept like a started rebase
 /// when it pauses; with `keep_merges` (`pull.rebase=merges`) the one that keeps merges.
 pub(super) fn pull_rebase(
-    _repo: &git2::Repository,
-    _upstream_ref: &str,
-    _keep_merges: bool,
-    _slot: RebaseSlot<'_>,
-    _op: super::remote::TransferOp,
-    _events: Sender<super::HookEvent>,
+    repo: &git2::Repository,
+    upstream_ref: &str,
+    keep_merges: bool,
+    slot: RebaseSlot<'_>,
+    op: super::remote::TransferOp,
+    events: Sender<super::HookEvent>,
 ) -> Result<RebaseStepResult, ErrorDto> {
-    Err("Pull with rebase isn't wired up yet".into())
+    if keep_merges {
+        // Done or refused: it never pauses, so there is no state to keep.
+        return with_signing(&op, events, |hooks| {
+            git_core::pull_rebase::rebase_merges(repo, upstream_ref, hooks)
+        })
+        .map_err(ErrorDto::from_error);
+    }
+    let plan = git_core::pull_rebase::pull_rebase_plan(repo, upstream_ref)
+        .map_err(ErrorDto::from_error)?;
+    start(repo, upstream_ref, plan, slot, op, events)
 }
 
 /// Fold staged changes (#883): a fold that pauses is kept like a started rebase.

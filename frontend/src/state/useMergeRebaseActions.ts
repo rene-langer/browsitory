@@ -45,10 +45,12 @@ export interface MergeRebaseActions {
    */
   mergePull(upstreamRef: string, fastForward?: FastForwardMode): Promise<void>;
   /**
-   * "Pull has diverged → Rebase" (#652): a plain rebase of the branch's own commits onto the
-   * upstream ref, every commit picked, without the planner. A conflict pauses it as any rebase.
+   * "Pull has diverged → Rebase" (#652): the rebase `git pull --rebase` runs onto the upstream
+   * ref (#1326: both sides of a local merge replayed, the merge dropped), without the planner. A
+   * conflict pauses it as any rebase. With `keepMerges` (`pull.rebase=merges`) the merges are
+   * kept, and a conflict refuses the pull instead.
    */
-  rebasePull(upstreamRef: string): Promise<void>;
+  rebasePull(upstreamRef: string, keepMerges?: boolean): Promise<void>;
   /** The remembered pull strategy, else the git config's, else `null` (ask). */
   getPullStrategy(): Promise<PullStrategy | null>;
   /** Remembers `strategy` for this repository; a failure is logged, never thrown. */
@@ -135,16 +137,10 @@ export function useMergeRebaseActions(
     [runMerge],
   );
   const rebasePull = useCallback(
-    (upstreamRef: string): Promise<void> =>
+    (upstreamRef: string, keepMerges = false): Promise<void> =>
       runMutation(async () => {
-        const commits = await client.commitsSince(repoPath, upstreamRef);
-        const plan: RebasePlanEntry[] = commits.map((commit) => ({
-          commitId: commit.id,
-          action: { kind: "Pick" },
-          combinedMessage: null,
-        }));
         setState((prev) => ({ ...prev, historyEditOutcome: null }));
-        const step = await client.startRebase(repoPath, upstreamRef, plan);
+        const step = await client.pullRebase(repoPath, upstreamRef, keepMerges);
         // A pause shows in the rebase progress panel instead.
         if (step.kind === "Done") {
           const message = `Rebased onto ${shortRefName(upstreamRef)}`;

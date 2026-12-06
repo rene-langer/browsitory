@@ -319,7 +319,9 @@ them the way your pull strategy says:
 - **Pull with rebase**: replays the branch's own commits onto the upstream, a plain rebase that
   pauses on a conflict like any other (see [Rebase](rebase.md)); the interactive planner doesn't
   open. Commits that already reached the upstream another way (cherry-picked, rebased or
-  squash-merged by a pull request) are left out, as `git pull --rebase` leaves them out;
+  squash-merged by a pull request) are left out, as `git pull --rebase` leaves them out. A merge
+  commit of your own (a feature branch you merged locally) is dropped and the commits of both
+  its sides are replayed in a line, as `git pull --rebase` does;
 - **Pull, fast-forward only**: stops and asks, changing nothing.
 
 Choose one from the menu next to **Pull** (or in the command palette): it is remembered for this
@@ -341,6 +343,12 @@ start while tracked files have changes). **Undo** of a pull keeps your local cha
     `branch.<name>.rebase`, else `pull.rebase` (`true` or `interactive` rebase, `merges`
     rebases keeping your merge commits, `false` merges), else `pull.ff` (`only` is fast-forward
     only, `true` or `false` merges). Only with none of them set does a diverged pull ask.
+
+    With `pull.rebase=merges` the pull keeps your merge commits, as `git pull --rebase=merges`
+    does: each side of a merge is replayed onto the upstream and merged again, with the merge's
+    own message. Such a pull can't pause on a conflict: when a commit or a merge doesn't replay
+    cleanly, it changes nothing and says so; pull with merge instead, or run `git pull` in a
+    terminal. Choosing **Pull with rebase** in the app rebases without keeping merges.
 
     If your git config asks for a merge commit instead of a fast-forward, like `git pull` reads
     it (`pull.ff=false`, else `--no-ff` in `branch.<name>.mergeoptions`, else

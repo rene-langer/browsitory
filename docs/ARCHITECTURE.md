@@ -2164,6 +2164,19 @@ of a detached start, then git's `bisect_clean_state`).
   is such a rebase, so commits that reached the upstream in another form (a squash merge makes
   them empty) no longer come back as empty duplicates to push. Twinned with `git rebase` in
   `tests/rebase_upstream.rs`.
+- **Pull with rebase** (#1326, `pull_rebase`, the `PullRebase` command): the plan is not the
+  planner's first-parent `commits_since` (which keeps a merge commit in, and `validate_plan`
+  refuses it) but what `git rebase <upstream>` replays: the commits reachable from HEAD and not
+  from the upstream, merges left out, in the order of git's `rev-list --reverse --topo-order`
+  (reimplemented: of a merge's parents the first one's line is replayed first). `pull.rebase=
+  merges` (`PullStrategy::RebaseMerges`, from git config only) is `git rebase --rebase-merges`
+  for a pull: since the rebase engine replays a line of picks and can't pause inside a merge,
+  `rebase_merges` builds the whole new history in memory (picks with `cherrypick_commit`, each
+  merge merged again from its replayed parents with its message and author, cherry-picked and
+  emptied commits left out, signed as a rebase signs), then checks out the new tip and moves the
+  branch. A step that conflicts, a merge of a commit the upstream already has, or an octopus
+  merge refuses the pull with nothing changed. Twinned with `git rebase` and
+  `git rebase --rebase-merges` in `tests/pull_rebase.rs`.
 - **Messages that aren't UTF-8** (#1149, `message_text`): a rebase step's message, a group
   leader's, a cherry-pick's, a revert's subject and a fold's are read as git reads a message for
   a new commit: decoded by the commit's `encoding` header (ISO-8859-1 and Windows-1252; UTF-8
