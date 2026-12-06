@@ -80,6 +80,9 @@ export function WorkspaceSidebar({
           onCreateBranch={appState.createBranch}
           onDeleteBranch={announce((...[name]) => `Deleted branch ${name}`, appState.deleteBranch, { undoable: true })}
           onCountCommitsOnlyOnBranch={appState.countCommitsOnlyOnBranch}
+          onOpenCleanUpBranches={() => openDialog({ kind: "cleanUpBranches" })}
+          onListBranchTipTimes={appState.listBranchTipTimes}
+          repoPath={appState.state.repoPath}
           onRenameBranch={appState.renameBranch}
           onOpenCreateBranchDraft={appState.openCreateBranchDraft}
           onCloseCreateBranchDraft={appState.closeCreateBranchDraft}
