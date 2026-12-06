@@ -271,7 +271,8 @@ mod tests {
         );
         for (no_proxy, bypassed) in [
             ("example.com", true),
-            ("other.org, example.com", true),
+            ("other.org,example.com", true),
+            ("other.org, example.com", false),
             (".example.com", true),
             ("*", true),
             ("example.com:8080", false),
