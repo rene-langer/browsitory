@@ -399,8 +399,29 @@ pub fn staged_patch(repo: &git2::Repository) -> Result<Vec<u8>, PatchError> {
 /// The unstaged changes (index → working tree) of `paths` as patch text, like `git diff --
 /// <paths>`, binary content included; an untracked file among them is a new file (#1321).
 pub fn unstaged_patch(repo: &git2::Repository, paths: &[String]) -> Result<Vec<u8>, PatchError> {
-    let _ = (repo, paths);
-    todo!()
+    if paths.is_empty() {
+        return Err(PatchError::NothingUnstaged);
+    }
+    let mut opts = git2::DiffOptions::new();
+    opts.show_binary(true)
+        .disable_pathspec_match(true)
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true);
+    for path in paths {
+        opts.pathspec(path);
+    }
+    let diff = repo.diff_index_to_workdir(None, Some(&mut opts))?;
+    let mut out = Vec::new();
+    for index in 0..diff.deltas().len() {
+        if let Some(mut patch) = git2::Patch::from_diff(&diff, index)? {
+            out.extend_from_slice(&patch.to_buf()?);
+        }
+    }
+    if out.is_empty() {
+        return Err(PatchError::NothingUnstaged);
+    }
+    Ok(out)
 }
 
 /// One hunk of a working-tree file's diff as a one-hunk patch (#1321): the hunk the diff pane
@@ -415,8 +436,38 @@ pub fn working_hunk_patch(
     new_start: u32,
     options: HunkOptions,
 ) -> Result<Vec<u8>, PatchError> {
-    let _ = (repo, path, staged, old_start, new_start, options);
-    todo!()
+    let mut opts = crate::diff::working_diff_options(path, staged, &options.diff_options());
+    let diff = if staged {
+        let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
+        repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts))?
+    } else {
+        repo.diff_index_to_workdir(None, Some(&mut opts))?
+    };
+    let found = crate::stage::find_hunk(&diff, path, old_start, new_start)
+        .map_err(|_| PatchError::HunkNotFound)?;
+    let (lines, old_start, new_start) = trim_context(&found.lines, old_start, new_start);
+    let selected: Vec<u32> = (0..lines.len() as u32)
+        .filter(|&i| matches!(lines[i as usize].origin, '+' | '-'))
+        .collect();
+    let file = FileRef {
+        path,
+        old_absent: found.old_absent,
+        new_absent: found.new_absent,
+        old_mode: found.old_mode,
+        new_mode: found.new_mode,
+        allow_delete: true,
+    };
+    line_patch::build(
+        &file,
+        &HunkRef {
+            old_start,
+            new_start,
+        },
+        &lines,
+        &selected,
+        Direction::Forward,
+    )
+    .map_err(|_| PatchError::HunkNotFound)
 }
 
 /// Applies the patch file `content` to the working tree: a plain diff, or one or more
