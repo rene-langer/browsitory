@@ -2778,6 +2778,7 @@ describe("command ids and groups", () => {
   const EXPECTED: Record<keyof typeof STATES, [string, CommandGroup][]> = {
     normal: [
       ["create-branch", "Branches"],
+      ["clean-up-branches", "Branches"],
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
@@ -3046,6 +3047,7 @@ describe("command ids and groups", () => {
     ],
     clean: [
       ["create-branch", "Branches"],
+      ["clean-up-branches", "Branches"],
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
