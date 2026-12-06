@@ -1142,7 +1142,7 @@ pub fn create_tag(
     };
     match message {
         Some(message) => {
-            let tagger = repo.signature()?;
+            let tagger = crate::identity::committer(repo)?;
             crate::signing::create_tag_with(
                 repo,
                 name,

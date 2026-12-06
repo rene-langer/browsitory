@@ -643,7 +643,7 @@ pub fn rebase_commit_part(
         return Err(RebaseError::NothingStagedForPart);
     }
     let original = repo.find_commit(Oid::from_str(&entry.commit_id)?)?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     let part = crate::commit::create_signed_reporting(
         repo,
         &mut hooks,
@@ -1024,7 +1024,7 @@ fn adopt_step(
         let head = repo.head()?.peel_to_commit()?;
         if head.message_bytes() != message.as_bytes() {
             let parent = head.parent(0)?;
-            let committer = repo.signature()?;
+            let committer = crate::identity::committer(repo)?;
             let reworded = crate::commit::create_signed_reporting(
                 repo,
                 hooks,
@@ -1274,7 +1274,7 @@ fn land_current_step(
     let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
     let tree = repo.find_tree(tree_id)?;
     let parent = repo.head()?.peel_to_commit()?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     crate::commit::create_signed_reporting(
         repo,
         hooks,
@@ -1303,7 +1303,7 @@ fn after_landed(
     state: &mut RebaseState,
     hooks: &mut HookOptions<'_>,
 ) -> Result<(), RebaseError> {
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     if ends_a_group(&state.plan, state.cursor) {
         // Walk backward to the nearest preceding entry that's neither `Squash`/`Fixup` (a group
         // member) nor `Drop` (never landed, so it can't be the leader either) — that's the group

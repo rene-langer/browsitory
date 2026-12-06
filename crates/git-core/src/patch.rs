@@ -700,7 +700,7 @@ fn commit_mails(
     if repo.state() != git2::RepositoryState::Clean {
         return Err(PatchError::OperationInProgress);
     }
-    repo.signature().map_err(|_| PatchError::MissingIdentity)?;
+    crate::identity::check(repo).map_err(|_| PatchError::MissingIdentity)?;
     let index = repo.index()?;
     if index.has_conflicts() {
         return Err(PatchError::OperationInProgress);
@@ -737,7 +737,7 @@ fn commit_mail(
         )?,
         None => git2::Signature::now(&mail.author_name, &mail.author_email)?,
     };
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     let parents: Vec<&git2::Commit> = parent.iter().collect();
     let oid = crate::signing::create_commit(
         repo,

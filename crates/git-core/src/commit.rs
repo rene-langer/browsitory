@@ -53,8 +53,8 @@ pub enum CommitError {
     /// The revert was already committed but its REVERT_HEAD can't be removed (#232).
     #[error("This revert was already committed, but git's revert state can't be cleared. Check the permissions of the .git folder, then commit again.")]
     LeftoverRevertState,
-    /// `user.name` or `user.email` isn't set in any git config the repository reads (#689);
-    /// checked before any hook runs, nothing was committed.
+    /// No name or email for the author or committer (`crate::identity`, #689, #1324); checked
+    /// before any hook runs, nothing was committed.
     #[error("Set your name and email for git before committing.")]
     MissingIdentity,
 }
@@ -62,8 +62,8 @@ pub enum CommitError {
 /// Refuses a commit without a git identity, as `git commit` does before it runs any hook
 /// ("Please tell me who you are"), so the app can offer to set it (#689).
 fn require_identity(repo: &git2::Repository) -> Result<(), CommitError> {
-    match repo.signature() {
-        Ok(_) => Ok(()),
+    match crate::identity::check(repo) {
+        Ok(()) => Ok(()),
         Err(error) if error.code() == git2::ErrorCode::NotFound => {
             Err(CommitError::MissingIdentity)
         }
@@ -227,8 +227,8 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
     Ok(out)
 }
 
-/// `git commit -s` (#1299): adds `Signed-off-by: <user.name> <user.email>` (the committer, as
-/// `repo.signature()` gives it) to `message`'s trailer block, or a new block after a blank line,
+/// `git commit -s` (#1299): adds `Signed-off-by: <name> <email>` (the committer identity,
+/// `crate::identity::committer`) to `message`'s trailer block, or a new block after a blank line,
 /// unless the block's last line is already that sign-off. The block is the last paragraph
 /// (never the subject's) when it is all trailers, or holds a sign-off or `(cherry picked from
 /// commit` line and at least a quarter trailers, as `git interpret-trailers` finds it; a line
@@ -240,7 +240,7 @@ pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, 
         return Err(CommitError::EmptyMessage);
     }
     require_identity(repo)?;
-    let signature = repo.signature()?;
+    let signature = crate::identity::committer(repo)?;
     let sign_off = format!(
         "Signed-off-by: {} <{}>",
         String::from_utf8_lossy(signature.name_bytes()),
@@ -423,10 +423,10 @@ pub fn recent_authors_cached(
     Ok(authors)
 }
 
-/// The current user's email (`repo.signature()`'s), lowercased: the author `recent_authors`
+/// The current user's email (the author identity's), lowercased: the author `recent_authors`
 /// leaves out.
 fn current_email(repo: &git2::Repository) -> Option<String> {
-    repo.signature()
+    crate::identity::author(repo)
         .ok()
         .and_then(|s| s.email().ok().map(str::to_lowercase))
 }
@@ -436,7 +436,7 @@ pub const RECENT_AUTHORS_WALK_LIMIT: usize = 1000;
 
 /// Up to `limit` distinct authors (by case-insensitive email) of the newest
 /// `RECENT_AUTHORS_WALK_LIMIT` commits reachable from HEAD, newest first, without the current
-/// user (`repo.signature()`'s email). An unborn HEAD has none.
+/// user (the author identity's email). An unborn HEAD has none.
 pub fn recent_authors(
     repo: &git2::Repository,
     limit: usize,
@@ -792,8 +792,8 @@ fn message_source(repo: &git2::Repository, is_merging: bool) -> &'static str {
     }
 }
 
-/// Commits the current index. Author/committer come from `repo.signature()` (reads
-/// `user.name`/`user.email` from git config — returns a clear `git2::Error` if unset).
+/// Commits the current index. Author and committer are the identities `crate::identity` finds
+/// (`CommitError::MissingIdentity` without one).
 /// Parent is the current `HEAD` commit if one exists, or no parents for a repo's first commit —
 /// plus, if a merge is in progress (`RepositoryState::Merge`), `MERGE_HEAD`'s commit(s) as
 /// additional parents, matching real `git commit`'s own behavior of producing a merge commit
@@ -1003,7 +1003,8 @@ fn write_commit(
     }
     let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
     let tree = repo.find_tree(tree_id)?;
-    let signature = repo.signature()?;
+    let author = crate::identity::author(repo)?;
+    let committer = crate::identity::committer(repo)?;
 
     let head_parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
     let merge_parents: Vec<git2::Commit> = merge
@@ -1026,8 +1027,8 @@ fn write_commit(
             expected: head_parent.as_ref().map(|commit| commit.id()),
             reflog_operation: "commit",
         },
-        pick_author.unwrap_or(&signature),
-        &signature,
+        pick_author.unwrap_or(&author),
+        &committer,
         &hooked.message,
         &tree,
         &parents,
@@ -1385,7 +1386,7 @@ pub(crate) fn create_signed_reporting(
 
 /// Rewrites HEAD's commit with the current index tree and `message`, keeping its parents and
 /// author (or, with `author`, replacing the author's name and email but keeping its time);
-/// committer becomes `repo.signature()`. An invalid `author` (blank, or `<`, `>`, control
+/// committer becomes the committer identity. An invalid `author` (blank, or `<`, `>`, control
 /// characters, or whitespace in the email) is `InvalidAuthor`, checked before anything runs. Works on a branch (the branch ref moves) or a
 /// detached HEAD. Refused while any operation (merge, cherry-pick, revert, rebase) is paused,
 /// since amending then would silently drop that operation's extra state. Goes through `signing::create_commit`, so it is signed when `commit.gpgSign`
@@ -1455,7 +1456,7 @@ fn rewrite_head(
         let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
         repo.find_tree(tree_id)?
     };
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     // Like `git commit --amend --author`: the new name and email, the original author time.
     let author = match author {
         Some((name, email)) => git2::Signature::new(name, email, &head.author().when())?,

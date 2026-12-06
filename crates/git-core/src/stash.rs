@@ -374,7 +374,8 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
         let scan = (!leaves_out).then_some(&scan);
         return save_path_limited_stash(repo, &routed, message, false, scan);
     }
-    let signature = repo.signature()?;
+    // libgit2's stash takes one identity for author and committer; git's has both.
+    let signature = crate::identity::author(repo)?;
     let mut flags = StashFlags::empty();
     if opts.keep_index {
         flags |= StashFlags::KEEP_INDEX;
@@ -703,9 +704,11 @@ fn save_path_limited_stash(
     )
 }
 
-/// What a path-limited stash's commits are made on: HEAD's commit, the signature, and the
-/// `<branch>: <short id> <summary>` their messages share.
+/// What a path-limited stash's commits are made on: HEAD's commit, the identities (the
+/// committer's also for the reflog), and the `<branch>: <short id> <summary>` their messages
+/// share.
 struct StashBase<'r> {
+    author: git2::Signature<'static>,
     signature: git2::Signature<'static>,
     commit: git2::Commit<'r>,
     branch: String,
@@ -714,7 +717,8 @@ struct StashBase<'r> {
 
 impl<'r> StashBase<'r> {
     fn of(repo: &'r Repository) -> Result<Self, StashError> {
-        let signature = repo.signature()?;
+        let author = crate::identity::author(repo)?;
+        let signature = crate::identity::committer(repo)?;
         let head = repo.head()?;
         let commit = head.peel_to_commit()?;
         let branch = if repo.head_detached()? {
@@ -733,6 +737,7 @@ impl<'r> StashBase<'r> {
             crate::message_text::summary(&commit)
         );
         Ok(StashBase {
+            author,
             signature,
             commit,
             branch,
@@ -751,7 +756,7 @@ impl<'r> StashBase<'r> {
     ) -> Result<git2::Commit<'r>, StashError> {
         Ok(repo.find_commit(repo.commit(
             None,
-            &self.signature,
+            &self.author,
             &self.signature,
             &format!("{prefix}{}\n", self.message),
             tree,
@@ -1042,7 +1047,7 @@ fn push_stash_ref(
     }
     let stash_id = repo.commit(
         None,
-        &base.signature,
+        &base.author,
         &base.signature,
         &format!("{reflog_message}\n"),
         worktree_tree,
