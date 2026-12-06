@@ -179,7 +179,7 @@ fn local_changes_message(paths: &[String]) -> String {
 /// index ([`crate::index_marks::edited_skip_worktree`]); libgit2's status hides that edit but would report a
 /// sparse checkout's missing file, which git (and a forced checkout, which recreates it) don't
 /// mind.
-fn local_changes(repo: &Repository) -> Result<Vec<String>, RebaseError> {
+pub(crate) fn local_changes(repo: &Repository) -> Result<Vec<String>, RebaseError> {
     let mut options = git2::StatusOptions::new();
     options
         .include_untracked(false)
@@ -765,7 +765,7 @@ fn starts_empty(commit: &git2::Commit<'_>) -> Result<bool, git2::Error> {
 /// reachable from `onto` but not from `tip` (`--no-reapply-cherry-picks`, #1150). Each such
 /// `Pick` entry becomes `Drop`, except one leading a squash/fixup group (the group would lose
 /// its leader). Merge commits and empty commits have no patch id here, as in git.
-fn leave_out_upstream(
+pub(crate) fn leave_out_upstream(
     repo: &Repository,
     mut plan: Vec<RebasePlanEntry>,
     onto: Oid,

@@ -1,31 +1,287 @@
 //! Pull with rebase (#1326): the plan `git pull --rebase` replays, and `pull.rebase=merges`.
+//!
+//! `git pull --rebase` runs `git rebase <upstream>`, which replays the commits of
+//! `git rev-list --reverse --topo-order --no-merges --right-only --cherry-pick upstream...HEAD`:
+//! both sides of a local merge, the merge itself dropped. [`pull_rebase_plan`] gives that list
+//! for the ordinary rebase (`rebase::start_rebase`, which leaves out the cherry-picked ones).
+//!
+//! `pull.rebase=merges` runs `git rebase --rebase-merges`, which keeps the merges. The rebase
+//! engine replays a line of picks and can't pause in a merge, so [`rebase_merges`] builds the
+//! whole new history in memory first and only then moves the branch: a pick or a merge that
+//! conflicts refuses the pull, changing nothing.
+
+use std::collections::{HashMap, HashSet};
 
 use crate::hooks::HookOptions;
 use crate::rebase::{RebaseAction, RebaseError, RebasePlanEntry, RebaseStepResult};
-use git2::Repository;
+use git2::{Oid, Repository};
 
-/// The commits `git pull --rebase` replays onto `onto`, oldest first, every one a pick.
+/// The commits `git pull --rebase` replays onto `onto`, oldest first, every one a pick: those
+/// reachable from HEAD and not from `onto`, merges left out, in git's order.
 pub fn pull_rebase_plan(
     repo: &Repository,
     onto: &str,
 ) -> Result<Vec<RebasePlanEntry>, RebaseError> {
-    Ok(crate::rebase::commits_since(repo, onto)?
-        .into_iter()
-        .map(|commit| RebasePlanEntry {
-            commit_id: commit.id,
+    let onto = repo.revparse_single(onto)?.peel_to_commit()?.id();
+    let head = repo.head()?.peel_to_commit()?.id();
+    let mut plan = Vec::new();
+    for id in replay_order(repo, head, onto)? {
+        if repo.find_commit(id)?.parent_count() > 1 {
+            continue;
+        }
+        plan.push(RebasePlanEntry {
+            commit_id: id.to_string(),
             action: RebaseAction::Pick,
             combined_message: None,
-        })
-        .collect())
+        });
+    }
+    Ok(plan)
 }
 
-/// `git pull --rebase=merges`: replays the branch onto `onto` keeping its merge commits.
+/// The commits reachable from `head` and not from `onto`, oldest first, in the order of git's
+/// `rev-list --reverse --topo-order` (`sort_in_topological_order` with `REV_SORT_IN_GRAPH_ORDER`):
+/// a commit is listed once all its children are, and of a merge's parents the last one's line
+/// comes first, so after `--reverse` the first parent's line is replayed first.
+fn replay_order(repo: &Repository, head: Oid, onto: Oid) -> Result<Vec<Oid>, git2::Error> {
+    let mut walk = repo.revwalk()?;
+    walk.push(head)?;
+    walk.hide(onto)?;
+    let mut parents: HashMap<Oid, Vec<Oid>> = HashMap::new();
+    for id in walk {
+        let id = id?;
+        parents.insert(id, repo.find_commit(id)?.parent_ids().collect());
+    }
+    let mut children: HashMap<Oid, usize> = parents.keys().map(|id| (*id, 0)).collect();
+    for list in parents.values() {
+        for parent in list {
+            if let Some(count) = children.get_mut(parent) {
+                *count += 1;
+            }
+        }
+    }
+    let mut stack = vec![head];
+    let mut newest_first = Vec::with_capacity(parents.len());
+    while let Some(id) = stack.pop() {
+        let Some(list) = parents.get(&id) else {
+            continue;
+        };
+        for parent in list {
+            if let Some(count) = children.get_mut(parent) {
+                *count -= 1;
+                if *count == 0 {
+                    stack.push(*parent);
+                }
+            }
+        }
+        newest_first.push(id);
+    }
+    newest_first.reverse();
+    Ok(newest_first)
+}
+
+/// `git pull --rebase=merges`: replays the branch onto `onto` keeping its merge commits, as
+/// `git rebase --rebase-merges` does: each commit reachable from HEAD and not from `onto` is
+/// replayed on its replayed parents (`onto` for a parent outside), a merge is merged again from
+/// its replayed parents with its own message and author, and a commit `onto` already has (a
+/// cherry-pick) or that becomes empty is left out. Commits whose parents didn't change are kept.
+///
+/// Every new commit is made before anything else changes; the branch then moves to the new tip
+/// and the work tree is checked out from it. Refuses, changing nothing: a step that conflicts
+/// (it can't pause like a pick; merge instead, or run `git pull`), a merge of a commit `onto`
+/// already has or of more than two parents, and what `start_rebase` refuses (local changes, an
+/// operation in progress, a detached HEAD). Commits are signed as a rebase signs them; of
+/// `hooks`, only `cancel` and `reporter` are used.
 pub fn rebase_merges(
-    _repo: &Repository,
-    _onto: &str,
-    _hooks: HookOptions<'_>,
+    repo: &Repository,
+    onto: &str,
+    mut hooks: HookOptions<'_>,
 ) -> Result<RebaseStepResult, RebaseError> {
-    Err(RebaseError::InvalidPlan(
-        "pull.rebase=merges isn't supported yet".to_string(),
-    ))
+    crate::valueless_setting::refuse_for_merge::<RebaseError>(repo)?;
+    crate::repo::check_no_terminal_rebase(repo)?;
+    if let Some(kind) = crate::repo::paused_operation(repo) {
+        return Err(RebaseError::OperationPaused(kind));
+    }
+    crate::pick::check_no_terminal_sequence(repo).map_err(RebaseError::TerminalSequence)?;
+    if repo.head_detached()? {
+        return Err(RebaseError::InvalidPlan(
+            "cannot start a rebase while HEAD is already detached — check out a branch first"
+                .to_string(),
+        ));
+    }
+    let changes = crate::rebase::local_changes(repo)?;
+    if !changes.is_empty() {
+        return Err(RebaseError::LocalChanges { paths: changes });
+    }
+
+    let onto_commit = repo.revparse_single(onto)?.peel_to_commit()?;
+    let onto_id = onto_commit.id();
+    let head_ref = repo.head()?;
+    let branch_ref = head_ref.name()?.to_string();
+    let original_tip = head_ref.peel_to_commit()?.id();
+    drop(head_ref);
+    if original_tip == onto_id || repo.graph_descendant_of(onto_id, original_tip)? {
+        return Ok(RebaseStepResult::Done);
+    }
+
+    let order = replay_order(repo, original_tip, onto_id)?;
+    let replayed: HashSet<Oid> = order.iter().copied().collect();
+    let dropped = cherry_picked(repo, &order, onto_id, original_tip)?;
+    let committer = repo.signature()?;
+    // Each replayed commit's new id (for one left out: what stands in its place).
+    let mut new_ids: HashMap<Oid, Oid> = HashMap::new();
+    for id in &order {
+        let commit = repo.find_commit(*id)?;
+        let parents: Vec<Oid> = commit
+            .parent_ids()
+            .map(|parent| match replayed.contains(&parent) {
+                true => new_ids[&parent],
+                false => onto_id,
+            })
+            .collect();
+        let refuse = |why: &str| {
+            Err(RebaseError::InvalidPlan(format!(
+                "pull.rebase=merges: {} \"{}\" {why}, which Browsitory can't replay. Nothing \
+                 changed. Pull with merge instead, or run git pull in a terminal.",
+                &id.to_string()[..7],
+                crate::message_text::summary(&commit),
+            )))
+        };
+        if parents.iter().copied().eq(commit.parent_ids()) {
+            new_ids.insert(*id, *id);
+            continue;
+        }
+        if dropped.contains(id) {
+            new_ids.insert(*id, parents[0]);
+            continue;
+        }
+        let (tree, parent_commits) = if commit.parent_count() > 1 {
+            if commit.parent_count() > 2 {
+                return refuse("merges more than two branches");
+            }
+            if commit
+                .parent_ids()
+                .skip(1)
+                .any(|parent| !replayed.contains(&parent))
+            {
+                return refuse("merges a commit the upstream already has");
+            }
+            let ours = repo.find_commit(parents[0])?;
+            let theirs = repo.find_commit(parents[1])?;
+            if ours.id() == theirs.id() || repo.graph_descendant_of(ours.id(), theirs.id())? {
+                return refuse("merges nothing new once replayed");
+            }
+            let mut index = repo.merge_commits(&ours, &theirs, None)?;
+            if index.has_conflicts() {
+                return refuse("conflicts when merged again");
+            }
+            let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+            (tree, vec![ours, theirs])
+        } else {
+            let base = repo.find_commit(parents[0])?;
+            let mut index = repo.cherrypick_commit(&commit, &base, 0, None)?;
+            if index.has_conflicts() {
+                return refuse("conflicts when replayed");
+            }
+            let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+            let started_empty = commit
+                .parents()
+                .next()
+                .is_some_and(|parent| parent.tree_id() == commit.tree_id());
+            if tree.id() == base.tree_id() && !started_empty {
+                new_ids.insert(*id, base.id());
+                continue;
+            }
+            (tree, vec![base])
+        };
+        let parent_refs: Vec<&git2::Commit<'_>> = parent_commits.iter().collect();
+        let new_id = crate::commit::create_signed_reporting(
+            repo,
+            &mut hooks,
+            None,
+            &crate::message_text::author(&commit)?,
+            &committer,
+            // In UTF-8, as git replays it (#1149).
+            &crate::message_text::message(&commit),
+            &tree,
+            &parent_refs,
+        )?;
+        new_ids.insert(*id, new_id);
+    }
+
+    let new_tip = repo.find_commit(new_ids[&original_tip])?;
+    check_out(repo, &new_tip)?;
+    let branch = branch_ref
+        .strip_prefix("refs/heads/")
+        .unwrap_or(&branch_ref)
+        .to_string();
+    repo.reference_matching(
+        &branch_ref,
+        new_tip.id(),
+        true,
+        original_tip,
+        &format!("rebase (finish): {branch_ref} onto {onto_id}"),
+    )
+    .map_err(|error| match error.code() {
+        git2::ErrorCode::Modified => RebaseError::BranchMoved { branch },
+        _ => error.into(),
+    })?;
+    Ok(RebaseStepResult::Done)
+}
+
+/// The non-merge commits of `order` whose change `onto` already has (`git rebase` leaves them
+/// out, as `rebase::start_rebase` does).
+fn cherry_picked(
+    repo: &Repository,
+    order: &[Oid],
+    onto: Oid,
+    tip: Oid,
+) -> Result<HashSet<Oid>, RebaseError> {
+    let mut picks = Vec::new();
+    for id in order {
+        if repo.find_commit(*id)?.parent_count() <= 1 {
+            picks.push(RebasePlanEntry {
+                commit_id: id.to_string(),
+                action: RebaseAction::Pick,
+                combined_message: None,
+            });
+        }
+    }
+    let mut dropped = HashSet::new();
+    for entry in crate::rebase::leave_out_upstream(repo, picks, onto, tip)? {
+        if entry.action == RebaseAction::Drop {
+            dropped.insert(Oid::from_str(&entry.commit_id)?);
+        }
+    }
+    Ok(dropped)
+}
+
+/// Checks out `tip` over HEAD's tree, which the work tree matches (no local changes): with the
+/// guards `start_rebase` checks out with, and rolled back when it stops part-way.
+fn check_out(repo: &Repository, tip: &git2::Commit<'_>) -> Result<(), RebaseError> {
+    let tree = tip.tree()?;
+    crate::worktree_guard::refuse_case_pair::<RebaseError, &str>(
+        repo,
+        Some(&crate::worktree_guard::GuardSource::Tree(&tree)),
+        None,
+    )?;
+    crate::worktree_guard::refuse_linked_folders::<RebaseError>(
+        repo,
+        &[crate::worktree_guard::Incoming::Checkout(&tree)],
+    )?;
+    crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&tree), || {
+        let written = crate::partial_checkout::Written::default();
+        let mut checkout = git2::build::CheckoutBuilder::new();
+        let filters = written.record(repo, &mut checkout);
+        repo.checkout_tree(tip.as_object(), Some(&mut checkout))
+            .map_err(|error| {
+                let restored = crate::partial_checkout::roll_back(repo, &written);
+                crate::partial_checkout::report::<RebaseError>(
+                    repo,
+                    restored,
+                    crate::HeldDuring::RolledBack,
+                    error,
+                )
+            })?;
+        Ok::<_, RebaseError>(filters.check()?)
+    })
 }
