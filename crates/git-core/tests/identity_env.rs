@@ -15,6 +15,9 @@ const VARIABLES: [&str; 5] = [
     "EMAIL",
 ];
 
+/// Author and committer, `name <email>` each.
+type Idents = (String, String);
+
 fn ident(signature: &git2::Signature<'_>) -> String {
     format!(
         "{} <{}>",
@@ -25,10 +28,7 @@ fn ident(signature: &git2::Signature<'_>) -> String {
 
 /// Commits with Browsitory and with git under `env` (and `settings`, an empty value removing
 /// the key); both identities of each, Browsitory's `None` when it refused.
-fn both(
-    settings: &[(&str, &str)],
-    env: &[(&str, &str)],
-) -> (Option<(String, String)>, Option<(String, String)>) {
+fn both(settings: &[(&str, &str)], env: &[(&str, &str)]) -> (Option<Idents>, Option<Idents>) {
     let (dir, mut repo) = init_repo();
     write_file(dir.path(), "base.txt", "base\n");
     commit_all(&repo, "base");
@@ -74,7 +74,7 @@ fn both(
     (ours, theirs)
 }
 
-fn pair(author: &str, committer: &str) -> Option<(String, String)> {
+fn pair(author: &str, committer: &str) -> Option<Idents> {
     Some((author.to_string(), committer.to_string()))
 }
 
