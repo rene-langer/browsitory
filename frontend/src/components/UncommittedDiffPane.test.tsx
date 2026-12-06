@@ -1086,6 +1086,36 @@ describe("the commit box's place (#1263)", () => {
   });
 });
 
+// #1357: under status.showUntrackedFiles=no the status lists no untracked files; the pane says so.
+describe("untracked files hidden by status.showUntrackedFiles (#1357)", () => {
+  beforeEach(() => localStorage.clear());
+  const note =
+    "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
+    "Stage all and Delete untracked… leave them alone.";
+
+  it("says untracked files aren't listed", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[entry("a.txt", false)]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc", untrackedFilesHidden: true }}
+      />,
+    );
+    expect(screen.getByText(/Untracked files aren't listed/)).toHaveTextContent(note);
+  });
+
+  it("says nothing when they are listed", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[entry("a.txt", false)]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc" }}
+      />,
+    );
+    expect(screen.queryByText(/Untracked files aren't listed/)).toBeNull();
+  });
+});
+
 // #1354: a file whose name isn't UTF-8 has a path that is only git's quoting of it, so it gets no
 // row (no action can reach it) and a notice names it instead of hiding it.
 describe("files whose names aren't UTF-8 (#1354)", () => {
