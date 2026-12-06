@@ -39,6 +39,19 @@ or Escape closes it). A repository that is already open in a tab is marked **Ope
 and clicking it switches to that tab. You can also drag a repository's folder from your file
 manager onto the window; in VSCode, drag it from VSCode's Explorer with Shift held instead.
 
+## From the command line or the file manager
+
+Start the desktop app with the folders to open: `browsitory .` opens the repository you are in,
+`browsitory ~/src/app ~/src/lib` opens both, each in its tab (or shows its tab, if it is already
+open), with the first one in front. A folder inside a repository opens that repository, as a
+folder dropped on the window does; one that isn't in a repository shows "This folder isn't a Git
+repository", as above. If Browsitory is already running, the folders open there and its window
+comes to the front. Without a folder, Browsitory starts as usual.
+
+With the Linux `.deb` or `.rpm`, the file manager's **Open With** menu on a folder offers
+Browsitory. On macOS, drop a folder on Browsitory's icon in the Dock. To run `browsitory` from a
+terminal, see [Install](install.md#desktop-app) ("Browsitory on the command line").
+
 ## Cloning and creating repositories
 
 In VSCode, **Clone…** and **New repository…** (in the picker and the command palette) run
