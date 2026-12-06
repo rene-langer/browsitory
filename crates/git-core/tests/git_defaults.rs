@@ -87,6 +87,60 @@ fn pull_ff_true_or_false_is_a_merge() {
     }
 }
 
+/// A clone `local` whose branch and its upstream each have a commit the other lacks.
+fn diverged_clone() -> (tempfile::TempDir, std::path::PathBuf) {
+    let root = tempfile::TempDir::new().unwrap();
+    let origin = root.path().join("origin");
+    let local = root.path().join("local");
+    let git = |dir: &std::path::Path, args: &[&str]| common::git_ok(dir, args);
+    std::fs::create_dir(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "main"]);
+    write_file(&origin, "a.txt", "a\n");
+    git(&origin, &["add", "."]);
+    git(&origin, &["commit", "-q", "-m", "a"]);
+    git(
+        root.path(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            local.to_str().unwrap(),
+        ],
+    );
+    write_file(&origin, "b.txt", "b\n");
+    git(&origin, &["add", "."]);
+    git(&origin, &["commit", "-q", "-m", "b"]);
+    write_file(&local, "c.txt", "c\n");
+    git(&local, &["add", "."]);
+    git(&local, &["commit", "-q", "-m", "c"]);
+    git(&local, &["fetch", "-q"]);
+    (root, local)
+}
+
+/// The order `pull_defaults` follows is git's: a diverged `git pull` merges with `pull.ff`
+/// true or false, and refuses with neither `pull.ff` nor `pull.rebase` (#1329).
+#[test]
+fn git_pull_merges_a_diverged_branch_when_pull_ff_is_true_or_false() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_root, local) = diverged_clone();
+    let repo = Repository::open(&local).unwrap();
+    assert_eq!(pull_defaults(&repo), None);
+    let refused = test_support::git(&local, &["pull", "--no-edit"]);
+    assert!(!refused.status.success(), "git pull asked nothing");
+
+    for value in ["false", "true"] {
+        let (_root, local) = diverged_clone();
+        common::git_ok(&local, &["config", "pull.ff", value]);
+        let repo = Repository::open(&local).unwrap();
+        assert_eq!(pull_defaults(&repo), Some(PullStrategy::Merge), "{value}");
+        common::git_ok(&local, &["pull", "--no-edit"]);
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2, "pull.ff={value} merged");
+    }
+}
+
 #[test]
 fn the_current_branchs_rebase_setting_wins_over_pull_rebase() {
     let (dir, repo) = init_repo();
