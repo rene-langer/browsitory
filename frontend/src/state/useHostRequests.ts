@@ -1,14 +1,15 @@
 import { useEffect, useRef } from "react";
 import type { HostRequest, RepoClient } from "../ipc/RepoClient";
 import { applyHostKeybindings } from "../lib/keymap";
-import { requestCommit, requestHistory, requestWorkspace } from "../lib/workspaceRequests";
+import { requestBlame, requestCommit, requestHistory, requestWorkspace } from "../lib/workspaceRequests";
 
 /**
  * Carries out the VSCode extension host's requests (#677, #678, #679, #759): opening repositories
- * as tabs, a file's or lines' history or a commit in a repository's tab, global shortcuts
- * VSCode took first, and the keys VSCode runs them with (#900).
+ * as tabs, a file's or lines' history, its blame (#1322) or a commit in a repository's tab, global
+ * shortcuts VSCode took first, and the keys VSCode runs them with (#900). The desktop app sends
+ * only the repositories a launch names (#1316).
  * Subscribes once `ready` (the restored tabs are open), so a request's tab isn't replaced by the
- * restore; the host holds its requests until then. `openRepoTab` resolves to the repository's
+ * restore; the host (or the desktop app) holds its requests until then. `openRepoTab` resolves to the repository's
  * path, which names its tab (#230), or `null` when it didn't open.
  */
 export function useHostRequests(
@@ -37,6 +38,11 @@ export function useHostRequests(
         case "showHistory": {
           const repoPath = await open(request.repoPath);
           if (repoPath !== null) requestHistory({ repoPath, path: request.path, lines: request.lines });
+          return;
+        }
+        case "showBlame": {
+          const repoPath = await open(request.repoPath);
+          if (repoPath !== null) requestBlame({ repoPath, path: request.path, line: request.line });
           return;
         }
         case "showCommit": {

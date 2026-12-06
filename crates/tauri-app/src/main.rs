@@ -3,6 +3,7 @@
 mod commands;
 mod exit;
 mod identifier_migration;
+mod launch;
 mod single_instance;
 mod spell_check;
 
@@ -378,6 +379,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .manage(CloneState::default())
+        .manage(launch::LaunchState::default())
         .setup(|app| {
             identifier_migration::log_report(app.handle());
             commands::canonicalize_saved_repo_paths();
@@ -388,15 +390,31 @@ fn main() {
                 .unwrap_or(true);
             spell_check::apply(app.handle(), spell_check);
             exit::wait_for_writes_at_exit(app.handle());
+            // `browsitory <path>…` and "Open with Browsitory" (#1316).
+            launch::send_when_subscribed(app.handle());
+            if let Ok(cwd) = std::env::current_dir() {
+                launch::open_paths(
+                    app.handle(),
+                    launch::repository_paths(std::env::args_os(), &cwd),
+                );
+            }
             Ok(())
         })
         .invoke_handler(invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                exit::let_running_writes_finish(app);
-            }
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => exit::let_running_writes_finish(app),
+            // Folders dropped on the Dock icon (#1316).
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => launch::open_paths(
+                app,
+                urls.iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
+            ),
+            _ => {}
         });
 }
 

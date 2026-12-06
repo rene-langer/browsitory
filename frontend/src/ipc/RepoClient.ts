@@ -1588,6 +1588,11 @@ export type HostRequest =
    * or of its lines `startLine`..`endLine` as they are in HEAD.
    */
   | { kind: "showHistory"; repoPath: string; path: string; lines?: { startLine: number; endLine: number } }
+  /**
+   * Opens `repoPath`'s tab and shows the blame of `path` (relative to the work tree, with "/") at
+   * HEAD, scrolled to and marking line `line` (1-based) when given (#1322).
+   */
+  | { kind: "showBlame"; repoPath: string; path: string; line?: number }
   /** Opens `repoPath`'s tab and selects commit `commitId` in the graph, as Go to does (#759). */
   | { kind: "showCommit"; repoPath: string; commitId: string }
   /** A global shortcut (`ShortcutId`) VSCode would otherwise take; `index` is Ctrl/Cmd+1…9's tab. */

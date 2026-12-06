@@ -74,6 +74,10 @@
         "title": "Show Line History in Browsitory"
       },
       {
+        "command": "browsitory.showBlame",
+        "title": "Show Blame in Browsitory"
+      },
+      {
         "command": "browsitory.showCommit",
         "title": "Show Commit in Browsitory"
       },
@@ -158,6 +162,10 @@
           "when": "editorTextFocus && resourceScheme =~ /^(file|vscode-remote)$/"
         },
         {
+          "command": "browsitory.showBlame",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/"
+        },
+        {
           "command": "browsitory.showCommit",
           "when": "false"
         },
@@ -231,6 +239,11 @@
           "command": "browsitory.showFileHistory",
           "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/",
           "group": "browsitory@2"
+        },
+        {
+          "command": "browsitory.showBlame",
+          "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "browsitory@3"
         }
       ],
       "editor/title/context": [
@@ -238,6 +251,11 @@
           "command": "browsitory.showFileHistory",
           "when": "resourceScheme =~ /^(file|vscode-remote)$/",
           "group": "browsitory@1"
+        },
+        {
+          "command": "browsitory.showBlame",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "browsitory@2"
         }
       ],
       "editor/context": [
@@ -250,6 +268,11 @@
           "command": "browsitory.showLineHistory",
           "when": "resourceScheme =~ /^(file|vscode-remote)$/",
           "group": "browsitory@2"
+        },
+        {
+          "command": "browsitory.showBlame",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "browsitory@3"
         }
       ],
       "timeline/item/context": [

@@ -412,6 +412,25 @@ export function activate(context: vscode.ExtensionContext): void {
     sendHostRequest(showPanel(), request);
   }
 
+  /** "Show Blame in Browsitory" (#1322): at the cursor's line when the file is in the editor. */
+  async function showBlame(argument: unknown): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const file = commandTargetPath(argument) ?? activeEditorFile();
+    if (file === undefined) {
+      void vscode.window.showInformationMessage("Open a file to see its blame in Browsitory.");
+      return;
+    }
+    const root = await findRepositoryRoot(file, pathExists);
+    if (root === undefined) {
+      void vscode.window.showInformationMessage(`${path.basename(file)} isn't in a Git repository.`);
+      return;
+    }
+    const request: HostRequest = { kind: "showBlame", repoPath: root, path: repoRelativePath(root, file) };
+    const cursor = editor?.document.uri.fsPath === file ? editor.selection.active : undefined;
+    if (cursor !== undefined) request.line = cursor.line + 1;
+    sendHostRequest(showPanel(), request);
+  }
+
   /** "Show Commit in Browsitory" on a commit in VSCode's Timeline view (#759). */
   async function showCommit(item: unknown, resource: unknown): Promise<void> {
     const commitId = timelineCommitId(item);
@@ -494,6 +513,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("browsitory.openRepository", open),
     vscode.commands.registerCommand("browsitory.showFileHistory", (argument?: unknown) => showHistory(argument, false)),
     vscode.commands.registerCommand("browsitory.showLineHistory", (argument?: unknown) => showHistory(argument, true)),
+    vscode.commands.registerCommand("browsitory.showBlame", (argument?: unknown) => showBlame(argument)),
   );
 
   // The global shortcuts VSCode binds itself (#679): `package.json` contributes a keybinding for
