@@ -21,6 +21,8 @@ export interface DiffPanePatchActions {
   blockedReason: string | null;
   onApplyCommitChange: (change: CommitChangeRequest) => void;
   onSavePatch: (source: PatchSource, suggestedName: string) => void;
+  /** "Copy as patch", "Copy diff" and "Copy hunk" (#1321); absent, those items don't show. */
+  onCopyPatch?: (source: PatchSource) => void;
 }
 
 /** The stash view's actions; `restoreIndex` false is "Apply/Pop as unstaged" (#657). */
@@ -51,7 +53,13 @@ export interface ReportedFileSelection {
   paths: string[];
 }
 
-export type SelectionActionKind = "stageSelection" | "unstageSelection" | "discardSelection" | "ignoreSelection" | "stashSelection";
+export type SelectionActionKind =
+  | "stageSelection"
+  | "unstageSelection"
+  | "discardSelection"
+  | "ignoreSelection"
+  | "stashSelection"
+  | "copyDiffSelection";
 
 /** The file whose history the graph is showing, at the selected commit. */
 export type FileHistoryFocus = { path: string; oldPath: string | null };

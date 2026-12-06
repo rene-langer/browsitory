@@ -417,6 +417,28 @@ where
             } => tag::create(&self.repo, name, message, target, reply),
             Command::DeleteTag { name, reply } => tag::delete(&self.repo, name, reply),
             Command::SaveStash { options, reply } => stash::save(&mut self.repo, options, reply),
+            Command::StashLines {
+                path,
+                old_start,
+                new_start,
+                hunk,
+                line_indices,
+                expected_lines,
+                message,
+                reply,
+            } => stash::save_lines(
+                &self.repo,
+                git_core::stash::LineStash {
+                    path: &path,
+                    old_start,
+                    new_start,
+                    hunk,
+                    line_indices: &line_indices,
+                    expected_lines: &expected_lines,
+                    message: message.as_deref(),
+                },
+                reply,
+            ),
             Command::ApplyStash {
                 index,
                 commit_id,

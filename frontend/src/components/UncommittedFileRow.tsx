@@ -73,7 +73,9 @@ export function UncommittedFileRow({
   editorLine: () => number | null;
   rowRef: (el: HTMLElement | null) => void;
 }) {
-  const { onStageFile, onUnstageFile, onIgnorePath, externalTools, onMarkResolved, stagedEditor } = useWorkspaceActions();
+  const { onStageFile, onUnstageFile, onIgnorePath, externalTools, onMarkResolved, stagedEditor, patchActions } =
+    useWorkspaceActions();
+  const onCopyPatch = patchActions?.onCopyPatch;
   const [editingStaged, setEditingStaged] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; returnFocusTo?: HTMLElement } | null>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
@@ -101,11 +103,14 @@ export function UncommittedFileRow({
         return externalTools?.openMergeTool(entry.path);
       case "editStaged":
         return setEditingStaged(true);
+      case "copyDiff":
+        return onCopyPatch?.({ kind: "Unstaged", paths: [entry.path] });
       case "stageSelection":
       case "unstageSelection":
       case "discardSelection":
       case "ignoreSelection":
       case "stashSelection":
+      case "copyDiffSelection":
         return onSelectionAction(action.kind);
     }
   };
@@ -119,11 +124,24 @@ export function UncommittedFileRow({
   const menuItems =
     selectionSummary !== null
       ? [
-          ...selectionMenuItems(selectionSummary, onPickFileAction, selectionBusyReason, stashDisabledReason),
+          ...selectionMenuItems(
+            selectionSummary,
+            onPickFileAction,
+            selectionBusyReason,
+            stashDisabledReason,
+            onCopyPatch !== undefined,
+          ),
           ...(tools === undefined ? [] : fileToolItems(entry, onPickFileAction, tools)),
         ]
       : [
-          ...fileMenuItems(entry, onPickFileAction, tools, stashDisabledReason, stagedEditor !== undefined),
+          ...fileMenuItems(
+            entry,
+            onPickFileAction,
+            tools,
+            stashDisabledReason,
+            stagedEditor !== undefined,
+            onCopyPatch !== undefined,
+          ),
           ...(userCommands === null
             ? []
             : userCommandMenuItems(userCommands.commands, "File", { ...NO_SELECTION, paths: [entry.path] }, userCommands.run)),

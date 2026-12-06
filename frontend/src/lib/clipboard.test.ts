@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyText } from "./clipboard";
+import { copyText, readText } from "./clipboard";
 
 const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const stubClipboard = (value: unknown) =>
@@ -26,5 +26,27 @@ describe("copyText (#614)", () => {
   it("rejects when there is no clipboard", async () => {
     stubClipboard(undefined);
     await expect(copyText("x")).rejects.toThrow("The clipboard isn't available.");
+  });
+});
+
+describe("readText (#1321)", () => {
+  afterEach(() => {
+    if (original !== undefined) Object.defineProperty(navigator, "clipboard", original);
+    else stubClipboard(undefined);
+  });
+
+  it("reads the clipboard's plain text", async () => {
+    stubClipboard({ readText: vi.fn(async () => "diff --git a/x b/x\n") });
+    await expect(readText()).resolves.toBe("diff --git a/x b/x\n");
+  });
+
+  it("rejects when the clipboard refuses the read", async () => {
+    stubClipboard({ readText: vi.fn(async () => Promise.reject(new Error("Read permission denied."))) });
+    await expect(readText()).rejects.toThrow("Read permission denied.");
+  });
+
+  it("rejects when there is no clipboard to read", async () => {
+    stubClipboard({ writeText: vi.fn() });
+    await expect(readText()).rejects.toThrow("The clipboard isn't available.");
   });
 });

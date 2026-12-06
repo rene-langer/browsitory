@@ -417,6 +417,7 @@ methods!(|params, repos, stdout, route| {
     "set_pull_strategy" => free set_pull_strategy(SetPullStrategyParams),
     "list_stashes" => read list_stashes(RepoPathParams, repos),
     "save_stash" => main save_stash(SaveStashParams, repos),
+    "stash_lines" => main stash_lines(StashLinesParams, repos),
     "apply_stash" => main apply_stash(StashApplyParams, repos),
     "pop_stash" => main pop_stash(StashApplyParams, repos),
     "branch_from_stash" => main branch_from_stash(BranchFromStashParams, repos),

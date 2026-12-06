@@ -1,4 +1,14 @@
-import type { PatchContent, PatchPreview } from "../ipc/RepoClient";
+import type { HunkOptions, PatchContent, PatchPreview } from "../ipc/RepoClient";
+
+/** "Stash hunk" / "Stash lines" (#1320): lines of one hunk of a working-tree file's unstaged diff, as shown. */
+export interface StashLinesRequest {
+  path: string;
+  oldStart: number;
+  newStart: number;
+  hunk: HunkOptions;
+  lineIndices: number[];
+  expectedLines: string[];
+}
 
 /**
  * The workspace's one open modal dialog (#493), in `AppState.dialog`. These are the dialogs that
@@ -42,8 +52,8 @@ export type WorkspaceDialog =
   // Reword a commit (#442); `onto` is its parent, `null` for HEAD, whose message alone is
   // amended (#981).
   | { kind: "reword"; commitId: string; onto: string | null }
-  // The stash options dialog; `paths` non-empty for a file stash.
-  | { kind: "stash"; paths: string[] }
+  // The stash options dialog; `paths` non-empty for a file stash, `lines` for a hunk's lines (#1320).
+  | { kind: "stash"; paths: string[]; lines?: StashLinesRequest }
   // "Apply patch…"'s preview of the patch file picked (#658): Apply, Apply and stage, Apply as
   // commits.
   | { kind: "applyPatch"; content: PatchContent; preview: PatchPreview };

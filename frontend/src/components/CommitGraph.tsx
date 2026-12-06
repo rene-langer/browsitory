@@ -110,6 +110,7 @@ function CommitGraphContent({
   onCompareCommits,
   onCompareWithWorkingTree,
   onSavePatch,
+  onCopyPatch,
   onExportArchive,
   remotes = [],
   tags = NO_TAGS,
@@ -229,6 +230,8 @@ function CommitGraphContent({
   onCompareWithWorkingTree?: (commitId: string) => void;
   /** "Save as patch…" for the commit, or the selected commits (#448); ids oldest-first. Read-only. */
   onSavePatch?: (commitIdsOldestFirst: string[]) => void;
+  /** "Copy as patch" for the commit, or the selected commits (#1321); ids oldest-first. Read-only. */
+  onCopyPatch?: (commitIdsOldestFirst: string[]) => void;
   /**
    * "Export as archive…" (#1303) of a commit (`label` `null`) or a tag badge's commit (`label` the
    * tag). Read-only.
@@ -481,6 +484,9 @@ function CommitGraphContent({
     }
     if (onSavePatch !== undefined) {
       items.push({ label: "Save as patch…", onSelect: () => onSavePatch([commitId]), group: "export" });
+    }
+    if (onCopyPatch !== undefined) {
+      items.push({ label: "Copy as patch", onSelect: () => onCopyPatch([commitId]), group: "export" });
     }
     if (onExportArchive !== undefined) {
       items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, null), group: "export" });
@@ -1071,19 +1077,22 @@ function CommitGraphContent({
     return items;
   })();
   // Read-only too: a mailbox of the selected commits, oldest first.
+  const selectedIdsOldestFirst = () => selectedOldestFirst().map((commit) => commit.id);
   const savePatchItem: ContextMenuItem | null =
     onSavePatch === undefined || !multiSelected
       ? null
       : {
           label: `Save ${effectiveSelection.ids.size} commits as patch…`,
           group: "export",
-          onSelect: () =>
-            onSavePatch(
-              commits
-                .filter((commit) => effectiveSelection.ids.has(commit.id))
-                .reverse()
-                .map((commit) => commit.id),
-            ),
+          onSelect: () => onSavePatch(selectedIdsOldestFirst()),
+        };
+  const copyPatchItem: ContextMenuItem | null =
+    onCopyPatch === undefined || !multiSelected
+      ? null
+      : {
+          label: `Copy ${effectiveSelection.ids.size} commits as patch`,
+          group: "export",
+          onSelect: () => onCopyPatch(selectedIdsOldestFirst()),
         };
   // Grouped like the single-commit menu (#645): the destructive Drop goes last.
   const multiSelectItems: ContextMenuItem[] = [
@@ -1091,6 +1100,7 @@ function CommitGraphContent({
     ...pickItems,
     ...(compareItem === null ? [] : [compareItem]),
     ...(savePatchItem === null ? [] : [savePatchItem]),
+    ...(copyPatchItem === null ? [] : [copyPatchItem]),
     ...rebaseItems.filter((item) => item.group === "drop"),
   ];
 

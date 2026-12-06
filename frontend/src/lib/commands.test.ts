@@ -216,6 +216,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     deleteRemoteBranch: vi.fn(),
     deleteRemoteTag: vi.fn(),
     saveStash: vi.fn(),
+    stashLines: vi.fn(),
     applyStash: vi.fn(),
     popStash: vi.fn(),
     dropStash: vi.fn(),
@@ -247,6 +248,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     applyCommitChange: vi.fn(),
     savePatch: vi.fn(),
     applyPatchFile: vi.fn(),
+    copyPatch: vi.fn(),
+    applyPatchFromClipboard: vi.fn(),
     applyPatch: vi.fn(),
     applyPatchFiles: vi.fn(),
     setGraphBranchSelection: vi.fn(),
@@ -485,6 +488,23 @@ describe("buildCommands", () => {
     const ids = (overrides: Parameters<typeof makeAppState>[0]) => commandsFor(makeAppState(overrides)).map((c) => c.id);
     expect(ids({ pending: true })).not.toContain("apply-patch");
     expect(ids({ status: [] })).not.toContain("save-staged-patch");
+  });
+
+  it("offers Apply patch from clipboard… unless an operation runs, and Copy staged changes as patch with staged files (#1321)", () => {
+    const appState = makeAppState({ status: [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }] });
+    const commands = commandsFor(appState);
+    const fromClipboard = commands.find((command) => command.id === "apply-patch-from-clipboard")!;
+    expect(fromClipboard.label).toBe("Apply patch from clipboard…");
+    fromClipboard.run();
+    expect(appState.applyPatchFromClipboard).toHaveBeenCalled();
+    const copyStaged = commands.find((command) => command.id === "copy-staged-patch")!;
+    expect(copyStaged.label).toBe("Copy staged changes as patch");
+    copyStaged.run();
+    expect(appState.copyPatch).toHaveBeenCalledWith({ kind: "Staged" });
+
+    const ids = (overrides: Parameters<typeof makeAppState>[0]) => commandsFor(makeAppState(overrides)).map((c) => c.id);
+    expect(ids({ pending: true })).not.toContain("apply-patch-from-clipboard");
+    expect(ids({ status: [] })).not.toContain("copy-staged-patch");
   });
 
   it("includes a shortcuts command only when a handler is supplied", () => {
@@ -2777,7 +2797,8 @@ function groupOf(id: string): CommandGroup {
 // by id, so a builder must keep the ids, and each group is now declared by the builder instead of
 // derived from the id. #583 and #592 moved the remote, diff and tag commands that had fallen
 // under "General" into their family's group. #621 added "stage-modified-files" since, #619
-// "rebase-onto-branch:<name>", #1123 "clear-undo-history".
+// "rebase-onto-branch:<name>", #1123 "clear-undo-history", #1321 "apply-patch-from-clipboard" and
+// "copy-staged-patch".
 describe("command ids and groups", () => {
   const EXPECTED: Record<keyof typeof STATES, [string, CommandGroup][]> = {
     normal: [
@@ -2786,6 +2807,7 @@ describe("command ids and groups", () => {
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
+      ["apply-patch-from-clipboard", "Diff"],
       ["browse-remote-branches:origin", "Remotes"],
       ["checkout-selected", "General"],
       ["checkout-tag:v1.0", "Tags"],
@@ -2861,6 +2883,7 @@ describe("command ids and groups", () => {
       ["reveal-repository", "Repositories"],
       ["revert-selected", "General"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["save-stash", "Stash"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
@@ -2922,6 +2945,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
@@ -2976,6 +3000,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
       ["show-stash:0", "Stash"],
@@ -3029,6 +3054,7 @@ describe("command ids and groups", () => {
       ["toggle-collapse-merges", "General"],
       ["reveal-repository", "Repositories"],
       ["save-staged-patch", "Diff"],
+      ["copy-staged-patch", "Diff"],
       ["save-stash", "Stash"],
       ["search-commits", "General"],
       ["show-shortcuts", "General"],
@@ -3055,6 +3081,7 @@ describe("command ids and groups", () => {
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
+      ["apply-patch-from-clipboard", "Diff"],
       ["apply-stash:0", "Stash"],
       ["browse-remote-branches:origin", "Remotes"],
       ["checkout-tag:v1.0", "Tags"],

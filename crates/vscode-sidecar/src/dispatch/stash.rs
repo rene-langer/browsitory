@@ -26,6 +26,35 @@ pub(super) fn save_stash(params: SaveStashParams, repos: &Repos) -> Result<Value
     Ok(Value::Null)
 }
 
+/// #1320: lines of one hunk of a tracked file's unstaged diff to stash.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StashLinesParams {
+    repo_path: String,
+    path: String,
+    old_start: u32,
+    new_start: u32,
+    context_lines: u32,
+    algorithm: repo_service::wire::DiffAlgorithmDto,
+    line_indices: Vec<u32>,
+    /// Every line's `content` of the hunk as the webview displayed it (stale-view guard).
+    expected_lines: Vec<String>,
+    message: Option<String>,
+}
+
+pub(super) fn stash_lines(params: StashLinesParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.stash_lines(
+        params.path,
+        params.old_start,
+        params.new_start,
+        repo_service::wire::hunk_options(params.context_lines, params.algorithm),
+        params.line_indices,
+        params.expected_lines,
+        params.message,
+    )?;
+    Ok(Value::Null)
+}
+
 /// A stash by list index plus the commit id the client listed there; the backend refuses with
 /// "The stash list changed" when `stash@{index}` is now another stash.
 #[derive(Deserialize)]

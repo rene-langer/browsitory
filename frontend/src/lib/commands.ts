@@ -653,6 +653,12 @@ function workingTreeCommands({ appState, state, blocked }: FamilyContext): Comma
       keywords: ["apply", "patch", "diff", "mbox", "file", "import"],
       run: () => void appState.applyPatchFile(),
     });
+    add({
+      id: "apply-patch-from-clipboard",
+      label: "Apply patch from clipboard…",
+      keywords: ["apply", "patch", "diff", "clipboard", "paste", "import"],
+      run: () => void appState.applyPatchFromClipboard(),
+    });
   }
   if (state.status.some((entry) => entry.staged)) {
     add({
@@ -660,6 +666,12 @@ function workingTreeCommands({ appState, state, blocked }: FamilyContext): Comma
       label: "Save staged changes as patch…",
       keywords: ["save", "patch", "staged", "diff", "export"],
       run: () => void appState.savePatch({ kind: "Staged" }, "staged.patch"),
+    });
+    add({
+      id: "copy-staged-patch",
+      label: "Copy staged changes as patch",
+      keywords: ["copy", "patch", "staged", "diff", "clipboard"],
+      run: () => void appState.copyPatch({ kind: "Staged" }),
     });
   }
   return commands;

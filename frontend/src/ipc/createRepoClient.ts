@@ -426,6 +426,16 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<void>("cancel_transfer", { repoPath, operationId }),
     listStashes: (repoPath: string) => call<StashEntry[]>("list_stashes", { repoPath }),
     saveStash: (repoPath: string, options: StashOptions) => call<void>("save_stash", { repoPath, options }),
+    stashLines: (
+      repoPath: string,
+      path: string,
+      oldStart: number,
+      newStart: number,
+      hunk: HunkOptions,
+      lineIndices: number[],
+      expectedLines: string[],
+      message: string | null,
+    ) => call<void>("stash_lines", { repoPath, path, oldStart, newStart, ...hunk, lineIndices, expectedLines, message }),
     applyStash: (repoPath: string, index: number, commitId: string, restoreIndex: boolean) =>
       call<StashApplyOutcome>("apply_stash", { repoPath, index, commitId, restoreIndex }),
     popStash: (repoPath: string, index: number, commitId: string, restoreIndex: boolean) =>

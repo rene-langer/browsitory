@@ -305,7 +305,9 @@ commits what you were committing. After an amend, the dialog only saves; amend a
 In a diff, select lines by clicking one, Shift+clicking to extend, Ctrl/Cmd+clicking to add or
 remove one, or dragging across several. Then use **Stage lines**, **Unstage lines** or **Discard
 lines** in the hunk header. `s` stages or unstages and `d` discards the selection, or the whole
-hunk when nothing is selected.
+hunk when nothing is selected. In the unstaged diff, **Stash lines** (or **Stash hunk**, key
+`z`) sets them aside in a stash instead (see [Stashing your changes](stashes.md#stashing-your-changes)),
+and **Copy hunk** copies the hunk as a patch (see [Copy as patch](patches.md#copy-as-patch)).
 
 ??? note "Details"
     A selected line has a bar on its right edge (the line cursor's bar is on the left) and keeps

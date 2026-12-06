@@ -47,9 +47,9 @@ use commands::{
     set_external_tool_settings, set_fetch_settings, set_graph_branch_selection,
     set_graph_remote_branch_selection, set_keybinding_settings, set_last_seen_version,
     set_merge_options, set_remote_auth_mode, set_ssh_settings, set_update_settings, stage_file,
-    stage_hunk, stage_lines, start_merge, start_rebase, switch_branch, undo_last, unstage_file,
-    unstage_hunk, unstage_lines, update_remote_urls, update_submodule, update_workspace, AppState,
-    CloneState,
+    stage_hunk, stage_lines, start_merge, start_rebase, stash_lines, switch_branch, undo_last,
+    unstage_file, unstage_hunk, unstage_lines, update_remote_urls, update_submodule,
+    update_workspace, AppState, CloneState,
 };
 // Edit the staged version of a file (#1261).
 use commands::{read_staged_text, write_staged_text};
@@ -270,6 +270,7 @@ commands![
     set_pull_strategy,
     list_stashes,
     save_stash,
+    stash_lines,
     apply_stash,
     pop_stash,
     branch_from_stash,

@@ -1568,6 +1568,51 @@ fn read_and_write_staged_text_round_trip_through_the_sidecar() {
     assert_eq!(on_disk, "work tree\n");
 }
 
+/// #1321, #1320: a working-tree hunk read as a patch, then its added line stashed.
+#[test]
+fn copy_a_hunk_and_stash_its_lines_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "1\n2\n3\n");
+    commit_all(&repo, "initial commit");
+    write_file(dir.path(), "f.txt", "1\nA\n2\n3\n");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let patch = sidecar.call(
+        2,
+        "get_patch",
+        serde_json::json!({"repoPath": repo_path, "source": {
+            "kind": "WorkingHunk", "path": "f.txt", "staged": false, "oldStart": 1,
+            "newStart": 1, "contextLines": 3, "algorithm": "Default"
+        }}),
+    );
+    // "diff --git a/f.txt b/f.txt\nindex 0000000..0000000 100644\n--- a/f.txt\n+++ b/f.txt\n
+    // @@ -1,3 +1,4 @@\n 1\n+A\n 2\n 3\n"
+    assert_eq!(
+        patch["result"]["base64"],
+        "ZGlmZiAtLWdpdCBhL2YudHh0IGIvZi50eHQKaW5kZXggMDAwMDAwMC4uMDAwMDAwMCAxMDA2NDQKLS0tIGEvZi50eHQK\
+         KysrIGIvZi50eHQKQEAgLTEsMyArMSw0IEBACiAxCitBCiAyCiAzCg=="
+    );
+
+    let stashed = sidecar.call(
+        3,
+        "stash_lines",
+        serde_json::json!({"repoPath": repo_path, "path": "f.txt", "oldStart": 1, "newStart": 1,
+            "contextLines": 3, "algorithm": "Default", "lineIndices": [1],
+            "expectedLines": ["1\n", "A\n", "2\n", "3\n"], "message": "just A"}),
+    );
+    assert_eq!(stashed["result"], serde_json::Value::Null, "{stashed}");
+    let on_disk = std::fs::read_to_string(dir.path().join("f.txt")).unwrap();
+    assert_eq!(on_disk, "1\n2\n3\n");
+    let stashes = sidecar.call(
+        4,
+        "list_stashes",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(stashes["result"].as_array().map(Vec::len), Some(1));
+}
+
 #[test]
 fn branch_lifecycle_round_trips_through_the_sidecar() {
     let (dir, repo) = init_repo();

@@ -108,6 +108,17 @@ pub enum StashError {
     /// index names only the drive folds, when Stash file… picks one (#389).
     #[error("Can't stash: '{path}' and '{other}' differ only in case, and stashing would remove one of them. Rename one of the two in the repository first, or stash only other files.")]
     CasePair { path: String, other: String },
+    /// Stash lines (#1320) of a file whose lines can't be stashed on their own.
+    #[error("Can't stash lines of '{path}': it {why}. Stash the whole file instead.")]
+    WholeFileOnly { path: String, why: &'static str },
+    /// Stash lines (#1320): the hunk is gone or reads otherwise than when it was shown.
+    #[error(
+        "The diff changed since it was shown, so nothing was stashed. Select the lines again."
+    )]
+    HunkChanged,
+    /// Stash lines (#1320): the selection can't be written as a patch on its own.
+    #[error("The selected lines can't be stashed on their own. Select more of the hunk.")]
+    LinesNotApplicable,
     #[error("{0}")]
     LinkedFolder(#[from] crate::LinkedFolder),
     #[error(transparent)]
@@ -400,6 +411,144 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
         reencode_default_message(repo)?;
     }
     Ok(())
+}
+
+/// Lines of one hunk of a tracked file's unstaged diff to stash (#1320), as the diff pane showed
+/// them: the hunk at `(old_start, new_start)` read with `hunk`, `line_indices` into its lines,
+/// `expected_lines` every line's content as displayed.
+#[derive(Debug, Clone, Copy)]
+pub struct LineStash<'a> {
+    pub path: &'a str,
+    pub old_start: u32,
+    pub new_start: u32,
+    pub hunk: crate::diff::HunkOptions,
+    pub line_indices: &'a [u32],
+    pub expected_lines: &'a [String],
+    /// `None`, empty or whitespace-only → git's default "WIP on <branch>: …".
+    pub message: Option<&'a str>,
+}
+
+/// `git stash push -p` picking only `request`'s lines (#1320): the stash's working-tree tree is
+/// HEAD's with the file's index content plus the selected changes, its index commit HEAD's tree
+/// with the file's index entry; the working tree loses only the selected changes and the index is
+/// left alone (`-p` keeps it, as `--keep-index` does).
+pub fn stash_lines(repo: &Repository, request: &LineStash<'_>) -> Result<(), StashError> {
+    use crate::line_patch::{build, Direction, FileRef, HunkRef};
+    crate::valueless_setting::refuse_for_checkout::<StashError>(repo)?;
+    crate::worktree_guard::core_ignorecase(repo)?;
+    let path = request.path;
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| git2::Error::from_str("cannot stash in a bare repository"))?;
+    let mut index = repo.index()?;
+    index.read(false)?;
+    if index.has_conflicts() {
+        return Err(StashError::ConflictsBeforeStash);
+    }
+    if has_symlinked_ancestor(workdir, path) {
+        return Err(StashError::BeyondSymlink(path.to_string()));
+    }
+    let whole_file = |why| StashError::WholeFileOnly {
+        path: path.to_string(),
+        why,
+    };
+    let entry = index
+        .get_path(std::path::Path::new(path), 0)
+        .ok_or_else(|| whole_file("is untracked"))?;
+    match entry.mode {
+        0o120000 => return Err(whole_file("is a symbolic link")),
+        0o160000 => return Err(whole_file("is a submodule")),
+        _ => {}
+    }
+    let mut opts = crate::diff::working_diff_options(path, false, &request.hunk.diff_options());
+    let diff = repo.diff_index_to_workdir(Some(&index), Some(&mut opts))?;
+    let hunk = crate::stage::find_hunk(&diff, path, request.old_start, request.new_start)
+        .map_err(|_| StashError::HunkChanged)?;
+    if hunk.new_absent {
+        return Err(whole_file("is deleted"));
+    }
+    if hunk.old_absent {
+        return Err(whole_file("is new"));
+    }
+    if hunk.new_mode == 0o120000 {
+        return Err(whole_file("is a symbolic link"));
+    }
+    // `(old_start, new_start)` survives edits elsewhere in the hunk, so the indices only mean
+    // what the user selected while the content is unchanged.
+    let current = hunk
+        .lines
+        .iter()
+        .map(|line| String::from_utf8_lossy(&line.content));
+    if !current.eq(request
+        .expected_lines
+        .iter()
+        .map(|line| std::borrow::Cow::Borrowed(line.as_str())))
+    {
+        return Err(StashError::HunkChanged);
+    }
+    // The stash holds the selection as the working tree has it, and the working tree is written
+    // from the index side, both unfiltered (#1063).
+    crate::external_filter::refuse_paths::<StashError, _>(repo, [path])?;
+    let file = FileRef {
+        path,
+        old_absent: false,
+        new_absent: false,
+        old_mode: hunk.old_mode,
+        new_mode: hunk.new_mode,
+        allow_delete: false,
+    };
+    let at = HunkRef {
+        old_start: request.old_start,
+        new_start: request.new_start,
+    };
+    let patch = |direction| {
+        build(&file, &at, &hunk.lines, request.line_indices, direction)
+            .ok()
+            .and_then(|patch| git2::Diff::from_buffer(&patch).ok())
+            .ok_or(StashError::LinesNotApplicable)
+    };
+    let forward = patch(Direction::Forward)?;
+    let reverse = patch(Direction::Reverse)?;
+    let not_applicable = |error: git2::Error| {
+        if error.code() == ErrorCode::ApplyFail || error.class() == ErrorClass::Patch {
+            StashError::LinesNotApplicable
+        } else {
+            StashError::Git(error)
+        }
+    };
+    // Nothing is written unless the working tree takes the selection back out.
+    let mut check = git2::ApplyOptions::new();
+    check.check(true);
+    repo.apply(&reverse, git2::ApplyLocation::WorkDir, Some(&mut check))
+        .map_err(not_applicable)?;
+
+    // The file's index content with the selected changes.
+    let mut staged = git2::Index::new()?;
+    staged.add(&crate::undo::index_entry(path, entry.id, entry.mode))?;
+    let staged_tree = repo.find_tree(staged.write_tree_to(repo)?)?;
+    let selected = repo
+        .apply_to_tree(&staged_tree, &forward, None)
+        .map_err(not_applicable)?
+        .get_path(std::path::Path::new(path), 0)
+        .ok_or(StashError::LinesNotApplicable)?;
+
+    let message = request
+        .message
+        .map(str::trim)
+        .filter(|message| !message.is_empty());
+    let base = StashBase::of(repo)?;
+    let base_tree = base.commit.tree()?;
+    let index_commit = build_index_commit(repo, &base, &base_tree, &index, &[path.to_string()])?;
+    let mut overlay = git2::Index::new()?;
+    overlay.read_tree(&base_tree)?;
+    overlay.add(&crate::undo::index_entry(path, selected.id, entry.mode))?;
+    let worktree_tree = repo.find_tree(overlay.write_tree_to(repo)?)?;
+    push_stash_ref(repo, &base, message, &index_commit, None, &worktree_tree)?;
+
+    let mut before = git2::ApplyOptions::new();
+    crate::hardlink::before_apply(repo, &reverse, git2::ApplyLocation::WorkDir, &mut before);
+    repo.apply(&reverse, git2::ApplyLocation::WorkDir, None)
+        .map_err(not_applicable)
 }
 
 /// libgit2 names a stash after HEAD's subject as stored, in any encoding; git re-encodes it to

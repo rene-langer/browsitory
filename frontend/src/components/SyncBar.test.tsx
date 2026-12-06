@@ -330,6 +330,19 @@ describe("SyncBar leading slot", () => {
     expect(onApplyPatch).toHaveBeenCalledOnce();
   });
 
+  it("offers Apply patch from clipboard… after Apply patch… in Stash's menu (#1321)", () => {
+    const onApplyPatchFromClipboard = vi.fn();
+    renderBar({
+      stash: { reason: "No changes to stash.", onStash: vi.fn(), onStashWithOptions: vi.fn() },
+      applyPatch: { reason: null, onApplyPatch: vi.fn(), onApplyPatchFromClipboard },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More stash options" }));
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Apply patch from clipboard…")).toBe(labels.indexOf("Apply patch…") + 1);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Apply patch from clipboard…" }));
+    expect(onApplyPatchFromClipboard).toHaveBeenCalledOnce();
+  });
+
   it("disables Stash and its menu with the reason", () => {
     renderBar({ stash: { reason: "A rebase is in progress.", onStash: vi.fn(), onStashWithOptions: vi.fn() } });
     const stash = screen.getByRole("button", { name: "Stash" });

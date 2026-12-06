@@ -291,9 +291,21 @@ export function WorkspaceDialogs({
             )
           }
           blockedReason={stashBlocked}
+          lines={
+            stashDialog.lines === undefined
+              ? null
+              : { path: stashDialog.lines.path, count: stashDialog.lines.lineIndices.length }
+          }
           onStash={(options) => {
             if (stashBlocked !== null) return;
             void announce("Changes stashed", appState.saveStash)(options);
+          }}
+          onStashLines={(message) => {
+            const request = stashDialog.lines;
+            if (stashBlocked !== null || request === undefined) return;
+            const n = request.lineIndices.length;
+            const toast = `Stashed ${n} ${n === 1 ? "line" : "lines"} of ${request.path}`;
+            void announce(toast, appState.stashLines, { undoable: true })(request, message);
           }}
           onCancel={() => closeDialog("stash")}
         />

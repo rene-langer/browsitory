@@ -2049,6 +2049,109 @@ describe("DiffPane patch actions (#448)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Save as patch…" }));
     expect(patchActions.onSavePatch).toHaveBeenCalledWith({ kind: "Staged" }, "staged.patch");
   });
+
+  const copying = () => ({ blockedReason: null, onApplyCommitChange: vi.fn(), onSavePatch: vi.fn(), onCopyPatch: vi.fn() });
+
+  it("copies a commit's file as a patch from its menu (#1321)", async () => {
+    const patchActions = copying();
+    const client = fakeClient({
+      getCommitFiles: async () => commitFiles("src/f.txt"),
+      getCommitDiff: async () => [hunk],
+      getCommitMessage: async () => "",
+    });
+    renderCommit(client, "abcdef1234567890", { patchActions });
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for src/f.txt" }));
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Copy file as patch")).toBe(labels.indexOf("Save file as patch…") + 1);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy file as patch" }));
+    expect(patchActions.onCopyPatch).toHaveBeenCalledWith({
+      kind: "CommitFile",
+      commitId: "abcdef1234567890",
+      path: "src/f.txt",
+      oldPath: null,
+    });
+  });
+
+  it("copies the staged changes as a patch from the Staged heading (#1321)", async () => {
+    const patchActions = copying();
+    renderUncommitted(fakeClient({}), [{ path: "b.txt", oldPath: null, staged: true, kind: "New" }], { patchActions });
+    fireEvent.click(await screen.findByRole("button", { name: "Copy as patch" }));
+    expect(patchActions.onCopyPatch).toHaveBeenCalledWith({ kind: "Staged" });
+  });
+
+  it("copies a working-tree file's diff from its menu (#1321)", async () => {
+    const patchActions = copying();
+    renderUncommitted(fakeClient({ getWorkingDiff: async () => [hunk] }), [
+      { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
+    ], { patchActions });
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for a.txt" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy diff" }));
+    expect(patchActions.onCopyPatch).toHaveBeenCalledWith({ kind: "Unstaged", paths: ["a.txt"] });
+  });
+
+  it("copies one hunk of a working-tree diff, staged or unstaged, as the pane read it (#1321)", async () => {
+    const patchActions = copying();
+    renderUncommitted(fakeClient({ getWorkingDiff: async () => [hunk] }), [
+      { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
+      { path: "s.txt", oldPath: null, staged: true, kind: "Modified" },
+    ], { patchActions });
+    // The pane shows the current file's diff: a.txt's first, then s.txt's.
+    fireEvent.click(await screen.findByRole("button", { name: "Copy hunk" }));
+    fireEvent.click(screen.getByRole("option", { name: /^s\.txt/ }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Changes in s.txt (staged)" })).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole("button", { name: "Copy hunk" }));
+    const calls = patchActions.onCopyPatch.mock.calls.map(([source]) => source);
+    expect(calls).toContainEqual({
+      kind: "WorkingHunk",
+      path: "a.txt",
+      staged: false,
+      oldStart: 7,
+      newStart: 7,
+      contextLines: 3,
+      algorithm: "Default",
+    });
+    expect(calls).toContainEqual({
+      kind: "WorkingHunk",
+      path: "s.txt",
+      staged: true,
+      oldStart: 7,
+      newStart: 7,
+      contextLines: 3,
+      algorithm: "Default",
+    });
+  });
+
+  it("stashes an unstaged hunk through the stash dialog (#1320)", async () => {
+    const onOpenStashLines = vi.fn();
+    renderUncommitted(fakeClient({ getWorkingDiff: async () => [hunk] }), [
+      { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
+      { path: "s.txt", oldPath: null, staged: true, kind: "Modified" },
+    ], { onOpenStashLines });
+    fireEvent.click(await screen.findByRole("button", { name: "Stash hunk" }));
+    expect(onOpenStashLines).toHaveBeenCalledWith({
+      path: "a.txt",
+      oldStart: 7,
+      newStart: 7,
+      hunk: { contextLines: 3, algorithm: "Default" },
+      lineIndices: [0, 1],
+      expectedLines: ["old\n", "new\n"],
+    });
+    // Only the unstaged side stashes lines.
+    fireEvent.click(screen.getByRole("option", { name: /^s\.txt/ }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Changes in s.txt (staged)" })).toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Unstage hunk" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stash hunk" })).toBeNull();
+  });
+
+  it("disables Stash hunk for an untracked file, with the reason (#1320)", async () => {
+    const onOpenStashLines = vi.fn();
+    renderUncommitted(fakeClient({ getWorkingDiff: async () => [hunk] }), [
+      { path: "n.txt", oldPath: null, staged: false, kind: "New" },
+    ], { onOpenStashLines });
+    const button = await screen.findByRole("button", { name: "Stash hunk" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Only changes to tracked files can be stashed by line. Use Stash file… for a new file.");
+  });
 });
 
 describe("DiffPane diff options contract", () => {
@@ -3303,6 +3406,17 @@ describe("DiffPane multi-select (#449)", () => {
     const stash = within(selectionBar()).getByRole("button", { name: "Stash 2 files…" });
     expect(stash).toBeDisabled();
     expect(stash).toHaveAttribute("title", "A rebase is in progress.");
+  });
+
+  it("copies the unstaged selection's diff (#1321)", () => {
+    const patchActions = { blockedReason: null, onApplyCommitChange: vi.fn(), onSavePatch: vi.fn(), onCopyPatch: vi.fn() };
+    renderUncommitted(client(), files, { patchActions });
+    fireEvent.click(header("a.txt"));
+    fireEvent.click(header("b.txt"), { ctrlKey: true });
+
+    fireEvent.click(within(selectionBar()).getByRole("button", { name: "Copy diff" }));
+
+    expect(patchActions.onCopyPatch).toHaveBeenCalledWith({ kind: "Unstaged", paths: ["a.txt", "b.txt"] });
   });
 
   it("disables the selection's actions while another action is running", () => {
