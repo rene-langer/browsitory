@@ -386,3 +386,33 @@ fn tip_times_are_the_committer_dates_git_reports() {
     assert!(expected.len() > 10, "{expected:?}");
     assert_eq!(times, expected);
 }
+
+/// With several remotes, `origin`'s HEAD branch is the default one, whatever order the remotes
+/// are configured in.
+#[test]
+fn origin_head_is_the_default_target_among_several_remotes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_parent, clone) = cloned();
+    // Configured before `origin`, so the config order alone would pick it.
+    let config = clone.join(".git").join("config");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let origin_url = lines(&run(&clone, &["remote", "get-url", "origin"])).remove(0);
+    std::fs::write(
+        &config,
+        format!("[remote \"aaa\"]\n\turl = {origin_url}\n\tfetch = +refs/heads/*:refs/remotes/aaa/*\n{text}"),
+    )
+    .unwrap();
+    run(&clone, &["fetch", "-q", "aaa"]);
+    run(&clone, &["remote", "set-head", "aaa", "ahead"]);
+    assert_eq!(lines(&run(&clone, &["remote"])), vec!["aaa", "origin"]);
+    let repo = git2::Repository::open(&clone).unwrap();
+
+    let cleanup = branch_cleanup(&repo, None).unwrap();
+
+    assert_eq!(cleanup.target.as_deref(), Some("refs/remotes/origin/main"));
+    assert!(cleanup
+        .targets
+        .contains(&"refs/remotes/aaa/ahead".to_string()));
+}

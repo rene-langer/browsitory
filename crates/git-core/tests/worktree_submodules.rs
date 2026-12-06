@@ -263,3 +263,33 @@ fn a_worktree_with_a_submodule_repository_in_its_folder_is_kept_as_git_keeps_it(
         "{output:?}"
     );
 }
+
+/// A `modules` folder that can't be read may hold repositories: the entry is kept, not pruned.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_modules_folder_keeps_the_worktree_entry() {
+    use std::os::unix::fs::PermissionsExt;
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (parent, main) = superproject(&["w2"]);
+    let w2 = parent.path().join("w2");
+    init_submodule_in(&w2);
+    std::fs::remove_dir_all(&w2).unwrap();
+    let modules = modules_of(&main, "w2");
+    std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&modules).is_ok() {
+        // Running as root: permissions don't stop the read.
+        std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let repo = git2::Repository::open(&main).unwrap();
+
+    let result = remove_worktree_named(&repo, "w2", &w2);
+
+    std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(result, Err(WorktreeError::Git)), "{result:?}");
+    let entry = main.join(".git").join("worktrees").join("w2");
+    assert!(entry.join("gitdir").is_file());
+    assert!(modules.join("sub").join("HEAD").is_file());
+}
