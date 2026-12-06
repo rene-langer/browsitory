@@ -172,20 +172,18 @@ fn at(text: &[u8], index: usize) -> u8 {
 /// git's `versioncmp` (versioncmp.c): runs of digits compare as numbers, and a configured
 /// pre-release suffix sorts before the release.
 fn versioncmp(s1: &[u8], s2: &[u8], suffixes: &[Vec<u8>]) -> Ordering {
-    let mut index = 0;
-    let mut c1 = at(s1, 0);
-    let mut c2 = at(s2, 0);
-    let mut state = S_N + class(c1);
-    while c1 == c2 {
-        if c1 == 0 {
-            return Ordering::Equal;
-        }
-        state = NEXT_STATE[state];
-        index += 1;
-        c1 = at(s1, index);
-        c2 = at(s2, index);
-        state += class(c1);
+    // C walks both strings to their first difference or their common NUL; a bounded search keeps
+    // a broken `at` or index from looping forever.
+    let end = s1.len().max(s2.len());
+    let Some(index) = (0..end).find(|&i| at(s1, i) != at(s2, i)) else {
+        return Ordering::Equal;
+    };
+    let mut state = S_N + class(at(s1, 0));
+    for i in 1..=index {
+        state = NEXT_STATE[state] + class(at(s1, i));
     }
+    let c1 = at(s1, index);
+    let c2 = at(s2, index);
     let diff = i32::from(c1) - i32::from(c2);
     if !suffixes.is_empty() {
         if let Some(swapped) = swap_prereleases(s1, s2, index, suffixes) {
