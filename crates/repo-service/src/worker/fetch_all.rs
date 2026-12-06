@@ -68,6 +68,7 @@ pub(super) fn run<S: CredentialStore + Send + Sync + 'static>(
             .collect()
     });
     let mut fetched_any = false;
+    let mut pruned_tags = Vec::new();
     // Each failed remote, its error kind, and what went wrong.
     let mut failed: Vec<(String, TransferErrorKind, String)> = Vec::new();
     let mut cancelled = false;
@@ -90,9 +91,10 @@ pub(super) fn run<S: CredentialStore + Send + Sync + 'static>(
                     continue;
                 }
                 match fetch_one(host, credentials, memory, &name, mode, &op, &events) {
-                    Ok(()) => {
+                    Ok(tags) => {
                         memory.reachable(&name);
                         fetched_any = true;
+                        pruned_tags.extend(tags);
                     }
                     Err(RemoteError::Cancelled) => {
                         cancelled = true;
@@ -128,7 +130,7 @@ pub(super) fn run<S: CredentialStore + Send + Sync + 'static>(
     super::journal::note_transfer(super::journal::TransferNote {
         error,
         message: if fetched_any {
-            None
+            super::remote::pruned_tags_message(pruned_tags)
         } else {
             failed.first().map(|(_, _, message)| message.clone())
         },
@@ -178,7 +180,7 @@ fn fetch_one<S: CredentialStore + Send + Sync + 'static>(
     mode: Mode,
     op: &TransferOp,
     events: &Sender<TransferEvent>,
-) -> Result<(), RemoteError> {
+) -> Result<Vec<String>, RemoteError> {
     let operation = mode.operation();
     let operation_id = op.id.clone();
     let name = remote_name.to_string();
@@ -204,6 +206,10 @@ fn fetch_one<S: CredentialStore + Send + Sync + 'static>(
         wait,
         move |repo, provider, reporter, cancel| {
             let _connecting = connecting;
+            let mut reporter = super::remote::PrunedTags {
+                inner: reporter,
+                tags: Vec::new(),
+            };
             git_core::remote::fetch_remote_as(
                 operation,
                 repo,
@@ -211,9 +217,10 @@ fn fetch_one<S: CredentialStore + Send + Sync + 'static>(
                 prune,
                 &operation_id,
                 provider,
-                reporter,
+                &mut reporter,
                 cancel,
             )
+            .map(|()| reporter.tags)
         },
     )
 }

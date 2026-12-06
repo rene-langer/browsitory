@@ -55,6 +55,29 @@ pub(super) fn start_rebase<W: std::io::Write + Send + 'static>(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct PullRebaseParams {
+    repo_path: String,
+    upstream_ref: String,
+    keep_merges: bool,
+}
+
+/// "Pull with rebase" (#1326); the signing program as for `start_rebase`.
+pub(super) fn pull_rebase<W: std::io::Write + Send + 'static>(
+    params: PullRebaseParams,
+    repos: &Repos,
+    out: &Arc<Mutex<W>>,
+) -> Result<Value, ErrorDto> {
+    let events = hook_relay(&params.repo_path, out);
+    let result = worker_handle(repos, &params.repo_path)?.pull_rebase_reporting(
+        params.upstream_ref,
+        params.keep_merges,
+        events,
+    )?;
+    serde_json::to_value(RebaseStepResultDto::from(result)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct RebaseContinueParams {
     repo_path: String,
     /// Replaces the message of the step Continue lands (#882).

@@ -490,6 +490,13 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::StartRebase { onto, plan, .. } => on("Rebase", onto)
             .param("Commits", plan.len().to_string())
             .reply(),
+        Command::PullRebase {
+            upstream_ref,
+            keep_merges,
+            ..
+        } => on("Pull with rebase", upstream_ref)
+            .param("Keep merges", keep_merges.to_string())
+            .reply(),
         Command::RebaseContinue { .. } => entry("Continue rebase").reply(),
         Command::RebaseCommitPart { message, .. } => {
             on("Commit part of a split", first_line(message)).reply()
@@ -936,6 +943,10 @@ fn apply_note(finish: &mut Finish, note: TransferNote, outcome: Outcome) {
     }
     finish.remote_failures = note.remote_failures;
     let Some(kind) = note.error else {
+        // What a transfer that went through has to say (the tags a fetch deleted, #1334).
+        if note.message.is_some() {
+            finish.message = note.message;
+        }
         return;
     };
     finish.transfer_error = Some(kind);

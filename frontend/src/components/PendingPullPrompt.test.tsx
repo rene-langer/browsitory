@@ -38,6 +38,18 @@ describe("PendingPullPrompt (#652)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("rebases keeping the merges at once when git config says pull.rebase=merges (#1326)", async () => {
+    const { onRebase, onMerge } = renderPrompt("RebaseMerges");
+    await waitFor(() => expect(onRebase).toHaveBeenCalledWith("refs/remotes/origin/main", true));
+    expect(onMerge).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("fast-forwards a pull git config wants as a merge commit when it rebases keeping merges (#1326)", async () => {
+    const { onMerge } = renderPrompt("RebaseMerges", { noFastForward: true });
+    await waitFor(() => expect(onMerge).toHaveBeenCalledWith("refs/remotes/origin/main", "Only"));
+  });
+
   it("asks when no strategy is set, and remembers the choice when asked to", async () => {
     const { onMerge, setPullStrategy } = renderPrompt(null);
     const dialog = await screen.findByRole("dialog", { name: "main and origin/main have diverged" });

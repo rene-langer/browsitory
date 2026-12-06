@@ -44,7 +44,8 @@ export function PendingPullPrompt({
   setPullStrategy: (strategy: PullStrategy) => Promise<void>;
   /** Both clear the pending pull first. `onMerge` gets a fast-forward mode only for `noFastForward`. */
   onMerge: (upstreamRef: string, fastForward?: FastForwardMode) => void;
-  onRebase: (upstreamRef: string) => void;
+  /** `keepMerges` for `pull.rebase=merges` (#1326). */
+  onRebase: (upstreamRef: string, keepMerges?: boolean) => void;
   onCancel: () => void;
 }) {
   // `undefined` while the strategy is read: nothing shows until it says what to do.
@@ -64,14 +65,16 @@ export function PendingPullPrompt({
     // Read once per mount: the pending pull this prompt is for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const automatic = noFastForward ? strategy !== undefined : strategy === "Merge" || strategy === "Rebase";
+  const automatic =
+    noFastForward ? strategy !== undefined : strategy === "Merge" || strategy === "Rebase" || strategy === "RebaseMerges";
   useEffect(() => {
     // Waits while the repository is busy (the pull's transfer may still be settling, or another
     // window runs something); the dialog meanwhile says why.
     if (!automatic || operationDisabled || acted.current) return;
     acted.current = true;
-    if (noFastForward) onMerge(upstreamRef, strategy === "Rebase" || strategy === "FastForwardOnly" ? "Only" : "Never");
+    if (noFastForward) onMerge(upstreamRef, strategy === "Merge" || strategy === null ? "Never" : "Only");
     else if (strategy === "Merge") onMerge(upstreamRef);
+    else if (strategy === "RebaseMerges") onRebase(upstreamRef, true);
     else onRebase(upstreamRef);
   }, [automatic, noFastForward, operationDisabled, strategy, onMerge, onRebase, upstreamRef]);
   if (strategy === undefined || (automatic && (noFastForward || !operationDisabled))) return null;

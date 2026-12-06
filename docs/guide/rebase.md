@@ -4,11 +4,20 @@ Starting a rebase (from a branch or a specific commit) opens the rebase
 planner as an overlay, where you can reorder/pick/squash/drop commits
 before running it. Commit or stash your changes first: like `git rebase`, a rebase won't start
 while tracked files have staged or unstaged changes ("You have uncommitted changes to …").
-Untracked files are fine. Conflicts, once they happen, are resolved inline in the
+Untracked files are fine. With `rebase.autoStash = true` in your git config, the rebase stashes
+those changes first and puts them back when it ends, as `git rebase` does (see below). Conflicts, once they happen, are resolved inline in the
 diff pane. A paused rebase shows in the status strip, which names the branch, what it is rebased
 onto and the step ("Rebasing main onto feature/x, step 1 of 2"), with **Continue rebase** and
 **Abort rebase**; the toolbar says "Rebasing main" instead of a detached HEAD. Abort asks first when it
 would throw away conflict resolutions or changes made at an edit stop.
+
+??? note "Details: autostash"
+    With `rebase.autoStash`, the tracked changes, staged or not, go into a stash before the
+    rebase starts (untracked files stay), and come back once it finishes, is aborted, or
+    can't start. As with `git rebase`, they come back unstaged. If they no longer fit, the
+    files show the conflicts and the changes stay in the stash list as "autostash", for you to
+    pop or drop later. While the rebase is paused the stash isn't in the list. A pull that
+    rebases uses the same setting.
 
 **Onto a branch.** Right-click a local or remote branch in **Branches** and choose **Rebase
 current branch onto ⟨branch⟩…**, or type "rebase onto" in the command palette (local branches).

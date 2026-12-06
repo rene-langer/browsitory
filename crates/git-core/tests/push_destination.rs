@@ -409,3 +409,190 @@ fn a_branch_with_an_upstream_is_offered_no_auto_push_remote() {
 
     assert_eq!(head.auto_push_remote, None);
 }
+
+// --- remote.<name>.push (#1325) ---
+
+impl World {
+    /// Every ref on bare remote `name` with the commit it points at, `refs/for/*` included.
+    fn all_refs(&self, name: &str) -> BTreeSet<(String, String)> {
+        let bare = Repository::open_bare(self.bare(name)).unwrap();
+        let refs = bare
+            .references()
+            .unwrap()
+            .flatten()
+            .filter_map(|reference| {
+                let name = reference.name().ok()?.to_string();
+                let commit = reference.peel_to_commit().ok()?;
+                let summary = String::from_utf8_lossy(commit.summary_bytes().unwrap_or_default());
+                Some((name, summary.into_owned()))
+            })
+            .collect();
+        refs
+    }
+}
+
+fn assert_same_all_refs(ours: &World, theirs: &World) {
+    for remote in ["origin", "fork"] {
+        assert_eq!(
+            ours.all_refs(remote),
+            theirs.all_refs(remote),
+            "on {remote}"
+        );
+    }
+}
+
+fn ref_list(list: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+    list.iter()
+        .map(|(name, summary)| (name.to_string(), summary.to_string()))
+        .collect()
+}
+
+/// Gerrit's setup: `git push` sends the branch to `refs/for/main` and leaves `refs/heads/main`
+/// alone; so does Push, whatever form the refspec takes.
+#[test]
+fn a_remote_push_refspec_sends_the_branch_where_git_push_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for refspec in [
+        "refs/heads/main:refs/for/main",
+        "HEAD:refs/for/main",
+        "main:refs/for/main",
+        "refs/heads/*:refs/for/*",
+    ] {
+        let setup = |world: &World| {
+            world.set("remote.origin.push", refspec);
+            world.commit("second");
+        };
+        let (ours, theirs) = ours_and_git(setup);
+
+        assert_same_all_refs(&ours, &theirs);
+        assert_eq!(
+            ours.all_refs("origin"),
+            ref_list(&[("refs/for/main", "second"), ("refs/heads/main", "first")]),
+            "{refspec}"
+        );
+    }
+}
+
+#[test]
+fn a_remote_push_refspec_to_another_branch_is_followed_as_git_push_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let setup = |world: &World| {
+        world.set("remote.origin.push", "refs/heads/main:refs/heads/release");
+        world.commit("second");
+    };
+    let (ours, theirs) = ours_and_git(setup);
+
+    assert_same_all_refs(&ours, &theirs);
+    assert_eq!(
+        ours.all_refs("origin"),
+        ref_list(&[
+            ("refs/heads/main", "first"),
+            ("refs/heads/release", "second")
+        ])
+    );
+}
+
+/// The upstream names where the refspec sends the branch: a branch by its name, any other ref
+/// by its full name.
+#[test]
+fn the_upstream_reports_the_push_refspec_s_destination() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    world.set("remote.origin.push", "refs/heads/main:refs/heads/release");
+    let upstream = current_upstream(&world.repo()).unwrap().unwrap();
+    assert_eq!(upstream.push_branch.as_deref(), Some("release"));
+
+    world.set("remote.origin.push", "HEAD:refs/for/main");
+    let upstream = current_upstream(&world.repo()).unwrap().unwrap();
+    assert_eq!(upstream.push_branch.as_deref(), Some("refs/for/main"));
+}
+
+/// No entry pushes the current branch: `git push` would push the other entries and nothing of
+/// this branch, so Push refuses and sends nothing.
+#[test]
+fn push_refuses_when_no_remote_push_refspec_pushes_the_branch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    world.git(&["branch", "side"]);
+    world.set("remote.origin.push", "refs/heads/side:refs/heads/side");
+    world.commit("second");
+    let before = world.all_refs("origin");
+
+    let error = push_current_branch(
+        &world.repo(),
+        "origin",
+        true,
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap_err();
+
+    assert!(error.to_string().contains("remote.origin.push"), "{error}");
+    assert_eq!(world.all_refs("origin"), before);
+}
+
+/// Force push goes where Push goes: through the refspec, with the lease on that ref.
+#[test]
+fn force_push_follows_the_remote_push_refspec() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    world.set("remote.origin.push", "refs/heads/main:refs/for/main");
+    world.commit("second");
+
+    git_core::remote::force_push_current_branch(
+        &world.repo(),
+        "origin",
+        true,
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        world.all_refs("origin"),
+        ref_list(&[("refs/for/main", "second"), ("refs/heads/main", "first")])
+    );
+}
+
+/// Two entries sending the branch to the same ref push it once.
+#[test]
+fn a_repeated_push_refspec_destination_is_pushed_once() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    world.git(&[
+        "config",
+        "--add",
+        "remote.origin.push",
+        "HEAD:refs/for/main",
+    ]);
+    world.git(&[
+        "config",
+        "--add",
+        "remote.origin.push",
+        "refs/heads/main:refs/for/main",
+    ]);
+    let upstream = current_upstream(&world.repo()).unwrap().unwrap();
+    assert_eq!(upstream.push_branch.as_deref(), Some("refs/for/main"));
+    world.commit("second");
+
+    world.push_as_the_app_does();
+
+    assert_eq!(
+        world.all_refs("origin"),
+        ref_list(&[("refs/for/main", "second"), ("refs/heads/main", "first")])
+    );
+}

@@ -22,6 +22,150 @@ pub(crate) fn proxy_options() -> git2::ProxyOptions<'static> {
     options
 }
 
+/// Refuses a transfer to the plain `http:` `url` of the remote `remote_name` while a proxy
+/// applies to it (#1312): libgit2 1.9 (`httpclient.c`'s `http_client_connect`) goes through the
+/// proxy only for `https:` and writes a plain `http:` request in the proxy's form straight
+/// to the remote's host, around the proxy the user set. Nothing is sent then; the error's
+/// message is [`crate::remote::PLAIN_HTTP_PROXY_ERROR`]. On Windows libgit2's HTTP is WinHTTP,
+/// which uses the proxy for `http:` too.
+pub(crate) fn refuse_plain_http_through_proxy(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+) -> Result<(), git2::Error> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    match plain_http_proxy_with(config, remote_name, url, &|name| std::env::var_os(name)) {
+        Some(_) => Err(git2::Error::from_str(crate::remote::PLAIN_HTTP_PROXY_ERROR)),
+        None => Ok(()),
+    }
+}
+
+/// The proxy libgit2's automatic lookup (`git_remote__http_proxy`) picks for a transfer to the
+/// plain `http:` `url` of the remote `remote_name`; `None` for another scheme, or when no
+/// proxy applies. Its order: `remote.<name>.proxy`, `http.<url>.proxy` for the URL and each
+/// shorter prefix of its path down to the host, `http.proxy`, then `http_proxy` (else
+/// `HTTP_PROXY`) unless `no_proxy` (else `NO_PROXY`) names the host. The first value found
+/// decides, an empty one meaning no proxy.
+fn plain_http_proxy_with(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    if url.scheme() != "http" {
+        return None;
+    }
+    let proxy = configured_proxy(config, remote_name, &url).or_else(|| {
+        let proxy = env("http_proxy").or_else(|| env("HTTP_PROXY"))?;
+        let no_proxy = env("no_proxy").or_else(|| env("NO_PROXY"));
+        let bypassed = no_proxy.is_some_and(|list| {
+            list.to_string_lossy()
+                .split(',')
+                .any(|pattern| matches_no_proxy(&url, pattern))
+        });
+        (!bypassed).then(|| proxy.to_string_lossy().into_owned())
+    })?;
+    (!proxy.is_empty()).then_some(proxy)
+}
+
+/// The proxy git config sets for `url`, by libgit2's `http_proxy_config`.
+fn configured_proxy(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &url::Url,
+) -> Option<String> {
+    // A key written without a value counts as unset, as for libgit2.
+    let read = |key: &str| {
+        config
+            .get_entry(key)
+            .ok()
+            .filter(git2::ConfigEntry::has_value)
+            .and_then(|entry| entry.value().ok().map(str::to_string))
+    };
+    if let Some(name) = remote_name.filter(|name| !name.is_empty()) {
+        if let Some(proxy) = read(&format!("remote.{name}.proxy")) {
+            return Some(proxy);
+        }
+    }
+    let mut path = url.path().to_string();
+    loop {
+        if let Some(proxy) = read(&format!("http.{}.proxy", url_with_path(url, &path))) {
+            return Some(proxy);
+        }
+        if path.is_empty() {
+            break;
+        }
+        // libgit2's `url_config_trim`: a trailing `/`, else the last segment.
+        if path.ends_with('/') {
+            path.pop();
+        } else {
+            path.truncate(path.rfind('/').map_or(0, |slash| slash + 1));
+        }
+    }
+    read("http.proxy")
+}
+
+/// `url` as libgit2's `git_net_url_fmt` writes it, with `path` for its path.
+fn url_with_path(url: &url::Url, path: &str) -> String {
+    let mut text = format!("{}://", url.scheme());
+    if !url.username().is_empty() {
+        text.push_str(url.username());
+        if let Some(password) = url.password() {
+            text.push(':');
+            text.push_str(password);
+        }
+        text.push('@');
+    }
+    text.push_str(url.host_str().unwrap_or_default());
+    if let Some(port) = url.port() {
+        text.push_str(&format!(":{port}"));
+    }
+    text.push_str(path);
+    if let Some(query) = url.query() {
+        text.push('?');
+        text.push_str(query);
+    }
+    text
+}
+
+/// libgit2's `matches_pattern` for one `no_proxy` entry, untrimmed: `*`, a host, or a domain
+/// with a leading `.` or `*.` that also matches the domain itself; `:<port>` must match too.
+fn matches_no_proxy(url: &url::Url, pattern: &str) -> bool {
+    if pattern.is_empty() {
+        return false;
+    }
+    if pattern == "*" {
+        return true;
+    }
+    let (wildcard, domain) = match pattern.strip_prefix("*.") {
+        Some(domain) => (true, domain),
+        None => match pattern.strip_prefix('.') {
+            Some(domain) => (true, domain),
+            None => (false, pattern),
+        },
+    };
+    let (domain, port) = match domain.split_once(':') {
+        Some((domain, port)) => (domain, Some(port)),
+        None => (domain, None),
+    };
+    let url_port = url.port_or_known_default().map(|port| port.to_string());
+    if port.is_some_and(|port| !port.is_empty() && url_port.as_deref() != Some(port)) {
+        return false;
+    }
+    let host = url.host_str().unwrap_or_default();
+    if !wildcard {
+        return host == domain;
+    }
+    match host.strip_suffix(domain) {
+        Some("") => true,
+        Some(rest) => rest.ends_with('.'),
+        None => false,
+    }
+}
+
 /// `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath`, with git's environment overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TlsSettings {
@@ -168,6 +312,117 @@ mod tests {
                 ca_file: Some(PathBuf::from("/b/ca.pem")),
                 ca_path: Some(PathBuf::from("/b/cas")),
             }
+        );
+    }
+
+    fn proxy(config_text: &str, url: &str, env: &[(&str, &str)]) -> Option<String> {
+        let (_dir, config) = config(config_text);
+        let env = |name: &str| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        };
+        plain_http_proxy_with(&config, Some("origin"), url, &env)
+    }
+
+    const URL: &str = "http://example.com/group/repo.git";
+
+    /// libgit2's `git_remote__http_proxy` order (#1312): `remote.<name>.proxy`, then
+    /// `http.<url>.proxy` from the whole URL down to its host, then `http.proxy`.
+    #[test]
+    fn the_config_names_the_proxy_in_libgit2_s_order() {
+        assert_eq!(proxy("", URL, &[]), None);
+        assert_eq!(
+            proxy("[http]\n\tproxy = http://p:1\n", URL, &[]),
+            Some("http://p:1".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[remote \"origin\"]\n\tproxy = http://r:2\n",
+                URL,
+                &[]
+            ),
+            Some("http://r:2".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://example.com/group/\"]\n\tproxy = http://u:3\n",
+                URL,
+                &[]
+            ),
+            Some("http://u:3".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://example.com\"]\n\tproxy = http://h:4\n",
+                URL,
+                &[]
+            ),
+            Some("http://h:4".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://other.org/\"]\n\tproxy = http://o:5\n",
+                URL,
+                &[]
+            ),
+            Some("http://p:1".into())
+        );
+    }
+
+    /// An empty value is a setting too: it ends the lookup with no proxy.
+    #[test]
+    fn an_empty_proxy_setting_turns_the_proxy_off() {
+        let text = "[http]\n\tproxy = http://p:1\n[remote \"origin\"]\n\tproxy =\n";
+        assert_eq!(proxy(text, URL, &[("http_proxy", "http://e:6")]), None);
+    }
+
+    #[test]
+    fn only_a_plain_http_url_is_looked_up() {
+        let text = "[http]\n\tproxy = http://p:1\n";
+        assert_eq!(proxy(text, "https://example.com/repo.git", &[]), None);
+        assert_eq!(proxy(text, "ssh://example.com/repo.git", &[]), None);
+        assert_eq!(proxy(text, "/srv/repo.git", &[]), None);
+        assert_eq!(
+            proxy(text, "HTTP://example.com/r", &[]),
+            Some("http://p:1".into())
+        );
+    }
+
+    /// Without a setting: `http_proxy`, else `HTTP_PROXY` (never `https_proxy`), unless
+    /// `no_proxy` (else `NO_PROXY`) names the host as libgit2 matches it.
+    #[test]
+    fn the_environment_names_the_proxy_unless_no_proxy_names_the_host() {
+        let e = "http://e:6";
+        assert_eq!(proxy("", URL, &[("http_proxy", e)]), Some(e.into()));
+        assert_eq!(proxy("", URL, &[("HTTP_PROXY", e)]), Some(e.into()));
+        assert_eq!(proxy("", URL, &[("https_proxy", e)]), None);
+        assert_eq!(
+            proxy("[http]\n\tproxy = http://p:1\n", URL, &[("http_proxy", e)]),
+            Some("http://p:1".into())
+        );
+        for (no_proxy, bypassed) in [
+            ("example.com", true),
+            ("other.org,example.com", true),
+            ("other.org, example.com", false),
+            (".example.com", true),
+            ("*", true),
+            ("example.com:8080", false),
+            ("example.com:80", true),
+            ("ample.com", false),
+            ("other.org", false),
+        ] {
+            let found = proxy("", URL, &[("http_proxy", e), ("no_proxy", no_proxy)]);
+            assert_eq!(found.is_none(), bypassed, "no_proxy={no_proxy}");
+        }
+        let sub = "http://git.example.com/r";
+        assert_eq!(
+            proxy("", sub, &[("http_proxy", e), ("NO_PROXY", ".example.com")]),
+            None
+        );
+        assert_eq!(
+            proxy("", sub, &[("http_proxy", e), ("no_proxy", "*.example.com")]),
+            None
         );
     }
 

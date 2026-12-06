@@ -125,7 +125,8 @@ pub fn transfer_error_kinds() -> Vec<TransferErrorKind> {
         TransferFailed,
         Cancelled,
         HookFailed,
-        LockHeld
+        LockHeld,
+        ProxyUnsupported
     })
 }
 
@@ -2329,12 +2330,14 @@ pub fn pull_strategies() -> Cases<git_core::remote::PullStrategy> {
     let cases = vec![
         case("Merge", PullStrategy::Merge),
         case("Rebase", PullStrategy::Rebase),
+        case("RebaseMerges", PullStrategy::RebaseMerges),
         case("FastForwardOnly", PullStrategy::FastForwardOnly),
     ];
     assert_every_variant!(
         cases.iter().map(|(_, strategy)| strategy),
         PullStrategy::Merge,
         PullStrategy::Rebase,
+        PullStrategy::RebaseMerges,
         PullStrategy::FastForwardOnly,
     );
     cases
