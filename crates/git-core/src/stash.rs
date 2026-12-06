@@ -108,6 +108,17 @@ pub enum StashError {
     /// index names only the drive folds, when Stash file… picks one (#389).
     #[error("Can't stash: '{path}' and '{other}' differ only in case, and stashing would remove one of them. Rename one of the two in the repository first, or stash only other files.")]
     CasePair { path: String, other: String },
+    /// Stash lines (#1320) of a file whose lines can't be stashed on their own.
+    #[error("Can't stash lines of '{path}': it {why}. Stash the whole file instead.")]
+    WholeFileOnly { path: String, why: &'static str },
+    /// Stash lines (#1320): the hunk is gone or reads otherwise than when it was shown.
+    #[error(
+        "The diff changed since it was shown, so nothing was stashed. Select the lines again."
+    )]
+    HunkChanged,
+    /// Stash lines (#1320): the selection can't be written as a patch on its own.
+    #[error("The selected lines can't be stashed on their own. Select more of the hunk.")]
+    LinesNotApplicable,
     #[error("{0}")]
     LinkedFolder(#[from] crate::LinkedFolder),
     #[error(transparent)]
@@ -400,6 +411,30 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
         reencode_default_message(repo)?;
     }
     Ok(())
+}
+
+/// Lines of one hunk of a tracked file's unstaged diff to stash (#1320), as the diff pane showed
+/// them: the hunk at `(old_start, new_start)` read with `hunk`, `line_indices` into its lines,
+/// `expected_lines` every line's content as displayed.
+#[derive(Debug, Clone, Copy)]
+pub struct LineStash<'a> {
+    pub path: &'a str,
+    pub old_start: u32,
+    pub new_start: u32,
+    pub hunk: crate::diff::HunkOptions,
+    pub line_indices: &'a [u32],
+    pub expected_lines: &'a [String],
+    /// `None`, empty or whitespace-only → git's default "WIP on <branch>: …".
+    pub message: Option<&'a str>,
+}
+
+/// `git stash push -p` picking only `request`'s lines (#1320): the stash's working-tree tree is
+/// HEAD's with the file's index content plus the selected changes, its index commit HEAD's tree
+/// with the file's index entry; the working tree loses only the selected changes and the index is
+/// left alone (`-p` keeps it, as `--keep-index` does).
+pub fn stash_lines(repo: &Repository, request: &LineStash<'_>) -> Result<(), StashError> {
+    let _ = (repo, request);
+    todo!()
 }
 
 /// libgit2 names a stash after HEAD's subject as stored, in any encoding; git re-encodes it to
