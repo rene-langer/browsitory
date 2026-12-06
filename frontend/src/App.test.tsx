@@ -3043,6 +3043,37 @@ describe("App", () => {
         expect(await screen.findByText("Reworded c2")).toBeInTheDocument();
       });
 
+      it("offers to rebase without hooks when pre-rebase refuses a history edit (#1360)", async () => {
+        const startRebase = vi
+          .fn<RepoClient["startRebase"]>()
+          .mockRejectedValueOnce(new RepoError("HookFailed", "Don't rebase published work.\n"))
+          .mockResolvedValueOnce({ kind: "Done" });
+        render(
+          <App
+            client={pickClient({
+              commitsSince: async () => [{ id: "c2", shortId: "c2", summary: "two", authorName: "A", timestamp: 2, merge: false }],
+              getCommitMessage: async () => "two\n",
+              startRebase,
+            })}
+          />,
+        );
+        fireEvent.contextMenu((await screen.findByText(/c2 two/)).closest("li")!);
+        fireEvent.click(screen.getByRole("menuitem", { name: "Edit commit…" }));
+
+        const dialog = await screen.findByRole("dialog", { name: "pre-rebase hook failed" });
+        expect(within(dialog).getByLabelText("Hook output")).toHaveTextContent("Don't rebase published work.");
+        fireEvent.click(within(dialog).getByRole("button", { name: "Rebase without hooks" }));
+
+        await waitFor(() =>
+          expect(startRebase).toHaveBeenLastCalledWith("/repos/a", "c1", expect.any(Array), { kind: "Edit", commitId: "c2" }, true),
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "pre-rebase hook failed" })).toBeNull());
+        // The edit's own toast, not a commit's or an amend's.
+        expect(await screen.findByText("Edited c2")).toBeInTheDocument();
+        expect(screen.queryByText("Amended commit")).toBeNull();
+        expect(screen.queryByText("Committed")).toBeNull();
+      });
+
       it("names an Edit commit… stop after the edit: strip, toolbar, confirm and toasts (#994, #995, #979)", async () => {
         let rebase: RebaseInfo | null = null;
         let status: StatusEntry[] = [];
