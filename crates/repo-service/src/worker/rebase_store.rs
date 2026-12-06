@@ -91,6 +91,7 @@ mod tests {
             fold_base: None,
             split_parts: 0,
             update_refs: Vec::new(),
+            rewritten: Vec::new(),
         }
     }
 
@@ -120,6 +121,7 @@ mod tests {
             fold_base: None,
             split_parts: 0,
             update_refs: Vec::new(),
+            rewritten: Vec::new(),
             ..state(&ids)
         };
         store.save(&every_action).unwrap();
@@ -264,6 +266,7 @@ mod tests {
             fold_base: None,
             split_parts: 0,
             update_refs: Vec::new(),
+            rewritten: Vec::new(),
             ..state(&ids)
         };
         store.save(&finishing).unwrap();

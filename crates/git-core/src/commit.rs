@@ -1674,6 +1674,8 @@ fn rewrite_head(
         &parent_refs,
     )?;
     run_post_commit(repo, &mut hooks);
+    // After post-commit, as `git commit --amend` runs them (#1360).
+    hooks::run_post_rewrite(repo, "amend", &[(head.id(), oid)], &mut hooks);
     Ok(oid.to_string())
 }
 

@@ -374,6 +374,7 @@ fn rebase_paused_after_a_pick_brought_in_a_case_pair(
         fold_base: None,
         split_parts: 0,
         update_refs: Vec::new(),
+        rewritten: Vec::new(),
     }
 }
 
