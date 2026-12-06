@@ -65,6 +65,17 @@ folder and offers to open the result. The rest of this section is about the desk
   the URL until you edit it. The parent must be an absolute path (use **Browse…** if unsure). The
   folder must not exist yet, or be empty.
 - **Branch** — optional; defaults to the remote's default branch.
+- **History** — **Full** (the default), or **Only the latest *N* commits** of each branch
+  (`git clone --depth N`, 1 to start with): much less to download from a large repository. The
+  commit graph then marks where the downloaded history ends, and **Fetch more history** or
+  **Fetch full history** gets the rest later (see [the commit graph](history.md#shallow-history)).
+  Only a repository on a server (`https://`, `ssh://`, `git@host:…`, `git://`) can be cloned
+  this way: a local folder or a `file://` URL is refused with a note to choose **Full**.
+- **Only this branch** — fetch only **Branch** (or the remote's default branch), now and in
+  later fetches, as `git clone --single-branch`; tags come only for commits on it. Choosing
+  **Only the latest** turns it on, as Git does; turn it off to get the latest commits of every
+  branch. A remote cloned this way has **Fetch all branches from *remote*** in the command
+  palette.
 - **Include submodules** — on by default. A submodule that can't be fetched doesn't stop the
   clone; the toast says how many failed and the Submodules panel shows them.
 - **HTTPS credentials** — for private repositories with an HTTPS (`https://`) URL, enter a
@@ -83,6 +94,12 @@ folder and offers to open the result. The rest of this section is about the desk
   If the keychain write fails, the clone still succeeds and a toast says "Cloned *name*, but the
   token couldn't be saved." — enter the token again later from the remote's **Manage
   credentials** action (right-click the remote in the Branches sidebar).
+
+??? note "Details"
+    Submodules are cloned with their full history even when **Only the latest** is chosen. A
+    clone with **Only this branch** and the full history downloads the other branches' tags
+    with it (libgit2 always fetches every tag then) and keeps only the tags on the branch, as
+    `git clone --single-branch` does; the rest takes up disk space but no tag points at it.
 
 Progress shows while cloning; **Cancel clone** stops it and removes what was downloaded. A
 clone that gets no answer from the server (still connecting, the server still preparing a big

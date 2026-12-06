@@ -3877,6 +3877,49 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   libssh2's transport takes any registered stream for libgit2's own socket stream.
   `core.sshCommand` stays unread (#1307).
 
+## Shallow history (#1319)
+
+- `clone::CloneOptions { depth, single_branch }`. A depth goes into libgit2's
+  `FetchOptions::depth`; libgit2's local transport (plain paths and `file://`) refuses any depth,
+  so such a clone fails up front with `CloneError::ShallowNeedsServer`. Single branch: the
+  remote is created with `+refs/heads/<b>:refs/remotes/origin/<b>` (`RepoBuilder::remote_create`);
+  without a named branch, a connection of its own (the clone's credentials, TLS and proxy, after
+  the plain-http proxy refusal) asks the remote's `HEAD` first. libgit2's clone fetches every tag
+  when there is no depth, so a single-branch clone then deletes the tags outside the branch's
+  history (`git clone --single-branch` keeps those); with a depth it follows tags as git does,
+  and a depth over every branch asks for all tags, as `git clone --depth --no-single-branch`.
+- `remote::fetch_history(HistoryFetch)` goes through `fetch_with` (so the proxy refusal, TLS,
+  `pruneTags` and the reporter seams stay one path) with a depth: `Unshallow` is libgit2's
+  `i32::MAX`; `Deepen(n)` is the current depth plus `n`, since libgit2 sends only `deepen <n>`
+  from the tips (no `deepen-relative`). The current depth is read from the commit objects and
+  `.git/shallow`, not `Commit::parents`: libgit2 keeps the commits a `Repository` parsed with the
+  parents they had before a deepening. A repository that isn't shallow gets a plain fetch (a
+  depth would make it shallow). `AllBranches` replaces the remote's fetch refspecs with
+  `+refs/heads/*:refs/remotes/<remote>/*` (`git remote set-branches '*'`), then fetches.
+- The worker runs it as `Command::FetchRemote { history: Some(..) }` (a Fetch for progress,
+  cancel and the transfer panel; logged as "Fetch more history"/"Fetch full history"/"Fetch all
+  branches", without Run again) and then opens its repository again, for the same parsed-commit
+  cache.
+- `GraphCommit.shallow`, `BlameLine.boundary` (git blame's `boundary`) and `HeadInfo.shallow`
+  come from `.git/shallow` (`graph::shallow_commits`). The badge cache keys on the shallow file,
+  and `graph_refresh_cached` sends a whole first page when the shallow or graft file changed since
+  the loaded rows (their parents and marks would be stale). `RemoteInfo.single_branch`: the remote
+  has fetch refspecs and none takes `refs/heads/*`.
+
+## Commit details: Follows (#1323)
+
+`commit_details::describe_until` is git 2.56's `describe_commit` (`builtin/describe.c`) for
+`git describe --tags --abbrev=7`, not `git2::Describe`, so it can stop at a budget: every tag
+under `refs/tags/` names the commit it peels to (an annotated tag over a lightweight one on the
+same commit, of two annotated ones the newer tagger date, else the first by ref name); the walk
+goes newest commit date first (ties in the order reached), gives up once it has ten candidates
+or as many as there are tagged objects (`peeled_objects`, tags on trees included), counts per
+candidate the walked commits it doesn't reach, picks the fewest (ties: the first met) and
+finishes the count as `finish_depth_computation`. The abbreviation starts at 7 digits and grows
+until unique. `commit_details` gives it a budget of its own (the containment walk goes up from
+the refs, this one down from the commit); `describe_complete` is `false` when it ran out.
+Randomized histories are twinned with the git CLI in `tests/describe.rs`.
+
 ## SSH program
 
 SSH remotes go through libgit2's built-in transport (libssh2, with the SSH agent or a key, see
