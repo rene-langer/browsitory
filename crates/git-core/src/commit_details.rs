@@ -242,9 +242,9 @@ fn describe_names(repo: &Repository) -> Result<DescribeNames, git2::Error> {
             .map_or(0, |tagger| tagger.when().seconds());
         let replace = match names.get(&peeled.id()) {
             None => true,
-            Some(existing) if !existing.annotated && annotated => true,
-            Some(existing) if existing.annotated && annotated => existing.tagger_time < tagger_time,
-            Some(_) => false,
+            Some(existing) => {
+                annotated && (!existing.annotated || existing.tagger_time < tagger_time)
+            }
         };
         if replace {
             let name = refname["refs/tags/".len()..].to_string();

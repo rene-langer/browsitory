@@ -1148,10 +1148,8 @@ pub fn fetch_history(
     let depth = match history {
         HistoryFetch::Deepen(more) if repo.is_shallow() => {
             let depth = current_depth(repo, remote_name)?.saturating_add(u64::from(more));
-            // `i32::MAX` is libgit2's "unshallow".
-            i32::try_from(depth)
-                .unwrap_or(i32::MAX - 1)
-                .min(i32::MAX - 1)
+            // Past `i32::MAX`, libgit2's "unshallow", it is the whole history anyway.
+            i32::try_from(depth).unwrap_or(i32::MAX)
         }
         HistoryFetch::Unshallow if repo.is_shallow() => i32::MAX,
         HistoryFetch::AllBranches => {

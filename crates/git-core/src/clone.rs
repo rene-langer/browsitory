@@ -238,12 +238,8 @@ pub(crate) fn clone_repo_with(
                 .remote_callbacks(callbacks)
                 .proxy_options(crate::network::proxy_options());
             if let Some(depth) = opts.depth {
-                // `i32::MAX` is libgit2's "unshallow", and 0 a full clone.
-                fetch.depth(
-                    i32::try_from(depth)
-                        .unwrap_or(i32::MAX - 1)
-                        .clamp(1, i32::MAX - 1),
-                );
+                // A depth past `i32::MAX` (libgit2's "unshallow") and 0 both clone everything.
+                fetch.depth(i32::try_from(depth).unwrap_or(i32::MAX));
                 if single_branch.is_none() {
                     // As `git clone --depth --no-single-branch`, which fetches every tag (each
                     // with the depth); libgit2 would follow only the tags in the fetched history.
