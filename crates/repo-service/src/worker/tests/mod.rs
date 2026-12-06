@@ -35,6 +35,7 @@ mod remote;
 mod restart;
 mod search;
 mod sequence;
+mod shallow;
 mod shutdown;
 mod staging;
 mod stash;
