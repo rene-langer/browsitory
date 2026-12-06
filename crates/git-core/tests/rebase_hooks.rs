@@ -349,6 +349,78 @@ fn no_verify_skips_pre_rebase_as_git_does() {
     assert_eq!(ours[0], "post-rewrite 1 rebase");
 }
 
+/// A commit that becomes empty on the new base is left out and not listed, as git lists it.
+#[test]
+fn a_rebase_lists_no_commit_that_became_empty_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let path = dir.path();
+    git(path, &["switch", "-q", "main"]);
+    common::write_file(path, "n", "n\n");
+    git(path, &["add", "n"]);
+    commit_file(path, "a", "a2\n", "a2 and n");
+    git(path, &["switch", "-q", "topic"]);
+    commit_file(path, "a", "a2\n", "a2");
+    install_hooks(path, &REBASE, &[]);
+    let (twin_dir, _twin) = common::twin(path);
+    git(twin_dir.path(), &["rebase", "-q", "main"]);
+
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[])).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = log(path, false);
+    assert_eq!(ours, log(twin_dir.path(), false));
+    assert_eq!(ours.len(), 5, "{ours:?}");
+    assert!(!ours.iter().any(|line| line.ends_with("-> a2")), "{ours:?}");
+}
+
+/// A commit split into parts maps to its last part; an edit that keeps nothing of the commit
+/// drops it, and it isn't listed.
+#[test]
+fn a_split_lists_the_last_part_and_an_emptied_edit_nothing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    install_hooks(dir.path(), &REBASE, &[]);
+    let t1 = id(dir.path(), "topic~2");
+    let mut edit_t1 = plan(&repo, &[("t1", RebaseAction::Edit)]);
+    let (mut state, step) = git_core::rebase::start_rebase(&repo, "main", edit_t1.clone()).unwrap();
+    assert_eq!(step, RebaseStepResult::PausedForEdit);
+
+    git_core::rebase::rebase_commit_part(&repo, &mut state, "the part", HookOptions::default())
+        .unwrap();
+    let step = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = log(dir.path(), false);
+    assert_eq!(ours[1], "post-rewrite 1 rebase");
+    assert_eq!(ours[2], format!("{t1} -> the part"));
+    assert_eq!(ours.len(), 5, "{ours:?}");
+
+    std::fs::remove_file(dir.path().join(".git/hook-log")).unwrap();
+    git(dir.path(), &["reset", "-q", "--hard", "topic@{1}"]);
+    edit_t1 = plan(&repo, &[("t1", RebaseAction::Edit)]);
+    let (mut state, _) = git_core::rebase::start_rebase(&repo, "main", edit_t1).unwrap();
+    git(dir.path(), &["rm", "-q", "--cached", "t1"]);
+    let step = git_core::rebase::rebase_continue_with_rest(
+        &repo,
+        &mut state,
+        None,
+        Some(git_core::rebase::EditRest::Discard),
+        HookOptions::default(),
+    )
+    .unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = log(dir.path(), false);
+    assert_eq!(ours[1], "post-rewrite 1 rebase");
+    assert_eq!(ours.len(), 4, "{ours:?}");
+    assert!(!ours.iter().any(|line| line.starts_with(&t1)), "{ours:?}");
+}
+
 #[test]
 fn a_failing_post_rewrite_is_ignored_as_git_ignores_it() {
     if !test_support::require_tool("git") {
