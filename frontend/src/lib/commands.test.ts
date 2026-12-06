@@ -144,6 +144,9 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     createBranch: vi.fn(),
     switchBranch: vi.fn(),
     countCommitsOnlyOnBranch: vi.fn().mockResolvedValue(0),
+    branchCleanup: vi.fn().mockResolvedValue({ target: null, targets: [], merged: [], gone: [] }),
+    deleteBranches: vi.fn().mockResolvedValue(undefined),
+    listBranchTipTimes: vi.fn().mockResolvedValue([]),
     deleteBranch: vi.fn(),
     renameBranch: vi.fn(),
     createWorktree: vi.fn(),
@@ -456,6 +459,18 @@ describe("buildCommands", () => {
     expect(labels).not.toContain("Fetch all remotes");
     expect(labels).not.toContain("Push current branch to…");
     expect(labels).not.toContain("Delete remote branch…");
+  });
+
+  it("offers Clean up branches…, which opens its dialog, unless an operation runs (#1318)", () => {
+    const appState = makeAppState();
+    const command = commandsFor(appState).find((candidate) => candidate.label === "Clean up branches…")!;
+    expect(command.group).toBe("Branches");
+    expect(command.keywords).toEqual(expect.arrayContaining(["clean", "delete", "merged", "gone", "prune", "branches"]));
+    command.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "cleanUpBranches" });
+
+    const labels = commandsFor(makeAppState({ pending: true })).map((candidate) => candidate.label);
+    expect(labels).not.toContain("Clean up branches…");
   });
 
   it("offers Apply patch… unless an operation runs, and Save staged changes as patch… with staged files (#448)", () => {
@@ -2766,6 +2781,7 @@ describe("command ids and groups", () => {
   const EXPECTED: Record<keyof typeof STATES, [string, CommandGroup][]> = {
     normal: [
       ["create-branch", "Branches"],
+      ["clean-up-branches", "Branches"],
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],
@@ -3034,6 +3050,7 @@ describe("command ids and groups", () => {
     ],
     clean: [
       ["create-branch", "Branches"],
+      ["clean-up-branches", "Branches"],
       ["add-remote", "Remotes"],
       ["amend-last-commit", "General"],
       ["apply-patch", "Diff"],

@@ -36,6 +36,18 @@ and **Remove worktree ⟨name⟩…** for a linked one, which asks first as the 
 revert is in progress, or another action or a transfer runs, opening, removing and pruning are
 disabled with the reason and left out of the palette; an open Remove confirmation says why.
 
+Remove refuses a worktree with uncommitted changes, and one with initialized submodules: a
+linked worktree keeps its submodules' repositories in its own part of the `.git` folder, so
+removing it would delete them, with any local branches and stashes in them. `git worktree
+remove` refuses too. The message names the submodules; run `git worktree remove --force` if
+you no longer need them.
+
+??? note "Details"
+    Browsitory also refuses when a submodule was deinitialized but its repository is still
+    stored, and when the worktree's folder is gone but its submodule repositories are still in
+    `.git/worktrees/⟨name⟩/modules` (`git worktree remove` deletes them there). **Prune
+    worktrees** removes such an entry as `git worktree prune` does.
+
 **Submodules** lists the repository's submodules. Initialize or update one from its row. Tick
 **Update recursively** to also update the submodules inside it; it shows once the repository
 has a submodule.

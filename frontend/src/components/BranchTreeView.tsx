@@ -82,15 +82,44 @@ function swatchLook(color: string | undefined, shown: boolean): { className: str
  * list's identity until the remote is read again.
  */
 const remoteTrees = new WeakMap<readonly string[], BranchTreeNode<string>[]>();
+/** The same, filtered or sorted by date (#1317): the last such tree per list. */
+const shapedRemoteTrees = new WeakMap<
+  readonly string[],
+  { needle: string; times: ReadonlyMap<string, number> | null; tree: BranchTreeNode<string>[] }
+>();
 const NO_REMOTE_BRANCHES: readonly string[] = [];
-function remoteTree(loaded: readonly string[] | undefined): BranchTreeNode<string>[] {
+function remoteTree(
+  remoteName: string,
+  loaded: readonly string[] | undefined,
+  needle: string,
+  times: ReadonlyMap<string, number> | null,
+): BranchTreeNode<string>[] {
   const list = loaded ?? NO_REMOTE_BRANCHES;
-  let tree = remoteTrees.get(list);
-  if (tree === undefined) {
-    tree = buildBranchTree(list.map((name) => ({ path: name, value: name })));
-    remoteTrees.set(list, tree);
+  if (needle === "" && times === null) {
+    let tree = remoteTrees.get(list);
+    if (tree === undefined) {
+      tree = buildBranchTree(list.map((name) => ({ path: name, value: name })));
+      remoteTrees.set(list, tree);
+    }
+    return tree;
   }
+  const cached = shapedRemoteTrees.get(list);
+  if (cached !== undefined && cached.needle === needle && cached.times === times) return cached.tree;
+  // Matched on the name the row stands for, `<remote>/<branch>`.
+  const shown = needle === "" ? list : list.filter((name) => `${remoteName}/${name}`.toLowerCase().includes(needle));
+  const tree = buildBranchTree(
+    shown.map((name) => ({ path: name, value: name })),
+    times === null ? undefined : (name) => times.get(`refs/remotes/${remoteName}/${name}`),
+  );
+  shapedRemoteTrees.set(list, { needle, times, tree });
   return tree;
+}
+
+/** What a gone upstream's marker says (#1318). */
+function goneLabel(upstream: string): string {
+  // `branch.<name>.remote = .`: the upstream is a branch of this repository.
+  if (upstream.startsWith("./")) return `${upstream.slice(2)} was deleted`;
+  return `${upstream} was deleted on the remote`;
 }
 
 /**
@@ -144,6 +173,8 @@ export function BranchTreeView({
   onGoToBranch,
   drag = null,
   onStartDrag,
+  filter = "",
+  tipTimes = null,
 }: {
   branches: BranchInfo[];
   remotes: RemoteInfo[];
@@ -170,6 +201,13 @@ export function BranchTreeView({
   drag?: BranchTreeDrag | null;
   /** A press on a row that may become a drag of that branch. */
   onStartDrag?: (event: PointerEvent, source: RebaseTarget) => void;
+  /**
+   * The Filter branches field's text (#1317): only the branches whose full name holds it (any
+   * case) show, their folders open, remotes without one hidden.
+   */
+  filter?: string;
+  /** Each branch tip's committer time by full ref name: the rows newest first (#1317); `null`: by name. */
+  tipTimes?: ReadonlyMap<string, number> | null;
 }) {
   const [localOpen, setLocalOpen] = useState(() => loadPersistedOpen(LOCAL_FOLDER_KEY, true));
   // The row last clicked: a highlight, and where a click went in the graph. Keyed like the rows.
@@ -179,6 +217,23 @@ export function BranchTreeView({
   // remotes (the top-level remote folders, which also trigger the lazy branch-list fetch on first expand).
   const [openSubfolders, setOpenSubfolders] = useState<Record<string, boolean>>({});
   const idPrefix = useId();
+  const needle = filter.trim().toLowerCase();
+  const filtering = needle !== "";
+  // While filtering every folder is open but the ones closed meanwhile, until the text changes;
+  // the folders' own open state is left as it was.
+  const [filterClosed, setFilterClosed] = useState<ReadonlySet<string>>(new Set());
+  const [closedFor, setClosedFor] = useState(needle);
+  if (closedFor !== needle) {
+    setClosedFor(needle);
+    setFilterClosed(new Set());
+  }
+  function toggleWhileFiltering(key: string): void {
+    setFilterClosed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
 
   function isSubfolderOpen(folderPath: string): boolean {
     return openSubfolders[folderPath] ?? loadPersistedOpen(`branchtree.folder.${folderPath}`, true);
@@ -210,10 +265,13 @@ export function BranchTreeView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hoveredFolder]);
 
-  const localTree = useMemo(
-    () => buildBranchTree(branches.map((branch) => ({ path: branch.name, value: branch }))),
-    [branches],
-  );
+  const localTree = useMemo(() => {
+    const shown = needle === "" ? branches : branches.filter((branch) => branch.name.toLowerCase().includes(needle));
+    return buildBranchTree(
+      shown.map((branch) => ({ path: branch.name, value: branch })),
+      tipTimes === null ? undefined : (branch) => tipTimes.get(`refs/heads/${branch.name}`),
+    );
+  }, [branches, needle, tipTimes]);
   const current = currentBranchName(branches);
 
   /** A branch row's drop target, drag styling and drag start (#744). */
@@ -274,6 +332,13 @@ export function BranchTreeView({
     };
   }
 
+  /** A "/" folder's open state and toggle: its own, or while filtering the filter's. */
+  function subfolderState(folderPath: string): [boolean, () => void] {
+    const key = `folder:${folderPath}`;
+    if (filtering) return [!filterClosed.has(key), () => toggleWhileFiltering(key)];
+    return [isSubfolderOpen(folderPath), () => toggleSubfolder(folderPath)];
+  }
+
   function localNodes(nodes: BranchTreeNode<BranchInfo>[], level: number, parent: string): TreeNode[] {
     return nodes.map((node) => {
       if (node.kind === "folder") {
@@ -284,8 +349,7 @@ export function BranchTreeView({
           folderPath,
           level,
           parent,
-          isSubfolderOpen(folderPath),
-          () => toggleSubfolder(folderPath),
+          ...subfolderState(folderPath),
           (key) => localNodes(node.children, level + 1, key),
         );
       }
@@ -299,6 +363,9 @@ export function BranchTreeView({
     const shownInGraph = shownLocal.has(branch.name);
     const counts = aheadBehind(branch);
     const countsId = `${idPrefix}-counts-${encodeURIComponent(branch.name)}`;
+    const gone = branch.upstreamGone === true && branch.upstream != null ? goneLabel(branch.upstream) : null;
+    const goneId = `${idPrefix}-gone-${encodeURIComponent(branch.name)}`;
+    const description = [counts === null ? null : countsId, gone === null ? null : goneId].filter((id) => id !== null);
     const activate = () => {
       if (branchActions({ blockers, remoteCount: remotes.length, upstream }, branch).checkout.enabled) {
         onSwitchBranch(branch.name);
@@ -321,7 +388,7 @@ export function BranchTreeView({
           aria-level={level}
           // One marker for the current branch (#1025): the bold name and its "(current)".
           aria-label={branch.isCurrent ? `${label} (current)` : label}
-          aria-describedby={counts === null ? undefined : countsId}
+          aria-describedby={description.length === 0 ? undefined : description.join(" ")}
           aria-keyshortcuts={MENU_KEYS}
           tabIndex={tabIndex(key)}
           data-tree-key={key}
@@ -366,6 +433,17 @@ export function BranchTreeView({
                 {counts.behind > 0 && <span aria-hidden="true">↓{counts.behind}</span>}
               </span>
             )}
+            {gone !== null && (
+              // Like `git branch -vv`'s `[gone]` (#1318); the row's description says what it means.
+              <>
+                <span className={styles.gone} title={gone} aria-hidden="true">
+                  gone
+                </span>
+                <span id={goneId} className={styles.srOnly}>
+                  {gone}
+                </span>
+              </>
+            )}
             <button
               type="button"
               tabIndex={-1}
@@ -403,8 +481,7 @@ export function BranchTreeView({
           folderPath,
           level,
           parent,
-          isSubfolderOpen(folderPath),
-          () => toggleSubfolder(folderPath),
+          ...subfolderState(folderPath),
           (key) => remoteNodes(remoteName, node.children, level + 1, key),
         );
       }
@@ -520,16 +597,18 @@ export function BranchTreeView({
   function remoteNode(remote: RemoteInfo): TreeNode {
     const name = remote.name;
     const key = `remote-folder:${name}`;
-    const open = remoteCache.isOpen(name);
-    const toggle = () => remoteCache.toggle(name);
+    const open = filtering ? !filterClosed.has(key) : remoteCache.isOpen(name);
+    const toggle = filtering ? () => toggleWhileFiltering(key) : () => remoteCache.toggle(name);
     const openMenu = (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) =>
       onOpenRowMenu({ kind: "remote-folder", name, ...anchor, returnFocusTo });
     const children = (): TreeNode[] => {
       const loaded = remoteCache.branches[name];
       const rows: TreeNode[] = [];
-      if (loaded === undefined && remoteCache.error === null) rows.push(statusNode(`status:${name}`, "Loading…", key));
-      if (loaded?.length === 0) rows.push(statusNode(`status:${name}`, "No branches", key));
-      return [...rows, ...remoteNodes(name, remoteTree(loaded), 2, key)];
+      if (loaded === undefined && remoteCache.error === null) {
+        rows.push(statusNode(`status:${name}`, filtering ? `Loading ${name}…` : "Loading…", key));
+      }
+      if (loaded?.length === 0 && !filtering) rows.push(statusNode(`status:${name}`, "No branches", key));
+      return [...rows, ...remoteNodes(name, remoteTree(name, loaded, needle, tipTimes), 2, key)];
     };
     return {
       key,
@@ -626,9 +705,21 @@ export function BranchTreeView({
     return classes.join(" ");
   }
 
+  // While filtering, a remote shows once its list holds a match, or while it loads.
+  const remoteShown = (remote: RemoteInfo): boolean => {
+    if (!filtering) return true;
+    const loaded = remoteCache.branches[remote.name];
+    if (loaded === undefined) return remoteCache.error === null;
+    return remoteTree(remote.name, loaded, needle, tipTimes).length > 0;
+  };
+  const localRoot = filtering
+    ? folderNode(LOCAL_ROOT, "Local", "local", 1, null, !filterClosed.has(LOCAL_ROOT), () => toggleWhileFiltering(LOCAL_ROOT), (key) =>
+        localNodes(localTree, 2, key),
+      )
+    : folderNode(LOCAL_ROOT, "Local", "local", 1, null, localOpen, toggleLocal, (key) => localNodes(localTree, 2, key));
   const roots: TreeNode[] = [
-    folderNode(LOCAL_ROOT, "Local", "local", 1, null, localOpen, toggleLocal, (key) => localNodes(localTree, 2, key)),
-    ...remotes.map(remoteNode),
+    ...(filtering && localTree.length === 0 ? [] : [localRoot]),
+    ...remotes.filter(remoteShown).map(remoteNode),
   ];
   const { tabIndex, treeProps } = useTreeKeyboard(roots);
 
@@ -658,6 +749,9 @@ export function BranchTreeView({
     });
   }
 
+  if (filtering && roots.length === 0) {
+    return <p className={styles.noMatch}>No branches match “{filter.trim()}”.</p>;
+  }
   return (
     <ul role="tree" aria-label="Branches" className={styles.tree} {...treeProps}>
       {renderNodes(roots)}

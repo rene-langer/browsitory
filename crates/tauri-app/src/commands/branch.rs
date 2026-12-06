@@ -2,6 +2,7 @@ use super::{hook_event_channel, repo_worker, AppState};
 use repo_service::wire::BranchInfoDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StashSwitchOutcomeDto;
+use repo_service::wire::{BranchCleanupDto, BranchTipTimeDto};
 use tauri::{AppHandle, State};
 #[tauri::command]
 pub async fn list_branches(
@@ -49,6 +50,43 @@ pub async fn count_commits_only_on_branch(
 ) -> Result<usize, ErrorDto> {
     repo_worker(&state, &repo_path)?
         .read(move |w| w.count_commits_only_on_branch(name))
+        .await
+}
+/// What Clean up branches offers against `target` (a full ref name; absent: the default
+/// branch) (#1318).
+#[tauri::command]
+pub async fn branch_cleanup(
+    repo_path: String,
+    target: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<BranchCleanupDto, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
+        .read(move |w| w.branch_cleanup(target))
+        .await?
+        .into())
+}
+/// Every branch tip's committer time, for sorting by date (#1317).
+#[tauri::command]
+pub async fn list_branch_tip_times(
+    repo_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<BranchTipTimeDto>, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
+        .read(move |w| w.list_branch_tip_times())
+        .await?
+        .into_iter()
+        .map(BranchTipTimeDto::from)
+        .collect())
+}
+/// Deletes several local branches in one undo step (#1318).
+#[tauri::command]
+pub async fn delete_branches(
+    repo_path: String,
+    names: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.delete_branches(names))
         .await
 }
 /// Stash and switch (#653); `post-checkout` is reported as for `switch_branch`.

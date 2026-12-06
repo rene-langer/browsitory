@@ -71,6 +71,7 @@ fn branch_info_dto_serializes_upstream_and_counts_including_nulls() {
         upstream: Some("origin/main".into()),
         ahead: Some(2),
         behind: Some(0),
+        upstream_gone: false,
     }))
     .unwrap();
     assert_eq!(tracked["isCurrent"], true);
@@ -84,6 +85,7 @@ fn branch_info_dto_serializes_upstream_and_counts_including_nulls() {
         upstream: None,
         ahead: None,
         behind: None,
+        upstream_gone: false,
     }))
     .unwrap();
     let object = untracked.as_object().unwrap();

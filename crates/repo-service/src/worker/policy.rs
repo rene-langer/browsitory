@@ -279,6 +279,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::DetectForgeRepository { .. }
         | Command::GetSwitchConflicts { .. }
         | Command::CountCommitsOnlyOnBranch { .. }
+        | Command::BranchCleanup { .. }
+        | Command::ListBranchTipTimes { .. }
         | Command::GetPullDefaults { .. }
         | Command::GetUndoState { .. } => P::read(),
 
@@ -465,6 +467,16 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
             P::recorded(fit(format!("Delete branch {name}")), RefsAndIndex)
                 .gated(Gate::Branch(name.clone()))
         }
+        // One step (#1318): Undo brings every branch back. Refused while an operation is paused,
+        // as Clean up branches is disabled then.
+        Command::DeleteBranches { names, .. } => P::recorded(
+            fit(match names.as_slice() {
+                [name] => format!("Delete branch {name}"),
+                _ => format!("Delete {} branches", names.len()),
+            }),
+            RefsAndIndex,
+        )
+        .gated(Refused),
         Command::RenameBranch {
             old_name, new_name, ..
         } => P::recorded(
@@ -680,11 +692,14 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         CreateBranch,
         GetSwitchConflicts,
         CountCommitsOnlyOnBranch,
+        BranchCleanup,
+        ListBranchTipTimes,
         StashAndSwitch,
         SetIdentity,
         GetPullDefaults,
         SwitchBranch,
         DeleteBranch,
+        DeleteBranches,
         RenameBranch,
         ListWorktrees,
         CreateWorktree,

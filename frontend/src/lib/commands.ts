@@ -978,6 +978,14 @@ function branchCommands(ctx: FamilyContext): Command[] {
     keywords: ["branch", "create", "new"],
     run: () => appState.openCreateBranchDraft("HEAD"),
   });
+  if (!blocked) {
+    add({
+      id: "clean-up-branches",
+      label: "Clean up branches…",
+      keywords: ["clean", "delete", "merged", "gone", "prune", "branches"],
+      run: () => appState.openDialog({ kind: "cleanUpBranches" }),
+    });
+  }
   const branchContext = { blockers, remoteCount: state.remotes.length, upstream: state.upstream };
   const currentBranch = state.branches.find((branch) => branch.isCurrent)?.name ?? null;
   // Every branch but the current one.

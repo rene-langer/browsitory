@@ -549,6 +549,39 @@ describe("vscodeRepoClient", () => {
     await expect(count).resolves.toBe(2);
   });
 
+  it("wires branchCleanup, deleteBranches and listBranchTipTimes (#1318, #1317)", async () => {
+    const cleanup = vscodeRepoClient.branchCleanup("/repo", "refs/heads/main");
+    expect(postMessage).toHaveBeenLastCalledWith({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "branch_cleanup",
+      params: { repoPath: "/repo", target: "refs/heads/main" },
+    });
+    const answer = { target: "refs/heads/main", targets: ["refs/heads/main"], merged: [], gone: [] };
+    respond(1, answer);
+    await expect(cleanup).resolves.toEqual(answer);
+
+    const deleted = vscodeRepoClient.deleteBranches("/repo", ["a"]);
+    expect(postMessage).toHaveBeenLastCalledWith({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "delete_branches",
+      params: { repoPath: "/repo", names: ["a"] },
+    });
+    respond(2, null);
+    await deleted;
+
+    const times = vscodeRepoClient.listBranchTipTimes("/repo");
+    expect(postMessage).toHaveBeenLastCalledWith({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "list_branch_tip_times",
+      params: { repoPath: "/repo" },
+    });
+    respond(3, []);
+    await expect(times).resolves.toEqual([]);
+  });
+
   it("wires the compare methods", async () => {
     const opts = { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" as const };
     const files = vscodeRepoClient.getRangeFiles("/repo", "a", "b");
