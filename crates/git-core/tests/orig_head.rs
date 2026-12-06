@@ -67,7 +67,7 @@ fn stale_orig_head(path: &Path) {
 }
 
 /// Runs `git <args>` in a twin of `dir` (which may fail, as git refuses some of these) and `app`
-/// on `repo`, then compares `ORIG_HEAD` (and HEAD). Returns `ORIG_HEAD`.
+/// on `repo`, then compares `ORIG_HEAD` (and HEAD's branch and tree). Returns `ORIG_HEAD`.
 fn assert_orig_head_as_git(
     dir: &Path,
     repo: &Repository,
@@ -83,9 +83,14 @@ fn assert_orig_head_as_git(
         orig_head(twin_dir.path()),
         "ORIG_HEAD after git {args:?}"
     );
+    // HEAD's branch and tree: a rebased commit's id depends on the second it was made.
     let head = |dir: &Path| {
-        let output = test_support::git(dir, &["rev-parse", "-q", "--verify", "HEAD"]);
-        String::from_utf8(output.stdout).unwrap()
+        let branch = test_support::git(dir, &["symbolic-ref", "-q", "HEAD"]).stdout;
+        let tree = test_support::git(dir, &["rev-parse", "-q", "--verify", "HEAD^{tree}"]).stdout;
+        (
+            String::from_utf8(branch).unwrap(),
+            String::from_utf8(tree).unwrap(),
+        )
     };
     assert_eq!(head(dir), head(twin_dir.path()), "HEAD after git {args:?}");
     ours
