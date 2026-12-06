@@ -527,3 +527,62 @@ fn blame_marks_the_lines_of_a_shallow_boundary_commit_as_git_does() {
     }
     assert_eq!(lines.iter().filter(|line| line.boundary).count(), 8);
 }
+
+/// Fetch more history in a complete repository whose remote has since grown by more commits
+/// than it asks for: a plain fetch, so the repository stays complete (a depth counted from the
+/// new tips would cut the old history off).
+#[test]
+fn fetch_more_history_in_a_complete_repository_is_a_plain_fetch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let source = Source::new();
+    let repo = source.ours("ours", None, true, None);
+    let src = source._root.path().join("src");
+    for n in 0..5 {
+        std::fs::write(src.join("b.txt"), format!("{n}\n")).unwrap();
+        commit(&src, &format!("later {n}"), 30 + n);
+    }
+
+    fetch(&repo, HistoryFetch::Deepen(1));
+
+    let reopened = git2::Repository::open(source.dest("ours")).unwrap();
+    assert!(!reopened.is_shallow());
+    assert_eq!(
+        run(
+            &source.dest("ours"),
+            &["rev-list", "--count", "origin/main"]
+        ),
+        "15"
+    );
+}
+
+/// A remote without fetch refspecs (only a URL in the config) gets the every-branch one.
+#[test]
+fn fetch_all_branches_gives_a_remote_without_refspecs_every_branch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let source = Source::new();
+    let dir = source.dest("bare-remote");
+    let repo = git2::Repository::init(&dir).unwrap();
+    repo.config()
+        .unwrap()
+        .set_str("remote.origin.url", &source.url())
+        .unwrap();
+    assert!(!list_remotes(&repo).unwrap()[0].single_branch);
+
+    fetch(&repo, HistoryFetch::AllBranches);
+
+    assert_eq!(
+        run(&dir, &["config", "--get-all", "remote.origin.fetch"]),
+        "+refs/heads/*:refs/remotes/origin/*"
+    );
+    let branches = run(
+        &dir,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes/origin"],
+    );
+    assert!(branches
+        .lines()
+        .any(|line| line == "refs/remotes/origin/side"));
+}
