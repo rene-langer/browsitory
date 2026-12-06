@@ -308,8 +308,15 @@ where
                 path,
                 branch,
                 start_point,
+                operation_id,
+                events,
                 reply,
             } => {
+                let reply = worktree::AddReply {
+                    op: remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                };
                 self.unlocked = worktree::begin(&self.repo, name, path, branch, start_point, reply);
             }
             Command::RemoveWorktree { name, reply } => {
@@ -716,6 +723,7 @@ where
                 onto,
                 plan,
                 edit,
+                no_verify,
                 operation_id,
                 events,
                 reply,
@@ -727,6 +735,7 @@ where
                     self.operations.rebase_slot(),
                     remote::TransferOp::new(operation_id),
                     events,
+                    no_verify,
                 );
                 let label = undo::start_rebase_label(&onto, edit.as_ref());
                 undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
@@ -735,6 +744,7 @@ where
             Command::PullRebase {
                 upstream_ref,
                 keep_merges,
+                no_verify,
                 operation_id,
                 events,
                 reply,
@@ -746,6 +756,7 @@ where
                     self.operations.rebase_slot(),
                     remote::TransferOp::new(operation_id),
                     events,
+                    no_verify,
                 );
                 let label = undo::start_rebase_label(&upstream_ref, None);
                 undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
@@ -784,6 +795,7 @@ where
             ),
             Command::FoldStaged {
                 commit_id,
+                no_verify,
                 operation_id,
                 events,
                 reply,
@@ -794,6 +806,7 @@ where
                     self.operations.rebase_slot(),
                     remote::TransferOp::new(operation_id),
                     events,
+                    no_verify,
                 );
                 let label = undo::fold_staged_label(&commit_id);
                 undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);

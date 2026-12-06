@@ -1401,6 +1401,7 @@ mod tests {
             onto: onto.into(),
             plan: Vec::new(),
             edit,
+            no_verify: false,
             operation_id: "rebase-1".into(),
             events: channel().0,
             reply: channel().0,

@@ -479,6 +479,10 @@ pub(crate) enum Command {
         path: PathBuf,
         branch: String,
         start_point: Option<String>,
+        /// The new worktree's `post-checkout` is reported on `events` (`HookSource::Checkout`)
+        /// under this id, which `cancel_transfer` stops (#1360).
+        operation_id: cancel::OperationId,
+        events: Sender<HookEvent>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     RemoveWorktree {
@@ -779,6 +783,8 @@ pub(crate) enum Command {
         plan: Vec<RebasePlanEntry>,
         /// The one-click history edit this rebase runs, for its undo label (#473).
         edit: Option<HistoryEdit>,
+        /// Skips `pre-rebase`, as `git rebase --no-verify` (#1360).
+        no_verify: bool,
         /// A step's signing program is reported on `events` (`HookSource::Pick`) under this
         /// id, which `cancel_transfer` stops (#151).
         operation_id: cancel::OperationId,
@@ -790,6 +796,8 @@ pub(crate) enum Command {
     PullRebase {
         upstream_ref: String,
         keep_merges: bool,
+        /// As for `StartRebase`.
+        no_verify: bool,
         /// As for `StartRebase`.
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
@@ -821,6 +829,8 @@ pub(crate) enum Command {
     /// Fold staged changes into `commit_id` (#883).
     FoldStaged {
         commit_id: String,
+        /// As for `StartRebase`.
+        no_verify: bool,
         /// As for `StartRebase`.
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,

@@ -302,3 +302,4 @@ RepoErrorPayload/BlameUnavailableBinary {"kind":"BlameUnavailable","message":"Th
 RepoErrorPayload/LockHeld {"kind":"LockHeld","message":"failed to update the index: the index is locked; this might be due to a concurrent or crashed process; class=Index (10); code=Locked (-14)"}
 RepoErrorPayload/NotFastForward {"kind":"NotFastForward","message":"Can't fast-forward: 'feature' has diverged from the current branch."}
 RepoErrorPayload/MissingCredential {"kind":"MissingCredential","message":"This repository needs a username and token."}
+RepoErrorPayload/HookFailed {"kind":"HookFailed","message":"Rebasing a published branch is not allowed.\n"}

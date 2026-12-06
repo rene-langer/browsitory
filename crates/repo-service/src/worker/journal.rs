@@ -487,23 +487,35 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             .reply(),
 
         // Rebases and history edits.
-        Command::StartRebase { onto, plan, .. } => on("Rebase", onto)
+        Command::StartRebase {
+            onto,
+            plan,
+            no_verify,
+            ..
+        } => on("Rebase", onto)
             .param("Commits", plan.len().to_string())
+            .flag("Skip hooks", *no_verify)
             .reply(),
         Command::PullRebase {
             upstream_ref,
             keep_merges,
+            no_verify,
             ..
         } => on("Pull with rebase", upstream_ref)
             .param("Keep merges", keep_merges.to_string())
+            .flag("Skip hooks", *no_verify)
             .reply(),
         Command::RebaseContinue { .. } => entry("Continue rebase").reply(),
         Command::RebaseCommitPart { message, .. } => {
             on("Commit part of a split", first_line(message)).reply()
         }
-        Command::FoldStaged { commit_id, .. } => {
-            on("Fold staged changes into", short(commit_id)).reply()
-        }
+        Command::FoldStaged {
+            commit_id,
+            no_verify,
+            ..
+        } => on("Fold staged changes into", short(commit_id))
+            .flag("Skip hooks", *no_verify)
+            .reply(),
         Command::AbortRebase { .. } => entry("Abort rebase").reply(),
 
         // Cherry-picks, reverts, resets and checkouts.

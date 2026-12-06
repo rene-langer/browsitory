@@ -227,6 +227,13 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
             "MissingCredential",
             ErrorDto::from_error(git_core::submodule::SubmoduleError::MissingCredential),
         ),
+        case(
+            "HookFailed",
+            ErrorDto::from_rebase_error(git_core::rebase::RebaseError::HookFailed {
+                hook: "pre-rebase".into(),
+                output: "Rebasing a published branch is not allowed.\n".into(),
+            }),
+        ),
     ];
     assert_every_variant!(
         cases
@@ -251,6 +258,7 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
         ErrorKind::LockHeld,
         ErrorKind::NotFastForward,
         ErrorKind::MissingCredential,
+        ErrorKind::HookFailed,
     );
     cases
 }
