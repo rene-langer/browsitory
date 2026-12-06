@@ -177,3 +177,157 @@ fn pull_rebase_merges_refuses_a_merge_that_conflicts_and_changes_nothing() {
     let status = test_support::git(path, &["status", "--porcelain"]);
     assert_eq!(String::from_utf8_lossy(&status.stdout), "");
 }
+
+/// `main` at `a` with `up` branched there, HEAD on `main`; `setup` then builds the case.
+fn repo_with(setup: impl Fn(&Path)) -> (tempfile::TempDir, Repository) {
+    let (dir, repo) = common::init_repo();
+    let path = dir.path();
+    git(path, &["checkout", "-q", "-b", "main"]);
+    commit_file(path, "a.txt", "a\n", "a");
+    git(path, &["branch", "up"]);
+    setup(path);
+    git(path, &["switch", "-q", "main"]);
+    (dir, repo)
+}
+
+/// Runs `rebase_merges` here and `git rebase --rebase-merges up` in a twin, and compares.
+fn assert_rebases_merges_as_git(dir: &Path, repo: &Repository) {
+    let (twin_dir, _twin) = common::twin(dir);
+    let step = rebase_merges(repo, "up", HookOptions::default()).unwrap();
+    git(twin_dir.path(), &["rebase", "-q", "--rebase-merges", "up"]);
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(graph(dir), graph(twin_dir.path()));
+}
+
+/// A branch behind its upstream moves to it, as `git rebase --rebase-merges` fast-forwards.
+#[test]
+fn rebase_merges_fast_forwards_a_branch_behind_its_upstream_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "b.txt", "b\n", "b");
+    });
+    let (twin_dir, twin) = common::twin(dir.path());
+
+    let step = rebase_merges(&repo, "up", HookOptions::default()).unwrap();
+    git(twin_dir.path(), &["rebase", "-q", "--rebase-merges", "up"]);
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(common::head_id(&repo), common::head_id(&twin));
+    assert_eq!(repo.head().unwrap().name().ok(), Some("refs/heads/main"));
+    assert_eq!(common::read(dir.path(), "b.txt"), "b\n");
+}
+
+#[test]
+fn rebase_merges_on_the_upstream_itself_changes_nothing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo) = repo_with(|_| {});
+    let before = common::head_id(&repo);
+
+    let step = rebase_merges(&repo, "up", HookOptions::default()).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(common::head_id(&repo), before);
+}
+
+/// A local commit the upstream already has (cherry-picked) is left out, as git leaves it out,
+/// even where replaying it would conflict with a later upstream change.
+#[test]
+fn rebase_merges_leaves_out_a_commit_the_upstream_cherry_picked_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "a.txt", "x\n", "c1");
+        commit_file(path, "c.txt", "c\n", "c2");
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "a.txt", "x\n", "c1 picked");
+        commit_file(path, "a.txt", "y\n", "b2");
+    });
+
+    assert_rebases_merges_as_git(dir.path(), &repo);
+    assert_eq!(subjects(&graph(dir.path())), ["c2"]);
+}
+
+/// A commit whose change the upstream made in a larger commit becomes empty and is left out;
+/// a commit empty from the start is kept: both as `git rebase --rebase-merges` does.
+#[test]
+fn rebase_merges_drops_a_commit_that_becomes_empty_and_keeps_one_empty_from_the_start() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "a.txt", "x\n", "c1");
+        git(path, &["commit", "-q", "--allow-empty", "-m", "empty"]);
+        git(path, &["switch", "-q", "up"]);
+        common::write_file(path, "a.txt", "x\n");
+        commit_file(path, "b.txt", "b\n", "b");
+    });
+
+    assert_rebases_merges_as_git(dir.path(), &repo);
+    assert_eq!(subjects(&graph(dir.path())), ["empty"]);
+}
+
+/// An octopus merge can't be merged again pairwise: refused, nothing changed.
+#[test]
+fn rebase_merges_refuses_an_octopus_merge() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        git(path, &["branch", "s1"]);
+        git(path, &["branch", "s2"]);
+        commit_file(path, "c.txt", "c\n", "c1");
+        git(path, &["switch", "-q", "s1"]);
+        commit_file(path, "s1.txt", "1\n", "s1");
+        git(path, &["switch", "-q", "s2"]);
+        commit_file(path, "s2.txt", "2\n", "s2");
+        git(path, &["switch", "-q", "main"]);
+        git(
+            path,
+            &["merge", "-q", "--no-edit", "-m", "octopus", "s1", "s2"],
+        );
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "b.txt", "b\n", "b");
+    });
+    let before = common::head_id(&repo);
+
+    let error = rebase_merges(&repo, "up", HookOptions::default()).unwrap_err();
+
+    assert!(error.to_string().contains("more than two"), "{error}");
+    assert_eq!(common::head_id(&repo), before);
+    let _ = dir;
+}
+
+/// A merge whose merged side the upstream already has, all of it, merges nothing once
+/// replayed: refused, nothing changed.
+#[test]
+fn rebase_merges_refuses_a_merge_whose_side_the_upstream_already_has() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        git(path, &["branch", "side"]);
+        commit_file(path, "c.txt", "c\n", "c1");
+        git(path, &["switch", "-q", "side"]);
+        commit_file(path, "s.txt", "s\n", "s1");
+        git(path, &["switch", "-q", "main"]);
+        git(
+            path,
+            &["merge", "-q", "--no-edit", "-m", "merge side", "side"],
+        );
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "s.txt", "s\n", "s1 picked");
+    });
+    let before = common::head_id(&repo);
+
+    let error = rebase_merges(&repo, "up", HookOptions::default()).unwrap_err();
+
+    assert!(error.to_string().contains("merges nothing new"), "{error}");
+    assert_eq!(common::head_id(&repo), before);
+    let _ = dir;
+}
