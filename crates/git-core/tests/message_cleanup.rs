@@ -306,6 +306,15 @@ fn trailers_go_before_the_comment_lines_strip_drops() {
         "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n"
     );
 
+    // With `commit.verbose`, before the scissors line, whatever the mode.
+    let (_dir, repo) = repo_with(&[("commit.verbose", "true")]);
+    let cut = "Add a\n\nKey: v\n# ------------------------ >8 ------------------------\ncut\n";
+    assert_eq!(
+        git_core::commit::append_trailers_for(&repo, cut, &[trailer.clone()]).unwrap(),
+        "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n\
+         # ------------------------ >8 ------------------------\ncut\n"
+    );
+
     let (_dir, repo) = repo_with(&[]);
     assert_eq!(
         git_core::commit::append_trailers_for(&repo, message, &[trailer]).unwrap(),

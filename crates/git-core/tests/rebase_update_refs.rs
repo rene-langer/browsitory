@@ -407,6 +407,39 @@ fn moved_fixups_leave_the_branches_where_git_s_autosquash_leaves_them() {
     );
 }
 
+/// A fixup two commits after the one it fixes: moving the fixup up and moving the commit
+/// between them down give the same order; as with `--autosquash`, the fixup is what moved, so
+/// the branch at the commit between them keeps that commit alone.
+#[test]
+fn a_fixup_one_commit_away_is_what_moved() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(true);
+    // After t4: fixup! t3 (branch `atfix`), then t5.
+    std::fs::write(fixture.path().join("t3"), "t3, fixed").unwrap();
+    git_ok(fixture.path(), &["commit", "-q", "-am", "fixup! t3"]);
+    git_ok(fixture.path(), &["branch", "atfix"]);
+    fixture.commit("t5");
+    compare(
+        &fixture,
+        |repo| {
+            let mut plan = plan(repo, &[("fixup! t3", RebaseAction::Fixup)]);
+            // t1, t2, t3, fixup! t3, t4, t5.
+            let fixup = plan.remove(4);
+            plan.insert(3, fixup);
+            finish(repo, plan);
+        },
+        |dir| {
+            git_with(
+                dir,
+                &[("GIT_SEQUENCE_EDITOR", "true")],
+                &["rebase", "-q", "-i", "--autosquash", "main"],
+            );
+        },
+    );
+}
+
 /// A commit the new base already has is left out (#1150); git doesn't move its branch.
 #[test]
 fn a_commit_left_out_keeps_its_branch() {
