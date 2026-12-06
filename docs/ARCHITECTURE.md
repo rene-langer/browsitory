@@ -1178,6 +1178,20 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   value. The tests (`tests/valueless_config.rs`, `tests/config_sections.rs`) run each crashing
   command in a child process, so a crash fails the test instead of the test binary, and compare
   the branch and remote commands with the git CLI on a copy of the repository.
+- **Worktree prune and submodules** (#1327): libgit2's `git_worktree_prune` deletes the work
+  tree and `<commondir>/worktrees/<name>` recursively, and a linked worktree keeps its
+  submodules' repositories there (`modules/<name>`), with their local branches and stashes.
+  `worktree::remove_entry` therefore refuses first, as `git worktree remove`'s
+  `validate_no_submodules` does: a gitlink in the worktree's index whose folder holds a `.git`,
+  or a non-empty `modules` folder (a deinitialized submodule keeps its repository there). Unlike
+  git it refuses when the work tree folder is gone too; **Prune worktrees** (`git worktree prune`)
+  still removes such an entry. There is no forced removal; the message points to
+  `git worktree remove --force`. `tests/worktree_submodules.rs` compares with the git CLI.
+- **Short ref names resolve in DWIM order** (#1331): `revparse_single("origin/x")` tries
+  `refs/origin/x`, `refs/tags/origin/x`, `refs/heads/origin/x`, then `refs/remotes/origin/x`,
+  as git does (which warns "refname is ambiguous"). The frontend therefore passes full ref names
+  (`refs/remotes/<remote>/<branch>`, `refs/heads/<name>`) as start points and rebase targets,
+  keeping the short names for labels.
 - **Commit against the working tree** (`diff::compare_working_tree*`, #118): libgit2's
   `diff_tree_to_workdir_with_index` composes tree → index and index → working tree, so it lists
   a path whose index entry differs from both sides (a staged edit undone on disk, a
@@ -1461,6 +1475,18 @@ certificate.
   reset keeps them), the target's intent-to-add paths get their mark back. So Undo works in a
   sparse checkout; a path it adds back to the index outside the sparse patterns is marked
   skip-worktree (`index_marks::marks_after`, as Reset, #1172).
+- **Several branches in one step** (#1318): Clean up branches deletes them with one recorded command,
+  `DeleteBranches` (`RefsAndIndex`, labelled "Delete N branches", or "Delete branch <name>" for
+  one), so one Undo brings them all back with their settings. `branch::delete_branches` checks
+  every name before deleting any: the current branch, a branch another worktree holds
+  (`repo::branches_held` with `HoldRule::MoveOrDelete`, or being rebased) and the default branch
+  (the branch a remote's HEAD points at, `origin` first, else `init.defaultBranch`, `main`,
+  `master`) stop the whole batch. The command is refused while an operation is paused (the UI
+  disables Clean up branches then). Its candidates (`branch::branch_cleanup`) are the branches
+  `git branch --merged <target>` lists (`reach::count_unreachable_from(tip, {target}) == 0`, git's
+  rev-list stopping rule, so each check walks only back to the branch's own commits) and those
+  whose upstream is gone (`BranchInfo::upstream_gone`, git's `[gone]`: the tracking ref
+  `refs/remotes/<remote>/<branch>`, or `refs/heads/<branch>` for `remote = .`, doesn't exist).
 - **Branch settings** (#1151): the snapshot records every `branch.<name>.<variable>` of the
   repository's own config file (`ConfigLevel::Local`) by branch name, split at the last dot, in
   file order (`RepoSnapshot::branch_config`). `restore` writes a branch's settings only when it
