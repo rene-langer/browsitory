@@ -147,9 +147,9 @@ fn an_interactive_rebase_names_each_step_s_action() {
     let output = test_support::git_command(theirs.path())
         .env(
             "GIT_SEQUENCE_EDITOR",
-            "sed -i -e 1s/^pick/reword/ -e 3s/^pick/edit/",
+            "sed -i.bak -e 1s/^pick/reword/ -e 3s/^pick/edit/",
         )
-        .env("GIT_EDITOR", "sed -i 1s/.*/T1/")
+        .env("GIT_EDITOR", "sed -i.bak -e 1s/.*/T1/")
         .args(["rebase", "-q", "-i", "main"])
         .output()
         .unwrap();
@@ -189,7 +189,7 @@ fn a_fixup_group_ends_with_git_s_entry() {
 
     let theirs = self::repo();
     let output = test_support::git_command(theirs.path())
-        .env("GIT_SEQUENCE_EDITOR", "sed -i -e 2s/^pick/fixup/")
+        .env("GIT_SEQUENCE_EDITOR", "sed -i.bak -e 2s/^pick/fixup/")
         .args(["rebase", "-q", "-i", "main"])
         .output()
         .unwrap();
@@ -230,7 +230,7 @@ fn an_aborted_rebase_returns_with_git_s_message() {
 
     let theirs = self::repo();
     let output = test_support::git_command(theirs.path())
-        .env("GIT_SEQUENCE_EDITOR", "sed -i -e 2s/^pick/edit/")
+        .env("GIT_SEQUENCE_EDITOR", "sed -i.bak -e 2s/^pick/edit/")
         .args(["rebase", "-q", "-i", "main"])
         .output()
         .unwrap();
