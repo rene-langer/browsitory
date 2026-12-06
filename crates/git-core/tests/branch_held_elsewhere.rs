@@ -397,6 +397,7 @@ fn stored_rebase(f: &Fixture, plan: Vec<RebasePlanEntry>) -> RebaseState {
         stop: RebaseStop::Edit,
         fold_base: None,
         split_parts: 0,
+        update_refs: Vec::new(),
     }
 }
 

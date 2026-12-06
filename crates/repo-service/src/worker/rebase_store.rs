@@ -90,6 +90,7 @@ mod tests {
             stop: RebaseStop::Conflict,
             fold_base: None,
             split_parts: 0,
+            update_refs: Vec::new(),
         }
     }
 
@@ -118,6 +119,7 @@ mod tests {
             stop: RebaseStop::Edit,
             fold_base: None,
             split_parts: 0,
+            update_refs: Vec::new(),
             ..state(&ids)
         };
         store.save(&every_action).unwrap();
@@ -261,6 +263,7 @@ mod tests {
             stop: RebaseStop::Error,
             fold_base: None,
             split_parts: 0,
+            update_refs: Vec::new(),
             ..state(&ids)
         };
         store.save(&finishing).unwrap();

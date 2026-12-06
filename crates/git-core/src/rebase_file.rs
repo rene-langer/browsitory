@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use git2::{Oid, Repository};
 use serde::{Deserialize, Serialize};
 
-use crate::rebase::{RebaseAction, RebasePlanEntry, RebaseState, RebaseStop};
+use crate::rebase::{RebaseAction, RebasePlanEntry, RebaseState, RebaseStop, UpdateRef};
 
 /// The file in a worktree's own git folder (`git_dir`): every worktree has its own rebase.
 pub fn file(git_dir: &Path) -> PathBuf {
@@ -33,8 +33,9 @@ pub fn decode(bytes: &[u8], repo: &Repository) -> Result<RebaseState, String> {
     to_state(stored, repo)
 }
 
-/// 2 adds `foldBase` (#883), `None` when missing; 3 adds `splitParts` (#884), 0 when missing.
-const FORMAT_VERSION: u32 = 3;
+/// 2 adds `foldBase` (#883), `None` when missing; 3 adds `splitParts` (#884), 0 when missing;
+/// 4 adds `updateRefs` (#1333), none when missing.
+const FORMAT_VERSION: u32 = 4;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -53,6 +54,17 @@ struct StoredRebase {
     fold_base: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     split_parts: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    update_refs: Vec<StoredUpdateRef>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredUpdateRef {
+    name: String,
+    before: String,
+    step: Option<usize>,
+    after: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -120,13 +132,23 @@ impl From<&RebaseState> for StoredRebase {
             },
             fold_base: state.fold_base.map(|oid| oid.to_string()),
             split_parts: state.split_parts,
+            update_refs: state
+                .update_refs
+                .iter()
+                .map(|update| StoredUpdateRef {
+                    name: update.name.clone(),
+                    before: update.before.to_string(),
+                    step: update.step,
+                    after: update.after.map(|oid| oid.to_string()),
+                })
+                .collect(),
         }
     }
 }
 
 /// Rebuilds the state, checking it against `repo`: the plan is non-empty with the cursor in
-/// range and not on a `Drop`, the branch is a valid `refs/heads/` name, every id is a commit
-/// here, and a `Reword` has a message.
+/// range and not on a `Drop`, the branches are valid `refs/heads/` names, every id is a commit
+/// here, a `Reword` has a message, and a branch to update has its step in the plan.
 fn to_state(stored: StoredRebase, repo: &Repository) -> Result<RebaseState, String> {
     if stored.plan.is_empty() || stored.cursor > stored.plan.len() {
         return Err(format!(
@@ -135,8 +157,10 @@ fn to_state(stored: StoredRebase, repo: &Repository) -> Result<RebaseState, Stri
             stored.plan.len()
         ));
     }
+    let is_branch =
+        |name: &str| name.starts_with("refs/heads/") && git2::Reference::is_valid_name(name);
     let branch = &stored.original_branch_ref;
-    if !branch.starts_with("refs/heads/") || !git2::Reference::is_valid_name(branch) {
+    if !is_branch(branch) {
         return Err(format!("{branch:?} is not a branch"));
     }
     let commit = |id: &str| -> Result<Oid, String> {
@@ -171,6 +195,7 @@ fn to_state(stored: StoredRebase, repo: &Repository) -> Result<RebaseState, Stri
     {
         return Err("the current step is dropped".to_string());
     }
+    let plan_len = plan.len();
     Ok(RebaseState {
         plan,
         cursor: stored.cursor,
@@ -190,5 +215,23 @@ fn to_state(stored: StoredRebase, repo: &Repository) -> Result<RebaseState, Stri
         },
         fold_base: stored.fold_base.as_deref().map(commit).transpose()?,
         split_parts: stored.split_parts,
+        update_refs: stored
+            .update_refs
+            .into_iter()
+            .map(|update| {
+                if !is_branch(&update.name) {
+                    return Err(format!("{:?} is not a branch", update.name));
+                }
+                if update.step.is_some_and(|step| step >= plan_len) {
+                    return Err(format!("{} has no step in the plan", update.name));
+                }
+                Ok(UpdateRef {
+                    before: commit(&update.before)?,
+                    after: update.after.as_deref().map(commit).transpose()?,
+                    step: update.step,
+                    name: update.name,
+                })
+            })
+            .collect::<Result<_, String>>()?,
     })
 }
