@@ -227,6 +227,41 @@ fn post_merge_runs_after_a_fast_forward_and_a_squash() {
     assert_eq!(std::fs::read_to_string(&record).unwrap(), "0\n1\n");
 }
 
+/// #1361: `git merge` into an unborn branch runs neither `post-merge` nor `post-checkout`.
+#[cfg(unix)]
+#[test]
+fn a_merge_into_an_unborn_branch_runs_no_hooks() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "first");
+    let first = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("feature", &first, false).unwrap();
+    repo.set_head("refs/heads/fresh").unwrap();
+    std::fs::remove_file(dir.path().join("a.txt")).unwrap();
+    let mut index = repo.index().unwrap();
+    index.clear().unwrap();
+    index.write().unwrap();
+    let log = log_hook(&repo, "post-merge");
+    log_hook(&repo, "post-checkout");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let merged = handle
+        .start_merge(
+            "feature".into(),
+            git_core::merge::MergeOptions::default(),
+            no_events(),
+        )
+        .unwrap();
+
+    assert_eq!(merged, MergeOutcome::FastForwarded);
+    assert_eq!(
+        repo.find_reference("refs/heads/fresh").unwrap().target(),
+        Some(first.id())
+    );
+    assert!(!log.exists(), "{:?}", std::fs::read_to_string(&log));
+}
+
 /// Collects a command's hook events on a thread; with `cancel_hook`, presses Cancel as soon
 /// as that hook starts.
 #[cfg(unix)]
