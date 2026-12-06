@@ -48,6 +48,9 @@ function feed(session: TransferSession, events: TransferProgress[], upstream: Up
   return { session, steps };
 }
 
+const PROXY_UNSUPPORTED =
+  "This remote's address starts with http://, which Browsitory can't send through your proxy without going around it, so nothing was sent. Use the remote's https:// address, or run git in a terminal.";
+
 describe("transferSession lifecycle", () => {
   it("starts idle and ignores every event while idle", () => {
     const { session, steps } = feed(IDLE_TRANSFER, [
@@ -338,6 +341,10 @@ describe("transferFailureMessage", () => {
     ["Fetch", "LockHeld", "Couldn't fetch. Another Git program is using the repository. Wait until it finishes, then try again. If none is running, delete the leftover lock file shown in Details."],
     ["Pull", "LockHeld", "Couldn't pull. Another Git program is using the repository. Wait until it finishes, then try again. If none is running, delete the leftover lock file shown in Details."],
     ["PushBranch", "LockHeld", "Couldn't push. Another Git program is using the repository. Wait until it finishes, then try again. If none is running, delete the leftover lock file shown in Details."],
+    // #1312: a plain http:// remote while a proxy is set; libgit2 would go around the proxy.
+    ["Fetch", "ProxyUnsupported", PROXY_UNSUPPORTED],
+    ["PushBranch", "ProxyUnsupported", PROXY_UNSUPPORTED],
+    ["Clone", "ProxyUnsupported", PROXY_UNSUPPORTED],
   ])("%s / %s → %s", (operation, errorKind, message) => {
     expect(transferFailureMessage(operation, errorKind, label)).toBe(message);
   });

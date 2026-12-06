@@ -150,3 +150,118 @@ fn a_push_tunnels_through_http_proxy_as_git_push_does() {
     assert_eq!(ours.first(), Some(&expected), "ours: {ours:?}");
     assert_eq!(theirs.first(), Some(&expected), "git's: {theirs:?}");
 }
+
+/// libgit2 1.9 sends a plain `http://` remote's requests straight to the remote's host, proxy
+/// or not (#1312). With a proxy set the transfer is refused before it connects, so nothing goes
+/// around the proxy; `git fetch` goes through it. (WinHTTP, libgit2's HTTP on Windows, uses the
+/// proxy for `http://` too, and never for a loopback address.)
+#[cfg(not(windows))]
+#[test]
+fn a_plain_http_fetch_with_a_proxy_is_refused_where_git_fetch_uses_the_proxy() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let proxy = AuthServer::start();
+    let remote = AuthServer::start();
+    let (dir, repo) = init_repo();
+    repo.remote("origin", &remote.url("repo.git")).unwrap();
+    repo.config()
+        .unwrap()
+        .set_str("http.proxy", &proxy.base)
+        .unwrap();
+
+    let error = fetch_remote(
+        &repo,
+        "origin",
+        None,
+        String::new(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap_err();
+
+    assert!(error.to_string().contains("proxy"), "{error}");
+    assert_eq!(
+        remote.request_lines(),
+        Vec::<String>::new(),
+        "went around the proxy"
+    );
+    assert_eq!(proxy.request_lines(), Vec::<String>::new());
+    git_fails(dir.path(), &["fetch", "origin"]);
+    assert!(
+        !proxy.request_lines().is_empty(),
+        "git fetch skipped the proxy"
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_plain_http_push_with_a_proxy_is_refused() {
+    let proxy = AuthServer::start();
+    let remote = AuthServer::start();
+    let (dir, repo) = init_repo();
+    common::write_file(dir.path(), "a.txt", "a\n");
+    common::commit_all(&repo, "first");
+    let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+    repo.remote("origin", &remote.url("repo.git")).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_str("remote.origin.proxy", &proxy.base).unwrap();
+    config
+        .set_str(&format!("branch.{branch}.remote"), "origin")
+        .unwrap();
+    config
+        .set_str(
+            &format!("branch.{branch}.merge"),
+            &format!("refs/heads/{branch}"),
+        )
+        .unwrap();
+
+    let error = push_current_branch(
+        &repo,
+        "origin",
+        true,
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap_err();
+
+    assert!(error.to_string().contains("proxy"), "{error}");
+    assert_eq!(
+        remote.request_lines(),
+        Vec::<String>::new(),
+        "went around the proxy"
+    );
+}
+
+/// An empty `remote.<name>.proxy` turns the proxy off for that remote, as in git: the plain
+/// `http://` remote is reached directly.
+#[test]
+fn a_plain_http_remote_whose_proxy_is_turned_off_is_reached_directly() {
+    let proxy = AuthServer::start();
+    let remote = AuthServer::start();
+    let (_dir, repo) = init_repo();
+    repo.remote("origin", &remote.url("repo.git")).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_str("http.proxy", &proxy.base).unwrap();
+    config.set_str("remote.origin.proxy", "").unwrap();
+
+    let error = fetch_remote(
+        &repo,
+        "origin",
+        None,
+        String::new(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap_err();
+
+    assert!(!error.to_string().contains("proxy"), "{error}");
+    assert!(
+        !remote.request_lines().is_empty(),
+        "the remote was never asked"
+    );
+    assert_eq!(proxy.request_lines(), Vec::<String>::new());
+}
