@@ -486,7 +486,13 @@ pub fn start_rebase_with(
             })?;
         Ok::<_, RebaseError>(filters.check()?)
     })?;
-    repo.set_head_detached(onto_commit.id())?;
+    // git's message, not libgit2's `checkout: moving from …`, which `@{-1}` reads (#1330).
+    repo.reference(
+        "HEAD",
+        onto_commit.id(),
+        true,
+        &format!("rebase (start): checkout {onto}"),
+    )?;
 
     let mut state = RebaseState {
         plan,
@@ -1035,7 +1041,13 @@ fn adopt_step(
                 &head.tree()?,
                 &[&parent],
             )?;
-            repo.set_head_detached(reworded)?;
+            let reworded_commit = repo.find_commit(reworded)?;
+            repo.reference(
+                "HEAD",
+                reworded,
+                true,
+                &step_reflog("reword", &reworded_commit),
+            )?;
         }
     }
     state.expected_head = repo.head()?.peel_to_commit()?.id();
@@ -1280,7 +1292,7 @@ fn land_current_step(
         hooks,
         Some(crate::signing::HeadUpdate {
             expected: Some(parent.id()),
-            reflog_operation: "commit",
+            reflog_operation: &format!("rebase ({})", action_name(&entry.action)),
         }),
         &crate::message_text::author(&original_commit)?,
         &committer,
@@ -1366,7 +1378,9 @@ fn after_landed(
                 &final_tree,
                 &[&group_parent],
             )?;
-            repo.set_head_detached(final_oid)?;
+            let final_commit = repo.find_commit(final_oid)?;
+            let action = action_name(&state.plan[state.cursor].action);
+            repo.reference("HEAD", final_oid, true, &step_reflog(action, &final_commit))?;
         }
         state.group_start_parent = None;
     }
@@ -1419,7 +1433,10 @@ fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, Re
         final_oid,
         true,
         state.original_tip,
-        "rebase (finish): returning to branch",
+        &format!(
+            "rebase (finish): {} onto {}",
+            state.original_branch_ref, state.onto
+        ),
     )
     .map_err(|error| match error.code() {
         git2::ErrorCode::Modified => RebaseError::BranchMoved {
@@ -1427,7 +1444,7 @@ fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, Re
         },
         _ => error.into(),
     })?;
-    repo.set_head(&state.original_branch_ref)?;
+    return_to_branch(repo, &state.original_branch_ref, "finish")?;
     // Clears CHERRY_PICK_HEAD and any other in-progress-operation state left behind by the
     // `cherrypick()` calls in `advance` — without this, `repo.state()` stays `CherryPick` even
     // though the rebase (from this module's own state machine's point of view) is done. Only
@@ -1559,9 +1576,41 @@ fn restore_original_branch(
         index.read(true)?;
         crate::index_marks::reset_index_to_tree(&mut index, &tree, &marks.skip_worktree)?;
     }
-    repo.set_head(branch_ref)?;
+    return_to_branch(repo, branch_ref, "abort")?;
     crate::commit::clear_operation_files(repo)?;
     Ok(())
+}
+
+/// Attaches HEAD to `branch_ref` with git's `rebase (finish|abort): returning to <branch>`
+/// reflog message, which `@{-1}` skips (#1330).
+fn return_to_branch(repo: &Repository, branch_ref: &str, how: &str) -> Result<(), git2::Error> {
+    repo.reference_symbolic(
+        "HEAD",
+        branch_ref,
+        true,
+        &format!("rebase ({how}): returning to {branch_ref}"),
+    )?;
+    Ok(())
+}
+
+/// The name git's reflog gives a step (`rebase (<name>): <subject>`).
+fn action_name(action: &RebaseAction) -> &'static str {
+    match action {
+        RebaseAction::Pick => "pick",
+        RebaseAction::Reword { .. } => "reword",
+        RebaseAction::Edit => "edit",
+        RebaseAction::Squash => "squash",
+        RebaseAction::Fixup => "fixup",
+        RebaseAction::Drop => "drop",
+    }
+}
+
+/// git's reflog message for a step that moved HEAD to `commit`.
+fn step_reflog(action: &str, commit: &git2::Commit<'_>) -> String {
+    format!(
+        "rebase ({action}): {}",
+        crate::message_text::summary(commit)
+    )
 }
 
 /// `restore_original_branch`'s forced checkout of `tree`, limited to the literal `paths` when
