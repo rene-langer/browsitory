@@ -1726,11 +1726,8 @@ fn update_steps(
             let anchor = (0..plan.len())
                 .filter(|&other| kept[other] && positions[other] <= positions[index])
                 .max_by_key(|&other| positions[other])?;
-            let mut step = anchor;
-            while step + 1 < plan.len() && !kept[step + 1] {
-                step += 1;
-            }
-            Some(step)
+            let moved_after = (anchor + 1..plan.len()).take_while(|&next| !kept[next]);
+            Some(moved_after.last().unwrap_or(anchor))
         })
         .collect())
 }
