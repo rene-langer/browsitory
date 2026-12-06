@@ -85,10 +85,14 @@ pub(super) fn get_patch(
             old_path,
         } => git_core::patch::commit_file_patch(repo, &commit_id, &path, old_path.as_deref()),
         PatchSource::Staged => git_core::patch::staged_patch(repo),
-        PatchSource::Unstaged(_) | PatchSource::WorkingHunk { .. } => {
-            let _ = reply.send(Err("not implemented".into()));
-            return;
-        }
+        PatchSource::Unstaged(paths) => git_core::patch::unstaged_patch(repo, &paths),
+        PatchSource::WorkingHunk {
+            path,
+            staged,
+            old_start,
+            new_start,
+            hunk,
+        } => git_core::patch::working_hunk_patch(repo, &path, staged, old_start, new_start, hunk),
     };
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }

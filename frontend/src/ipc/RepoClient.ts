@@ -1290,11 +1290,25 @@ export interface CommitChangeRequest {
   /** Also stage the result (the touched files must have no unstaged changes). */
   stage: boolean;
 }
-/** What "Save as patch…" writes (#448). `commitIds` oldest first. */
+/**
+ * What "Save as patch…" and "Copy as patch" write (#448, #1321). `commitIds` oldest first.
+ * `Unstaged`: working-tree files' unstaged changes ("Copy diff"); `WorkingHunk`: one hunk of a
+ * working-tree file's staged or unstaged diff as the pane showed it ("Copy hunk").
+ */
 export type PatchSource =
   | { kind: "Commits"; commitIds: string[] }
   | { kind: "CommitFile"; commitId: string; path: string; oldPath: string | null }
-  | { kind: "Staged" };
+  | { kind: "Staged" }
+  | { kind: "Unstaged"; paths: string[] }
+  | {
+      kind: "WorkingHunk";
+      path: string;
+      staged: boolean;
+      oldStart: number;
+      newStart: number;
+      contextLines: number;
+      algorithm: DiffAlgorithm;
+    };
 /** A patch's bytes, base64 (a patch may hold file content in any encoding). */
 export interface PatchContent {
   base64: string;

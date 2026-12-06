@@ -527,7 +527,13 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // which stash sits at the index, and the change can't interleave with the other window
         // (#174, #233).
         Command::SaveStash { .. } => P::locked().gated(StashSave),
-        Command::StashLines { .. } => P::locked().gated(StashSave),
+        // Stash lines (#1320) takes lines out of the work tree like a discard, so that part is
+        // recorded as one; the stash itself is kept as any other (undo doesn't touch it).
+        Command::StashLines { path, .. } => P::discarding(
+            with_path("Stash lines in ", path, ""),
+            Some(vec![path.clone()]),
+        )
+        .gated(StashSave),
         Command::ApplyStash { .. } | Command::PopStash { .. } => P::locked().gated(Refused),
         // Branch from stash (#1300): the branch and the switch are recorded, as Create branch's
         // are. The pop that follows is a command of its own, unrecorded like any pop: an entry

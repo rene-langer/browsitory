@@ -451,7 +451,7 @@ export type PatchPreviewPart = {
  */
 mail: PatchMail | null, files: Array<PatchPreviewFile>, };
 
-export type PatchSource = { "kind": "Commits", commitIds: Array<string>, } | { "kind": "CommitFile", commitId: string, path: string, oldPath: string | null, } | { "kind": "Staged" };
+export type PatchSource = { "kind": "Commits", commitIds: Array<string>, } | { "kind": "CommitFile", commitId: string, path: string, oldPath: string | null, } | { "kind": "Staged" } | { "kind": "Unstaged", paths: Array<string>, } | { "kind": "WorkingHunk", path: string, staged: boolean, oldStart: number, newStart: number, contextLines: number, algorithm: DiffAlgorithm, };
 
 export type PickOutcome = { "kind": "Committed", commitId: string, } | { "kind": "Conflicted", files: Array<string>, } | { "kind": "HookFailed", hook: string, output: string, };
 

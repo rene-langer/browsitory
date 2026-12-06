@@ -28,8 +28,8 @@ pub(super) fn save_lines(
     request: git_core::stash::LineStash<'_>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = (repo, request);
-    let _ = reply.send(Err("not implemented".into()));
+    let result = git_core::stash::stash_lines(repo, &request).map_err(ErrorDto::from_error);
+    let _ = reply.send(result);
 }
 
 pub(super) fn apply(
