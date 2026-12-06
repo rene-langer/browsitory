@@ -630,6 +630,9 @@ pub enum PullStrategy {
     Merge,
     /// Rebase the branch's own commits onto the upstream (`pull.rebase=true`).
     Rebase,
+    /// Rebase keeping the branch's merge commits (`pull.rebase=merges`, git's
+    /// `--rebase-merges`).
+    RebaseMerges,
     /// Only fast-forward; a diverged pull stops (`pull.ff=only`).
     FastForwardOnly,
 }

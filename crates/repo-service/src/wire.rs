@@ -454,7 +454,7 @@ impl From<git_core::remote::PullStrategy> for PullStrategyDto {
         use git_core::remote::PullStrategy;
         match strategy {
             PullStrategy::Merge => Self::Merge,
-            PullStrategy::Rebase => Self::Rebase,
+            PullStrategy::Rebase | PullStrategy::RebaseMerges => Self::Rebase,
             PullStrategy::FastForwardOnly => Self::FastForwardOnly,
         }
     }
