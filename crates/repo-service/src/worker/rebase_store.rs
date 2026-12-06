@@ -156,8 +156,8 @@ mod tests {
         store.save(&state(&ids)).unwrap();
         let valid: serde_json::Value =
             serde_json::from_slice(&fs::read(file(&repo)).unwrap()).unwrap();
-        let mut version_5 = valid.clone();
-        version_5["version"] = 5.into();
+        let mut version_6 = valid.clone();
+        version_6["version"] = 6.into();
         let mut bad_action = valid.clone();
         bad_action["plan"][0]["action"] = serde_json::json!({ "kind": "Rebase" });
         let mut no_kind = valid.clone();
@@ -169,7 +169,7 @@ mod tests {
             String::new(),
             "\u{0}\u{1}binary".to_string(),
             r#"{"version":1}"#.to_string(),
-            version_5.to_string(),
+            version_6.to_string(),
             bad_action.to_string(),
             no_kind.to_string(),
             bad_stop.to_string(),
@@ -293,7 +293,7 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({
-                "version": 4,
+                "version": 5,
                 "originalBranchRef": "refs/heads/main",
                 "originalTip": ids[2].to_string(),
                 "onto": ids[0].to_string(),
