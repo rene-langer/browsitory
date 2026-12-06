@@ -14,6 +14,7 @@ import { useDateFormat } from "../state/useDateFormat";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import styles from "./BlameView.module.css";
 import { useVirtualRows } from "./useVirtualRows";
+import { SHALLOW_END } from "../lib/shallowHistory";
 
 /** Why a file has no blame (#1158): it is over the size limit, or binary. */
 export function BlameUnavailableNote({ message }: { message: string }) {
@@ -67,6 +68,11 @@ export interface BlameBefore {
 /** Why "Blame before this change" can't run for a commit with nothing before it. */
 export const NOTHING_BEFORE = "This commit added the file, so there is nothing before it to blame.";
 
+/** Why a shallow boundary commit's lines have nothing before them (#1319). */
+function nothingBefore(commit: BlameCommit): string {
+  return commit.boundary === true ? SHALLOW_END : NOTHING_BEFORE;
+}
+
 function blameBefore(commit: BlameCommit, line: number): BlameBefore | null {
   return commit.previous === null
     ? null
@@ -119,7 +125,7 @@ export function BlameView({
       {
         label: "Blame before this change",
         disabled: target === null,
-        title: target === null ? NOTHING_BEFORE : `Blame ${target.path} as it was before ${commit.shortId}`,
+        title: target === null ? nothingBefore(commit) : `Blame ${target.path} as it was before ${commit.shortId}`,
         onSelect: () => {
           if (target !== null) onBlameBefore?.(target);
         },
@@ -159,7 +165,7 @@ export function BlameView({
                     <button
                       type="button"
                       className={styles.hash}
-                      title={`Go to commit ${commit.shortId}`}
+                      title={commit.boundary === true ? `Go to commit ${commit.shortId}. ${SHALLOW_END}` : `Go to commit ${commit.shortId}`}
                       onClick={() => onSelectRow({ commitId: commit.commitId })}
                     >
                       {commit.shortId}
@@ -170,7 +176,7 @@ export function BlameView({
                       type="button"
                       className={styles.before}
                       aria-label={`Blame before ${commit.shortId}`}
-                      title={target === null ? NOTHING_BEFORE : `Blame ${target.path} as it was before ${commit.shortId}`}
+                      title={target === null ? nothingBefore(commit) : `Blame ${target.path} as it was before ${commit.shortId}`}
                       disabled={target === null}
                       onClick={() => {
                         if (target !== null) onBlameBefore(target);

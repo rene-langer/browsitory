@@ -152,3 +152,18 @@
   margin-right: 2px;
   vertical-align: -1px;
 }
+
+/* "Follows" (#1323): a tag whose commit is loaded is a button that goes to it. */
+.refButton {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.refButton:hover {
+  color: var(--color-text);
+}
+
+.refButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}

@@ -845,6 +845,7 @@ export type CloneErrorKind =
   | "CredentialBearingUrl"
   | "DestNotEmpty"
   | "BranchNotFound"
+  | "ShallowNeedsServer"
   | "Cancelled"
   | "AlreadyRepository"
   | "Io"

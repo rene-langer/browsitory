@@ -24,6 +24,8 @@ function messageFor(error: CloneError, dest: string, branch: string, https: bool
       return `${dest} already exists and isn't empty.`;
     case "BranchNotFound":
       return `Branch ${branch} not found on the remote.`;
+    case "ShallowNeedsServer":
+      return "Only a repository on a server can be cloned with part of its history. Choose Full for a local folder or a file:// URL.";
     case "InvalidUrl":
       return "Unsupported URL. Use https://, ssh://, git@host:path or a local path.";
     case "CredentialBearingUrl":
@@ -55,6 +57,9 @@ export function CloneDialog({
   const [nameEdited, setNameEdited] = useState(false);
   const [branch, setBranch] = useState("");
   const [recurseSubmodules, setRecurseSubmodules] = useState(true);
+  // History (#1319): `null` is the full history, else `git clone --depth`'s commit count as typed.
+  const [depth, setDepth] = useState<string | null>(null);
+  const [singleBranch, setSingleBranch] = useState(false);
   const [httpsOpen, setHttpsOpen] = useState(false);
   const [username, setUsername] = useState("");
   const [token, setToken] = useState("");
@@ -67,6 +72,8 @@ export function CloneDialog({
   const parentRelative = parentTrimmed !== "" && !isAbsolutePath(parentTrimmed);
   const dest = parentTrimmed !== "" && !parentRelative && name.trim() !== "" ? joinPath(parent.trim(), name.trim()) : "";
   const showHttps = isHttpsUrl(url);
+  const depthCount = depth === null ? null : Number(depth);
+  const depthValid = depthCount === null || (Number.isInteger(depthCount) && depthCount >= 1);
 
   useEffect(
     () =>
@@ -122,7 +129,15 @@ export function CloneDialog({
     }
     const https = showHttps && user !== "" && token !== "" ? { username: user, token } : null;
     client
-      .cloneRepo(id, { url: split?.url ?? url.trim(), dest, branch: trimmedBranch === "" ? null : trimmedBranch, recurseSubmodules, https })
+      .cloneRepo(id, {
+        url: split?.url ?? url.trim(),
+        dest,
+        branch: trimmedBranch === "" ? null : trimmedBranch,
+        recurseSubmodules,
+        https,
+        ...(depthCount !== null ? { depth: depthCount } : {}),
+        ...(singleBranch ? { singleBranch: true } : {}),
+      })
       .then((outcome) => onCloned(outcome, name.trim()))
       .catch((raw: unknown) => {
         const failure = raw instanceof CloneError ? raw : new CloneError("TransferFailed", String(raw));
@@ -143,7 +158,7 @@ export function CloneDialog({
         className={styles.form}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!running && url.trim() !== "" && dest !== "") submit();
+          if (!running && url.trim() !== "" && dest !== "" && depthValid) submit();
         }}
       >
         <label>
@@ -176,6 +191,58 @@ export function CloneDialog({
           Branch (optional)
           <input value={branch} disabled={running} onChange={(e) => setBranch(e.target.value)} />
         </label>
+        <fieldset className={styles.history}>
+          <legend>History</legend>
+          <label className={styles.check}>
+            <input
+              type="radio"
+              name="clone-history"
+              checked={depth === null}
+              disabled={running}
+              onChange={() => setDepth(null)}
+            />
+            Full
+          </label>
+          <label className={styles.check}>
+            <input
+              type="radio"
+              name="clone-history"
+              checked={depth !== null}
+              disabled={running}
+              onChange={() => {
+                setDepth("1");
+                // As `git clone --depth`, which fetches one branch unless told otherwise.
+                setSingleBranch(true);
+              }}
+            />
+            Only the latest
+          </label>
+          {depth !== null && (
+            <label className={styles.depth}>
+              <input
+                type="number"
+                min={1}
+                aria-label="Number of commits"
+                value={depth}
+                disabled={running}
+                onChange={(e) => setDepth(e.target.value)}
+              />
+              commits
+            </label>
+          )}
+        </fieldset>
+        <label className={styles.check}>
+          <input
+            type="checkbox"
+            checked={singleBranch}
+            disabled={running}
+            onChange={(e) => setSingleBranch(e.target.checked)}
+          />
+          Only this branch
+        </label>
+        {depth !== null && (
+          <p className={styles.hint}>Fetch more history or the full history later from the commit graph.</p>
+        )}
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -222,7 +289,7 @@ export function CloneDialog({
             </button>
           ) : (
             <>
-              <button type="submit" data-tone="primary" disabled={url.trim() === "" || dest === ""}>
+              <button type="submit" data-tone="primary" disabled={url.trim() === "" || dest === "" || !depthValid}>
                 Clone
               </button>
               <button type="button" onClick={onCancel}>

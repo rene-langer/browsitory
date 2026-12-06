@@ -1,4 +1,5 @@
 import { MAX_CONTEXT_LINES, type DiffSettings, type GraphCommit, type PullStrategy, type UserCommand, type UserCommandContext } from "../ipc/RepoClient";
+import { FETCH_MORE_COMMITS } from "./shallowHistory";
 import { userCommandPaletteCommands, type RunUserCommand } from "./userCommands";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "./historyEdits";
 import { UNAVAILABLE_REASON, type PaletteAction } from "./actions/action";
@@ -1079,12 +1080,38 @@ function remoteCommands({ appState, state, blockers, blocked, sidebar }: FamilyC
     }
   }
 
+  // A shallow repository's history (#1319), from the remote the toolbar's Fetch uses.
+  const historyRemote = state.upstream?.remoteName ?? state.remotes[0]?.name;
+  if (state.headInfo.shallow === true && historyRemote !== undefined) {
+    const fetch = remoteActions(blockers, historyRemote, null).fetch;
+    offer(
+      "fetch-more-history",
+      { ...fetch, paletteLabel: "Fetch more history" },
+      ["fetch", "more", "history", "shallow", "deepen", historyRemote],
+      () => void appState.fetchHistory(historyRemote, { kind: "Deepen", commits: FETCH_MORE_COMMITS }),
+    );
+    offer(
+      "fetch-full-history",
+      { ...fetch, paletteLabel: "Fetch full history" },
+      ["fetch", "full", "history", "shallow", "unshallow", historyRemote],
+      () => void appState.fetchHistory(historyRemote, { kind: "Unshallow" }),
+    );
+  }
+
   for (const remote of state.remotes) {
     // App state owns their dialogs, so they open even while the Branches section is collapsed.
     const actions = remoteActions(blockers, remote.name, state.branches.find((branch) => branch.isCurrent)?.name ?? null);
     offer(`fetch-remote:${remote.name}`, actions.fetch, ["fetch", "remote", remote.name], () =>
       void appState.fetchRemote(remote.name),
     );
+    if (remote.singleBranch === true) {
+      offer(
+        `fetch-all-branches:${remote.name}`,
+        { ...actions.fetch, paletteLabel: `Fetch all branches from ${remote.name}` },
+        ["fetch", "all", "branches", "single", "remote", remote.name],
+        () => void appState.fetchHistory(remote.name, { kind: "AllBranches" }),
+      );
+    }
     offer(`push-branch:${remote.name}`, actions.pushCurrentBranch, ["push", "remote", remote.name], () =>
       void appState.pushCurrentBranch(remote.name),
     );

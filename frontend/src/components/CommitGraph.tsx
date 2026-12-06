@@ -102,6 +102,9 @@ function CommitGraphContent({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  onFetchMoreHistory,
+  onFetchFullHistory,
+  onCopyDescribe,
   graphRemoteBranchSelection = null,
   onRequestSearch,
   onCompareCommits,
@@ -204,6 +207,14 @@ function CommitGraphContent({
   /** The next page is on its way. */
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  /**
+   * In a shallow repository (`headInfo.shallow`, #1319): Fetch more history and Fetch full history,
+   * below the last row once every page is loaded and in a boundary row's menu.
+   */
+  onFetchMoreHistory?: () => void;
+  onFetchFullHistory?: () => void;
+  /** "Copy describe" in the Copy submenu (#1323): the commit's `git describe --tags`. */
+  onCopyDescribe?: (commitId: string) => void;
   // `null`/omitted means "show every remote badge present" — mirrors BranchTree's local
   // `graphBranchSelection ?? branches.map(...)` fallback, but computed here from the commits
   // actually on screen: `null` walks no remote branch, so there is no list to derive it from.
@@ -474,6 +485,7 @@ function CommitGraphContent({
     if (onExportArchive !== undefined) {
       items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, null), group: "export" });
     }
+    if (commit?.shallow === true) items.push(...historyItems());
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
@@ -533,12 +545,24 @@ function CommitGraphContent({
     if (commit === undefined) return items;
     const author = `${commit.authorName} <${commit.authorEmail}>`;
     const date = new Date(commit.timestamp * 1000).toISOString();
+    items.push(copy("Copy short SHA", commit.shortId, "short SHA"));
+    if (onCopyDescribe !== undefined) {
+      items.push({ label: "Copy describe", onSelect: () => onCopyDescribe(commitId), group: "copy" });
+    }
     items.push(
-      copy("Copy short SHA", commit.shortId, "short SHA"),
       copy("Copy subject", commit.summary, "subject"),
       copy("Copy author", author, "author"),
       copy("Copy date", date, "date"),
     );
+    return items;
+  }
+
+  // A shallow boundary row's menu (#1319): the history below it, as the footer offers it.
+  function historyItems(): ContextMenuItem[] {
+    const items: ContextMenuItem[] = [];
+    const busy = { disabled: operationsBlocked, title: busyTitle, group: "history" };
+    if (onFetchMoreHistory !== undefined) items.push({ label: "Fetch more history", onSelect: onFetchMoreHistory, ...busy });
+    if (onFetchFullHistory !== undefined) items.push({ label: "Fetch full history", onSelect: onFetchFullHistory, ...busy });
     return items;
   }
 
@@ -1215,6 +1239,11 @@ function CommitGraphContent({
           <span className={styles.commitSummary}>
             {commit.shortId} {commit.summary}
           </span>
+          {commit.shallow === true && (
+            <span className={styles.shallowMark} title={SHALLOW_HERE}>
+              Shallow
+            </span>
+          )}
           {canExpand(commit) && (
             <MergeToggle
               mergedCount={commit.mergedCount ?? 0}
@@ -1341,9 +1370,27 @@ function CommitGraphContent({
         {loadingMore ? "Loading older commits…" : `Showing the latest ${plainCommits.length} commits; scroll for older ones.`}
       </p>
     )}
+    {!hasMore && headInfo.shallow === true && (onFetchMoreHistory !== undefined || onFetchFullHistory !== undefined) && (
+      <div className={styles.loadMore}>
+        <span>{SHALLOW_HERE}</span>
+        {onFetchMoreHistory !== undefined && (
+          <button type="button" disabled={operationsBlocked} title={busyTitle} onClick={onFetchMoreHistory}>
+            Fetch more history
+          </button>
+        )}
+        {onFetchFullHistory !== undefined && (
+          <button type="button" disabled={operationsBlocked} title={busyTitle} onClick={onFetchFullHistory}>
+            Fetch full history
+          </button>
+        )}
+      </div>
+    )}
     </>
   );
 }
+
+/** What a shallow boundary's mark and the graph's end say (#1319). */
+const SHALLOW_HERE = "History is shallow here: older commits aren't downloaded.";
 
 /**
  * A collapsed merge's "+N" (#617): expands the N commits it brought in below its row, "−N" hides

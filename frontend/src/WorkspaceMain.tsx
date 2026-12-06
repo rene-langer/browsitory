@@ -35,6 +35,8 @@ import { commitsPatchName } from "./state/usePatchActions";
 import type { useSequenceActions } from "./state/useSequenceActions";
 import { useCommitLineStats } from "./state/useCommitLineStats";
 import { useShowLineStats, writeShowLineStats } from "./lib/lineStatsPreference";
+import { FETCH_MORE_COMMITS } from "./lib/shallowHistory";
+import { useCopyToClipboard } from "./state/useCopyToClipboard";
 
 /**
  * `RepoWorkspace`'s main area (#491): the commit list (the graph, search results or a file's
@@ -178,6 +180,18 @@ export function WorkspaceMain({
     [appState.state.forgeRepositories, upstreamRemote],
   );
   const currentBranch = appState.state.branches.find((branch) => branch.isCurrent)?.name ?? null;
+  const shallow = appState.state.headInfo.shallow === true;
+  // A shallow repository's history (#1319), from the remote the toolbar's Fetch uses.
+  const historyRemote = appState.state.upstream?.remoteName ?? appState.state.remotes[0]?.name;
+  const copyToClipboard = useCopyToClipboard();
+  // "Copy describe" (#1323): `git describe --tags`, or the short SHA when no tag was found
+  // before the commit, as `--always` gives it.
+  const copyDescribe = (commitId: string) => {
+    Promise.resolve()
+      .then(() => client.getCommitDetails(repoPath, commitId))
+      .then((details) => copyToClipboard(details.describe?.text ?? commitId.slice(0, 7), "describe"))
+      .catch(() => copyToClipboard(commitId.slice(0, 7), "describe"));
+  };
   // #448: "Save as patch…" for commits (oldest first).
   const savePatchOfCommits = (commitIds: string[]) =>
     void appState.savePatch({ kind: "Commits", commitIds }, commitsPatchName(commitIds, appState.state.commits));
@@ -195,6 +209,7 @@ export function WorkspaceMain({
         onClose={fileHistory.close}
         onLoadMore={fileHistory.loadMore}
         onRetry={fileHistory.retry}
+        shallow={shallow}
       />
     ) : (
       <>
@@ -237,6 +252,7 @@ export function WorkspaceMain({
             onRequestSearch={requestSearchFocus}
             listRef={searchResultsRef}
             onStepMatch={stepMatch}
+            shallow={shallow}
           />
         ) : !appState.state.loaded ? (
           // The first reads are still out (#660): placeholder rows, not an empty history.
@@ -251,6 +267,15 @@ export function WorkspaceMain({
             hasMore={appState.state.hasMoreHistory}
             loadingMore={appState.state.loadingMoreHistory}
             onLoadMore={() => void appState.loadMoreHistory()}
+            onFetchMoreHistory={
+              historyRemote === undefined
+                ? undefined
+                : () => void appState.fetchHistory(historyRemote, { kind: "Deepen", commits: FETCH_MORE_COMMITS })
+            }
+            onFetchFullHistory={
+              historyRemote === undefined ? undefined : () => void appState.fetchHistory(historyRemote, { kind: "Unshallow" })
+            }
+            onCopyDescribe={copyDescribe}
             status={appState.state.status}
             commits={graphRows.commits}
             stashRows={graphRows.stashes}

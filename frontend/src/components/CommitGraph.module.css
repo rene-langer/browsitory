@@ -261,3 +261,14 @@ li.searchMatch .commitSummary {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* A shallow boundary's row (#1319): its parents aren't downloaded. Words, not only a colour. */
+.shallowMark {
+  flex: none;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  padding: 0 6px;
+  border: 1px dashed currentColor;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+}
