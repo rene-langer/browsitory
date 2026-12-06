@@ -232,7 +232,11 @@ again."; **Details** shows the cause in the operation log.
 
 ??? note "Details"
     The **Prune** toggle is remembered per repository; until you set it, your git config
-    (`remote.<name>.prune`, then `fetch.prune`) decides per remote. If a remote fails during
+    (`remote.<name>.prune`, then `fetch.prune`) decides per remote. With `fetch.pruneTags`
+    (or `remote.<name>.pruneTags`) set, a fetch also fetches every tag of the remote, and a
+    pruning fetch deletes your local tags the remote doesn't have, your own unpushed tags
+    included, as `git fetch` does; the operation log names the deleted tags, and **Undo**
+    doesn't bring them back. If a remote fails during
     Fetch all (unreachable, missing credentials), the others are still fetched and the error
     names the ones that failed.
 

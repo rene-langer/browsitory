@@ -260,6 +260,10 @@ pub trait TransferReporter {
     fn clone_complete(&mut self) -> bool {
         true
     }
+
+    /// Told of each local ref a pruning fetch deleted (a remote-tracking branch, or a tag with
+    /// pruneTags, #1334), by its full name.
+    fn pruned(&mut self, _reference: &str) {}
 }
 
 pub trait CredentialProvider {
@@ -307,6 +311,43 @@ fn effective_prune(config: &git2::Config, remote_name: &str) -> Result<bool, git
         Some(prune) => Ok(prune),
         None => Ok(config_bool(config, "fetch.prune")?.unwrap_or(false)),
     }
+}
+
+/// Whether a fetch of `remote_name` adds `refs/tags/*:refs/tags/*` to the remote's refspecs, so
+/// a pruning fetch also deletes the local tags the remote lacks (#1334): `remote.<name>.pruneTags`,
+/// else `fetch.pruneTags`, else no. As in git, it applies whether or not the fetch prunes.
+fn effective_prune_tags(config: &git2::Config, remote_name: &str) -> Result<bool, git2::Error> {
+    match config_bool(config, &format!("remote.{remote_name}.pruneTags"))? {
+        Some(prune_tags) => Ok(prune_tags),
+        None => Ok(config_bool(config, "fetch.pruneTags")?.unwrap_or(false)),
+    }
+}
+
+/// The refspecs a fetch of `remote` downloads with: none (the remote's own) unless pruneTags
+/// adds `refs/tags/*:refs/tags/*` to them, which libgit2's update and prune then use too.
+fn fetch_refspecs(
+    config: &git2::Config,
+    remote: &git2::Remote<'_>,
+    remote_name: &str,
+) -> Result<Vec<String>, git2::Error> {
+    const TAGS: &str = "refs/tags/*:refs/tags/*";
+    if !effective_prune_tags(config, remote_name)? {
+        return Ok(Vec::new());
+    }
+    let mut refspecs: Vec<String> = remote
+        .fetch_refspecs()?
+        .iter()
+        .flatten()
+        .flatten()
+        .map(str::to_string)
+        .collect();
+    if !refspecs
+        .iter()
+        .any(|refspec| refspec.trim_start_matches('+') == TAGS)
+    {
+        refspecs.push(TAGS.to_string());
+    }
+    Ok(refspecs)
 }
 
 fn config_bool(config: &git2::Config, key: &str) -> Result<Option<bool>, git2::Error> {
@@ -912,6 +953,7 @@ fn fetch_with(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let mut remote = repo.find_remote(remote_name)?;
+    let refspecs = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     // Nobody asked for a background fetch: an SSH program must not ask anything either (#1264).
@@ -985,7 +1027,7 @@ fn fetch_with(
     // and writing (#1064): `download` writes only a new pack, which no ref names yet.
     let remote = connection.remote();
     remote
-        .download(&[] as &[&str], Some(&mut options))
+        .download(&refspecs, Some(&mut options))
         .map_err(|error| cancellation_or(cancel, error))?;
     drop(options);
     let _ = remote.disconnect();
