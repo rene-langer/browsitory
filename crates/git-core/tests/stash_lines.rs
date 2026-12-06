@@ -416,3 +416,97 @@ fn a_file_below_a_linked_folder_is_refused() {
         "1\nA\n2\n3\n"
     );
 }
+
+fn refused_whole(result: &Result<(), StashError>, expected: &str, reason: &str) -> bool {
+    matches!(result, Err(StashError::WholeFileOnly { path, why }) if path == expected && *why == reason)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_retargeted_symbolic_link_is_refused() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    std::os::unix::fs::symlink("a.txt", dir.path().join("l")).unwrap();
+    commit_all(&repo, "base");
+    std::fs::remove_file(dir.path().join("l")).unwrap();
+    std::os::unix::fs::symlink("b.txt", dir.path().join("l")).unwrap();
+    let hunk = hunks(&repo, "l")[0].clone();
+
+    let result = stash(&repo, "l", &hunk, &changed(&hunk), None);
+
+    assert!(
+        refused_whole(&result, "l", "is a symbolic link"),
+        "{result:?}"
+    );
+    assert_eq!(stash_count(&repo), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_replaced_by_a_file_is_refused() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    std::os::unix::fs::symlink("a.txt", dir.path().join("l")).unwrap();
+    commit_all(&repo, "base");
+    std::fs::remove_file(dir.path().join("l")).unwrap();
+    write_file(dir.path(), "l", "a.txt\nmore\n");
+    let hunk = hunks(&repo, "l")[0].clone();
+
+    let result = stash(&repo, "l", &hunk, &changed(&hunk), None);
+
+    assert!(
+        refused_whole(&result, "l", "is a symbolic link"),
+        "{result:?}"
+    );
+    assert_eq!(stash_count(&repo), 0);
+    assert_eq!(read(dir.path(), "l"), "a.txt\nmore\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_replaced_by_a_symbolic_link_is_refused() {
+    let (dir, repo) = two_unstaged_hunks();
+    let first = hunks(&repo, "f.txt")[0].clone();
+    std::fs::remove_file(dir.path().join("f.txt")).unwrap();
+    std::os::unix::fs::symlink("other.txt", dir.path().join("f.txt")).unwrap();
+
+    let result = stash(&repo, "f.txt", &first, &changed(&first), None);
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(stash_count(&repo), 0);
+    assert!(common::is_link(dir.path(), "f.txt"));
+}
+
+#[test]
+fn a_submodule_entry_is_refused() {
+    let (dir, repo) = two_unstaged_hunks();
+    let first = hunks(&repo, "f.txt")[0].clone();
+    let mut index = repo.index().unwrap();
+    let id = common::head_id(&repo);
+    index
+        .add(&git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o160000,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id,
+            flags: 3,
+            flags_extended: 0,
+            path: b"sub".to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+
+    let result = stash(&repo, "sub", &first, &changed(&first), None);
+
+    assert!(
+        refused_whole(&result, "sub", "is a submodule"),
+        "{result:?}"
+    );
+    assert_eq!(stash_count(&repo), 0);
+    assert_eq!(read(dir.path(), "f.txt"), two_changes());
+}
