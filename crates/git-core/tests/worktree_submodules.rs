@@ -230,3 +230,36 @@ fn the_message_names_the_submodules_and_what_removing_would_delete() {
          `git worktree remove --force`."
     );
 }
+
+/// A submodule cloned by hand keeps its repository in its own `.git` folder inside the work
+/// tree, not in `modules`; git refuses for any gitlink whose folder holds a `.git`.
+#[test]
+fn a_worktree_with_a_submodule_repository_in_its_folder_is_kept_as_git_keeps_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (parent, main) = superproject(&["w2", "twin"]);
+    for name in ["w2", "twin"] {
+        let worktree = parent.path().join(name);
+        run(&worktree, &["clone", "-q", "../sub", "sub"]);
+        assert!(worktree.join("sub").join(".git").is_dir());
+    }
+    let w2 = parent.path().join("w2");
+    assert!(!modules_of(&main, "w2").exists());
+    let repo = git2::Repository::open(&main).unwrap();
+
+    let result = remove_worktree(&repo, &w2);
+
+    assert!(
+        matches!(&result, Err(WorktreeError::HasSubmodules { names }) if names == &["sub"]),
+        "{result:?}"
+    );
+    assert!(w2.join("sub").join(".git").join("HEAD").is_file());
+
+    let output = git_remove(&main, &["../twin"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(GIT_REFUSAL),
+        "{output:?}"
+    );
+}
