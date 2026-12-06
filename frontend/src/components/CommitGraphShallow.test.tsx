@@ -33,23 +33,25 @@ const HEAD = {
 };
 
 function renderGraph(overrides: Partial<React.ComponentProps<typeof CommitGraph>> = {}) {
-  return render(
-    <CommitGraph
-      headInfo={HEAD}
-      currentBranch="main"
-      status={[]}
-      commits={commits}
-      selectedRow="uncommitted"
-      onSelectRow={vi.fn()}
-      onCherryPick={vi.fn()}
-      onRevert={vi.fn()}
-      onCheckoutCommit={vi.fn()}
-      onChooseParent={vi.fn()}
-      onRequestReset={vi.fn()}
-      onEditHeadMessage={vi.fn()}
-      {...overrides}
-    />,
-  );
+  const props: React.ComponentProps<typeof CommitGraph> = {
+    headInfo: HEAD,
+    currentBranch: "main",
+    status: [],
+    commits,
+    selectedRow: "uncommitted",
+    operationsBlocked: false,
+    onSelectRow: vi.fn(),
+    onCherryPick: vi.fn(),
+    onRevert: vi.fn(),
+    onCheckoutCommit: vi.fn(),
+    onChooseParent: vi.fn(),
+    onRequestReset: vi.fn(),
+    onEditHeadMessage: vi.fn(),
+    onBranchFromCommit: vi.fn(),
+    onRebaseFromCommit: vi.fn(),
+    ...overrides,
+  };
+  return render(<CommitGraph {...props} />);
 }
 
 const row = () => screen.getByText(/second commit/).closest("li")!;
