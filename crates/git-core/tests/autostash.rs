@@ -299,3 +299,35 @@ fn a_fast_forward_pull_honours_merge_autostash_as_git_pull_does() {
     assert_eq!(theirs.1, "autostash\n", "git: a.txt conflicts coming back");
     assert_eq!(state(dir.path()), theirs);
 }
+
+/// HEAD moved away during the pause: Abort can't go back to the branch, so the autostash goes
+/// into the stash list instead of waiting in a file nothing reads any more.
+#[test]
+fn an_abort_that_cannot_return_to_the_branch_keeps_the_autostash_in_the_list() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = dirty_repo("rebase.autoStash", false);
+    commit_only(dir.path(), "c.txt", "c from main\n", "main changes c");
+    let plan = commits_since(&repo, "other")
+        .unwrap()
+        .into_iter()
+        .map(|commit| RebasePlanEntry {
+            commit_id: commit.id,
+            action: RebaseAction::Pick,
+            combined_message: None,
+        })
+        .collect();
+    let (paused, step) = start_rebase(&repo, "other", plan).unwrap();
+    assert!(
+        matches!(step, RebaseStepResult::Conflicted { .. }),
+        "{step:?}"
+    );
+    git(dir.path(), &["reset", "-q", "--hard"]);
+    git(dir.path(), &["switch", "-q", "--detach", "other"]);
+
+    let abort = abort_rebase(&repo, &paused).unwrap();
+
+    assert!(!abort.restored);
+    assert_eq!(state(dir.path()).1, "autostash\n");
+}

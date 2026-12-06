@@ -148,3 +148,24 @@ fn store(repo: &Repository, id: Oid) -> Result<(), git2::Error> {
     repo.reference("refs/stash", id, true, MESSAGE)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file that can't be read (here a folder) is an error, not "no autostash": the changes
+    /// it names must not be forgotten.
+    #[test]
+    fn an_unreadable_autostash_file_is_an_error() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let file = dir.path().join("folder");
+        std::fs::create_dir(&file).unwrap();
+
+        assert!(apply(&repo, &file).is_err());
+        assert!(keep(&repo, &file).is_err());
+        let missing = dir.path().join("missing");
+        assert_eq!(apply(&repo, &missing).unwrap(), Applied::Nothing);
+        keep(&repo, &missing).unwrap();
+    }
+}
