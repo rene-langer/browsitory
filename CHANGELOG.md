@@ -6,6 +6,123 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-06
+
+0.24.0 adds shallow and single-branch clones, the nearest tag in commit details, copying patches
+and applying them from the clipboard, stashing single lines, a branch filter and branch cleanup,
+and opening repositories from the terminal, the file manager and VSCode's menus. Changes in
+behaviour to know about:
+
+- Commits, tags and stashes take their identity from `author.*` and `committer.*` and the
+  `GIT_AUTHOR_*` / `GIT_COMMITTER_*` variables before `user.*`, and commit messages are cleaned
+  up as `git commit -m` cleans them (`commit.cleanup`, `commit.verbose`).
+- Push follows `remote.<name>.push` refspecs; when none names the current branch, Push opens
+  Push to…. A diverged pull with `pull.ff` set merges without asking, and `rebase.autoStash` /
+  `merge.autoStash` stash your changes around a rebase, merge or pull.
+- A plain `http://` remote is refused when a proxy is configured, instead of going around it
+  (not on Windows); use the remote's `https://` address.
+- A pruning fetch with `fetch.pruneTags` deletes local tags the remote doesn't have.
+- With `rebase.updateRefs`, a rebase also moves the branches stacked on its commits.
+- On Linux the `.deb` and `.rpm` register Browsitory as an application for folders.
+
+### History and remotes
+
+- Added: Clone can fetch only the latest commits (**History: Only the latest N commits**, as
+  `git clone --depth`) and only one branch (**Only this branch**, as `--single-branch`). A
+  shallow clone needs a repository on a server: libgit2 can't fetch part of the history of a
+  local folder or a `file://` URL, so that is refused (#1319).
+- Added: In a shallow repository the graph marks the last downloaded commit ("History is
+  shallow here") with **Fetch more history** (about 100 commits, as `git fetch --deepen`) and
+  **Fetch full history** (`git fetch --unshallow`), also in the command palette. Blame, file
+  history and search say when they reach the end of the downloaded history (#1319).
+- Added: **Fetch all branches** for a remote cloned with only one branch, as
+  `git remote set-branches <remote> '*'` and a fetch (#1319).
+- Added: Commit details show **Follows**: the nearest tag before the commit and how many
+  commits after it, as `git describe --tags`, with **Copy describe** (`v1.4.0-12-gabc1234`);
+  the commit's Copy menu has it too (#1323).
+
+### Copy patches, apply from the clipboard, stash lines
+
+- Added: "Copy as patch" next to every "Save … as patch…" item (a commit, the selected commits, a
+  commit's file, the staged changes), "Copy diff" for working-tree files (their unstaged changes,
+  untracked files as new files) and "Copy hunk" in a working-tree diff's hunk header. The toast
+  counts the files and lines; a patch over 10 MB, or one that isn't UTF-8 text, asks for "Save as
+  patch…" instead (#1321).
+- Added: "Apply patch from clipboard…" in the Stash button's menu and the command palette opens
+  the clipboard's patch in the "Apply patch…" preview (#1321).
+- Added: "Stash hunk" / "Stash lines" (key `z`) in a working-tree diff's hunk header stashes only
+  those changes of a tracked file, as `git stash push -p` does: the stash holds the file's staged
+  content plus the selection, the working tree keeps the rest, and the index is left alone. Undo
+  puts the lines back and keeps the stash (#1320).
+
+### Opening Browsitory from the terminal, the file manager and VSCode's menus
+
+- Added: `browsitory <folder>…` opens each folder's repository in its tab (or shows its tab), the
+  first one in front; with Browsitory already running, the folders open there. The `.deb` and
+  `.rpm` install the `browsitory` command and make the file manager's **Open With** menu on a
+  folder offer Browsitory; on macOS a folder dropped on the Dock icon opens (#1316).
+- Added: **Show Blame in Browsitory** in VSCode's editor, editor tab and Explorer menus and the
+  Command Palette shows the file's blame at HEAD in its repository's tab, scrolled to the
+  cursor's line and marking it (#1322).
+
+### Push, pull and fetch follow more of your git config
+
+- Fixed: Push ignored the remote's `remote.<name>.push` refspecs, so on a Gerrit remote
+  (`HEAD:refs/for/main`) it updated the branch directly instead of sending the change for
+  review. Push, force push and the "Push to …" tooltip now follow those entries, as `git push`
+  does; when no entry names the current branch, Push opens Push to… (#1325).
+- Fixed: a diverged pull asked how to reconcile although `pull.ff` was `true` or `false`; it now
+  merges, as `git pull` does (#1329).
+- Fixed: Pull with rebase failed on a branch with a merge commit of your own. It now replays the
+  commits of both sides and drops the merge, as `git pull --rebase` does; with
+  `pull.rebase=merges` the merge is kept, as `git pull --rebase=merges` does, and a commit or
+  merge that doesn't replay cleanly stops the pull with nothing changed (#1326).
+- Added: `rebase.autoStash` and `merge.autoStash`: a rebase, merge or pull stashes your tracked
+  changes first and puts them back afterwards, as git does; changes that no longer fit stay in
+  the stash list as "autostash" (#1332).
+- Added: `fetch.pruneTags` and `remote.<name>.pruneTags`: a pruning fetch deletes the local tags
+  the remote doesn't have, as `git fetch` does, and the operation log names them (#1334).
+- Fixed: a plain `http://` remote was reached directly although a proxy was configured (the Git
+  library Browsitory uses can't send such a remote through a proxy). Browsitory now refuses the
+  transfer and says why instead of going around your proxy; use the remote's `https://`
+  address (#1312).
+
+### Commit identity, messages and rebased branches as git has them
+
+- Fixed: commits, amends, cherry-picks, reverts, rebase steps, stashes, annotated tags and
+  sign-offs took their name and email from `user.name` and `user.email` only. They now read
+  `author.*` and `committer.*` first, and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment
+  variables before both, as git does; with only `author.*` and `committer.*` set, committing no
+  longer asks for an identity (#1324).
+- Fixed: a commit, amend or reword kept its message byte for byte. It is now cleaned up as
+  `git commit -m` cleans it: trailing spaces and extra blank lines go, `commit.cleanup=strip`
+  drops comment lines, `verbatim` keeps the text as typed, and `commit.verbose` cuts the message
+  at the scissors line. An annotated tag's message is cleaned up as `git tag -a -m` does (#1328).
+- Fixed: after a rebase, `git checkout -` in a terminal went to a commit of the rebase instead of
+  the branch you were on before. The rebase now writes git's own reflog entries
+  (`rebase (start)`, `rebase (pick)`, `rebase (finish)`) (#1330).
+- Added: with `rebase.updateRefs` set, a rebase also moves the branches stacked on its commits
+  to the rewritten ones when it finishes, as `git rebase --update-refs` does; branches checked
+  out in another worktree stay (#1333).
+
+### Branches and worktrees
+
+- Fixed: **Remove…** on a linked worktree with initialized submodules deleted it, and with it the
+  submodules' repositories stored in its part of the `.git` folder, local branches and stashes
+  included. It now refuses, as `git worktree remove` does, and names the submodules (#1327).
+- Fixed: checking out a remote branch from the Branches section or the branch switcher created
+  the local branch from a tag or local branch named like `origin/feature` when one existed,
+  instead of from the remote branch (#1331).
+- Added: a **Filter branches** field in the Branches section. Remotes you never expanded are read
+  for it, folders with a match open, the others hide; Escape clears it (#1317).
+- Added: **Sort by most recent commit** in the Branches section's **+** menu, remembered per
+  repository (#1317).
+- Added: a **gone** marker on local branches whose upstream was deleted on the remote, and
+  **Clean up branches…** (Branches **+** menu, command palette): deletes branches merged into the
+  default branch or whose upstream is gone, after a review with a checkbox per branch, in one
+  step that **Undo** takes back. The current branch, branches other worktrees use and the default
+  branch are never offered (#1318).
+
 ## [0.23.0] - 2026-12-05
 
 0.23.0 adds bisect from the app, a choice of SSH program, archive export, sign-off, branch from
