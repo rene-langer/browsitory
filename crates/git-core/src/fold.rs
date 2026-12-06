@@ -57,7 +57,7 @@ pub fn fold_staged_into(
         return Err(RebaseError::UnstagedChanges { paths: unstaged });
     }
 
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     // In UTF-8, as `git commit --amend` writes it (#1149).
     let message = crate::message_text::message(&target);
     if target.id() == head.id() {
@@ -94,7 +94,8 @@ pub fn fold_staged_into(
         repo,
         &mut hooks,
         None,
-        &committer,
+        // As `git commit --fixup`: authored by the author identity.
+        &crate::identity::author(repo)?,
         &committer,
         &format!("fixup! {summary}"),
         &staged,

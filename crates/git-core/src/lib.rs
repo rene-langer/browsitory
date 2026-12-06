@@ -19,6 +19,7 @@ mod hardlink;
 pub mod held_lock;
 pub mod history;
 pub mod hooks;
+pub mod identity;
 mod index_marks;
 mod index_refresh;
 pub mod launch;

@@ -1431,7 +1431,7 @@ fn stage_commit_and_get_commit_files_round_trip_through_the_sidecar() {
         "get_commit_message",
         serde_json::json!({"repoPath": repo_path, "commitId": commit_id}),
     );
-    assert_eq!(message["result"], serde_json::json!("add new.txt"));
+    assert_eq!(message["result"], serde_json::json!("add new.txt\n"));
 
     let signature = sidecar.call(
         7,
@@ -2049,7 +2049,7 @@ fn tag_lifecycle_round_trips_through_the_sidecar() {
     let list = tags["result"].as_array().expect("tag list");
     assert_eq!(list[0]["name"], "v1.0.0");
     assert_eq!(list[0]["annotated"], true);
-    assert_eq!(list[0]["message"], "first release");
+    assert_eq!(list[0]["message"], "first release\n");
     let head = repo.head().unwrap().target().unwrap().to_string();
     assert_eq!(list[0]["commitId"], head);
 

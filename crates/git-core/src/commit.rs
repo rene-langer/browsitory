@@ -53,8 +53,8 @@ pub enum CommitError {
     /// The revert was already committed but its REVERT_HEAD can't be removed (#232).
     #[error("This revert was already committed, but git's revert state can't be cleared. Check the permissions of the .git folder, then commit again.")]
     LeftoverRevertState,
-    /// `user.name` or `user.email` isn't set in any git config the repository reads (#689);
-    /// checked before any hook runs, nothing was committed.
+    /// No name or email for the author or committer (`crate::identity`, #689, #1324); checked
+    /// before any hook runs, nothing was committed.
     #[error("Set your name and email for git before committing.")]
     MissingIdentity,
 }
@@ -62,8 +62,8 @@ pub enum CommitError {
 /// Refuses a commit without a git identity, as `git commit` does before it runs any hook
 /// ("Please tell me who you are"), so the app can offer to set it (#689).
 fn require_identity(repo: &git2::Repository) -> Result<(), CommitError> {
-    match repo.signature() {
-        Ok(_) => Ok(()),
+    match crate::identity::check(repo) {
+        Ok(()) => Ok(()),
         Err(error) if error.code() == git2::ErrorCode::NotFound => {
             Err(CommitError::MissingIdentity)
         }
@@ -147,8 +147,9 @@ fn is_blank(line: &str) -> bool {
 /// the last paragraph is the trailer block when the message has more than one paragraph and
 /// every line of it is a `Key: value` trailer (or a whitespace-led continuation of one), and the
 /// new lines are appended to it; otherwise a blank line and a new block follow the message.
-/// Trailing blank lines are dropped. Lines starting with `#` are message text (nothing strips
-/// them in Browsitory), so trailers always go at the very end. A trailer already in the block (same key
+/// Trailing blank lines are dropped. Lines starting with `#` are message text here, so trailers
+/// go at the very end ([`append_trailers_for`] goes before what the cleanup drops). A trailer
+/// already in the block (same key
 /// and value, both ignoring ASCII case, as git compares them) is not added again. No trailers leaves `message` byte-identical, and so
 /// does a call whose every trailer is already there. A blank `message` with trailers is
 /// [`CommitError::EmptyMessage`]: trailers alone must not turn an empty message into a commit.
@@ -175,9 +176,9 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
         ));
     }
 
-    // `#` lines are ordinary text here: Browsitory commits the message as typed (like
-    // `git commit -m`, no comment cleanup), so moving them after the trailers, as
-    // `git interpret-trailers` does for an editor buffer, would reorder the user's message.
+    // `#` lines are ordinary text here, as in a commit's default (`whitespace`) cleanup, so
+    // moving them after the trailers, as `git interpret-trailers` does, would reorder the
+    // user's message.
     let body = message.trim_end();
 
     let body_lines: Vec<&str> = body.split('\n').collect();
@@ -227,25 +228,44 @@ pub fn append_trailers(message: &str, trailers: &[Trailer]) -> Result<String, Co
     Ok(out)
 }
 
-/// `git commit -s` (#1299): adds `Signed-off-by: <user.name> <user.email>` (the committer, as
-/// `repo.signature()` gives it) to `message`'s trailer block, or a new block after a blank line,
+/// [`append_trailers`] for a commit in `repo` (#1328): before what its cleanup drops at the end
+/// of the message (a scissors cut with `commit.verbose`, comment and blank lines with
+/// `commit.cleanup=strip`), which follows the trailers unchanged.
+pub fn append_trailers_for(
+    repo: &git2::Repository,
+    message: &str,
+    trailers: &[Trailer],
+) -> Result<String, CommitError> {
+    let (head, tail) = MessageCleanup::for_commit(repo).trailer_split(message);
+    Ok(append_trailers(head, trailers)? + tail)
+}
+
+/// `git commit -s` (#1299): adds `Signed-off-by: <name> <email>` (the committer identity,
+/// `crate::identity::committer`) to `message`'s trailer block, or a new block after a blank line,
 /// unless the block's last line is already that sign-off. The block is the last paragraph
 /// (never the subject's) when it is all trailers, or holds a sign-off or `(cherry picked from
 /// commit` line and at least a quarter trailers, as `git interpret-trailers` finds it; a line
 /// led by whitespace continues the trailer before it and counts neither way. Trailing blank
-/// lines are dropped. A blank message is [`CommitError::EmptyMessage`], no identity
+/// lines are dropped. As [`append_trailers_for`], it goes before what the cleanup drops at the
+/// end. A blank message is [`CommitError::EmptyMessage`], no identity
 /// [`CommitError::MissingIdentity`].
 pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, CommitError> {
+    let (message, tail) = MessageCleanup::for_commit(repo).trailer_split(message);
     if message.trim().is_empty() {
         return Err(CommitError::EmptyMessage);
     }
     require_identity(repo)?;
-    let signature = repo.signature()?;
+    let signature = crate::identity::committer(repo)?;
     let sign_off = format!(
         "Signed-off-by: {} <{}>",
         String::from_utf8_lossy(signature.name_bytes()),
         String::from_utf8_lossy(signature.email_bytes())
     );
+    Ok(signed_off(message, &sign_off) + tail)
+}
+
+/// `message` with `sign_off` added where [`append_signoff`] puts it.
+fn signed_off(message: &str, sign_off: &str) -> String {
     let body = message.trim_end();
     let lines: Vec<&str> = body.split('\n').collect();
     let paragraph = lines
@@ -254,15 +274,15 @@ pub fn append_signoff(repo: &git2::Repository, message: &str) -> Result<String, 
         .filter(|&blank| lines[..blank].iter().any(|line| !is_blank(line)))
         .map(|blank| &lines[blank + 1..]);
     let in_block = paragraph.is_some_and(is_signoff_block);
-    if in_block && lines.last() == Some(&sign_off.as_str()) {
-        return Ok(message.to_string());
+    if in_block && lines.last() == Some(&sign_off) {
+        return message.to_string();
     }
     let mut out = String::with_capacity(body.len() + sign_off.len() + 3);
     out.push_str(body);
     out.push_str(if in_block { "\n" } else { "\n\n" });
-    out.push_str(&sign_off);
+    out.push_str(sign_off);
     out.push('\n');
-    Ok(out)
+    out
 }
 
 /// Whether `paragraph` is a trailer block for [`append_signoff`].
@@ -361,6 +381,171 @@ fn before_scissors<'t>(text: &'t str, comment: &str) -> &'t str {
     }
 }
 
+/// How a message is cleaned up before it is committed or tagged (#1328), as `git commit -m`
+/// and `git tag -a -m` clean it (`cleanup_message`, `strbuf_stripspace`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MessageCleanup {
+    mode: CleanupMode,
+    /// The comment lines' prefix; `None` with `core.commentChar=auto` for a commit, where git
+    /// picks one no line starts with.
+    comment: Option<String>,
+    /// `commit.verbose`: the message ends at the scissors line.
+    cut: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CleanupMode {
+    /// `verbatim`: as typed.
+    Verbatim,
+    /// `whitespace`: trailing whitespace, leading and trailing blank lines and runs of blank
+    /// lines go.
+    Whitespace,
+    /// `strip`: also the comment lines.
+    Strip,
+}
+
+impl MessageCleanup {
+    /// `git commit -m`'s: `commit.cleanup` for a message not edited in the editor, where
+    /// `default` and `scissors` are `whitespace` (an unknown mode too, which git refuses).
+    pub(crate) fn for_commit(repo: &git2::Repository) -> Self {
+        let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+            return Self {
+                mode: CleanupMode::Whitespace,
+                comment: Some("#".to_string()),
+                cut: false,
+            };
+        };
+        let mode = match config.get_string("commit.cleanup").as_deref() {
+            Ok("verbatim") => CleanupMode::Verbatim,
+            Ok("strip") => CleanupMode::Strip,
+            _ => CleanupMode::Whitespace,
+        };
+        // git reads it as a boolean or a count; a negative count is off.
+        let cut = match config.get_i64("commit.verbose") {
+            Ok(count) => count > 0,
+            Err(_) => config.get_bool("commit.verbose").unwrap_or(false),
+        };
+        Self {
+            mode,
+            comment: comment_prefix(&config),
+            cut,
+        }
+    }
+
+    /// `git tag -a -m`'s: `strip`, whatever `commit.cleanup` says; `auto` is `#` here.
+    pub(crate) fn for_tag(repo: &git2::Repository) -> Self {
+        let comment = repo
+            .config()
+            .and_then(|mut config| config.snapshot())
+            .ok()
+            .and_then(|config| comment_prefix(&config))
+            .unwrap_or_else(|| "#".to_string());
+        Self {
+            mode: CleanupMode::Strip,
+            comment: Some(comment),
+            cut: false,
+        }
+    }
+
+    /// What the message hooks get: the message with its last line completed (`git commit -m`'s
+    /// `strbuf_complete_line`) and, unless verbatim, its whitespace cleaned up, its comment lines
+    /// kept (`clean_message_contents`).
+    fn before_hooks(&self, message: &str) -> String {
+        match self.mode {
+            CleanupMode::Verbatim if !message.is_empty() && !message.ends_with('\n') => {
+                format!("{message}\n")
+            }
+            CleanupMode::Verbatim => message.to_string(),
+            _ => stripspace(message, None),
+        }
+    }
+
+    /// The message to commit or tag.
+    pub(crate) fn apply(&self, message: &str) -> String {
+        let message = match (&self.comment, self.cut) {
+            (Some(comment), true) => before_scissors(message, comment),
+            _ => message,
+        };
+        match self.mode {
+            CleanupMode::Verbatim => message.to_string(),
+            CleanupMode::Whitespace => stripspace(message, None),
+            CleanupMode::Strip => stripspace(message, self.comment.as_deref()),
+        }
+    }
+
+    /// git's `message_is_empty`: nothing but whitespace and `Signed-off-by:` lines, unless
+    /// verbatim, where only no text at all is empty.
+    fn is_empty(&self, message: &str) -> bool {
+        if self.mode == CleanupMode::Verbatim && !message.is_empty() {
+            return false;
+        }
+        message.split('\n').all(|line| {
+            line.starts_with("Signed-off-by: ")
+                || line.chars().all(|c| matches!(c, ' ' | '\t' | '\r'))
+        })
+    }
+
+    /// The message after the hooks, cleaned up; `EmptyMessage` when nothing is left.
+    fn finish(&self, message: &str) -> Result<String, CommitError> {
+        let message = self.apply(message);
+        if self.is_empty(&message) {
+            return Err(CommitError::EmptyMessage);
+        }
+        Ok(message)
+    }
+
+    /// Splits `message` where trailers go: before the scissors line when the cleanup cuts
+    /// there, and in strip mode before the comment and blank lines that end it, which the
+    /// cleanup drops (git's `ignored_log_message_bytes`). In the other modes those lines are
+    /// message text, so trailers go after them.
+    fn trailer_split<'m>(&self, message: &'m str) -> (&'m str, &'m str) {
+        let mut head = match (&self.comment, self.cut) {
+            (Some(comment), true) => before_scissors(message, comment),
+            _ => message,
+        };
+        if let (CleanupMode::Strip, Some(comment)) = (self.mode, &self.comment) {
+            let (mut offset, mut run) = (0, None);
+            for line in head.split_inclusive('\n') {
+                if line == "\n" || line.starts_with(comment.as_str()) {
+                    run.get_or_insert(offset);
+                } else {
+                    run = None;
+                }
+                offset += line.len();
+            }
+            if let Some(start) = run {
+                head = &head[..start];
+            }
+        }
+        (head, &message[head.len()..])
+    }
+}
+
+/// git's `strbuf_stripspace`: each line loses its trailing whitespace, lines starting with
+/// `comment` go, leading and trailing blank lines go and a run of them becomes one; every line
+/// ends with a newline.
+fn stripspace(message: &str, comment: Option<&str>) -> String {
+    let mut out = String::with_capacity(message.len() + 1);
+    let mut blank_lines = false;
+    for line in message.split_inclusive('\n') {
+        if comment.is_some_and(|comment| line.starts_with(comment)) {
+            continue;
+        }
+        let text = line.trim_end_matches([' ', '\t', '\n', '\r']);
+        if text.is_empty() {
+            blank_lines = true;
+            continue;
+        }
+        if blank_lines && !out.is_empty() {
+            out.push('\n');
+        }
+        blank_lines = false;
+        out.push_str(text);
+        out.push('\n');
+    }
+    out
+}
+
 /// What [`recent_authors_cached`] keeps between calls (#140): the authors found for one HEAD.
 /// The worker keeps one per repository, so opening "Add co-author" again doesn't walk again.
 #[derive(Default)]
@@ -423,10 +608,10 @@ pub fn recent_authors_cached(
     Ok(authors)
 }
 
-/// The current user's email (`repo.signature()`'s), lowercased: the author `recent_authors`
+/// The current user's email (the author identity's), lowercased: the author `recent_authors`
 /// leaves out.
 fn current_email(repo: &git2::Repository) -> Option<String> {
-    repo.signature()
+    crate::identity::author(repo)
         .ok()
         .and_then(|s| s.email().ok().map(str::to_lowercase))
 }
@@ -436,7 +621,7 @@ pub const RECENT_AUTHORS_WALK_LIMIT: usize = 1000;
 
 /// Up to `limit` distinct authors (by case-insensitive email) of the newest
 /// `RECENT_AUTHORS_WALK_LIMIT` commits reachable from HEAD, newest first, without the current
-/// user (`repo.signature()`'s email). An unborn HEAD has none.
+/// user (the author identity's email). An unborn HEAD has none.
 pub fn recent_authors(
     repo: &git2::Repository,
     limit: usize,
@@ -792,8 +977,8 @@ fn message_source(repo: &git2::Repository, is_merging: bool) -> &'static str {
     }
 }
 
-/// Commits the current index. Author/committer come from `repo.signature()` (reads
-/// `user.name`/`user.email` from git config — returns a clear `git2::Error` if unset).
+/// Commits the current index. Author and committer are the identities `crate::identity` finds
+/// (`CommitError::MissingIdentity` without one).
 /// Parent is the current `HEAD` commit if one exists, or no parents for a repo's first commit —
 /// plus, if a merge is in progress (`RepositoryState::Merge`), `MERGE_HEAD`'s commit(s) as
 /// additional parents, matching real `git commit`'s own behavior of producing a merge commit
@@ -870,7 +1055,10 @@ pub fn commit_with(
         }
         CommitHookSet::Commit => false,
     };
-    let hooked = run_hooks_checking_merge(repo, message, &merge, merge_hooks, &mut hooks)?;
+    let cleanup = MessageCleanup::for_commit(repo);
+    let message = cleanup.before_hooks(message);
+    let mut hooked = run_hooks_checking_merge(repo, &message, &merge, merge_hooks, &mut hooks)?;
+    hooked.message = cleanup.finish(&hooked.message)?;
     let oid = write_commit(repo, &mut hooks, &merge, &hooked, pick_author.as_ref())?;
     finish_commit(repo, merge.is_merging, merge_hooks, &mut hooks);
     Ok(Committed {
@@ -1003,7 +1191,8 @@ fn write_commit(
     }
     let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
     let tree = repo.find_tree(tree_id)?;
-    let signature = repo.signature()?;
+    let author = crate::identity::author(repo)?;
+    let committer = crate::identity::committer(repo)?;
 
     let head_parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
     let merge_parents: Vec<git2::Commit> = merge
@@ -1026,8 +1215,8 @@ fn write_commit(
             expected: head_parent.as_ref().map(|commit| commit.id()),
             reflog_operation: "commit",
         },
-        pick_author.unwrap_or(&signature),
-        &signature,
+        pick_author.unwrap_or(&author),
+        &committer,
         &hooked.message,
         &tree,
         &parents,
@@ -1385,7 +1574,7 @@ pub(crate) fn create_signed_reporting(
 
 /// Rewrites HEAD's commit with the current index tree and `message`, keeping its parents and
 /// author (or, with `author`, replacing the author's name and email but keeping its time);
-/// committer becomes `repo.signature()`. An invalid `author` (blank, or `<`, `>`, control
+/// committer becomes the committer identity. An invalid `author` (blank, or `<`, `>`, control
 /// characters, or whitespace in the email) is `InvalidAuthor`, checked before anything runs. Works on a branch (the branch ref moves) or a
 /// detached HEAD. Refused while any operation (merge, cherry-pick, revert, rebase) is paused,
 /// since amending then would silently drop that operation's extra state. Goes through `signing::create_commit`, so it is signed when `commit.gpgSign`
@@ -1437,14 +1626,16 @@ fn rewrite_head(
         }
         Err(error) => return Err(error.into()),
     };
-    let hooked = run_commit_hooks(
+    let cleanup = MessageCleanup::for_commit(repo);
+    let mut hooked = run_commit_hooks(
         repo,
-        message,
+        &cleanup.before_hooks(message),
         "pre-commit",
         "message",
         MessageFile::CommitEditmsg,
         &mut hooks,
     )?;
+    hooked.message = cleanup.finish(&hooked.message)?;
     let tree = if keep_tree {
         head.tree()?
     } else {
@@ -1455,7 +1646,7 @@ fn rewrite_head(
         let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
         repo.find_tree(tree_id)?
     };
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     // Like `git commit --amend --author`: the new name and email, the original author time.
     let author = match author {
         Some((name, email)) => git2::Signature::new(name, email, &head.author().when())?,

@@ -12,6 +12,14 @@ there are several). The **+** button in the Tags panel's header and **Create tag
 the command palette tag the commit you have checked out, and **Create tag at ⟨commit⟩…** tags the commit selected in the graph. Undo removes
 a tag you just created.
 
+??? note "Details"
+    An annotated tag's message is cleaned up as `git tag -a -m` cleans it: trailing spaces,
+    blank lines at the start and end, runs of blank lines and comment lines (starting with `#`,
+    or `core.commentChar` / `core.commentString`) go, whatever `commit.cleanup` says. A message
+    of comment lines alone makes an annotated tag with an empty message, as with git. The tagger
+    is your committer identity (see [Your name and
+    email](staging-and-committing.md#writing-the-commit-message)).
+
 ## The Tags panel
 
 Open **Tags** in the sidebar for the list of every local tag, including tags on commits the graph
