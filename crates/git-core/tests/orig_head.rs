@@ -150,6 +150,28 @@ fn a_reset_of_an_unborn_branch_deletes_orig_head_as_git_does() {
     assert_eq!(orig, None);
 }
 
+/// Without an `ORIG_HEAD` to delete, the reset of an unborn branch just goes ahead.
+#[test]
+fn a_reset_of_an_unborn_branch_without_orig_head_works_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo("main");
+    git(dir.path(), &["update-ref", "-d", "ORIG_HEAD"]);
+    git(dir.path(), &["switch", "-q", "--orphan", "fresh"]);
+    let base = rev(dir.path(), "base");
+    let orig = assert_orig_head_as_git(
+        dir.path(),
+        &repo,
+        &["reset", "-q", "--soft", "base"],
+        |repo| {
+            reset_to(repo, &base, ResetMode::Soft).unwrap();
+        },
+    );
+    assert_eq!(orig, None);
+    assert_eq!(rev(dir.path(), "fresh"), base);
+}
+
 #[test]
 fn a_fast_forward_merge_writes_orig_head_as_git_does() {
     if !test_support::require_tool("git") {

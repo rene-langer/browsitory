@@ -243,3 +243,23 @@ fn a_squash_merge_into_an_unborn_branch_is_refused_as_git_refuses_it() {
     );
     assert!(!merged);
 }
+
+/// A merge already in progress (`MERGE_HEAD`) refuses the merge, as git refuses it ("You have
+/// not concluded your merge").
+#[test]
+fn a_merge_into_an_unborn_branch_refuses_while_a_merge_is_in_progress_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let feature = git_out(dir.path(), &["rev-parse", "feature"]).1;
+    std::fs::write(dir.path().join(".git/MERGE_HEAD"), feature).unwrap();
+    let merged = assert_as_git(dir.path(), &repo, &["merge", "-q", "feature"], |repo| {
+        let refused = start_merge(repo, "feature", MergeOptions::default());
+        assert!(
+            matches!(refused, Err(git_core::merge::MergeError::AlreadyMerging)),
+            "{refused:?}"
+        );
+    });
+    assert!(!merged);
+}

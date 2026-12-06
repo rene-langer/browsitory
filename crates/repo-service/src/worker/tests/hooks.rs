@@ -1272,6 +1272,59 @@ fn a_failing_pre_rebase_replies_hook_failed_with_its_output() {
     assert_eq!(repo.head().unwrap().target(), Some(tip));
 }
 
+/// #1360: "Rebase without hooks" (`no_verify`) skips the refusing `pre-rebase`, for a started
+/// rebase, a pull with rebase and a fold.
+#[cfg(unix)]
+#[test]
+fn no_verify_skips_a_refusing_pre_rebase() {
+    let (dir, repo) = init_repo();
+    let onto = topic_and_other(dir.path(), &repo);
+    let tip = repo.head().unwrap().target().unwrap();
+    repo.reference("refs/remotes/origin/topic", onto, true, "test")
+        .unwrap();
+    install_hook(&repo, "pre-rebase", "exit 1");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let plan = vec![git_core::rebase::RebasePlanEntry {
+        commit_id: tip.to_string(),
+        action: git_core::rebase::RebaseAction::Pick,
+        combined_message: None,
+    }];
+
+    let started = handle.start_rebase_reporting(onto.to_string(), plan, None, true, no_events());
+    assert_eq!(started, Ok(git_core::rebase::RebaseStepResult::Done));
+
+    let pulled =
+        handle.pull_rebase_reporting("refs/remotes/origin/topic".into(), false, true, no_events());
+    assert_eq!(pulled, Ok(git_core::rebase::RebaseStepResult::Done));
+
+    let first = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .parent(0)
+        .unwrap();
+    write_file(dir.path(), "u.txt", "u\n");
+    handle.stage_file("u.txt".into()).unwrap();
+    let folded = handle.fold_staged_reporting(first.id().to_string(), true, no_events());
+    assert_eq!(folded, Ok(git_core::rebase::RebaseStepResult::Done));
+    write_file(dir.path(), "v.txt", "v\n");
+    handle.stage_file("v.txt".into()).unwrap();
+    let first = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .parent(0)
+        .unwrap();
+    let refused = handle.fold_staged_reporting(first.id().to_string(), false, no_events());
+    assert_eq!(
+        refused.unwrap_err().kind,
+        crate::wire::ErrorKind::HookFailed
+    );
+}
+
 /// #1360: a pull with rebase passes the upstream's commit id to `pre-rebase`, as `git pull`
 /// does, not the ref's name.
 #[cfg(unix)]
