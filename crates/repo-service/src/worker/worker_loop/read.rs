@@ -251,6 +251,8 @@ pub(super) fn dispatch(
         Command::CountCommitsOnlyOnBranch { name, reply } => {
             branch::count_commits_only_on_branch(repo, name, reply)
         }
+        Command::BranchCleanup { target, reply } => branch::cleanup(repo, target, reply),
+        Command::ListBranchTipTimes { reply } => branch::tip_times(repo, reply),
         Command::GetPullDefaults { reply } => remote::pull_defaults(repo, reply),
         Command::ListWorktrees { reply } => worktree::list(repo, reply),
         Command::ListSubmodules { reply } => submodule::list(repo, reply),
