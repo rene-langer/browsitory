@@ -1,8 +1,9 @@
-import { useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal, Plus, Tag } from "lucide-react";
 import type { RemoteInfo, TagInfo } from "../ipc/RepoClient";
 import { isMenuKey, rectAnchor } from "../lib/menuKeys";
 import { tagTitle } from "../lib/tagTitle";
+import { sortTags, useTagOrder, type TagOrder } from "../lib/tagSort";
 import { useDateFormat } from "../state/useDateFormat";
 import { useCopyToClipboard } from "../state/useCopyToClipboard";
 import { AccordionSection } from "./primitives/AccordionSection";
@@ -33,9 +34,11 @@ type TagMenu = { name: string; x: number; y: number; returnFocusTo?: HTMLElement
  * (a commit's "Create tag…"), the palette or the header's "+" ("Create tag at HEAD…", #649).
  * Clicking a row (or Enter / Space on it) selects the tag's commit in the graph, like the
  * palette's "Go to tag…" (#441). Only the rows in view render (#1069), as in the Stashes section.
+ * "Sort tags" (#1351) orders them by name, version or date, remembered per repository; its
+ * default keeps the backend's order, which follows `tag.sort`.
  */
 export function TagPanel({
-  repoPath: _repoPath,
+  repoPath,
   tags,
   remotes,
   onDelete,
@@ -97,6 +100,7 @@ export function TagPanel({
   // look names up in it (#1069).
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [filter, setFilter] = useState("");
+  const [order, setOrder] = useTagOrder(repoPath);
   const [previousRemotes, setPreviousRemotes] = useState(remotes);
   const [previousTags, setPreviousTags] = useState(tags);
   const [deleteConfirmation, setDeleteConfirmation] = useState<string | null>(null);
@@ -140,8 +144,10 @@ export function TagPanel({
     setMenu({ name, ...rectAnchor(row ?? event.currentTarget) });
   };
 
+  // Sorted once per refresh or choice, not per keystroke in the filter.
+  const sorted = useMemo(() => sortTags(tags, order), [tags, order]);
   const needle = filter.trim().toLowerCase();
-  const shown = needle === "" ? tags : tags.filter((tag) => tag.name.toLowerCase().includes(needle));
+  const shown = needle === "" ? sorted : sorted.filter((tag) => tag.name.toLowerCase().includes(needle));
   const disabledTitle = pushDisabled ? (operationDisabledReason ?? undefined) : undefined;
   const shownSelected = shown.filter((tag) => selected.has(tag.name)).length;
   const allShownSelected = shown.length > 0 && shownSelected === shown.length;
@@ -189,16 +195,31 @@ export function TagPanel({
         </p>
       ) : (
         <>
-          <label className={styles.label}>
-            Filter tags
-            <input
-              type="search"
-              value={filter}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </label>
+          <div className={styles.controls}>
+            <label className={`${styles.label} ${styles.filter}`}>
+              Filter tags
+              <input
+                type="search"
+                value={filter}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+            <label className={styles.label}>
+              Sort tags
+              <select
+                value={order ?? ""}
+                title="Default order: by name, or as the repository's tag.sort sets it"
+                onChange={(event) => setOrder(event.target.value === "" ? null : (event.target.value as TagOrder))}
+              >
+                <option value="">Default order</option>
+                <option value="name">Name</option>
+                <option value="version">Version, newest first</option>
+                <option value="date">Date, newest first</option>
+              </select>
+            </label>
+          </div>
           {shown.length === 0 ? (
             <p className={styles.empty}>No tags match “{filter.trim()}”.</p>
           ) : (

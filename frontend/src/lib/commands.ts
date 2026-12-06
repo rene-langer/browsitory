@@ -23,6 +23,7 @@ import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
 import { branchesAt, remoteBranchesAt } from "./graphSelection";
 import { defaultPushRemote } from "./pushTarget";
+import { readTagOrder, sortTags } from "./tagSort";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -1717,7 +1718,7 @@ function goToPickers(appState: UseAppStateResult, goTo: GoToCommands): Command[]
   }
 
   if (state.tags.length > 0) {
-    const tagItems = state.tags.map((tag) => ({
+    const tagItems = sortTags(state.tags, readTagOrder(state.repoPath)).map((tag) => ({
       id: `tag:${tag.name}`,
       label: tag.name,
       keywords: [tag.name],
