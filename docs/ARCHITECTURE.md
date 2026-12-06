@@ -2177,6 +2177,17 @@ of a detached start, then git's `bisect_clean_state`).
   branch. A step that conflicts, a merge of a commit the upstream already has, or an octopus
   merge refuses the pull with nothing changed. Twinned with `git rebase` and
   `git rebase --rebase-merges` in `tests/pull_rebase.rs`.
+- **Autostash** (#1332, `autostash`): with `rebase.autoStash` (a rebase, `rebase_merges`, a
+  fast-forward pull that rebases) or `merge.autoStash` (a merge, a fast-forward pull), when
+  nothing is paused and tracked files have changes, the operation stashes them first like
+  `git stash create` + `reset --hard` (a stash commit outside the list; untracked files stay)
+  and keeps its id in a file while it is paused: `MERGE_AUTOSTASH` (git's, so a terminal
+  `git commit` or `git merge --abort` finds it) or `browsitory/rebase-autostash`. Putting it
+  back stores it as "autostash" and pops it without `--index`, as git's `apply_autostash`; a
+  conflict or refusal leaves it in the list. A merge puts it back when it doesn't pause, else
+  in `cleanup_after_commit` and `abort_merge`; a rebase when it is done (start or Continue),
+  refused, rolled back or aborted (an Abort that can't go back to the branch only moves it into
+  the list). Twinned with git in `tests/autostash.rs`.
 - **Messages that aren't UTF-8** (#1149, `message_text`): a rebase step's message, a group
   leader's, a cherry-pick's, a revert's subject and a fold's are read as git reads a message for
   a new commit: decoded by the commit's `encoding` header (ISO-8859-1 and Windows-1252; UTF-8

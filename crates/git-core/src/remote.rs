@@ -949,6 +949,10 @@ pub enum RemoteError {
     /// Signing an annotated tag failed (`tag.gpgSign`, #1298); no tag was written.
     #[error(transparent)]
     Sign(#[from] crate::signing::SignError),
+    /// Stashing the local changes for `merge.autoStash` or `rebase.autoStash`, or putting them
+    /// back, failed (#1332).
+    #[error(transparent)]
+    Stash(#[from] crate::stash::StashError),
 }
 
 impl RemoteError {
@@ -1783,7 +1787,33 @@ pub fn pull_after_fetch(
     if pull_wants_merge_commit(repo, &local_branch)? {
         return Ok(PullOutcome::NoFastForward { upstream_ref });
     }
+    // `git pull` fast-forwards with `git merge --ff-only`, which stashes first with
+    // `merge.autoStash`, or with `rebase.autoStash` when the pull rebases (#1332).
+    let setting = match pull_defaults(repo) {
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges) => {
+            crate::autostash::Setting::Rebase
+        }
+        _ => crate::autostash::Setting::Merge,
+    };
+    let file = repo.path().join("browsitory").join("pull-autostash");
+    let stashed =
+        crate::autostash::wanted(repo, setting) && crate::autostash::create(repo, &file)?.is_some();
+    let pulled = fast_forward_pull(repo, &local_branch, &upstream_commit, upstream_ref);
+    if stashed {
+        crate::autostash::apply(repo, &file)?;
+    }
+    pulled
+}
 
+/// Fast-forwards `local_branch` (checked out) to `upstream_commit`, keeping local changes the
+/// checkout doesn't overwrite.
+fn fast_forward_pull(
+    repo: &Repository,
+    local_branch: &str,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_ref: String,
+) -> Result<PullOutcome, RemoteError> {
+    let upstream_oid = upstream_commit.id();
     // Safe checkouts create files through a symlinked folder (#114).
     let upstream_tree = upstream_commit.tree()?;
     crate::worktree_guard::refuse_linked_folders::<RemoteError>(

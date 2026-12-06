@@ -89,9 +89,27 @@ fn replay_order(repo: &Repository, head: Oid, onto: Oid) -> Result<Vec<Oid>, git
 /// and the work tree is checked out from it. Refuses, changing nothing: a step that conflicts
 /// (it can't pause like a pick; merge instead, or run `git pull`), a merge of a commit `onto`
 /// already has or of more than two parents, and what `start_rebase` refuses (local changes, an
-/// operation in progress, a detached HEAD). Commits are signed as a rebase signs them; of
-/// `hooks`, only `cancel` and `reporter` are used.
+/// operation in progress, a detached HEAD; with `rebase.autoStash` the local changes are
+/// stashed and put back after). Commits are signed as a rebase signs them; of `hooks`, only
+/// `cancel` and `reporter` are used.
 pub fn rebase_merges(
+    repo: &Repository,
+    onto: &str,
+    hooks: HookOptions<'_>,
+) -> Result<RebaseStepResult, RebaseError> {
+    // `rebase.autoStash` (#1332): this rebase never pauses, so the changes come back at once.
+    let file = crate::autostash::rebase_file(repo);
+    let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Rebase)
+        && crate::autostash::create(repo, &file)?.is_some();
+    let rebased = rebase_merges_clean(repo, onto, hooks);
+    if stashed {
+        crate::autostash::apply(repo, &file)?;
+    }
+    rebased
+}
+
+/// `rebase_merges` once any autostash is made.
+fn rebase_merges_clean(
     repo: &Repository,
     onto: &str,
     mut hooks: HookOptions<'_>,

@@ -1,5 +1,6 @@
 pub mod ahead_behind;
 pub mod archive;
+mod autostash;
 pub mod bisect;
 pub mod blame;
 pub mod branch;

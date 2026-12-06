@@ -684,6 +684,12 @@ pub(crate) fn cleanup_after_commit(repo: &git2::Repository) {
             "browsitory: the commit was created, but git's merge/cherry-pick state could not be cleared: {error}"
         );
     }
+    // A merge's autostash comes back once its commit lands, as after `git commit` (#1332).
+    if let Err(error) = crate::autostash::apply(repo, &crate::autostash::merge_file(repo)) {
+        eprintln!(
+            "browsitory: the commit was created, but the autostash couldn't be applied: {error}"
+        );
+    }
 }
 
 /// git's cleanup after a commit (`sequencer_post_commit_cleanup` + `remove_merge_branch_state`),

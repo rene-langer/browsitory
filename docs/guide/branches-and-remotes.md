@@ -135,6 +135,12 @@ then. **Undo** reverts a squash.
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.
 
+    With `merge.autoStash = true`, a merge stashes your tracked changes first, as `git merge`
+    does, and puts them back (unstaged) when it is over: right away after a fast-forward or a
+    squash, else once the merge's commit lands or the merge is aborted (also from a terminal,
+    which finds git's own `MERGE_AUTOSTASH`). Changes that no longer fit show as conflicts and
+    stay in the stash list as "autostash".
+
 ??? note "Details: sparse checkouts"
     In a sparse checkout (`git sparse-checkout`), switching branches, checking out a commit,
     merging, pulling, cherry-picking, reverting and rebasing leave the files outside the chosen
@@ -336,7 +342,9 @@ change. When a file the pull changes has edits of yours, or an untracked file st
 writes one, it stops after fetching, names the files ("the pull would overwrite your local
 changes to notes.txt") and changes nothing: commit or stash them, then pull again. A pull that
 merges or rebases leaves that check to the merge or the rebase (which, like `git rebase`, doesn't
-start while tracked files have changes). **Undo** of a pull keeps your local changes.
+start while tracked files have changes). **Undo** of a pull keeps your local changes. With
+`merge.autoStash` (or `rebase.autoStash` for a pull that rebases) the pull stashes your tracked
+changes first and puts them back afterwards, as `git pull` does, so they no longer stop it.
 
 ??? note "Details"
     Until you choose a strategy, Browsitory follows your git config like `git pull`:
