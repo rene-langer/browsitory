@@ -294,6 +294,8 @@ mod tests {
         assert_eq!(cmp("v1.10", "v1.9", &[]), Ordering::Greater);
         assert_eq!(cmp("v1.0", "v1.0", &[]), Ordering::Equal);
         assert_eq!(cmp("a", "b", &[]), Ordering::Less);
+        // A leading digit starts in a number already (refnames start with "refs/" instead).
+        assert_eq!(cmp("9", "10", &[]), Ordering::Less);
     }
 
     #[test]

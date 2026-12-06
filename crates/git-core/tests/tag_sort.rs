@@ -205,6 +205,42 @@ fn version_rank_orders_tags_like_git_tag_sort_v_refname() {
 }
 
 #[test]
+fn version_order_of_digit_runs_beside_other_characters_matches_git() {
+    // Each pair meets a different cell of versioncmp's state table: an integer run ending in one
+    // name where it goes on in the other ("v1.2"/"v12", "v1.0"/"v10"), leading zeros against a
+    // letter or a dot ("v01"/"v0a"/"v0-1"), and fractional runs ("v1.01"/"v1.1", "v009"/"v09").
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = common::init_repo();
+    let commit = common::commit_at(&repo, &[], "one", 1_000);
+    let object = repo.find_object(commit, None).unwrap();
+    for name in [
+        "v1.2", "v12", "v1.0", "v10", "v01", "v0a", "v0-1", "v1a", "v1", "v001", "v0", "v00",
+        "v1.01", "v1.1", "v009", "v09", "v1-2", "v1_0", "v2", "v0b1", "v00b", "v1999", "v200",
+        "v19", "v99199", "v9929",
+    ] {
+        repo.tag_lightweight(name, &object, false).unwrap();
+    }
+
+    for sort in ["v:refname", "-v:refname"] {
+        set_multivar(&repo, "tag.sort", &[sort]);
+        let expected = git_lines(dir.path(), &["tag", "-l"]);
+        assert_eq!(
+            names(&list_tags(&repo).unwrap()),
+            expected,
+            "tag.sort={sort}"
+        );
+    }
+    let mut tags = list_tags(&repo).unwrap();
+    tags.sort_by_key(|tag| tag.version_rank);
+    assert_eq!(
+        names(&tags),
+        git_lines(dir.path(), &["tag", "-l", "--sort=v:refname"])
+    );
+}
+
+#[test]
 fn creator_timestamp_is_git_s_creatordate() {
     if !test_support::require_tool("git") {
         return;
