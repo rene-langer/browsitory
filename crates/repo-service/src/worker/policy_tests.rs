@@ -855,6 +855,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(FetchRemote {
                 remote_name: s("origin"),
                 prune: None,
+                history: None,
                 operation_id: op(),
                 events: channel().0
             }),

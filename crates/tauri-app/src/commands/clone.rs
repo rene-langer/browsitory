@@ -33,6 +33,14 @@ pub struct CloneRequestDto {
     pub branch: Option<String>,
     pub recurse_submodules: bool,
     pub https: Option<HttpsInputDto>,
+    /// `git clone --depth` (#1319): only the latest commits; absent for the full history.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub depth: Option<u32>,
+    /// `git clone --single-branch` (#1319); absent is `false`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub single_branch: bool,
 }
 
 #[derive(Serialize)]
@@ -118,8 +126,8 @@ pub async fn clone_repo(
         dest: PathBuf::from(request.dest),
         branch: request.branch,
         recurse_submodules: request.recurse_submodules,
-        depth: None,
-        single_branch: false,
+        depth: request.depth,
+        single_branch: request.single_branch,
     };
     let https = request.https.map(|input| HttpsCredentialInput {
         username: input.username,

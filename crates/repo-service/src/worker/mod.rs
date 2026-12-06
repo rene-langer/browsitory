@@ -822,6 +822,8 @@ pub(crate) enum Command {
     FetchRemote {
         remote_name: String,
         prune: Option<bool>,
+        /// Fetch more history, full history or every branch (#1319); `None` for a plain fetch.
+        history: Option<git_core::remote::HistoryFetch>,
         operation_id: cancel::OperationId,
         events: Sender<TransferEvent>,
         reply: Sender<Result<String, ErrorDto>>,

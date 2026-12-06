@@ -783,6 +783,7 @@ where
             Command::FetchRemote {
                 remote_name,
                 prune,
+                history: None,
                 operation_id,
                 events,
                 reply,
@@ -794,6 +795,26 @@ where
                     memory,
                     remote_name,
                     prune,
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
+            Command::FetchRemote {
+                remote_name,
+                history: Some(_),
+                operation_id,
+                events,
+                reply,
+                ..
+            } => {
+                let (mut host, credentials, memory) = self.transfer_parts();
+                remote::fetch(
+                    &mut host,
+                    credentials,
+                    memory,
+                    remote_name,
+                    None,
                     remote::TransferOp::new(operation_id),
                     events,
                     reply,

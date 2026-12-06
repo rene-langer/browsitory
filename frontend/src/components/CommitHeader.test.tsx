@@ -345,6 +345,8 @@ describe("CommitHeader details (#641)", () => {
     tags: [],
     complete: true,
     notes: [],
+    describe: null,
+    describeComplete: true,
     ...overrides,
   });
   const clientWithDetails = (answer: CommitDetails | Error) =>

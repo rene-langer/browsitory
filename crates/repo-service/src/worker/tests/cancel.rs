@@ -143,6 +143,7 @@ fn commands_a_crashed_worker_never_ran_leave_the_registry_empty() {
     let _ = handle.tx.send(Command::FetchRemote {
         remote_name: "origin".into(),
         prune: None,
+        history: None,
         operation_id: queued,
         events: mpsc::channel().0,
         reply,

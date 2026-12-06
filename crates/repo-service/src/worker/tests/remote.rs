@@ -152,6 +152,7 @@ fn cancelling_a_transfer_by_operation_id_surfaces_a_cancelled_completion_event()
         .send(Command::FetchRemote {
             remote_name: "origin".into(),
             prune: None,
+            history: None,
             operation_id: operation,
             events: event_tx,
             reply: reply_tx,

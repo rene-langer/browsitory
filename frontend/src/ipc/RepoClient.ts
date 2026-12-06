@@ -367,6 +367,8 @@ export interface RemoteInfo {
   authUsername: string | null;
   /** Effective git-config prune default (`remote.<name>.prune`, else `fetch.prune`). Always sent by the backend. */
   prune?: boolean;
+  /** The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent otherwise. */
+  singleBranch?: boolean;
 }
 
 export type RemoteAuthMode = "HttpsToken" | "SshAgent";
@@ -446,6 +448,8 @@ export interface HeadInfo {
    * (#1156); absent when there are none.
    */
   workingTreeEncodings?: string[];
+  /** The repository is shallow (#1319): some of its history isn't downloaded. Absent otherwise. */
+  shallow?: boolean;
 }
 /**
  * A terminal rebase (`kind: "Rebase"`) or `git am` (`"Am"`). `branch` is the rebased branch's short
@@ -824,6 +828,10 @@ export interface CloneRequest {
   branch: string | null;
   recurseSubmodules: boolean;
   https: { username: string; token: string } | null;
+  /** Only the latest `depth` commits (#1319, `git clone --depth`); absent for the full history. */
+  depth?: number;
+  /** Only `branch`, or the remote's default branch (#1319, `git clone --single-branch`). */
+  singleBranch?: boolean;
 }
 
 export interface CloneOutcome {
@@ -942,6 +950,8 @@ export interface GraphCommit {
    * branch, #617): how many commits its other parents brought in, which `getMergedCommits` lists.
    */
   mergedCount?: number;
+  /** A shallow boundary (#1319): the commit's parents aren't downloaded. Absent otherwise. */
+  shallow?: boolean;
 }
 
 /** One commit in a file's history. `path` is the file's name in that commit; `oldPath` is set
@@ -1097,6 +1107,24 @@ export interface CommitDetails {
   complete: boolean;
   /** The commit's git notes (#1277), in the order `git show` prints them. */
   notes: CommitNote[];
+  /**
+   * The nearest tag before the commit, as `git describe --tags` finds it (#1323); `null` when no
+   * tag is reachable or `describeComplete` is `false`.
+   */
+  describe: Describe | null;
+  /** `false`: the backend ran out of time before it found the nearest tag. */
+  describeComplete: boolean;
+}
+
+/** `git describe --tags` of a commit (#1323). */
+export interface Describe {
+  tag: string;
+  /** The commit the tag names. */
+  tagCommitId: string;
+  /** Commits since the tag; 0 when the tag is on the commit. */
+  distance: number;
+  /** `<tag>-<distance>-g<abbreviated id>`, or the tag alone at distance 0. */
+  text: string;
 }
 
 /** A git note on a commit (#1277): the notes ref it is in and its text. */
@@ -1193,6 +1221,11 @@ export interface BlameCommit {
   timestamp: number;
   /** The file before this commit (#1302): `null` where the commit added the file. */
   previous: BlamePrevious | null;
+  /**
+   * A shallow boundary (#1319): its parents aren't downloaded, so its lines may be older than it.
+   * Absent otherwise.
+   */
+  boundary?: boolean;
 }
 
 /** A commit's first parent and the file's path there (renames followed). */
@@ -1252,6 +1285,12 @@ export interface StashFiles {
  * from git config: a rebase that keeps the branch's merges.
  */
 export type PullStrategy = "Merge" | "Rebase" | "RebaseMerges" | "FastForwardOnly";
+
+/** What `fetchHistory` fetches beyond a plain fetch (#1319). */
+export type HistoryFetch =
+  | { kind: "Deepen"; commits: number }
+  | { kind: "Unshallow" }
+  | { kind: "AllBranches" };
 
 /** What "Stash and switch" did with the stashed changes on the new branch (#653). */
 export type StashSwitchOutcome =
@@ -1956,6 +1995,11 @@ export interface RepoClient {
   deleteTag(repoPath: string, name: string): Promise<void>;
   /** `prune` `null` = git config decides (`remote.<name>.prune`, then `fetch.prune`). */
   fetchRemote(repoPath: string, remoteName: string, prune: boolean | null): Promise<string>;
+  /**
+   * Fetch more history (`git fetch --deepen`), the full history (`--unshallow`) or every branch of
+   * a single-branch remote (#1319). Progress, cancel and the operation id as `fetchRemote`.
+   */
+  fetchHistory(repoPath: string, remoteName: string, history: HistoryFetch): Promise<string>;
   /** Every push runs the `pre-push` hook unless `noVerify`; a failure completes `HookFailed`. */
   pushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   pushTags(repoPath: string, remoteName: string, names: string[], noVerify: boolean): Promise<string>;

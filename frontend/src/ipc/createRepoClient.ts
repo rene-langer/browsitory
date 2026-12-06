@@ -68,6 +68,7 @@ import type {
   OpenRepoEntry,
   PullOutcome,
   PullStrategy,
+  HistoryFetch,
   StashSwitchOutcome,
   PullRequest,
   PullRequestList,
@@ -398,6 +399,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     // `pullCurrentUpstream` is the exception: it settles only once the whole pull is done.
     fetchRemote: (repoPath: string, remoteName: string, prune: boolean | null) =>
       call<string>("fetch_remote", { repoPath, remoteName, prune }),
+    fetchHistory: (repoPath: string, remoteName: string, history: HistoryFetch) =>
+      call<string>("fetch_history", { repoPath, remoteName, history }),
     fetchAllRemotes: (repoPath: string, prune: boolean | null) =>
       call<string>("fetch_all_remotes", { repoPath, prune }),
     backgroundFetch: (repoPath: string, prune: boolean | null, intervalMinutes: number) =>

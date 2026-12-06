@@ -51,6 +51,7 @@
   "discard_lines",
   "drop_stash",
   "fetch_all_remotes",
+  "fetch_history",
   "fetch_remote",
   "fold_staged_into",
   "force_push_current_branch",

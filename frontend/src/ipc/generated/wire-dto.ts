@@ -73,7 +73,12 @@ export type BlameCommit = { commitId: string, shortId: string, authorName: strin
  * The file before this commit (#1302), for "Blame before this change": `null` where the
  * commit added the file.
  */
-previous: BlamePrevious | null, };
+previous: BlamePrevious | null, 
+/**
+ * The commit is a shallow boundary (#1319): its parents aren't downloaded, so its lines may
+ * be older than it. Absent otherwise.
+ */
+boundary?: boolean, };
 
 export type BlameLine = { content: string, 
 /**
@@ -125,7 +130,16 @@ reverse: boolean,
  */
 stage: boolean, };
 
-export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, notes: Array<CommitNote>, };
+export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, notes: Array<CommitNote>, 
+/**
+ * The nearest tag before the commit, as `git describe --tags` finds it (#1323); `null` when
+ * no tag is reachable or `describeComplete` is `false`.
+ */
+describe: Describe | null, 
+/**
+ * `false` when the time limit ran out before the nearest tag was found.
+ */
+describeComplete: boolean, };
 
 export type CommitFiles = { files: Array<ChangedFile>, 
 /**
@@ -170,6 +184,12 @@ export type ConflictSide = "Ours" | "Theirs";
 export type CreatePullRequest = { title: string, description: string | null, sourceBranch: string, targetBranch: string, };
 
 export type DateFormat = "Iso" | "System";
+
+export type Describe = { tag: string, tagCommitId: string, distance: number, 
+/**
+ * `<tag>-<distance>-g<abbreviated id>`, or the tag alone at distance 0.
+ */
+text: string, };
 
 export type DiffAlgorithm = "Default" | "Patience" | "Minimal";
 
@@ -258,7 +278,12 @@ authorTimestamp: number, parentIds: Array<string>, branchRefs: Array<string>, re
  * Only on a merge row of a first-parent graph (#617): the commits its other parents brought
  * in, which `getMergedCommits` lists. Left out everywhere else.
  */
-mergedCount?: number, };
+mergedCount?: number, 
+/**
+ * The commit is a shallow boundary (#1319): its parents aren't downloaded. Absent
+ * otherwise.
+ */
+shallow?: boolean, };
 
 export type GraphOrder = "Default" | "CommitDate" | "AuthorDate";
 
@@ -344,11 +369,17 @@ externalFilters?: Array<string>,
  * The working-tree-encodings the repository's attributes name, which Browsitory can't
  * convert (#1156); absent when there are none.
  */
-workingTreeEncodings?: Array<string>, };
+workingTreeEncodings?: Array<string>, 
+/**
+ * The repository is shallow (#1319): some history isn't downloaded. Absent otherwise.
+ */
+shallow?: boolean, };
 
 export type HistoryEditKind = "Reword" | "Squash" | "Fixup" | "MoveUp" | "MoveDown" | "Drop" | "Edit" | "Split";
 
 export type HistoryEditTarget = { kind: HistoryEditKind, commitId: string, };
+
+export type HistoryFetch = { "kind": "Deepen", commits: number, } | { "kind": "Unshallow" } | { "kind": "AllBranches" };
 
 export type HookProgress = { repoPath: string, operationId: string, hook: string, phase: HookProgressPhase, source: HookSource, };
 
@@ -505,7 +536,12 @@ export type RemoteInfo = { name: string, fetchUrl: string, pushUrl: string | nul
 /**
  * Effective git-config prune default for this remote (the UI's Prune toggle fallback).
  */
-prune: boolean, };
+prune: boolean, 
+/**
+ * The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent
+ * otherwise.
+ */
+singleBranch?: boolean, };
 
 export type RepoAlias = { repoPath: string, alias: string, };
 
