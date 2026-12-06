@@ -37,23 +37,23 @@ pub(super) fn cleanup(
     target: Option<String>,
     reply: Sender<Result<git_core::branch::BranchCleanup, ErrorDto>>,
 ) {
-    let _ = (repo, target);
-    let _ = reply.send(Err("not implemented".into()));
+    let _ = reply.send(
+        git_core::branch::branch_cleanup(repo, target.as_deref()).map_err(ErrorDto::from_error),
+    );
 }
 pub(super) fn tip_times(
     repo: &git2::Repository,
     reply: Sender<Result<Vec<git_core::branch::BranchTipTime>, ErrorDto>>,
 ) {
-    let _ = repo;
-    let _ = reply.send(Err("not implemented".into()));
+    let _ = reply.send(git_core::branch::branch_tip_times(repo).map_err(ErrorDto::from_error));
 }
 pub(super) fn delete_several(
     repo: &git2::Repository,
     names: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = (repo, names);
-    let _ = reply.send(Err("not implemented".into()));
+    let _ =
+        reply.send(git_core::branch::delete_branches(repo, &names).map_err(ErrorDto::from_error));
 }
 pub(super) fn switch_conflicts(
     repo: &git2::Repository,
