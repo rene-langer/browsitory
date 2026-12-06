@@ -62,6 +62,9 @@ impl Source {
         let src = root.path().join("src");
         std::fs::create_dir(&src).unwrap();
         run(&src, &["init", "-q", "-b", "main"]);
+        // `git tag -a` needs an identity, which the hermetic config doesn't give.
+        run(&src, &["config", "user.name", "Test User"]);
+        run(&src, &["config", "user.email", "test@example.com"]);
         let mut text = String::new();
         for n in 0..10 {
             text.push_str(&format!("line {n}\n"));
