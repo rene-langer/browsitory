@@ -156,6 +156,11 @@ const STACK_PAGE = 100;
  */
 const StackedFileViewer = stableMemo(UncommittedFileViewer, "StackedFileViewer");
 
+/** The note while `status.showUntrackedFiles=no` keeps untracked files out of the status (#1357). */
+const UNTRACKED_HIDDEN_NOTE =
+  "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
+  "Stage all and Delete untracked… leave them alone.";
+
 export function UncommittedDiffPane({
   repoPath,
   client,
@@ -314,6 +319,7 @@ export function UncommittedDiffPane({
   const unlistedNotice = nonUtf8Notice(allStatus);
   // Dismissed until the files it names change.
   const [dismissedUnlisted, setDismissedUnlisted] = useState<string | null>(null);
+  const [untrackedNoteDismissed, setUntrackedNoteDismissed] = useState(false);
   const layout = useFileListLayout();
   // The current file's diff only, or every shown file's diff stacked (#793).
   const stackedView = useDiffLayout() === "stacked";
@@ -1227,6 +1233,14 @@ export function UncommittedDiffPane({
           <GoToNotice
             notice={{ message: externalFiltersNotice(externalFilters, workingTreeEncodings), action: null }}
             onDismiss={() => setDismissedFilters(filtersKey)}
+          />
+        </div>
+      )}
+      {headInfo.untrackedFilesHidden === true && !untrackedNoteDismissed && (
+        <div className={styles.filterNotice}>
+          <GoToNotice
+            notice={{ message: UNTRACKED_HIDDEN_NOTE, action: null }}
+            onDismiss={() => setUntrackedNoteDismissed(true)}
           />
         </div>
       )}
