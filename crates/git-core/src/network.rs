@@ -183,6 +183,116 @@ mod tests {
         );
     }
 
+    fn proxy(config_text: &str, url: &str, env: &[(&str, &str)]) -> Option<String> {
+        let (_dir, config) = config(config_text);
+        let env = |name: &str| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        };
+        plain_http_proxy_with(&config, Some("origin"), url, &env)
+    }
+
+    const URL: &str = "http://example.com/group/repo.git";
+
+    /// libgit2's `git_remote__http_proxy` order (#1312): `remote.<name>.proxy`, then
+    /// `http.<url>.proxy` from the whole URL down to its host, then `http.proxy`.
+    #[test]
+    fn the_config_names_the_proxy_in_libgit2_s_order() {
+        assert_eq!(proxy("", URL, &[]), None);
+        assert_eq!(
+            proxy("[http]\n\tproxy = http://p:1\n", URL, &[]),
+            Some("http://p:1".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[remote \"origin\"]\n\tproxy = http://r:2\n",
+                URL,
+                &[]
+            ),
+            Some("http://r:2".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://example.com/group/\"]\n\tproxy = http://u:3\n",
+                URL,
+                &[]
+            ),
+            Some("http://u:3".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://example.com\"]\n\tproxy = http://h:4\n",
+                URL,
+                &[]
+            ),
+            Some("http://h:4".into())
+        );
+        assert_eq!(
+            proxy(
+                "[http]\n\tproxy = http://p:1\n[http \"http://other.org/\"]\n\tproxy = http://o:5\n",
+                URL,
+                &[]
+            ),
+            Some("http://p:1".into())
+        );
+    }
+
+    /// An empty value is a setting too: it ends the lookup with no proxy.
+    #[test]
+    fn an_empty_proxy_setting_turns_the_proxy_off() {
+        let text = "[http]\n\tproxy = http://p:1\n[remote \"origin\"]\n\tproxy =\n";
+        assert_eq!(proxy(text, URL, &[("http_proxy", "http://e:6")]), None);
+    }
+
+    #[test]
+    fn only_a_plain_http_url_is_looked_up() {
+        let text = "[http]\n\tproxy = http://p:1\n";
+        assert_eq!(proxy(text, "https://example.com/repo.git", &[]), None);
+        assert_eq!(proxy(text, "ssh://example.com/repo.git", &[]), None);
+        assert_eq!(proxy(text, "/srv/repo.git", &[]), None);
+        assert_eq!(
+            proxy(text, "HTTP://example.com/r", &[]),
+            Some("http://p:1".into())
+        );
+    }
+
+    /// Without a setting: `http_proxy`, else `HTTP_PROXY` (never `https_proxy`), unless
+    /// `no_proxy` (else `NO_PROXY`) names the host as libgit2 matches it.
+    #[test]
+    fn the_environment_names_the_proxy_unless_no_proxy_names_the_host() {
+        let e = "http://e:6";
+        assert_eq!(proxy("", URL, &[("http_proxy", e)]), Some(e.into()));
+        assert_eq!(proxy("", URL, &[("HTTP_PROXY", e)]), Some(e.into()));
+        assert_eq!(proxy("", URL, &[("https_proxy", e)]), None);
+        assert_eq!(
+            proxy("[http]\n\tproxy = http://p:1\n", URL, &[("http_proxy", e)]),
+            Some("http://p:1".into())
+        );
+        for (no_proxy, bypassed) in [
+            ("example.com", true),
+            ("other.org, example.com", true),
+            (".example.com", true),
+            ("*", true),
+            ("example.com:8080", false),
+            ("example.com:80", true),
+            ("ample.com", false),
+            ("other.org", false),
+        ] {
+            let found = proxy("", URL, &[("http_proxy", e), ("no_proxy", no_proxy)]);
+            assert_eq!(found.is_none(), bypassed, "no_proxy={no_proxy}");
+        }
+        let sub = "http://git.example.com/r";
+        assert_eq!(
+            proxy("", sub, &[("http_proxy", e), ("NO_PROXY", ".example.com")]),
+            None
+        );
+        assert_eq!(
+            proxy("", sub, &[("http_proxy", e), ("no_proxy", "*.example.com")]),
+            None
+        );
+    }
+
     #[test]
     fn an_empty_setting_names_no_ca() {
         let (_dir, config) = config("[http]\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath =\n");
