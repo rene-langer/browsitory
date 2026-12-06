@@ -96,6 +96,7 @@ export const failedOperation = {
   createTag: (name: string) => op(`Couldn't create tag ${name}`, "Check the name and the commit, then create it again."),
   deleteTag: (name: string) => op(`Couldn't delete tag ${name}`, "Check that the tag still exists, then delete it again."),
   saveStash: () => op("Couldn't stash your changes", "Check that there are changes to stash, then stash again."),
+  stashLines: (path: string) => op(`Couldn't stash the selected lines in ${path}`, unchanged("stash them again")),
   applyStash: (index: number) =>
     op(`Couldn't apply stash@{${index}}`, "Commit or stash your changes, then apply it again."),
   popStash: (index: number) => op(`Couldn't pop stash@{${index}}`, "Commit or stash your changes, then pop it again."),
@@ -165,6 +166,10 @@ export const failedOperation = {
     );
   },
   savePatch: () => op("Couldn't save the patch", "Check that you can write to that folder, then save it again."),
+  copyPatch: () => op("Couldn't copy the patch", "Use Save as patch… instead."),
+  readClipboard: () => op("Couldn't read the clipboard", "Save the patch to a file and use Apply patch… instead."),
+  readClipboardPatch: () =>
+    op("Couldn't read the patch on the clipboard", "Check that the clipboard holds the whole patch, then apply it again."),
   /** `path`: the patch file, when known (a dropped file); `null` for the one "Apply patch…" picks. */
   readPatch: (path: string | null) =>
     op(

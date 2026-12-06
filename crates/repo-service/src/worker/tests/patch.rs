@@ -268,3 +268,51 @@ fn cancel_transfer_stops_a_running_pre_applypatch_and_puts_the_series_back() {
     assert!(started.elapsed() < Duration::from_secs(25));
     assert_eq!(head(&repo), base);
 }
+
+/// #1321: "Copy diff" and "Copy hunk" read a working-tree file's patch text.
+#[test]
+fn unstaged_and_hunk_patches_round_trip_through_the_worker() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "one\ntwo\nthree\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "a.txt", "one\nTWO\nthree\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let unstaged = handle
+        .get_patch(PatchSource::Unstaged(vec!["a.txt".into()]))
+        .unwrap();
+    let unstaged = String::from_utf8(unstaged).unwrap();
+    assert!(
+        unstaged.starts_with("diff --git a/a.txt b/a.txt\n"),
+        "{unstaged}"
+    );
+    assert!(unstaged.contains("-two\n+TWO\n"), "{unstaged}");
+
+    let hunk = handle
+        .get_working_diff(
+            "a.txt".into(),
+            false,
+            git_core::diff::DiffOptions::default(),
+            None,
+        )
+        .unwrap()
+        .remove(0);
+    let patch = handle
+        .get_patch(PatchSource::WorkingHunk {
+            path: "a.txt".into(),
+            staged: false,
+            old_start: hunk.old_start,
+            new_start: hunk.new_start,
+            hunk: git_core::diff::HunkOptions {
+                context_lines: 3,
+                algorithm: git_core::diff::DiffAlgorithm::Default,
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(patch).unwrap(),
+        "diff --git a/a.txt b/a.txt\nindex 0000000..0000000 100644\n--- a/a.txt\n+++ b/a.txt\n\
+         @@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"
+    );
+}

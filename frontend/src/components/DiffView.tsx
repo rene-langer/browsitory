@@ -200,6 +200,8 @@ export function DiffView({
   onStageLines,
   onUnstageLines,
   onDiscardLines,
+  onStashLines,
+  stashLinesDisabledReason,
   partialActionsDisabled = false,
   path,
   wholeFile,
@@ -214,6 +216,10 @@ export function DiffView({
   onStageLines?: LineCallback;
   onUnstageLines?: LineCallback;
   onDiscardLines?: LineCallback;
+  /** "Stash hunk" / "Stash lines" (#1320): the hunk's changed lines, or the selected ones. */
+  onStashLines?: LineCallback;
+  /** Why stashing lines can't run for this file: the button shows disabled with it. */
+  stashLinesDisabledReason?: string;
   partialActionsDisabled?: boolean;
   path?: string;
   wholeFile?: WholeFileToggle;
@@ -420,7 +426,7 @@ export function DiffView({
 
   const lineActions =
     !partialActionsDisabled &&
-    (onStageLines !== undefined || onUnstageLines !== undefined || onDiscardLines !== undefined);
+    (onStageLines !== undefined || onUnstageLines !== undefined || onDiscardLines !== undefined || onStashLines !== undefined);
   const hasActions =
     !partialActionsDisabled &&
     (onStageHunk !== undefined || onUnstageHunk !== undefined || onDiscardHunk !== undefined || lineActions);
@@ -490,6 +496,17 @@ export function DiffView({
     return `${selection.selected.has(lineIndex) ? ` ${styles.lineSelected}` : ""}${selection.cursor === lineIndex ? ` ${styles.lineCursor}` : ""}`;
   };
 
+  // "Stash hunk" / "Stash lines (n)" (#1320): the selected lines, else every changed line.
+  const stashAction = (hunk: DiffHunk, lines: number[]) => {
+    if (onStashLines === undefined) return undefined;
+    const indices = lines.length > 0 ? lines : hunk.lines.flatMap((line, index) => (line.origin === "Context" ? [] : [index]));
+    return {
+      label: lines.length > 0 ? `Stash lines (${lines.length})` : "Stash hunk",
+      disabled: stashLinesDisabledReason !== undefined,
+      run: () => onStashLines(hunk.oldStart, hunk.newStart, indices, shownLines(hunk)),
+    };
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
     const hunk = hunks[active];
@@ -502,6 +519,7 @@ export function DiffView({
     const discard = byLines
       ? onDiscardLines && (() => onDiscardLines(hunk.oldStart, hunk.newStart, lines, shownLines(hunk)))
       : onDiscardHunk && (() => onDiscardHunk(hunk.oldStart, hunk.newStart));
+    const stash = stashAction(hunk, lines);
     let handled = true;
     if (event.key === "]") {
       moveTo(Math.min(active + 1, hunks.length - 1));
@@ -522,6 +540,8 @@ export function DiffView({
       else if (onUnstageHunk !== undefined) onUnstageHunk(hunk.oldStart, hunk.newStart);
     } else if (event.key === "d" && discard !== undefined) {
       discard();
+    } else if (event.key === "z" && stash !== undefined && !stash.disabled) {
+      stash.run();
     } else {
       handled = false;
     }
@@ -557,7 +577,7 @@ export function DiffView({
               tabIndex: 0,
               role: "group",
               "aria-label": "Diff hunks",
-              "aria-keyshortcuts": "[ ] s d ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown",
+              "aria-keyshortcuts": `[ ] s d${onStashLines === undefined ? "" : " z"} ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown`,
               "aria-activedescendant": cursorId,
               onKeyDown: handleKeyDown,
             }
@@ -590,6 +610,7 @@ export function DiffView({
           const discard = byLines
             ? onDiscardLines && { label: `Discard lines (${n})`, run: () => onDiscardLines(oldStart, newStart, lines, shownLines(hunk)) }
             : onDiscardHunk && { label: "Discard hunk", run: () => onDiscardHunk(oldStart, newStart) };
+          const stash = stashAction(hunk, lines);
           // Split-view cells: the line's index in `hunk.lines` (the selection's coordinate space).
           const cell = (line: DiffLine) => indexOf!.get(line)!;
           const range = hunkRange(hunk);
@@ -647,6 +668,16 @@ export function DiffView({
                         onClick={discard.run}
                       >
                         {discard.label}
+                      </button>
+                    )}
+                    {stash && (
+                      <button
+                        tabIndex={-1}
+                        disabled={stash.disabled}
+                        title={stashLinesDisabledReason ?? `${stash.label} (z). Pop the stash to bring it back.`}
+                        onClick={stash.run}
+                      >
+                        {stash.label}
                       </button>
                     )}
                   </Toolbar>

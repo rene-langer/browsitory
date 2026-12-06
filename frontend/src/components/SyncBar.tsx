@@ -78,7 +78,7 @@ export function SyncBar({
    * "Apply patch…" (#649), an item of Stash's menu (#1006): open while Stash itself is blocked
    * (nothing to stash), disabled with `reason`.
    */
-  applyPatch?: { reason: string | null; onApplyPatch: () => void };
+  applyPatch?: { reason: string | null; onApplyPatch: () => void; onApplyPatchFromClipboard?: () => void };
   /** A diverged pull waits for Merge, Rebase or Cancel: Pull is disabled meanwhile. */
   pullPending?: boolean;
   /**
@@ -250,6 +250,17 @@ export function SyncBar({
                     title: applyPatch.reason ?? "Apply a patch file to the working tree",
                     onSelect: () => applyPatch.onApplyPatch(),
                   },
+                  ...(applyPatch.onApplyPatchFromClipboard === undefined
+                    ? []
+                    : [
+                        {
+                          label: "Apply patch from clipboard…",
+                          group: "patch",
+                          disabled: applyPatch.reason !== null,
+                          title: applyPatch.reason ?? "Apply the patch on the clipboard to the working tree",
+                          onSelect: () => applyPatch.onApplyPatchFromClipboard?.(),
+                        },
+                      ]),
                 ]),
           ]}
         />

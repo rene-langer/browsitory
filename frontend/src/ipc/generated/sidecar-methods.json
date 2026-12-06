@@ -196,6 +196,7 @@
   "start_merge",
   "start_rebase",
   "stash_and_switch",
+  "stash_lines",
   "switch_branch",
   "sync_submodules",
   "undo_last",

@@ -12,7 +12,7 @@ import { BlameHistory } from "./BlameHistory";
 import { blameFailure, EMPTY_BLAME, isBlameRefusal, type BlameFailure } from "../lib/blame";
 import { ConflictResolutionPane } from "./ConflictResolutionPane";
 import styles from "./DiffPane.module.css";
-import { DiffTooLarge, DiffView } from "./DiffView";
+import { DiffTooLarge, DiffView, type HunkHeaderAction } from "./DiffView";
 import { FolderHistoryButton } from "./FolderHistoryButton";
 import { ImageDiff, ImageTextToggle } from "./ImageDiff";
 import { InlineError } from "./primitives/InlineError";
@@ -102,6 +102,8 @@ export function UncommittedFileViewer({
     onOpenFolderHistory,
     onMarkResolved,
     onResolveWholeFile,
+    patchActions,
+    onOpenStashLines,
   } = useWorkspaceActions();
   const { markResolved, confirmDialog } = useMarkResolved(entry.path);
   // In the stack, only what is near the view is rendered and fetched; once rendered, a diff stays
@@ -263,6 +265,38 @@ export function UncommittedFileViewer({
   };
   const unstagedActions = optionsCurrent && !entry.staged;
   const stagedActions = optionsCurrent && entry.staged;
+  const ignoringWhitespace = fetchedOptions?.ignoreWhitespace ?? settings.ignoreWhitespace;
+  // "Copy hunk" (#1321): the hunk as the pane read it, which the backend finds again.
+  const onCopyPatch = patchActions?.onCopyPatch;
+  const copyHunk =
+    onCopyPatch === undefined || !optionsCurrent || ignoringWhitespace
+      ? undefined
+      : (hunk: DiffHunk): HunkHeaderAction[] => [
+          {
+            label: "Copy hunk",
+            title: "Copy this hunk as a patch",
+            run: () =>
+              onCopyPatch({
+                kind: "WorkingHunk",
+                path: entry.path,
+                staged: entry.staged,
+                oldStart: hunk.oldStart,
+                newStart: hunk.newStart,
+                ...fetchedHunk,
+              }),
+          },
+        ];
+  // "Stash hunk" / "Stash lines" (#1320): only a tracked file's unstaged changes.
+  const stashLines =
+    unstagedActions && onOpenStashLines !== undefined
+      ? (oldStart: number, newStart: number, lineIndices: number[], expectedLines: string[]) =>
+          onOpenStashLines({ path: entry.path, oldStart, newStart, hunk: fetchedHunk, lineIndices, expectedLines })
+      : undefined;
+  const stashLinesDisabledReason = isUntracked(entry)
+    ? "Only changes to tracked files can be stashed by line. Use Stash file… for a new file."
+    : entry.kind === "Deleted"
+      ? "Only changes to tracked files can be stashed by line. Use Stash file… for a deleted file."
+      : undefined;
   const { kind } = statusLetter(entry);
   const side = entry.staged ? "staged" : "unstaged";
 
@@ -362,7 +396,10 @@ export function UncommittedFileViewer({
               onStageLines={unstagedActions ? (o, n, idx, shown) => onStageLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}
               onUnstageLines={stagedActions ? (o, n, idx, shown) => onUnstageLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}
               onDiscardLines={unstagedActions ? (o, n, idx, shown) => onDiscardLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}
-              partialActionsDisabled={fetchedOptions?.ignoreWhitespace ?? settings.ignoreWhitespace}
+              onStashLines={stashLines}
+              stashLinesDisabledReason={stashLinesDisabledReason}
+              hunkActions={copyHunk}
+              partialActionsDisabled={ignoringWhitespace}
               wholeFile={wholeFile}
               current={current}
               focusKey={focusKey === 0 ? undefined : focusKey}

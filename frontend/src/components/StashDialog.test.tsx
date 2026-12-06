@@ -138,4 +138,50 @@ describe("StashDialog with files it leaves out", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stash" }));
     expect(onStash).toHaveBeenCalledWith({ message: null, keepIndex: false, includeUntracked: true, paths: ["a.txt"] });
   });
+
+  describe("lines of a hunk (#1320)", () => {
+    function renderLines(count: number, blockedReason: string | null = null) {
+      const onStash = vi.fn();
+      const onStashLines = vi.fn();
+      render(
+        <StashDialog
+          paths={["src/a.txt"]}
+          lines={{ path: "src/a.txt", count }}
+          blockedReason={blockedReason}
+          onStash={onStash}
+          onStashLines={onStashLines}
+          onCancel={vi.fn()}
+        />,
+      );
+      return { onStash, onStashLines };
+    }
+
+    it("names the lines and asks only for a message", () => {
+      renderLines(3);
+      expect(screen.getByRole("dialog", { name: "Stash changes" })).toBeInTheDocument();
+      expect(screen.getByText("Only: 3 lines of src/a.txt")).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox", { name: "Keep staged changes" })).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: "Include untracked files" })).toBeNull();
+    });
+
+    it("stashes the lines with the trimmed message, or none", () => {
+      const { onStash, onStashLines } = renderLines(1);
+      expect(screen.getByText("Only: 1 line of src/a.txt")).toBeInTheDocument();
+      fireEvent.change(screen.getByRole("textbox", { name: "Stash message" }), { target: { value: " debug print " } });
+      fireEvent.click(screen.getByRole("button", { name: "Stash" }));
+      expect(onStashLines).toHaveBeenCalledWith("debug print");
+      expect(onStash).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Stash message" }), { target: { value: "  " } });
+      fireEvent.click(screen.getByRole("button", { name: "Stash" }));
+      expect(onStashLines).toHaveBeenLastCalledWith(null);
+    });
+
+    it("sends nothing while stashing is blocked", () => {
+      const { onStashLines } = renderLines(2, "A rebase is in progress.");
+      expect(screen.getByRole("button", { name: "Stash" })).toBeDisabled();
+      fireEvent.submit(screen.getByRole("textbox", { name: "Stash message" }));
+      expect(onStashLines).not.toHaveBeenCalled();
+    });
+  });
 });

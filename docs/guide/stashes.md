@@ -14,6 +14,24 @@ file; every other change stays where it is, and **Apply** or **Pop** later resta
 file. To stash several files, select them in the change list (see [Selecting several
 files](staging-and-committing.md#selecting-several-files)) and use **Stash N files…**.
 
+To set aside only part of a file (a debug print, an unrelated fix), use **Stash hunk** in a hunk
+header of the file's unstaged diff, or select lines and use **Stash lines (N)** (key `z`, next
+to `s` and `d`; see [Staging individual lines](staging-and-committing.md#staging-individual-lines)).
+The dialog asks only for the message. As with `git stash push -p`, the stash holds the file's
+staged version plus the selected changes, the working tree keeps everything else, and what is
+staged stays staged. **Apply** and **Pop** later bring back just those lines; like
+`git stash pop`, they refuse while the file has other changes in the working tree, so commit,
+stash or discard those first. **Undo** puts the lines back in the working tree and keeps the
+stash.
+
+??? note "Details"
+    Lines can be stashed only from the unstaged diff of a tracked file: for an untracked or
+    deleted file the button is disabled with the reason (use **Stash file…**), and while
+    **Ignore whitespace** is on the hunk buttons are hidden, as for staging. A symbolic link, a
+    submodule, a path behind a linked folder and a file under a filter Browsitory can't run are
+    refused, as is an index with conflicts. When the file changed since its diff was shown,
+    nothing is stashed and the error says to select the lines again.
+
 ## Getting a stash back
 
 Expand **Stashes** to see everything set aside (with nothing stashed, it points you to **Stash**

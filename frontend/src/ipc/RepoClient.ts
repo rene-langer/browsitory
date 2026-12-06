@@ -1305,11 +1305,25 @@ export interface CommitChangeRequest {
   /** Also stage the result (the touched files must have no unstaged changes). */
   stage: boolean;
 }
-/** What "Save as patch…" writes (#448). `commitIds` oldest first. */
+/**
+ * What "Save as patch…" and "Copy as patch" write (#448, #1321). `commitIds` oldest first.
+ * `Unstaged`: working-tree files' unstaged changes ("Copy diff"); `WorkingHunk`: one hunk of a
+ * working-tree file's staged or unstaged diff as the pane showed it ("Copy hunk").
+ */
 export type PatchSource =
   | { kind: "Commits"; commitIds: string[] }
   | { kind: "CommitFile"; commitId: string; path: string; oldPath: string | null }
-  | { kind: "Staged" };
+  | { kind: "Staged" }
+  | { kind: "Unstaged"; paths: string[] }
+  | {
+      kind: "WorkingHunk";
+      path: string;
+      staged: boolean;
+      oldStart: number;
+      newStart: number;
+      contextLines: number;
+      algorithm: DiffAlgorithm;
+    };
 /** A patch's bytes, base64 (a patch may hold file content in any encoding). */
 export interface PatchContent {
   base64: string;
@@ -2023,6 +2037,22 @@ export interface RepoClient {
   subscribeHostRequests(listener: (request: HostRequest) => void): () => void;
   listStashes(repoPath: string): Promise<StashEntry[]>;
   saveStash(repoPath: string, options: StashOptions): Promise<void>;
+  /**
+   * Stashes the lines `lineIndices` of the unstaged hunk at `(oldStart, newStart)` of the tracked
+   * file `path` (#1320), as `git stash push -p` does, and takes them out of the working tree; the
+   * index is left alone. `expectedLines` is the hunk as displayed: rejects, changing nothing, when
+   * it reads otherwise. One undo step for the working tree; the stash is kept as any other.
+   */
+  stashLines(
+    repoPath: string,
+    path: string,
+    oldStart: number,
+    newStart: number,
+    hunk: HunkOptions,
+    lineIndices: number[],
+    expectedLines: string[],
+    message: string | null,
+  ): Promise<void>;
   /**
    * Applies `stash@{index}`; `restoreIndex` also restages what was staged. Resolves `Conflicted`
    * (instead of rejecting) when the stash applied with conflicts. `commitId` is the stash's id as

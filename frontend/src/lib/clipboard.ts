@@ -14,3 +14,16 @@ export async function copyText(text: string): Promise<void> {
   }
   await clipboard.writeText(text);
 }
+
+/**
+ * Reads the system clipboard's plain text ("Apply patch from clipboard…", #1321), through the same
+ * Clipboard API as `copyText`. Rejects when the clipboard is unavailable or refuses the read (the
+ * webview may ask the user first).
+ */
+export async function readText(): Promise<string> {
+  const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+  if (typeof clipboard?.readText !== "function") {
+    throw new Error("The clipboard isn't available.");
+  }
+  return clipboard.readText();
+}

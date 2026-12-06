@@ -41,6 +41,9 @@ function commitFilePatch(
     onApplyFile: (stage) => change(false, null, stage),
     onSavePatch: () =>
       actions.onSavePatch({ kind: "CommitFile", commitId, path, oldPath }, `${commitId.slice(0, 7)}-${name}.patch`),
+    ...(actions.onCopyPatch === undefined
+      ? {}
+      : { onCopyPatch: () => actions.onCopyPatch?.({ kind: "CommitFile", commitId, path, oldPath }) }),
     onRevertHunk: (hunk, stage) => change(true, hunk, stage),
     onApplyHunk: (hunk, stage) => change(false, hunk, stage),
   };

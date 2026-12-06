@@ -909,6 +909,19 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   file `t` that is now a folder gets `DirectoryReplacedNonDirectory` for `t`, which libgit2's
   whole stash would have handled. A folder that replaced a regular file is no longer one of them
   when it holds only untracked files (#207, above).
+- Stash lines (#1320, `stash::stash_lines`) is `git stash push -p` for lines of one hunk of a
+  tracked file's unstaged diff, built like the path-limited stash: the hunk is found again
+  (`stage::find_hunk`, its shown lines compared as for line staging) and the selection written
+  as a forward and a reverse one-hunk patch (`line_patch`). The reverse is checked against the
+  working tree before anything is written; the forward is applied to a tree holding only the
+  file's index blob (`apply_to_tree`). The stash's working-tree tree is HEAD's with that result,
+  its index commit HEAD's with the file's index entry (git's `-p` records the whole index; with
+  nothing else staged the two are the same tree, which the tests compare with
+  `git stash push -p`), pushed with git's reflog message. Then the reverse is applied to the
+  working tree; the index is left alone (`-p` implies `--keep-index`). The worker records the
+  work-tree part as a discard (`FullUncapped` storing the file, `worktree_only`) and gates it as a
+  stash save; `refs/stash` is not in undo snapshots, so Undo keeps the stash. A later pop over
+  the file's other changes is refused (`WouldOverwrite`), as `git stash pop` refuses it.
 - The path-limited stash's revert (`git_checkout_tree` with the reverted paths) updates the
   index only for the files it writes. A path removed from the index whose worktree file already
   matches HEAD (an unedited `git rm --cached f`, or the unedited `d/g` of `git rm -r --cached
@@ -1551,7 +1564,8 @@ certificate.
   (`UndoOutcome::FileNotSaved`, nothing written); one only the expected side skipped is checked
   by its stat data instead of its contents, then written or removed as usual. The commands that
   destroy work-tree content with no other way back (policy `busy=Discard`: discards, restoring
-  a file version, applying a commit's change or a patch, a hard reset) snapshot with
+  a file version, applying a commit's change or a patch, stashing lines (#1320), a hard reset)
+  snapshot with
   `FullUncapped`: every file they can change is stored whatever its size or number, and since
   #1104 only those (`DiscardPlan::whole`, `undo::capture_keeping`: the named files and
   everything below named folders, matched ignoring case; a patch's paths from

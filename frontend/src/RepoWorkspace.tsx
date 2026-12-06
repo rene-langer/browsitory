@@ -429,6 +429,7 @@ export function RepoWorkspace({
     blockedReason: operationDisabledReason,
     onApplyCommitChange: (change) => void appState.applyCommitChange(change),
     onSavePatch: (source, suggestedName) => void appState.savePatch(source, suggestedName),
+    onCopyPatch: (source) => void appState.copyPatch(source),
   };
   const { mounted, handleUndo, handleRedo, undoToastAction } = useUndoRedoActions(appState, active, pushToast);
   const { onCommit: commitWithToast, commitFlow } = useCommitFlow(appState, commitAndClearDraft, pushToast, undoToastAction);
@@ -869,6 +870,7 @@ export function RepoWorkspace({
     onSetAmendMode: appState.setAmendMode,
     onSaveStash: announce(stashedMessage(appState.state.status), () => appState.saveStash()),
     onOpenStashDialog: (paths) => openDialog({ kind: "stash", paths }),
+    onOpenStashLines: (lines) => openDialog({ kind: "stash", paths: [lines.path], lines }),
     onRebaseEditMessage: appState.setRebaseEditMessage,
     onRebaseCommitPart: appState.rebaseCommitPart,
     splittingCommit: appState.state.splitting,
@@ -1200,6 +1202,7 @@ export function RepoWorkspace({
           // Like the palette's "Apply patch…": behind the repository guard.
           disabledReason: repositoryOperationDisabled ? (operationDisabledReason ?? "Another action is running.") : null,
           onApplyPatch: () => void appState.applyPatchFile(),
+          onApplyPatchFromClipboard: () => void appState.applyPatchFromClipboard(),
         }}
         onRefresh={() => void appState.refresh({ full: true })}
       />

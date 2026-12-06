@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommitChangeRequest, PatchPreview } from "../ipc/RepoClient";
 import type { AppState } from "./useAppState";
 import { applyPatchMessage, commitChangeMessage, commitsPatchName, patchFileName, usePatchActions } from "./usePatchActions";
@@ -194,6 +194,86 @@ describe("usePatchActions — dropped patch files (#649)", () => {
     expect(files[1]!.read).not.toHaveBeenCalled();
     expect(client.applyPatch).not.toHaveBeenCalled();
     expect(state().error).toBe("Couldn't read big.patch: the file is larger than 64 MB");
+  });
+});
+
+describe("usePatchActions: the clipboard (#1321)", () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const stubClipboard = (value: unknown) => Object.defineProperty(navigator, "clipboard", { value, configurable: true });
+  afterEach(() => {
+    if (original !== undefined) Object.defineProperty(navigator, "clipboard", original);
+    else stubClipboard(undefined);
+  });
+  const PATCH = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n";
+  const encoded = { base64: btoa(PATCH) };
+
+  it("copies the patch text and counts it in the toast, without a refresh", async () => {
+    const writeText = vi.fn(async () => {});
+    stubClipboard({ writeText });
+    const { client, actions, state, runMutationWithOutcome } = setup({ getPatch: vi.fn(async () => encoded) });
+    await actions.copyPatch({ kind: "Unstaged", paths: ["a.txt"] });
+    expect(client.getPatch).toHaveBeenCalledWith("/repo", { kind: "Unstaged", paths: ["a.txt"] });
+    expect(writeText).toHaveBeenCalledWith(PATCH);
+    expect(state().patchOutcome).toEqual({ message: "Copied patch (1 file, +1 −1)", undoable: false });
+    expect(runMutationWithOutcome).not.toHaveBeenCalled();
+  });
+
+  it("copies nothing and says to save a patch over 10 MB", async () => {
+    const writeText = vi.fn(async () => {});
+    stubClipboard({ writeText });
+    const big = { base64: "A".repeat(14 * 1024 * 1024) };
+    const { actions, state } = setup({ getPatch: vi.fn(async () => big) });
+    await actions.copyPatch({ kind: "Staged" });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(state().patchOutcome).toBeNull();
+    expect(state().error).toBe("Couldn't copy the patch: The patch is larger than 10 MB, too large to copy.");
+    expect(state().errorHint).toBe("Use Save as patch… instead.");
+  });
+
+  it("shows why the patch couldn't be read or copied", async () => {
+    stubClipboard({ writeText: vi.fn(async () => {}) });
+    const failing = setup({ getPatch: vi.fn(async () => Promise.reject(new Error("There are no unstaged changes in those files."))) });
+    await failing.actions.copyPatch({ kind: "Unstaged", paths: ["a.txt"] });
+    expect(failing.state().error).toBe("Couldn't copy the patch: There are no unstaged changes in those files.");
+
+    stubClipboard({ writeText: vi.fn(async () => Promise.reject(new Error("Write permission denied."))) });
+    const refused = setup({ getPatch: vi.fn(async () => encoded) });
+    await refused.actions.copyPatch({ kind: "Staged" });
+    expect(refused.state().error).toBe("Couldn't copy the patch: Write permission denied.");
+    expect(refused.state().patchOutcome).toBeNull();
+  });
+
+  it("opens the clipboard's patch in the Apply patch preview", async () => {
+    stubClipboard({ readText: vi.fn(async () => PATCH) });
+    const { client, actions, state, runMutationWithOutcome } = setup();
+    await actions.applyPatchFromClipboard();
+    expect(client.previewPatch).toHaveBeenCalledWith("/repo", encoded);
+    expect(client.applyPatch).not.toHaveBeenCalled();
+    expect(runMutationWithOutcome).not.toHaveBeenCalled();
+    expect(state().dialog).toEqual({ kind: "applyPatch", content: encoded, preview: PREVIEW });
+  });
+
+  it("says the clipboard holds no patch, and previews nothing", async () => {
+    stubClipboard({ readText: vi.fn(async () => "just some words\n") });
+    const { client, actions, state } = setup();
+    await actions.applyPatchFromClipboard();
+    expect(client.previewPatch).not.toHaveBeenCalled();
+    expect(state().dialog).toBeNull();
+    expect(state().error).toBe("The clipboard holds no patch.");
+  });
+
+  it("shows a clipboard that can't be read, and a patch the preview can't read", async () => {
+    stubClipboard({ readText: vi.fn(async () => Promise.reject(new Error("Read permission denied."))) });
+    const unreadable = setup();
+    await unreadable.actions.applyPatchFromClipboard();
+    expect(unreadable.state().error).toBe("Couldn't read the clipboard: Read permission denied.");
+    expect(unreadable.client.previewPatch).not.toHaveBeenCalled();
+
+    stubClipboard({ readText: vi.fn(async () => PATCH) });
+    const broken = setup({ previewPatch: vi.fn(async () => Promise.reject(new Error("That file isn't a patch Browsitory can read: bad"))) });
+    await broken.actions.applyPatchFromClipboard();
+    expect(broken.state().error).toBe("Couldn't read the patch on the clipboard: That file isn't a patch Browsitory can read: bad");
+    expect(broken.state().dialog).toBeNull();
   });
 });
 

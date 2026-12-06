@@ -4,7 +4,7 @@ import type { RepoClient, StashEntry, StashOptions, StatusEntry } from "../ipc/R
 import { leftOut } from "../lib/externalFilters";
 import type { AppState } from "./useAppState";
 import type { RunMutation, RunMutationWithMessage, RunOptimisticMutation } from "./useMutationRunner";
-import { withoutDialog } from "./workspaceDialog";
+import { type StashLinesRequest, withoutDialog } from "./workspaceDialog";
 
 export const STASH_LIST_CHANGED = "The stash list changed; refresh and try again.";
 
@@ -17,6 +17,11 @@ export interface StashActions {
    * kind "stash") if open.
    */
   saveStash(options?: StashOptions): Promise<void>;
+  /**
+   * "Stash hunk" / "Stash lines" (#1320): stashes `request`'s lines with `message` (`null`: git's
+   * default) and closes the stash dialog. One undo step for the working tree.
+   */
+  stashLines(request: StashLinesRequest, message: string | null): Promise<void>;
   /**
    * Apply/Pop record `state.stashOutcome` for the toast. `restoreIndex` (default on) restores the
    * stash's staged changes as staged; "Apply as unstaged" passes `false` (#657).
@@ -51,6 +56,15 @@ export function useStashActions(
         await client.saveStash(repoPath, options ?? everything);
       }, failedOperation.saveStash()),
     [client, runMutation, repoPath, setState, status],
+  );
+  const stashLines = useCallback(
+    (request: StashLinesRequest, message: string | null) =>
+      runMutation(async () => {
+        setState((prev) => ({ ...prev, dialog: withoutDialog(prev.dialog, "stash") }));
+        const { path, oldStart, newStart, hunk, lineIndices, expectedLines } = request;
+        await client.stashLines(repoPath, path, oldStart, newStart, hunk, lineIndices, expectedLines, message);
+      }, failedOperation.stashLines(request.path)),
+    [client, runMutation, repoPath, setState],
   );
   // Apply/Pop/Drop send the listed stash's commit id along with its index; the backend refuses
   // when `stash@{index}` is now another stash. An index this list doesn't know is refused here.
@@ -150,6 +164,7 @@ export function useStashActions(
 
   return {
     saveStash,
+    stashLines,
     applyStash,
     popStash,
     dropStash,
