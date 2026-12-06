@@ -296,7 +296,6 @@ fn describe_walk(
         commit: Oid,
         depth: u64,
         flag_within: u32,
-        found_order: usize,
     }
     let mut flags: HashMap<Oid, u32> = HashMap::new();
     let mut queue: BinaryHeap<DescribeQueued> = BinaryHeap::new();
@@ -332,7 +331,6 @@ fn describe_walk(
                     commit: id,
                     depth: seen_commits - 1,
                     flag_within,
-                    found_order: candidates.len() + 1,
                 });
                 *flags.entry(id).or_default() |= flag_within;
                 if name.annotated {
@@ -378,7 +376,8 @@ fn describe_walk(
     if candidates.is_empty() {
         return Ok(Some(None));
     }
-    candidates.sort_by_key(|candidate| (candidate.depth, candidate.found_order));
+    // Stable: of equally near candidates, the first met, as git's `compare_pt` orders them.
+    candidates.sort_by_key(|candidate| candidate.depth);
     let best = &mut candidates[0];
     if let Some((time, id)) = gave_up_on {
         push(&mut queue, time, id);
