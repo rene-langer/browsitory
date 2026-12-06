@@ -281,11 +281,63 @@ where
     transfer_thread::run(host, credentials, remote_name, wait, transfer)
 }
 
+/// Passes a fetch's progress on to `inner` and keeps the names of the tags it deleted (#1334):
+/// no Undo brings them back, so the operation log names them.
+pub(super) struct PrunedTags<'a> {
+    pub inner: &'a mut dyn TransferReporter,
+    pub tags: Vec<String>,
+}
+
+impl TransferReporter for PrunedTags<'_> {
+    fn report(&mut self, event: git_core::remote::TransferProgress) {
+        self.inner.report(event);
+    }
+    fn connected(&mut self) -> bool {
+        self.inner.connected()
+    }
+    fn writing(&mut self) -> bool {
+        self.inner.writing()
+    }
+    fn clone_complete(&mut self) -> bool {
+        self.inner.clone_complete()
+    }
+    fn pruned(&mut self, reference: &str) {
+        if let Some(tag) = reference.strip_prefix("refs/tags/") {
+            self.tags.push(tag.to_string());
+        }
+        self.inner.pruned(reference);
+    }
+}
+
+/// What the operation log says of a fetch that deleted `tags`; `None` when it deleted none.
+pub(super) fn pruned_tags_message(mut tags: Vec<String>) -> Option<String> {
+    if tags.is_empty() {
+        return None;
+    }
+    tags.sort();
+    tags.dedup();
+    Some(format!(
+        "Deleted the tags the remote doesn't have: {}",
+        tags.join(", ")
+    ))
+}
+
 fn complete(
     events: &Sender<TransferEvent>,
     op: TransferOp,
     operation: TransferOperation,
     result: Result<(), git_core::remote::RemoteError>,
+) {
+    complete_noting(events, op, operation, result, None);
+}
+
+/// `complete`, with `noted` for the operation log when the transfer succeeded.
+fn complete_noting(
+    events: &Sender<TransferEvent>,
+    op: TransferOp,
+    operation: TransferOperation,
+    result: Result<(), git_core::remote::RemoteError>,
+    noted: Option<String>,
 ) {
     let hook_output = match &result {
         Err(git_core::remote::RemoteError::HookFailed { output, .. }) => Some(output.clone()),
@@ -299,7 +351,10 @@ fn complete(
             .as_ref()
             .err()
             .map(|error| error.transfer_error_kind()),
-        message: result.as_ref().err().map(ToString::to_string),
+        message: match &result {
+            Ok(()) => noted,
+            Err(error) => Some(error.to_string()),
+        },
         ..Default::default()
     });
     let _ = events.send(TransferEvent::Completed {
@@ -334,21 +389,30 @@ pub(super) fn fetch<S: CredentialStore + Send + Sync + 'static>(
         &op,
         &events,
         move |repo, provider, reporter, cancel| {
+            let mut reporter = PrunedTags {
+                inner: reporter,
+                tags: Vec::new(),
+            };
             git_core::remote::fetch_remote(
                 repo,
                 &name,
                 prune,
                 operation_id,
                 provider,
-                reporter,
+                &mut reporter,
                 cancel,
             )
+            .map(|()| reporter.tags)
         },
     );
     if result.is_ok() {
         background.reachable(&remote_name);
     }
-    complete(&events, op, TransferOperation::Fetch, result);
+    let (result, noted) = match result {
+        Ok(tags) => (Ok(()), pruned_tags_message(tags)),
+        Err(error) => (Err(error), None),
+    };
+    complete_noting(&events, op, TransferOperation::Fetch, result, noted);
 }
 pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     host: &mut dyn TransferHost,

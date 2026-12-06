@@ -932,6 +932,10 @@ fn apply_note(finish: &mut Finish, note: TransferNote, outcome: Outcome) {
     }
     finish.remote_failures = note.remote_failures;
     let Some(kind) = note.error else {
+        // What a transfer that went through has to say (the tags a fetch deleted, #1334).
+        if note.message.is_some() {
+            finish.message = note.message;
+        }
         return;
     };
     finish.transfer_error = Some(kind);

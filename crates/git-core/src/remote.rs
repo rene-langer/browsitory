@@ -1036,9 +1036,13 @@ fn fetch_with(
     }
 
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.update_tips(|_reference, _old, _new| {
+    callbacks.update_tips(|reference, _old, new| {
         if cancel() {
             return false;
+        }
+        // Only `prune` below deletes a ref, and reports it with a zero new id.
+        if new.is_zero() {
+            reporter.borrow_mut().pruned(reference);
         }
         reporter.borrow_mut().report(TransferProgress {
             operation_id: operation_id.to_string(),
