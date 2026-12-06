@@ -165,8 +165,12 @@ fn an_interactive_rebase_names_each_step_s_action() {
         "checkout: moving from main to topic",
     ];
     assert_eq!(reflog(ours.path(), "HEAD", 6), expected);
-    assert_eq!(reflog(theirs.path(), "HEAD", 6), expected);
+    // git picks the reworded commit first, then amends its message: one entry more.
+    let mut git_expected = expected.to_vec();
+    git_expected.insert(4, "rebase (reword): t1");
+    assert_eq!(reflog(theirs.path(), "HEAD", 7), git_expected);
     assert_eq!(previous_branch(ours.path()), "refs/heads/main");
+    assert_eq!(previous_branch(theirs.path()), "refs/heads/main");
 }
 
 /// Browsitory lands a squash/fixup group's steps one by one and then joins them, so the
