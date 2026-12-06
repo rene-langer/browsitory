@@ -133,8 +133,9 @@ fn an_empty_author_setting_falls_back_to_the_user_one() {
     assert_eq!(git_commit_idents(dir.path(), "git"), expected);
 }
 
-/// git drops leading and trailing "crud" (whitespace, `,:;<>"\'`) and every `<`, `>` and
-/// newline inside (`strbuf_addstr_without_crud`).
+/// git drops leading and trailing "crud" (whitespace, `,:;<>"\'`,
+/// `strbuf_addstr_without_crud`). It also drops every `<` and `>` inside, where Browsitory
+/// refuses the identity instead, as before (`git_defaults.rs`).
 #[test]
 fn an_identity_loses_the_characters_git_strips() {
     if !test_support::require_tool("git") {
@@ -143,10 +144,10 @@ fn an_identity_loses_the_characters_git_strips() {
     let (dir, mut repo) = repo_with(&[
         ("user.name", " 'Bob, Jr.'  "),
         ("user.email", "u@x"),
-        ("author.email", "  <x@y>. "),
+        ("author.email", "  'x@y'. "),
     ]);
     let ours = commit_now(&mut repo, "ours").unwrap();
-    let expected = ("Bob, Jr. <x@y.>".to_string(), "Bob, Jr. <u@x>".to_string());
+    let expected = ("Bob, Jr. <x@y'.>".to_string(), "Bob, Jr. <u@x>".to_string());
     assert_eq!(idents_of(&repo, &ours), expected);
     assert_eq!(git_commit_idents(dir.path(), "git"), expected);
 }
