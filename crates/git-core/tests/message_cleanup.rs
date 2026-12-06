@@ -285,7 +285,9 @@ fn trailers_go_before_the_comment_lines_strip_drops() {
     };
     let message = "Add a\n\nKey: v\n# note\n";
     let (dir, repo) = repo_with(&[("commit.cleanup", "strip")]);
-    let ours = git_core::commit::append_trailers_for(&repo, message, &[trailer.clone()]).unwrap();
+    let ours =
+        git_core::commit::append_trailers_for(&repo, message, std::slice::from_ref(&trailer))
+            .unwrap();
     assert_eq!(
         ours,
         "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n# note\n"
@@ -310,7 +312,7 @@ fn trailers_go_before_the_comment_lines_strip_drops() {
     let (_dir, repo) = repo_with(&[("commit.verbose", "true")]);
     let cut = "Add a\n\nKey: v\n# ------------------------ >8 ------------------------\ncut\n";
     assert_eq!(
-        git_core::commit::append_trailers_for(&repo, cut, &[trailer.clone()]).unwrap(),
+        git_core::commit::append_trailers_for(&repo, cut, std::slice::from_ref(&trailer)).unwrap(),
         "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n\
          # ------------------------ >8 ------------------------\ncut\n"
     );
