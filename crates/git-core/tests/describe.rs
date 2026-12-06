@@ -464,3 +464,22 @@ fn the_walk_stops_above_a_long_history_once_the_best_annotated_tag_covers_it() {
         format!("v1-1-g{}", &tip.to_string()[..7])
     );
 }
+
+/// Two annotated tags on one commit with the same tagger time: git keeps the first by name.
+#[test]
+fn of_two_annotated_tags_tagged_at_the_same_time_the_first_by_name_is_shown() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo) = init_repo();
+    let base = commit_at(&repo, &[], 1_000, "base");
+    let tip = commit_at(&repo, &[base], 1_100, "tip");
+    annotated(&repo, "b-same", base, 1_050);
+    annotated(&repo, "a-same", base, 1_050);
+
+    assert_eq!(
+        describe(&repo, tip).map(|found| found.text),
+        git_describe(&repo, tip)
+    );
+    assert_eq!(describe(&repo, tip).unwrap().tag, "a-same");
+}
