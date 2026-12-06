@@ -1,7 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostRequest } from "../ipc/RepoClient";
-import { onWorkspaceRequest, takeCommitRequest, takeHistoryRequest, type WorkspaceRequest } from "../lib/workspaceRequests";
+import {
+  onWorkspaceRequest,
+  takeBlameRequest,
+  takeCommitRequest,
+  takeHistoryRequest,
+  type WorkspaceRequest,
+} from "../lib/workspaceRequests";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { chordsFor } from "../lib/keybindings";
 import { resetAllShortcuts } from "../lib/keymap";
@@ -13,6 +19,7 @@ describe("useHostRequests (#677, #678, #679)", () => {
     stopListening?.();
     takeHistoryRequest("/repos/app");
     takeCommitRequest("/repos/app");
+    takeBlameRequest("/repos/app");
   });
 
   function setup(ready: boolean, openedAs: (path: string) => string | null = (path) => path) {
@@ -85,6 +92,29 @@ describe("useHostRequests (#677, #678, #679)", () => {
     await waitFor(() => expect(opened).toEqual(["/repos/app"]));
     await act(async () => {});
     expect(takeHistoryRequest("/repos/app")).toBeNull();
+  });
+
+  it("opens the repository's tab and leaves the blame request for its workspace (#1322)", async () => {
+    const { emit, opened } = setup(true);
+    act(() => emit({ kind: "showBlame", repoPath: "/repos/app", path: "src/a.ts", line: 7 }));
+    await waitFor(() => expect(opened).toEqual(["/repos/app"]));
+    expect(takeBlameRequest("/repos/lib")).toBeNull();
+    expect(takeBlameRequest("/repos/app")).toEqual({ repoPath: "/repos/app", path: "src/a.ts", line: 7 });
+    expect(takeBlameRequest("/repos/app")).toBeNull();
+  });
+
+  it("leaves the blame request for the tab of the path the open answers, and none when it doesn't open (#1322)", async () => {
+    const answers: (string | null)[] = ["/repos/app", null];
+    const { emit, opened } = setup(true, () => answers.shift() ?? null);
+    act(() => emit({ kind: "showBlame", repoPath: "/link/app/", path: "src/a.ts" }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/"]));
+    await waitFor(() => expect(takeBlameRequest("/repos/app")).toEqual({ repoPath: "/repos/app", path: "src/a.ts" }));
+    expect(takeBlameRequest("/link/app/")).toBeNull();
+
+    act(() => emit({ kind: "showBlame", repoPath: "/repos/gone", path: "src/a.ts", line: 1 }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/", "/repos/gone"]));
+    await act(async () => {});
+    expect(takeBlameRequest("/repos/gone")).toBeNull();
   });
 
   it("hands a shortcut to the active workspace", async () => {

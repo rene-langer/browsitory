@@ -3,9 +3,11 @@
 //! window instead of starting a second process on the same tabs, `config.toml`, log file and
 //! repositories. `tauri-plugin-single-instance` finds the running app by the bundle identifier: a
 //! D-Bus name on Linux (without a session bus the launch goes ahead), a named mutex on Windows, a
-//! Unix socket on macOS. The app takes no arguments, so there is nothing to hand over.
+//! Unix socket on macOS. The second launch hands over its arguments and working folder: the
+//! repositories it names open in the running app (#1316, `launch`).
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Runtime};
@@ -23,7 +25,8 @@ pub fn applies(config_dir_override: Option<OsString>) -> bool {
 /// running app (see `applies`).
 pub fn plugin<R: Runtime>() -> Option<TauriPlugin<R>> {
     applies(std::env::var_os(CONFIG_DIR_VARIABLE)).then(|| {
-        tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        tauri_plugin_single_instance::init(|app, args, cwd| {
+            crate::launch::open_paths(app, crate::launch::repository_paths(args, Path::new(&cwd)));
             show_main_window(app, "for a second launch")
         })
     })

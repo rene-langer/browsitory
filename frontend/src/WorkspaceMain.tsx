@@ -13,6 +13,7 @@ import { CommitSearchBar } from "./components/CommitSearchBar";
 import { CommitSearchResults } from "./components/CommitSearchResults";
 import { CompareDiffPane } from "./components/CompareDiffPane";
 import { DiffPane, type DiscardRequest } from "./components/DiffPane";
+import { FileBlamePane, type FileBlameRequest } from "./components/FileBlamePane";
 import { FileHistoryList } from "./components/FileHistoryList";
 import { GoToNotice } from "./components/GoToNotice";
 import { SkeletonRows } from "./components/primitives/SkeletonRows";
@@ -51,6 +52,8 @@ export function WorkspaceMain({
   fileHistory,
   commitSearch,
   compare,
+  fileBlame,
+  onCloseFileBlame,
   searchFocusRequested,
   onSearchFocusHandled: clearSearchFocusRequest,
   onRequestSearch: requestSearchFocus,
@@ -86,6 +89,9 @@ export function WorkspaceMain({
   fileHistory: UseFileHistoryResult;
   commitSearch: UseCommitSearchResult;
   compare: UseCompareResult;
+  /** A file's blame VSCode asked for (#1322), shown in place of the diff pane; `null` for none. */
+  fileBlame: FileBlameRequest | null;
+  onCloseFileBlame: () => void;
   // Ctrl/Cmd+F or the palette asked to focus the search field.
   searchFocusRequested: boolean;
   onSearchFocusHandled: () => void;
@@ -324,7 +330,17 @@ export function WorkspaceMain({
     </>
   );
   const details =
-    compare.compare !== null ? (
+    fileBlame !== null ? (
+      <FileBlamePane
+        key={fileBlame.id}
+        client={client}
+        repoPath={repoPath}
+        path={fileBlame.path}
+        line={fileBlame.line}
+        onClose={onCloseFileBlame}
+        onSelectRow={selectRowClosingCompare}
+      />
+    ) : compare.compare !== null ? (
       <CompareDiffPane
         repoPath={repoPath}
         client={client}

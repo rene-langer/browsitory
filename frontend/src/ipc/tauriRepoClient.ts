@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { error as logError } from "@tauri-apps/plugin-log";
 import { toCloneError, toRepoError } from "./RepoClient";
 import type {
@@ -8,6 +8,7 @@ import type {
   CloneRequest,
   FileDropEvent,
   HookProgress,
+  HostRequest,
   OpenRepoEntry,
   OperationLogChange,
   RepoClient,
@@ -242,8 +243,27 @@ export const tauriRepoClient: RepoClient = {
       stop?.();
     };
   },
-  // Requests from the VSCode extension host (#677); the desktop app has none.
-  subscribeHostRequests: () => () => {},
+  // The repositories a launch names (#1316): `browsitory <path>…`, "Open with", a second launch.
+  // The app keeps them until told this listener is registered, so the first launch's aren't lost.
+  subscribeHostRequests: (listener: (request: HostRequest) => void) => {
+    let disposed = false;
+    let stop: (() => void) | null = null;
+    listen<HostRequest>("host-request", ({ payload }) => listener(payload))
+      .then((unlisten) => {
+        if (disposed) {
+          unlisten();
+          return;
+        }
+        stop = unlisten;
+        return emit("host-requests-subscribed");
+      })
+      .catch((error: unknown) => void logFrontendError("Listening for repositories to open failed", error));
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      stop?.();
+    };
+  },
   recoverFromFailedUpdate: () => call<boolean>("recover_from_failed_update"),
   logFrontendError: (context: string, error: unknown) => logFrontendError(context, error),
 };
