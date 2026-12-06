@@ -113,6 +113,58 @@ fn a_signed_off_commit_ends_with_the_committers_sign_off_after_its_co_authors() 
     );
 }
 
+/// #1328: with `commit.cleanup=strip`, trailing comment lines go, so the co-author and the
+/// sign-off join the trailer block before them, as `git commit --trailer … -s` puts them; with
+/// `commit.verbose`, they go before the scissors line, which cuts what follows.
+#[test]
+fn trailers_go_before_what_the_cleanup_drops() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let cases: [(&str, &str, &str); 2] = [
+        ("commit.cleanup", "strip", "Add a\n\nKey: v\n# note\n"),
+        (
+            "commit.verbose",
+            "true",
+            "Add a\n\nKey: v\n# ------------------------ >8 ------------------------\ncut\n",
+        ),
+    ];
+    for (key, value, message) in cases {
+        let (dir, repo) = init_repo();
+        repo.config().unwrap().set_str(key, value).unwrap();
+        write_file(dir.path(), "a.txt", "a");
+        let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+        let handle = worker.handle();
+        handle.stage_file("a.txt".into()).unwrap();
+        handle
+            .commit_with_sign_off(
+                message.into(),
+                false,
+                vec![co_author("Ada <ada@x.org>")],
+                true,
+                mpsc::channel().0,
+            )
+            .unwrap();
+        let expected = format!("Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n{SIGN_OFF}\n");
+        assert_eq!(head_commit_message(&repo), expected, "{key}={value}");
+        let output = test_support::git(
+            dir.path(),
+            &[
+                "commit",
+                "--allow-empty",
+                "-q",
+                "-s",
+                "--trailer",
+                "Co-authored-by: Ada <ada@x.org>",
+                "-m",
+                message,
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(head_commit_message(&repo), expected, "git, {key}={value}");
+    }
+}
+
 #[test]
 fn a_signed_off_amend_signs_off_once() {
     let (dir, repo) = init_repo();
