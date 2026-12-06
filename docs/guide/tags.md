@@ -42,6 +42,23 @@ with current branch** (see [Compare](compare.md)), **Export as archive…** (see
 brings the tag back). The command palette lists every tag command under **Tags**, among them
 **Delete tag ⟨name⟩…**, which asks first too.
 
+**Sort tags**, beside **Filter tags**, puts the list in another order: **Name**, **Version,
+newest first** (as `git tag --sort=-v:refname`: `v1.10.0` comes before `v1.9.0`) or **Date,
+newest first** (as `git tag --sort=-creatordate`: an annotated tag's date, else the date of the
+commit a lightweight tag points at). **Default order** is the order `git tag` lists them in: by
+name, or as the repository's `tag.sort` sets it. The choice is remembered for each repository on
+this computer, and **Go to tag…** in the command palette lists the tags in the same order.
+Filtering keeps the order.
+
+??? note "Details"
+    The default follows `tag.sort` when every value it has is one of `refname`, `v:refname`,
+    `version:refname`, `creatordate` and `taggerdate`, each also with `-` for the reverse order;
+    with several values the last one decides first, as with several `--sort` options. Any other
+    value lists the tags by name. Version order follows `versionsort.suffix` (or the older
+    `versionsort.prereleaseSuffix`), so with `-rc` set, `v2.0.0-rc1` sorts before `v2.0.0`.
+    Tags with the same date are in name order. A lightweight tag of a tree or a file has no date
+    and sorts last by date.
+
 ## Delete a tag on a remote
 
 **Delete from remote…** removes a tag that is already on a remote, like

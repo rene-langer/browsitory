@@ -41,7 +41,8 @@ The palette has almost every action in Browsitory, grouped like this:
   file, stage, unstage or discard the selected files, discard the current file or all unstaged
   changes, in the merge editor **Previous conflict**, **Next conflict** and
   a choice for the current conflict (see [Conflicts](conflicts.md)), open the current file in
-  your editor or diff tool, **Apply
+  your editor or diff tool, **Find in diff** (see [Find in the
+  diff](history.md#diff-options)), **Apply
   patch…** and **Save staged changes as patch…** (see [Patches and partial
   reverts](patches.md)).
 - **Go to:** **Go to commit…**, **Go to branch…**, **Go to tag…** and **Go to stash…** (see
@@ -113,6 +114,7 @@ palette, Ctrl+K closes the palette). The list names each as the command palette 
 | Alt+C | ⌥C | **Go to commit message**: show the working tree and its message (outside a text field) |
 | Ctrl+Z | ⌘Z | Undo the last Git operation (outside a text field) |
 | Ctrl+Shift+Z or Ctrl+Y | ⇧⌘Z | Redo |
+| Ctrl+F | ⌘F | Find in the diff, blame or file (with the focus in the diff pane; see [Find in the diff](history.md#diff-options)) |
 | F6, Shift+F6 | F6, ⇧F6 | Move to the next or previous pane: toolbar, sidebar, history, diff |
 | Ctrl+Alt+B | ⌥⌘B | Show or hide the sidebar |
 | Ctrl+Tab, Ctrl+Shift+Tab | ⌃⇥, ⌃⇧⇥ | Switch to the next or previous tab |
@@ -127,7 +129,7 @@ set for the current branch." In the desktop app on macOS, the app menu takes ⌘
 Browsitory sees it; the tab strip and the command palette close a tab too.
 
 In VSCode, every key in the table works while Browsitory has the focus. VSCode binds Ctrl+K,
-F5, Shift+F5, F6, Shift+F6, Ctrl+Alt+B, the tab keys, Ctrl+W, Ctrl+Shift+T and Alt+← / Alt+→
+F5, Shift+F5, Ctrl+F, F6, Shift+F6, Ctrl+Alt+B, the tab keys, Ctrl+W, Ctrl+Shift+T and Alt+← / Alt+→
 itself, so the extension contributes keybindings that hand them to Browsitory while it has the
 focus; elsewhere they keep doing what VSCode does. To change them, see
 [Change the shortcuts](#change-the-shortcuts).
@@ -142,6 +144,7 @@ In lists and diffs (Ctrl means ⌘ on macOS):
 | Keys | What they do |
 |---|---|
 | Ctrl+F | Search commits (with the commit list focused) |
+| Enter / Shift+Enter, F3 / Shift+F3 | Next and previous match (in the find bar or the commit search) |
 | Ctrl+Enter | Commit (in the commit message) |
 | ↑ / ↓ or j / k | Move through commits or changed files |
 | Shift+↑ / Shift+↓ | Select several commits or changed files |
@@ -158,7 +161,7 @@ In lists and diffs (Ctrl means ⌘ on macOS):
 | Delete | Close the focused tab |
 | F2 | Rename the focused tab |
 | Menu key or Shift+F10 | Open the focused item's menu |
-| Esc | Close a dialog or menu, or the search, compare or sidebar form the focus is in; the focus goes back to where it was |
+| Esc | Close a dialog or menu, or the search, find bar, compare or sidebar form the focus is in; the focus goes back to where it was |
 
 In the merge editor of the conflict pane (see [Conflicts](conflicts.md)):
 
