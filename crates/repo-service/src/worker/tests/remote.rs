@@ -1656,3 +1656,38 @@ fn a_cancel_stops_a_pull_whose_fetch_stalled_after_connecting() {
     let local = Repository::open(local_dir.path()).expect("reopen local");
     assert_eq!(local.head().expect("head").target(), head_before);
 }
+
+/// `remote.origin.push` has an entry, and none pushes the current branch (#1325): Push and
+/// force push refuse before a transfer starts, naming the setting.
+#[test]
+fn push_and_force_push_refuse_up_front_when_no_push_refspec_pushes_the_branch() {
+    let (_source_dir, remote_dir, local_dir) = local_and_bare_remote();
+    let local = Repository::open(local_dir.path()).expect("open local");
+    write_file(local_dir.path(), "local.txt", "local\n");
+    commit_all(&local, "local root");
+    local
+        .config()
+        .expect("config")
+        .set_str(
+            "remote.origin.push",
+            "refs/heads/elsewhere:refs/heads/elsewhere",
+        )
+        .expect("push refspec");
+    drop(local);
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let handle = worker.handle();
+
+    let (event_tx, event_rx) = mpsc::channel();
+    let pushed = handle.push_current_branch("origin".into(), false, event_tx);
+    assert!(event_rx.iter().next().is_none());
+    let (event_tx, event_rx) = mpsc::channel();
+    let forced = handle.force_push_current_branch("origin".into(), false, event_tx);
+    assert!(event_rx.iter().next().is_none());
+
+    for result in [pushed, forced] {
+        let message = result.expect_err("must not start a transfer");
+        assert!(message.message.contains("remote.origin.push"), "{message}");
+    }
+    let bare = Repository::open_bare(remote_dir.path()).expect("open bare");
+    assert_eq!(bare.references().expect("refs").count(), 1);
+}
