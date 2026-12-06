@@ -376,6 +376,28 @@ fn a_rebase_lists_no_commit_that_became_empty_as_git_does() {
     assert!(!ours.iter().any(|line| line.ends_with("-> a2")), "{ours:?}");
 }
 
+/// A rebase that rewrites nothing (its only commit is already upstream) runs no `post-rewrite`,
+/// as git runs none.
+#[test]
+fn a_rebase_that_rewrites_nothing_runs_no_post_rewrite_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let path = dir.path();
+    git(path, &["switch", "-q", "-c", "copy", "main~1"]);
+    commit_file(path, "m", "m\n", "m again");
+    install_hooks(path, &REBASE, &[]);
+    let (twin_dir, _twin) = common::twin(path);
+    git(twin_dir.path(), &["rebase", "-q", "main"]);
+
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[])).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(log(path, false), log(twin_dir.path(), false));
+    assert_eq!(log(path, false), ["pre-rebase 1 main"]);
+}
+
 /// A commit split into parts maps to its last part; an edit that keeps nothing of the commit
 /// drops it, and it isn't listed.
 #[test]
