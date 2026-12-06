@@ -516,6 +516,8 @@ fn start_clean_rebase(
         repo,
         &[crate::worktree_guard::Incoming::Checkout(&onto_tree)],
     )?;
+    // The branch tip, as `git rebase` writes it when it starts (#1355).
+    crate::orig_head::record(repo)?;
     // A checkout that stops part-way (a file another program holds open, a read-only file) is
     // rolled back, so the rebase can be started again (#321).
     // A sparse checkout's files outside the cone stay out (#1185).

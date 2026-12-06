@@ -343,6 +343,8 @@ fn start_clean_merge(
     let their_annotated = repo.reference_to_annotated_commit(&their_reference)?;
 
     let (analysis, _preference) = repo.merge_analysis(&[&their_annotated])?;
+    // git writes it once it knows what to merge: also when up to date or then refused (#1355).
+    crate::orig_head::record(repo)?;
 
     if analysis.is_up_to_date() {
         return Ok(MergeOutcome::UpToDate);

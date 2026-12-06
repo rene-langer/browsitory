@@ -140,6 +140,8 @@ fn rebase_merges_clean(
     if original_tip == onto_id {
         return Ok(RebaseStepResult::Done);
     }
+    // The branch tip, as `git rebase` writes it when it starts (#1355).
+    crate::orig_head::record(repo)?;
 
     let order = replay_order(repo, original_tip, onto_id)?;
     let replayed: HashSet<Oid> = order.iter().copied().collect();

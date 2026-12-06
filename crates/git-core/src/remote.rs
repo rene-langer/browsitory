@@ -1947,7 +1947,16 @@ pub fn pull_after_fetch(
     let upstream_oid = upstream_commit.id();
     let local_oid = repo.head()?.peel_to_commit()?.id();
 
+    let rebases = matches!(
+        pull_defaults(repo),
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
+    );
     if local_oid == upstream_oid || repo.graph_descendant_of(local_oid, upstream_oid)? {
+        // `git pull` merges (`--ff-only` when it rebases and could fast-forward), and the merge
+        // writes `ORIG_HEAD` even with nothing to merge; a rebase of a branch ahead writes none.
+        if local_oid == upstream_oid || !rebases {
+            crate::orig_head::record(repo)?;
+        }
         return Ok(PullOutcome::UpToDate);
     }
     if !repo.graph_descendant_of(upstream_oid, local_oid)? {
@@ -1958,11 +1967,9 @@ pub fn pull_after_fetch(
     }
     // `git pull` fast-forwards with `git merge --ff-only`, which stashes first with
     // `merge.autoStash`, or with `rebase.autoStash` when the pull rebases (#1332).
-    let setting = match pull_defaults(repo) {
-        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges) => {
-            crate::autostash::Setting::Rebase
-        }
-        _ => crate::autostash::Setting::Merge,
+    let setting = match rebases {
+        true => crate::autostash::Setting::Rebase,
+        false => crate::autostash::Setting::Merge,
     };
     let file = repo.path().join("browsitory").join("pull-autostash");
     let stashed =
@@ -1983,6 +1990,8 @@ fn fast_forward_pull(
     upstream_ref: String,
 ) -> Result<PullOutcome, RemoteError> {
     let upstream_oid = upstream_commit.id();
+    // As `git merge --ff-only` writes it, before its checkout (#1355).
+    crate::orig_head::record(repo)?;
     // Safe checkouts create files through a symlinked folder (#114).
     let upstream_tree = upstream_commit.tree()?;
     crate::worktree_guard::refuse_linked_folders::<RemoteError>(
