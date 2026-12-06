@@ -185,8 +185,12 @@ fn stash_all_with_untracked_files_refuses_such_a_file() {
 fn stash_all_without_untracked_files_leaves_such_an_untracked_file_alone() {
     let (dir, mut repo) = repo_with_change();
     let latin1 = write_raw(dir.path(), b"caf\xe9", "mine\n");
+    let options = StashOptions {
+        include_untracked: false,
+        ..Default::default()
+    };
 
-    save_stash(&mut repo, &StashOptions::default()).unwrap();
+    save_stash(&mut repo, &options).unwrap();
 
     assert_eq!(read(&latin1), "mine\n");
     assert_eq!(read(&dir.path().join("a.txt")), "one\n");
@@ -277,7 +281,11 @@ fn stash_and_switch_refuses_such_a_file_in_the_way() {
 
     let error = git_core::branch::stash_and_switch(&mut repo, "other", false).unwrap_err();
 
-    assert!(error.to_string().ends_with(IN_THE_WAY), "{error}");
+    // It stashes everything, untracked files too, before it switches.
+    assert!(
+        error.to_string().ends_with(&stash_refusal(r"caf\351")),
+        "{error}"
+    );
     assert_eq!(read(&latin1), "local\n");
     assert_eq!(repo.head().unwrap().shorthand().unwrap(), branch);
     assert_eq!(stash_count(&mut repo), 0);
