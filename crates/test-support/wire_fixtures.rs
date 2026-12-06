@@ -1492,6 +1492,7 @@ pub fn branches() -> Cases<git_core::branch::BranchInfo> {
                 upstream: some("origin/main"),
                 ahead: Some(2),
                 behind: Some(0),
+                upstream_gone: false,
             },
         ),
         case(
@@ -1502,6 +1503,7 @@ pub fn branches() -> Cases<git_core::branch::BranchInfo> {
                 upstream: None,
                 ahead: None,
                 behind: None,
+                upstream_gone: false,
             },
         ),
     ]

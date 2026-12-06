@@ -417,6 +417,16 @@ pub(crate) enum Command {
         name: String,
         reply: Sender<Result<usize, ErrorDto>>,
     },
+    /// What Clean up branches offers against `target` (a full ref name; `None`: the default
+    /// branch) (#1318).
+    BranchCleanup {
+        target: Option<String>,
+        reply: Sender<Result<git_core::branch::BranchCleanup, ErrorDto>>,
+    },
+    /// Every local and remote-tracking branch tip's committer time (#1317).
+    ListBranchTipTimes {
+        reply: Sender<Result<Vec<git_core::branch::BranchTipTime>, ErrorDto>>,
+    },
     /// Stashes the local changes, switches to `name` and, with `reapply`, pops them there (#653).
     /// `operation_id` and `events` as for `SwitchBranch`.
     StashAndSwitch {
@@ -449,6 +459,11 @@ pub(crate) enum Command {
     DeleteBranch {
         name: String,
         force: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// Deletes several local branches in one undo step (#1318).
+    DeleteBranches {
+        names: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     RenameBranch {

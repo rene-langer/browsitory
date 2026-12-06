@@ -44,8 +44,9 @@ mod worktree;
 
 pub use bisect::{bisect_mark, bisect_reset, bisect_start};
 pub use branch::{
-    count_commits_only_on_branch, create_branch, delete_branch, get_switch_conflicts,
-    list_branches, rename_branch, stash_and_switch, switch_branch,
+    branch_cleanup, count_commits_only_on_branch, create_branch, delete_branch, delete_branches,
+    get_switch_conflicts, list_branch_tip_times, list_branches, rename_branch, stash_and_switch,
+    switch_branch,
 };
 pub use clone::{cancel_clone, clone_repo, init_repo, CloneState};
 pub use compare::{

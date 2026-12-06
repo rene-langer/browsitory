@@ -30,6 +30,11 @@ export type RemoteBranchCache = {
    * open: the next session shows it as the user left it.
    */
   openForDrag: (remoteName: string) => void;
+  /**
+   * Loads a remote's list for the Filter branches field (#1317) without opening its folder or
+   * remembering anything.
+   */
+  loadForFilter: (remoteName: string) => void;
 };
 
 /**
@@ -137,6 +142,7 @@ export function useRemoteBranchCache({
   return {
     isOpen,
     openForDrag,
+    loadForFilter: loadIfMissing,
     toggle,
     branches: remoteBranches,
     error,

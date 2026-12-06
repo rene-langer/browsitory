@@ -64,6 +64,8 @@ where
             | Command::ListBranches { .. }
             | Command::GetSwitchConflicts { .. }
             | Command::CountCommitsOnlyOnBranch { .. }
+            | Command::BranchCleanup { .. }
+            | Command::ListBranchTipTimes { .. }
             | Command::GetPullDefaults { .. }
             | Command::ListWorktrees { .. }
             | Command::ListSubmodules { .. }
@@ -292,6 +294,9 @@ where
             ),
             Command::DeleteBranch { name, force, reply } => {
                 branch::delete(&self.repo, name, force, reply)
+            }
+            Command::DeleteBranches { names, reply } => {
+                branch::delete_several(&self.repo, names, reply)
             }
             Command::RenameBranch {
                 old_name,

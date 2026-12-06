@@ -308,3 +308,25 @@ li.treeRow.selectedRow .rowInner > .iconButton {
   color: var(--color-text);
   font-size: var(--text-sm);
 }
+
+/* The Filter branches field (#1317), as the Tags panel's. */
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.noMatch {
+  margin: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* A branch whose upstream is gone (#1318), like `git branch -vv`'s `[gone]`. */
+li.treeRow .gone {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}

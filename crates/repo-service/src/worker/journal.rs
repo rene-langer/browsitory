@@ -165,6 +165,8 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::ListBranches { .. }
         | Command::GetSwitchConflicts { .. }
         | Command::CountCommitsOnlyOnBranch { .. }
+        | Command::BranchCleanup { .. }
+        | Command::ListBranchTipTimes { .. }
         | Command::GetPullDefaults { .. }
         | Command::ListWorktrees { .. }
         | Command::ListSubmodules { .. }
@@ -310,6 +312,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::DeleteBranch { name, force, .. } => {
             on("Delete branch", name).flag("Force", *force).reply()
         }
+        Command::DeleteBranches { names, .. } => on("Delete branches", names.join(", ")).reply(),
         Command::RenameBranch {
             old_name, new_name, ..
         } => on("Rename branch", old_name)

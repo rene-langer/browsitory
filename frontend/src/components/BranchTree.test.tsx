@@ -845,7 +845,7 @@ describe("BranchTree — remotes", () => {
     fireEvent.contextMenu(await screen.findByText("only-remote"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch to" }));
     await Promise.resolve();
-    expect(onCreateBranch).toHaveBeenCalledWith("feat/only-remote", "origin/feat/only-remote");
+    expect(onCreateBranch).toHaveBeenCalledWith("feat/only-remote", "refs/remotes/origin/feat/only-remote");
     expect(onSetUpstream).toHaveBeenCalledWith("origin", "feat/only-remote");
   });
 

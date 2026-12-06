@@ -32,6 +32,29 @@ pub(super) fn count_commits_only_on_branch(
     let _ = reply
         .send(git_core::branch::commits_only_on_branch(repo, &name).map_err(ErrorDto::from_error));
 }
+pub(super) fn cleanup(
+    repo: &git2::Repository,
+    target: Option<String>,
+    reply: Sender<Result<git_core::branch::BranchCleanup, ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::branch::branch_cleanup(repo, target.as_deref()).map_err(ErrorDto::from_error),
+    );
+}
+pub(super) fn tip_times(
+    repo: &git2::Repository,
+    reply: Sender<Result<Vec<git_core::branch::BranchTipTime>, ErrorDto>>,
+) {
+    let _ = reply.send(git_core::branch::branch_tip_times(repo).map_err(ErrorDto::from_error));
+}
+pub(super) fn delete_several(
+    repo: &git2::Repository,
+    names: Vec<String>,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ =
+        reply.send(git_core::branch::delete_branches(repo, &names).map_err(ErrorDto::from_error));
+}
 pub(super) fn switch_conflicts(
     repo: &git2::Repository,
     name: String,
@@ -146,6 +169,10 @@ impl WorkerHandle {
             reply: reply_tx,
         })
     }
+    /// Deletes the local branches `names` in one undo step (#1318).
+    pub fn delete_branches(&self, names: Vec<String>) -> Result<(), ErrorDto> {
+        self.request(|reply| Command::DeleteBranches { names, reply })
+    }
     pub fn rename_branch(&self, old_name: String, new_name: String) -> Result<(), ErrorDto> {
         self.request(|reply_tx| Command::RenameBranch {
             old_name,
@@ -165,5 +192,16 @@ impl ReadHandle {
     /// How many commits of local branch `name` no other branch has (#996).
     pub fn count_commits_only_on_branch(&self, name: String) -> Result<usize, ErrorDto> {
         self.read(|reply| Command::CountCommitsOnlyOnBranch { name, reply })
+    }
+    /// What Clean up branches offers against `target` (#1318).
+    pub fn branch_cleanup(
+        &self,
+        target: Option<String>,
+    ) -> Result<git_core::branch::BranchCleanup, ErrorDto> {
+        self.read(|reply| Command::BranchCleanup { target, reply })
+    }
+    /// Every branch tip's committer time (#1317).
+    pub fn list_branch_tip_times(&self) -> Result<Vec<git_core::branch::BranchTipTime>, ErrorDto> {
+        self.read(|reply| Command::ListBranchTipTimes { reply })
     }
 }

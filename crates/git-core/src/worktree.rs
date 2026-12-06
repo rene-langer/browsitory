@@ -43,6 +43,16 @@ pub enum WorktreeError {
         path.display()
     )]
     NotThisWorktree { path: PathBuf },
+    /// The worktree's private git folder holds submodule repositories, which removing it would
+    /// delete; `git worktree remove` refuses too (#1327).
+    #[error(
+        "This worktree has submodules ({}) whose repositories are stored with it: removing it \
+         would delete them, with any local branches, stashes and unpushed commits in them. git \
+         refuses too. If you no longer need them, remove the worktree with \
+         `git worktree remove --force`.",
+        names.join(", ")
+    )]
+    HasSubmodules { names: Vec<String> },
     #[error("Can't create the folder '{}': {reason}", path.display())]
     CreateFolder { path: PathBuf, reason: String },
     /// libgit2 failed to add the worktree; what it had written was removed again (#245).
@@ -914,6 +924,10 @@ fn remove_entry(
             });
         }
         let linked_repo = Repository::open(path)?;
+        let names = populated_submodules(&linked_repo, path)?;
+        if !names.is_empty() {
+            return Err(WorktreeError::HasSubmodules { names });
+        }
         if !crate::status::status(&linked_repo)
             .map_err(|_| WorktreeError::Git)?
             .is_empty()
@@ -921,10 +935,66 @@ fn remove_entry(
             return Err(WorktreeError::Dirty);
         }
     }
+    // As `git worktree remove`, which checks this folder first, and also when the work tree is
+    // gone: its submodules' repositories may hold the only copy of their branches and stashes.
+    let names = stored_submodule_repositories(repo, name)?;
+    if !names.is_empty() {
+        return Err(WorktreeError::HasSubmodules { names });
+    }
     let mut options = git2::WorktreePruneOptions::new();
     options.valid(true).working_tree(folder_present);
     worktree.prune(Some(&mut options))?;
     Ok(())
+}
+
+/// The gitlinks in `linked_repo`'s index whose folder under `workdir` holds a `.git`, as git's
+/// `validate_no_submodules` finds them.
+fn populated_submodules(
+    linked_repo: &Repository,
+    workdir: &Path,
+) -> Result<Vec<String>, WorktreeError> {
+    const GITLINK: u32 = 0o160000;
+    let index = linked_repo.index()?;
+    let mut names = Vec::new();
+    for entry in index.iter().filter(|entry| entry.mode == GITLINK) {
+        let entry_path = String::from_utf8_lossy(&entry.path).into_owned();
+        if std::fs::symlink_metadata(workdir.join(&entry_path).join(".git")).is_ok() {
+            names.push(entry_path);
+        }
+    }
+    Ok(names)
+}
+
+/// The submodule repositories in the worktree entry `name`'s private git folder
+/// (`<commondir>/worktrees/<name>/modules/<submodule name>`).
+fn stored_submodule_repositories(
+    repo: &Repository,
+    name: &str,
+) -> Result<Vec<String>, WorktreeError> {
+    let modules = repo
+        .commondir()
+        .join("worktrees")
+        .join(name)
+        .join("modules");
+    let entries = match std::fs::read_dir(&modules) {
+        Ok(entries) => entries,
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(_) => return Err(WorktreeError::Git),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| WorktreeError::Git)?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// `path` spelled so that two spellings of one folder compare equal, even once it is gone: the

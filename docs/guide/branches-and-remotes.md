@@ -14,6 +14,16 @@ the repository opens if you left the folder expanded). The branch you are on rea
 
 ![The Branches section with the origin folder open](assets/branches.png)
 
+**Find a branch:** type in **Filter branches** at the top of the section. Only the branches whose
+full name holds the text show (any case; a remote branch as `origin/feature/login`), their
+folders open, and folders without a match hide. A remote you never expanded is read for the
+filter ("Loading origin…"); clearing the field puts every folder back as it was. Escape clears
+the field and ↓ moves into the tree.
+
+**Sort by most recent commit** in the section's **+** menu lists the branches newest first, as
+`git branch --sort=-committerdate` does, a folder at the date of its newest branch; choose it
+again to go back to name order. Each repository remembers its order.
+
 The menus offer:
 
 - a local branch: **Switch to**, **Rename…** (a dialog asks for the new name and says there why
@@ -198,7 +208,9 @@ tags the remote doesn't have yet that point at commits the branch contains, as
 
 **Ahead/behind.** A local branch with an upstream shows `↑n` (commits to push) and `↓m` (commits
 to pull) next to its name, counted against the last fetch. Nothing is shown when the branch is
-in sync, or when its upstream has never been fetched.
+in sync. A branch whose upstream's remote-tracking branch is gone (deleted on the remote and
+pruned by a fetch, or never fetched) shows **gone** instead, as `git branch -vv` shows `[gone]`;
+its tooltip names the upstream ("origin/feature-x was deleted on the remote").
 
 ??? note "Details"
     **Where Push goes** follows your git `push.default` (unset means `simple`). With `simple`, a
@@ -370,6 +382,24 @@ changes first and puts them back afterwards, as `git pull` does, so they no long
     **Undo** takes the merge back). A rebase set in git config, or **Pull with rebase** or
     **Pull, fast-forward only** chosen in the app, fast-forwards instead, as `git pull` does
     with `pull.rebase`.
+
+## Cleaning up branches
+
+**Clean up branches…** in the Branches section's **+** menu (or the command palette) lists the
+local branches you may no longer need, in two groups, each with a checkbox:
+
+- **Merged into ⟨default branch⟩**: branches whose latest commit the default branch already
+  has, as `git branch --merged` lists them. The default branch is the branch the remote's HEAD
+  points at (`origin/main`, say), else `init.defaultBranch`, `main` or `master`. **Merged into**
+  picks another branch to compare with.
+- **Upstream gone**: branches whose upstream was deleted on the remote, often the branch of a
+  merged pull request. One whose commits no other branch or tag has (a squash-merged pull
+  request, say) says how many ("3 commits on no other branch") and starts unchecked.
+
+The current branch, branches checked out (or being rebased) in another worktree, the default
+branch and the branch picked in **Merged into** are never listed. **Delete N branches** deletes
+the checked ones in one step: **Undo** brings them all back. While another operation runs, the
+menu item is disabled with the reason and the palette leaves it out.
 
 ## Deleting a remote branch
 

@@ -145,6 +145,70 @@ pub struct BranchInfoDto {
     pub upstream: Option<String>,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
+    /// The upstream's tracking ref is gone (`[gone]` in `git branch -vv`, #1318).
+    pub upstream_gone: bool,
+}
+
+/// What Clean up branches offers (#1318).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BranchCleanup"))]
+#[serde(rename_all = "camelCase")]
+pub struct BranchCleanupDto {
+    /// Full ref name; `null` when there is no default branch.
+    pub target: Option<String>,
+    /// Full ref names.
+    pub targets: Vec<String>,
+    pub merged: Vec<String>,
+    pub gone: Vec<GoneBranchDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "GoneBranch"))]
+#[serde(rename_all = "camelCase")]
+pub struct GoneBranchDto {
+    pub name: String,
+    pub upstream: String,
+    pub commits_only: usize,
+}
+
+/// A branch tip's committer time in seconds (#1317).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BranchTipTime"))]
+#[serde(rename_all = "camelCase")]
+pub struct BranchTipTimeDto {
+    pub ref_name: String,
+    pub time: i64,
+}
+
+impl From<git_core::branch::BranchCleanup> for BranchCleanupDto {
+    fn from(cleanup: git_core::branch::BranchCleanup) -> Self {
+        BranchCleanupDto {
+            target: cleanup.target,
+            targets: cleanup.targets,
+            merged: cleanup.merged,
+            gone: cleanup
+                .gone
+                .into_iter()
+                .map(|branch| GoneBranchDto {
+                    name: branch.name,
+                    upstream: branch.upstream,
+                    commits_only: branch.commits_only,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<git_core::branch::BranchTipTime> for BranchTipTimeDto {
+    fn from(tip: git_core::branch::BranchTipTime) -> Self {
+        BranchTipTimeDto {
+            ref_name: tip.ref_name,
+            time: tip.time,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -532,6 +596,7 @@ impl From<git_core::branch::BranchInfo> for BranchInfoDto {
             upstream: b.upstream,
             ahead: b.ahead,
             behind: b.behind,
+            upstream_gone: b.upstream_gone,
         }
     }
 }
@@ -4444,6 +4509,9 @@ mod ts_bindings {
             TransferProgressPhaseDto,
             StatusEntryDto,
             BranchInfoDto,
+            BranchCleanupDto,
+            GoneBranchDto,
+            BranchTipTimeDto,
             WorktreeInfoDto,
             WorkspaceDto,
             OpenRepoEntryDto,

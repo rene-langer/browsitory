@@ -8,7 +8,14 @@ import {
   withRenamedBranch,
   withoutBranch,
 } from "../lib/graphSelection";
-import { errorKind, type RepoClient, type StashSwitchOutcome, type UndoOutcome } from "../ipc/RepoClient";
+import {
+  type BranchCleanup,
+  type BranchTipTime,
+  errorKind,
+  type RepoClient,
+  type StashSwitchOutcome,
+  type UndoOutcome,
+} from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
 import type { SavedGraphSelection } from "./graphSelection";
 import type { AppState } from "./useAppState";
@@ -38,6 +45,12 @@ export interface BranchActions {
   /** How many commits of `name` no other branch has (#996): a read, no pending state. */
   countCommitsOnlyOnBranch(name: string): Promise<number>;
   deleteBranch(name: string, force: boolean): Promise<void>;
+  /** What Clean up branches offers against `target` (null: the default branch, #1318): a read. */
+  branchCleanup(target: string | null): Promise<BranchCleanup>;
+  /** Clean up branches' Delete (#1318): the branches go in one undo step. */
+  deleteBranches(names: string[]): Promise<void>;
+  /** Every branch tip's committer time, for the Branches section's date sort (#1317): a read. */
+  listBranchTipTimes(): Promise<BranchTipTime[]>;
   // Resolves to `null` once renamed, else why not: the Rename branch dialog shows it (#422, #1002).
   renameBranch(oldName: string, newName: string): Promise<string | null>;
   openCreateBranchDraft(startPoint: string): void;
@@ -137,11 +150,21 @@ export function useBranchActions(
     [updateSelection],
   );
 
+  // The saved selection the last batch delete rewrote (#1318), for its Undo: the names it
+  // deleted, the selection before and the one it left.
+  const rewrittenByBatch = useRef<{ label: string; before: string[]; after: string[] | null } | null>(null);
+
   // An undone delete puts back the selection it rewrote, unless it was changed since; a redone
   // one takes the branch out again.
   const afterUndoStep = useCallback<AfterUndoStep>(
     async (verb, outcome) => {
       if (outcome.kind !== "Done") return;
+      const batch = rewrittenByBatch.current;
+      if (verb === "undo" && batch !== null && batch.label === outcome.label) {
+        rewrittenByBatch.current = null;
+        if (sameSelection(selectionRef.current, batch.after)) await updateSelection(batch.before, "undoing a branch delete");
+        return;
+      }
       const name = deletedBranch(outcome.label);
       if (name === null) return;
       if (verb === "redo") {
@@ -244,6 +267,33 @@ export function useBranchActions(
         failedOperation.deleteBranch(name),
       ),
     [client, runOptimisticMutation, repoPath, dropFromSelection],
+  );
+  const branchCleanup = useCallback(
+    (target: string | null) => client.branchCleanup(repoPath, target),
+    [client, repoPath],
+  );
+  const listBranchTipTimes = useCallback(() => client.listBranchTipTimes(repoPath), [client, repoPath]);
+  const deleteBranches = useCallback(
+    (names: string[]) =>
+      runOptimisticMutation(
+        (prev) => ({ ...prev, branches: prev.branches.filter((branch) => !names.includes(branch.name)) }),
+        async () => {
+          await client.deleteBranches(repoPath, names);
+          if (names.length === 1) {
+            await dropFromSelection(names[0]);
+            return;
+          }
+          const before = selectionRef.current;
+          const remaining = branchNamesRef.current.filter((candidate) => !names.includes(candidate));
+          if (before === null || !before.some((name) => names.includes(name))) return;
+          const next = before.filter((name) => !names.includes(name));
+          const after = coversEveryBranch(next, remaining) ? null : next;
+          await updateSelection(after ?? "clear", "a branch delete");
+          rewrittenByBatch.current = { label: `Delete ${names.length} branches`, before, after };
+        },
+        failedOperation.deleteBranches(names.length),
+      ),
+    [client, runOptimisticMutation, repoPath, dropFromSelection, updateSelection],
   );
   const renameBranch = useCallback(
     async (oldName: string, newName: string) => {
@@ -365,6 +415,9 @@ export function useBranchActions(
     closeSwitchConflict,
     countCommitsOnlyOnBranch,
     deleteBranch,
+    branchCleanup,
+    deleteBranches,
+    listBranchTipTimes,
     renameBranch,
     openCreateBranchDraft,
     closeCreateBranchDraft,
