@@ -458,6 +458,18 @@ describe("buildCommands", () => {
     expect(labels).not.toContain("Delete remote branch…");
   });
 
+  it("offers Clean up branches…, which opens its dialog, unless an operation runs (#1318)", () => {
+    const appState = makeAppState();
+    const command = commandsFor(appState).find((candidate) => candidate.label === "Clean up branches…")!;
+    expect(command.group).toBe("Branches");
+    expect(command.keywords).toEqual(expect.arrayContaining(["clean", "delete", "merged", "gone", "prune", "branches"]));
+    command.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "cleanUpBranches" });
+
+    const labels = commandsFor(makeAppState({ pending: true })).map((candidate) => candidate.label);
+    expect(labels).not.toContain("Clean up branches…");
+  });
+
   it("offers Apply patch… unless an operation runs, and Save staged changes as patch… with staged files (#448)", () => {
     const appState = makeAppState({ status: [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }] });
     const commands = commandsFor(appState);

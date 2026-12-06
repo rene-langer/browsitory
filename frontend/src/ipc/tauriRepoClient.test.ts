@@ -962,6 +962,24 @@ describe("tauriRepoClient commit search", () => {
     expect(invoke).toHaveBeenLastCalledWith("count_commits_only_on_branch", { repoPath: "/repo", name: "feature" });
   });
 
+  it("wires branchCleanup, deleteBranches and listBranchTipTimes (#1318, #1317)", async () => {
+    const cleanup = { target: "refs/heads/main", targets: ["refs/heads/main"], merged: ["done"], gone: [] };
+    vi.mocked(invoke).mockResolvedValue(cleanup);
+    await expect(tauriRepoClient.branchCleanup("/repo", null)).resolves.toEqual(cleanup);
+    expect(invoke).toHaveBeenLastCalledWith("branch_cleanup", { repoPath: "/repo", target: null });
+    await tauriRepoClient.branchCleanup("/repo", "refs/remotes/origin/main");
+    expect(invoke).toHaveBeenLastCalledWith("branch_cleanup", { repoPath: "/repo", target: "refs/remotes/origin/main" });
+
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    await tauriRepoClient.deleteBranches("/repo", ["a", "b"]);
+    expect(invoke).toHaveBeenLastCalledWith("delete_branches", { repoPath: "/repo", names: ["a", "b"] });
+
+    const times = [{ refName: "refs/heads/main", time: 1700000000 }];
+    vi.mocked(invoke).mockResolvedValue(times);
+    await expect(tauriRepoClient.listBranchTipTimes("/repo")).resolves.toEqual(times);
+    expect(invoke).toHaveBeenLastCalledWith("list_branch_tip_times", { repoPath: "/repo" });
+  });
+
   it("wires locateCommit (#441)", async () => {
     const location = { commitId: "c", position: null, branches: ["feature"], remoteBranches: [] };
     vi.mocked(invoke).mockResolvedValue(location);
