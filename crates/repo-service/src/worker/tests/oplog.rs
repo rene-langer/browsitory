@@ -542,3 +542,40 @@ fn bisect_actions_are_logged() {
         OperationOutcome::Succeeded
     );
 }
+
+/// With `fetch.pruneTags`, the log names the tags a fetch deleted (#1334): no Undo brings
+/// them back.
+#[test]
+fn a_fetch_that_prunes_tags_names_them_in_the_log() {
+    let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();
+    let local = Repository::open(local_dir.path()).unwrap();
+    let mut config = local.config().unwrap();
+    config.set_bool("fetch.prune", true).unwrap();
+    config.set_bool("fetch.pruneTags", true).unwrap();
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let (event_tx, event_rx) = mpsc::channel();
+    handle.fetch_remote("origin".into(), None, event_tx).unwrap();
+    let _: Vec<_> = event_rx.iter().collect();
+    let tip = local
+        .find_reference("refs/remotes/origin/HEAD")
+        .or_else(|_| local.references_glob("refs/remotes/origin/*")?.next().unwrap())
+        .unwrap()
+        .peel_to_commit()
+        .unwrap();
+    local.tag_lightweight("v1", tip.as_object(), false).unwrap();
+    local.tag_lightweight("v2", tip.as_object(), false).unwrap();
+
+    let (event_tx, event_rx) = mpsc::channel();
+    handle.fetch_remote("origin".into(), None, event_tx).unwrap();
+    let _: Vec<_> = event_rx.iter().collect();
+
+    assert!(local.find_reference("refs/tags/v1").is_err());
+    let entries = log(&handle);
+    let entry = named(&entries, "Fetch");
+    assert_eq!(entry.outcome, OperationOutcome::Succeeded);
+    assert_eq!(
+        entry.message.as_deref(),
+        Some("Deleted the tags the remote doesn't have: v1, v2")
+    );
+}

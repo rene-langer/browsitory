@@ -215,3 +215,39 @@ fn an_explicit_no_prune_deletes_no_tag_as_git_fetch_no_prune_does() {
     assert!(theirs.contains(&"gone".to_string()), "git fetch: {theirs:?}");
     assert_eq!(ours, theirs);
 }
+
+/// Records the refs a fetch prunes.
+#[derive(Default)]
+struct Pruned(Vec<String>);
+impl TransferReporter for Pruned {
+    fn report(&mut self, _event: TransferProgress) {}
+    fn pruned(&mut self, reference: &str) {
+        self.0.push(reference.to_string());
+    }
+}
+
+#[test]
+fn the_reporter_hears_of_each_pruned_tag() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    fixture.config("fetch.prune", "true");
+    fixture.config("fetch.pruneTags", "true");
+    let repo = Repository::open(&fixture.ours).unwrap();
+    let mut pruned = Pruned::default();
+
+    fetch_remote(
+        &repo,
+        "origin",
+        None,
+        String::new(),
+        &mut NoCredentials,
+        &mut pruned,
+        &|| false,
+    )
+    .unwrap();
+
+    pruned.0.sort();
+    assert_eq!(pruned.0, names(&["refs/tags/gone", "refs/tags/mine"]));
+}
