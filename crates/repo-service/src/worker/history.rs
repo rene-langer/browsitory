@@ -233,7 +233,7 @@ pub(super) fn amend(
         source: super::hooks::HookSource::Commit,
     };
     // Trailers and the sign-off before the hooks, as for a commit; Reword… adds neither.
-    let result = git_core::commit::append_trailers(&message, &trailers)
+    let result = git_core::commit::append_trailers_for(repo, &message, &trailers)
         .and_then(|message| super::status::signed_off(repo, message, sign_off && !message_only))
         .and_then(|message| {
             let hooks = git_core::hooks::HookOptions {
