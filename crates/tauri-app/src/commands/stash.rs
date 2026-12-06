@@ -26,6 +26,38 @@ pub async fn save_stash(
         .await
 }
 
+/// #1320: stashes lines of one hunk of a tracked file's unstaged diff.
+// Each argument is a top-level IPC field, so they can't be grouped without changing the wire.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn stash_lines(
+    repo_path: String,
+    path: String,
+    old_start: u32,
+    new_start: u32,
+    context_lines: u32,
+    algorithm: repo_service::wire::DiffAlgorithmDto,
+    line_indices: Vec<u32>,
+    expected_lines: Vec<String>,
+    message: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    let hunk = repo_service::wire::hunk_options(context_lines, algorithm);
+    repo_worker(&state, &repo_path)?
+        .call(move |w| {
+            w.stash_lines(
+                path,
+                old_start,
+                new_start,
+                hunk,
+                line_indices,
+                expected_lines,
+                message,
+            )
+        })
+        .await
+}
+
 #[tauri::command]
 pub async fn apply_stash(
     repo_path: String,

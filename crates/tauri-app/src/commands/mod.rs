@@ -82,7 +82,7 @@ pub use remote::*;
 pub use search::{cancel_search, count_search_matches, search_commits};
 pub use stash::{
     apply_stash, branch_from_stash, drop_stash, get_stash_files, list_stashes, pop_stash,
-    save_stash,
+    save_stash, stash_lines,
 };
 pub use status::{
     clear_graph_branch_selection, clear_graph_remote_branch_selection, commit,
