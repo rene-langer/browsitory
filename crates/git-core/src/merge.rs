@@ -96,6 +96,9 @@ pub enum MergeError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// Stashing the local changes for `merge.autoStash`, or putting them back, failed (#1332).
+    #[error(transparent)]
+    Stash(#[from] crate::stash::StashError),
 }
 
 /// Why Mark resolved didn't stage a folder (`MergeError::FolderNotStaged`, #213).
@@ -291,7 +294,31 @@ pub enum ConflictSegment {
 /// Merges `target` into the current branch. `target` is a local branch name, or a full ref name
 /// when it starts with `refs/` (the "Pull has diverged → Merge" path passes
 /// `refs/remotes/<remote>/<branch>`).
+///
+/// With `merge.autoStash` the tracked local changes are stashed first, as `git merge` does
+/// (#1332, `autostash`): they come back when the merge is over (a fast-forward, a squash, up to
+/// date, refused), else when its commit lands or it is aborted (`MERGE_AUTOSTASH`).
 pub fn start_merge(
+    repo: &Repository,
+    target: &str,
+    opts: MergeOptions,
+) -> Result<MergeOutcome, MergeError> {
+    let file = crate::autostash::merge_file(repo);
+    let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Merge)
+        && crate::autostash::create(repo, &file)?.is_some();
+    let merged = start_clean_merge(repo, target, opts);
+    let paused = matches!(
+        merged,
+        Ok(MergeOutcome::Merged | MergeOutcome::Conflicted { .. })
+    );
+    if stashed && !paused {
+        crate::autostash::apply(repo, &file)?;
+    }
+    merged
+}
+
+/// `start_merge` once any autostash is made.
+fn start_clean_merge(
     repo: &Repository,
     target: &str,
     opts: MergeOptions,
@@ -1294,6 +1321,8 @@ pub fn abort_merge(repo: &Repository) -> Result<(), MergeError> {
     // last pick ends the list (git's `have_finished_the_last_pick`, #249).
     crate::commit::clear_commit_state(repo).map_err(MergeError::StateFiles)?;
     clear_squash_message(repo)?;
+    // `git merge --abort` puts the merge's autostash back (#1332).
+    crate::autostash::apply(repo, &crate::autostash::merge_file(repo))?;
     Ok(())
 }
 

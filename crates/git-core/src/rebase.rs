@@ -107,6 +107,9 @@ pub enum RebaseError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// Stashing the local changes for `rebase.autoStash`, or putting them back, failed (#1332).
+    #[error(transparent)]
+    Stash(#[from] crate::stash::StashError),
 }
 
 /// The refusal copy for [`RebaseError::RestLeft`]: the first path, and how many others there are.
@@ -179,7 +182,7 @@ fn local_changes_message(paths: &[String]) -> String {
 /// index ([`crate::index_marks::edited_skip_worktree`]); libgit2's status hides that edit but would report a
 /// sparse checkout's missing file, which git (and a forced checkout, which recreates it) don't
 /// mind.
-fn local_changes(repo: &Repository) -> Result<Vec<String>, RebaseError> {
+pub(crate) fn local_changes(repo: &Repository) -> Result<Vec<String>, RebaseError> {
     let mut options = git2::StatusOptions::new();
     options
         .include_untracked(false)
@@ -422,7 +425,28 @@ pub fn start_rebase(
 /// `reporter` are used. While a step's commit is signed the reporter sees the `"signing"`
 /// pseudo-hook, as for a commit; a cancel stops the signer (`RebaseError::Sign(Cancelled)`),
 /// and the rebase is rolled back as after any other failed step.
+///
+/// With `rebase.autoStash` the tracked local changes are stashed first and put back when the
+/// rebase is over (done here, refused or rolled back; else on its Continue or Abort), as
+/// `git rebase` does (#1332, `autostash`).
 pub fn start_rebase_with(
+    repo: &Repository,
+    onto: &str,
+    plan: Vec<RebasePlanEntry>,
+    hooks: HookOptions<'_>,
+) -> Result<(RebaseState, RebaseStepResult), RebaseError> {
+    let file = crate::autostash::rebase_file(repo);
+    let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Rebase)
+        && crate::autostash::create(repo, &file)?.is_some();
+    let started = start_clean_rebase(repo, onto, plan, hooks);
+    if stashed && !matches!(started, Ok((_, ref step)) if *step != RebaseStepResult::Done) {
+        crate::autostash::apply(repo, &file)?;
+    }
+    started
+}
+
+/// `start_rebase_with` once any autostash is made.
+fn start_clean_rebase(
     repo: &Repository,
     onto: &str,
     plan: Vec<RebasePlanEntry>,
@@ -721,6 +745,22 @@ pub fn rebase_continue_with_rest(
             }
         }
     }
+    let result = continue_resumed(repo, state, message, hooks, resume);
+    // The rebase is over: its autostash comes back (#1332).
+    if matches!(result, Ok(RebaseStepResult::Done)) {
+        crate::autostash::apply(repo, &crate::autostash::rebase_file(repo))?;
+    }
+    result
+}
+
+/// The rest of `rebase_continue_with_rest`, once the rest is dealt with.
+fn continue_resumed(
+    repo: &Repository,
+    state: &mut RebaseState,
+    message: Option<&str>,
+    hooks: &mut HookOptions<'_>,
+    resume: Resume,
+) -> Result<RebaseStepResult, RebaseError> {
     let result = match resume {
         Resume::Land => land_or_close_split(repo, state, message, hooks).and_then(|()| {
             state.cursor += 1;
@@ -797,7 +837,7 @@ fn starts_empty(commit: &git2::Commit<'_>) -> Result<bool, git2::Error> {
 /// reachable from `onto` but not from `tip` (`--no-reapply-cherry-picks`, #1150). Each such
 /// `Pick` entry becomes `Drop`, except one leading a squash/fixup group (the group would lose
 /// its leader). Merge commits and empty commits have no patch id here, as in git.
-fn leave_out_upstream(
+pub(crate) fn leave_out_upstream(
     repo: &Repository,
     mut plan: Vec<RebasePlanEntry>,
     onto: Oid,
@@ -1530,6 +1570,8 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
             // so its changes are staged again as before the fold.
             crate::fold::put_back(repo, &state.original_branch_ref, state.original_tip, base)?;
         }
+        // `git rebase --abort` puts the autostash back (#1332).
+        crate::autostash::apply(repo, &crate::autostash::rebase_file(repo))?;
         return Ok(RebaseAbort { restored: true });
     }
     if at_expected {
@@ -1548,6 +1590,8 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
         // only forget git's paused pick and leave the index and work tree alone.
         crate::commit::clear_operation_files(repo)?;
     }
+    // HEAD isn't back on the branch: the autostash waits in the stash list instead.
+    crate::autostash::keep(repo, &crate::autostash::rebase_file(repo))?;
     Ok(RebaseAbort { restored: false })
 }
 

@@ -145,6 +145,12 @@ then. **Undo** reverts a squash.
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.
 
+    With `merge.autoStash = true`, a merge stashes your tracked changes first, as `git merge`
+    does, and puts them back (unstaged) when it is over: right away after a fast-forward or a
+    squash, else once the merge's commit lands or the merge is aborted (also from a terminal,
+    which finds git's own `MERGE_AUTOSTASH`). Changes that no longer fit show as conflicts and
+    stay in the stash list as "autostash".
+
 ??? note "Details: sparse checkouts"
     In a sparse checkout (`git sparse-checkout`), switching branches, checking out a commit,
     merging, pulling, cherry-picking, reverting and rebasing leave the files outside the chosen
@@ -215,10 +221,24 @@ its tooltip names the upstream ("origin/feature-x was deleted on the remote").
     the same rule. On a push remote other than the upstream's, `simple` pushes to the same name,
     like `current`.
 
+    **Push refspecs.** When the push remote has `remote.<name>.push` entries, they decide
+    instead, as for `git push`: with Gerrit's `HEAD:refs/for/main` (or
+    `refs/heads/*:refs/for/*`) Push sends the branch to `refs/for/main` for review and leaves
+    the remote's `main` alone, and the tooltip says "Push to origin/refs/for/main". An entry
+    starting with `+` is pushed even when it isn't a fast-forward. Unlike `git push`, which
+    pushes every entry, Push sends only the current branch. When no entry names the current
+    branch, Push opens **Push to…** instead of pushing nothing. Force push uses the same
+    entries. Ahead/behind still counts against the upstream.
+
     **Proxy and certificates.** Fetch, pull, push, clone and submodule transfers use the proxy
     git uses: `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then the `https_proxy`
     and `http_proxy` environment variables (unless `no_proxy` names the host). libgit2 tunnels
-    `https://` remotes through it; a plain `http://` remote is reached directly, proxy or not.
+    `https://` remotes through it. A plain `http://` remote can't go through a proxy (libgit2,
+    the Git library Browsitory uses, would connect to it directly), so while a proxy applies to
+    it, Browsitory refuses to fetch, pull, push or clone it instead of going around your proxy:
+    use the remote's `https://` address, turn the proxy off for it (`remote.<name>.proxy` set
+    to an empty value, or `no_proxy`), or run git in a terminal. On Windows the proxy works for
+    `http://` remotes too.
     `http.sslVerify = false` (or `GIT_SSL_NO_VERIFY`) accepts any server certificate.
     `http.sslCAInfo` and `http.sslCAPath` (or `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH`) add the
     certificates of an internal CA on Linux, where they are trusted besides the system's ones
@@ -244,7 +264,11 @@ again."; **Details** shows the cause in the operation log.
 
 ??? note "Details"
     The **Prune** toggle is remembered per repository; until you set it, your git config
-    (`remote.<name>.prune`, then `fetch.prune`) decides per remote. If a remote fails during
+    (`remote.<name>.prune`, then `fetch.prune`) decides per remote. With `fetch.pruneTags`
+    (or `remote.<name>.pruneTags`) set, a fetch also fetches every tag of the remote, and a
+    pruning fetch deletes your local tags the remote doesn't have, your own unpushed tags
+    included, as `git fetch` does; the operation log names the deleted tags, and **Undo**
+    doesn't bring them back. If a remote fails during
     Fetch all (unreachable, missing credentials), the others are still fetched and the error
     names the ones that failed.
 
@@ -318,7 +342,9 @@ them the way your pull strategy says:
 - **Pull with rebase**: replays the branch's own commits onto the upstream, a plain rebase that
   pauses on a conflict like any other (see [Rebase](rebase.md)); the interactive planner doesn't
   open. Commits that already reached the upstream another way (cherry-picked, rebased or
-  squash-merged by a pull request) are left out, as `git pull --rebase` leaves them out;
+  squash-merged by a pull request) are left out, as `git pull --rebase` leaves them out. A merge
+  commit of your own (a feature branch you merged locally) is dropped and the commits of both
+  its sides are replayed in a line, as `git pull --rebase` does;
 - **Pull, fast-forward only**: stops and asks, changing nothing.
 
 Choose one from the menu next to **Pull** (or in the command palette): it is remembered for this
@@ -333,12 +359,21 @@ change. When a file the pull changes has edits of yours, or an untracked file st
 writes one, it stops after fetching, names the files ("the pull would overwrite your local
 changes to notes.txt") and changes nothing: commit or stash them, then pull again. A pull that
 merges or rebases leaves that check to the merge or the rebase (which, like `git rebase`, doesn't
-start while tracked files have changes). **Undo** of a pull keeps your local changes.
+start while tracked files have changes). **Undo** of a pull keeps your local changes. With
+`merge.autoStash` (or `rebase.autoStash` for a pull that rebases) the pull stashes your tracked
+changes first and puts them back afterwards, as `git pull` does, so they no longer stop it.
 
 ??? note "Details"
     Until you choose a strategy, Browsitory follows your git config like `git pull`:
-    `branch.<name>.rebase`, else `pull.rebase` (`true`, `merges` or `interactive` rebase,
-    `false` merges), else `pull.ff=only`. Only with none of them set does a diverged pull ask.
+    `branch.<name>.rebase`, else `pull.rebase` (`true` or `interactive` rebase, `merges`
+    rebases keeping your merge commits, `false` merges), else `pull.ff` (`only` is fast-forward
+    only, `true` or `false` merges). Only with none of them set does a diverged pull ask.
+
+    With `pull.rebase=merges` the pull keeps your merge commits, as `git pull --rebase=merges`
+    does: each side of a merge is replayed onto the upstream and merged again, with the merge's
+    own message. Such a pull can't pause on a conflict: when a commit or a merge doesn't replay
+    cleanly, it changes nothing and says so; pull with merge instead, or run `git pull` in a
+    terminal. Choosing **Pull with rebase** in the app rebases without keeping merges.
 
     If your git config asks for a merge commit instead of a fast-forward, like `git pull` reads
     it (`pull.ff=false`, else `--no-ff` in `branch.<name>.mergeoptions`, else

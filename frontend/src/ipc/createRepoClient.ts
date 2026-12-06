@@ -522,6 +522,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<RebasePlanCommit[]>("commits_since", { repoPath, onto }),
     startRebase: (repoPath: string, onto: string, plan: RebasePlanEntry[], edit?: HistoryEditTarget | null) =>
       call<RebaseStepResult>("start_rebase", { repoPath, onto, plan, edit: edit ?? null }),
+    pullRebase: (repoPath: string, upstreamRef: string, keepMerges: boolean) =>
+      call<RebaseStepResult>("pull_rebase", { repoPath, upstreamRef, keepMerges }),
     rebaseContinue: (repoPath: string, message?: string, rest?: EditRest) =>
       call<RebaseStepResult>("rebase_continue", {
         repoPath,

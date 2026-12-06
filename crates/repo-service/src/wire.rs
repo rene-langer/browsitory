@@ -510,6 +510,9 @@ impl From<git_core::remote::PullOutcome> for PullOutcomeDto {
 pub enum PullStrategyDto {
     Merge,
     Rebase,
+    /// `pull.rebase=merges` (#1326): a rebase that keeps the branch's merges. Only git config
+    /// gives it; the app remembers no such choice.
+    RebaseMerges,
     FastForwardOnly,
 }
 
@@ -519,6 +522,7 @@ impl From<git_core::remote::PullStrategy> for PullStrategyDto {
         match strategy {
             PullStrategy::Merge => Self::Merge,
             PullStrategy::Rebase => Self::Rebase,
+            PullStrategy::RebaseMerges => Self::RebaseMerges,
             PullStrategy::FastForwardOnly => Self::FastForwardOnly,
         }
     }
@@ -539,7 +543,8 @@ impl From<PullStrategyDto> for config::PullStrategyPreference {
     fn from(strategy: PullStrategyDto) -> Self {
         match strategy {
             PullStrategyDto::Merge => Self::Merge,
-            PullStrategyDto::Rebase => Self::Rebase,
+            // The pull dialog never offers keeping merges: a plain rebase is the nearest choice.
+            PullStrategyDto::Rebase | PullStrategyDto::RebaseMerges => Self::Rebase,
             PullStrategyDto::FastForwardOnly => Self::FastForwardOnly,
         }
     }

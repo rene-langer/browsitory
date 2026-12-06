@@ -281,11 +281,63 @@ where
     transfer_thread::run(host, credentials, remote_name, wait, transfer)
 }
 
+/// Passes a fetch's progress on to `inner` and keeps the names of the tags it deleted (#1334):
+/// no Undo brings them back, so the operation log names them.
+pub(super) struct PrunedTags<'a> {
+    pub inner: &'a mut dyn TransferReporter,
+    pub tags: Vec<String>,
+}
+
+impl TransferReporter for PrunedTags<'_> {
+    fn report(&mut self, event: git_core::remote::TransferProgress) {
+        self.inner.report(event);
+    }
+    fn connected(&mut self) -> bool {
+        self.inner.connected()
+    }
+    fn writing(&mut self) -> bool {
+        self.inner.writing()
+    }
+    fn clone_complete(&mut self) -> bool {
+        self.inner.clone_complete()
+    }
+    fn pruned(&mut self, reference: &str) {
+        if let Some(tag) = reference.strip_prefix("refs/tags/") {
+            self.tags.push(tag.to_string());
+        }
+        self.inner.pruned(reference);
+    }
+}
+
+/// What the operation log says of a fetch that deleted `tags`; `None` when it deleted none.
+pub(super) fn pruned_tags_message(mut tags: Vec<String>) -> Option<String> {
+    if tags.is_empty() {
+        return None;
+    }
+    tags.sort();
+    tags.dedup();
+    Some(format!(
+        "Deleted the tags the remote doesn't have: {}",
+        tags.join(", ")
+    ))
+}
+
 fn complete(
     events: &Sender<TransferEvent>,
     op: TransferOp,
     operation: TransferOperation,
     result: Result<(), git_core::remote::RemoteError>,
+) {
+    complete_noting(events, op, operation, result, None);
+}
+
+/// `complete`, with `noted` for the operation log when the transfer succeeded.
+fn complete_noting(
+    events: &Sender<TransferEvent>,
+    op: TransferOp,
+    operation: TransferOperation,
+    result: Result<(), git_core::remote::RemoteError>,
+    noted: Option<String>,
 ) {
     let hook_output = match &result {
         Err(git_core::remote::RemoteError::HookFailed { output, .. }) => Some(output.clone()),
@@ -299,7 +351,10 @@ fn complete(
             .as_ref()
             .err()
             .map(|error| error.transfer_error_kind()),
-        message: result.as_ref().err().map(ToString::to_string),
+        message: match &result {
+            Ok(()) => noted,
+            Err(error) => Some(error.to_string()),
+        },
         ..Default::default()
     });
     let _ = events.send(TransferEvent::Completed {
@@ -334,21 +389,30 @@ pub(super) fn fetch<S: CredentialStore + Send + Sync + 'static>(
         &op,
         &events,
         move |repo, provider, reporter, cancel| {
+            let mut reporter = PrunedTags {
+                inner: reporter,
+                tags: Vec::new(),
+            };
             git_core::remote::fetch_remote(
                 repo,
                 &name,
                 prune,
                 operation_id,
                 provider,
-                reporter,
+                &mut reporter,
                 cancel,
             )
+            .map(|()| reporter.tags)
         },
     );
     if result.is_ok() {
         background.reachable(&remote_name);
     }
-    complete(&events, op, TransferOperation::Fetch, result);
+    let (result, noted) = match result {
+        Ok(tags) => (Ok(()), pruned_tags_message(tags)),
+        Err(error) => (Err(error), None),
+    };
+    complete_noting(&events, op, TransferOperation::Fetch, result, noted);
 }
 pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     host: &mut dyn TransferHost,
@@ -475,10 +539,21 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
 }
 
 /// Refuses a current-branch push before any transfer starts when `push.default` does not settle
-/// its target (the frontend then offers "Push to…"); the reply carries git-core's static,
-/// secret-free message. Other resolution errors are left to the transfer itself to report.
+/// its target, or the remote's push refspecs don't push the branch (#1325; the frontend then
+/// offers "Push to…"); the reply carries git-core's static, secret-free message. Other
+/// resolution errors are left to the transfer itself to report.
 fn unresolved_push_target(repo: &git2::Repository, remote_name: &str) -> Option<String> {
     match git_core::remote::current_push_target(repo, remote_name) {
+        Ok(git_core::remote::PushTarget::NotPushed {
+            remote,
+            local_branch,
+        }) => Some(
+            git_core::remote::RemoteError::PushRefspecSkipsBranch {
+                remote,
+                local_branch,
+            }
+            .to_string(),
+        ),
         Ok(git_core::remote::PushTarget::NeedsChoice {
             remote,
             local_branch,
@@ -1012,6 +1087,48 @@ mod tests {
     use super::pull_error;
     use crate::credentials::CredentialStoreError;
     use crate::wire::{ErrorDto, ErrorKind};
+
+    /// Answers each question with `answer` and counts the pruned refs it hears of.
+    struct Asked {
+        answer: bool,
+        pruned: usize,
+    }
+    impl git_core::remote::TransferReporter for Asked {
+        fn report(&mut self, _event: git_core::remote::TransferProgress) {}
+        fn connected(&mut self) -> bool {
+            self.answer
+        }
+        fn writing(&mut self) -> bool {
+            self.answer
+        }
+        fn clone_complete(&mut self) -> bool {
+            self.answer
+        }
+        fn pruned(&mut self, _reference: &str) {
+            self.pruned += 1;
+        }
+    }
+
+    /// The wrapper that keeps a fetch's pruned tags (#1334) passes every answer of the reporter
+    /// it wraps on, so a cancel while connecting or before writing still stops the fetch.
+    #[test]
+    fn pruned_tags_passes_the_wrapped_reporter_s_answers_on() {
+        use git_core::remote::TransferReporter;
+        for answer in [false, true] {
+            let mut inner = Asked { answer, pruned: 0 };
+            let mut wrapper = super::PrunedTags {
+                inner: &mut inner,
+                tags: Vec::new(),
+            };
+            assert_eq!(wrapper.connected(), answer);
+            assert_eq!(wrapper.writing(), answer);
+            assert_eq!(wrapper.clone_complete(), answer);
+            wrapper.pruned("refs/tags/v1");
+            wrapper.pruned("refs/remotes/origin/gone");
+            assert_eq!(wrapper.tags, ["v1"]);
+            assert_eq!(inner.pruned, 2);
+        }
+    }
 
     /// A pull stopped at a file another program holds open names it (#321), not "pull failed".
     #[test]

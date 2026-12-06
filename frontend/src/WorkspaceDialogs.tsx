@@ -401,9 +401,9 @@ export function WorkspaceDialogs({
             appState.clearPendingPull();
             void appState.mergePull(upstreamRef, fastForward);
           }}
-          onRebase={(upstreamRef) => {
+          onRebase={(upstreamRef, keepMerges) => {
             appState.clearPendingPull();
-            void appState.rebasePull(upstreamRef);
+            void appState.rebasePull(upstreamRef, keepMerges);
           }}
           onCancel={appState.clearPendingPull}
         />

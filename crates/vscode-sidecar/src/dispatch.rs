@@ -434,6 +434,7 @@ methods!(|params, repos, stdout, route| {
     ),
     "commits_since" => read commits_since(CommitsSinceParams, repos),
     "start_rebase" => main start_rebase(StartRebaseParams, repos, stdout),
+    "pull_rebase" => main pull_rebase(PullRebaseParams, repos, stdout),
     "rebase_continue" => main rebase_continue(RebaseContinueParams, repos, stdout),
     "rebase_commit_part" => main rebase_commit_part(CommitPartParams, repos, stdout),
     "get_edit_rest" => main get_edit_rest(RepoPathParams, repos),

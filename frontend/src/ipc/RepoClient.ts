@@ -702,7 +702,19 @@ export type TransferOperation =
   /** The quiet Fetch all of the "Fetch automatically" setting (`backgroundFetch`). */
   | "BackgroundFetch";
 /** Mirrors `git_core::remote::TransferErrorKind`; the wire value is its Rust variant name. */
-export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "StaleLease" | "HookFailed" | "LockHeld";
+export type TransferErrorKind =
+  | "NonFastForward"
+  | "RejectedRemoteRef"
+  | "MissingCredential"
+  | "CredentialStoreFailure"
+  | "SshAgentFailure"
+  | "TransferFailed"
+  | "Cancelled"
+  | "StaleLease"
+  | "HookFailed"
+  | "LockHeld"
+  /** A plain `http:` remote while a proxy is set, which libgit2 would reach around it (#1312). */
+  | "ProxyUnsupported";
 
 /**
  * Mirrors `repo_service::wire::ErrorKind` (#496): what kind of failure a rejected request was,
@@ -1235,8 +1247,11 @@ export interface StashFiles {
   untrackedCommitId: string | null;
 }
 
-/** How a diverged pull reconciles (#652). */
-export type PullStrategy = "Merge" | "Rebase" | "FastForwardOnly";
+/**
+ * How a diverged pull reconciles (#652). `RebaseMerges` (`pull.rebase=merges`, #1326) comes only
+ * from git config: a rebase that keeps the branch's merges.
+ */
+export type PullStrategy = "Merge" | "Rebase" | "RebaseMerges" | "FastForwardOnly";
 
 /** What "Stash and switch" did with the stashed changes on the new branch (#653). */
 export type StashSwitchOutcome =
@@ -2149,6 +2164,12 @@ export interface RepoClient {
     plan: RebasePlanEntry[],
     edit?: HistoryEditTarget | null,
   ): Promise<RebaseStepResult>;
+  /**
+   * "Pull with rebase" onto `upstreamRef` (#1326): the rebase `git pull --rebase` runs (both sides
+   * of a local merge replayed, the merge dropped), pausing on a conflict like `startRebase`; with
+   * `keepMerges` (`pull.rebase=merges`) one that keeps the merges, which refuses a conflict.
+   */
+  pullRebase(repoPath: string, upstreamRef: string, keepMerges: boolean): Promise<RebaseStepResult>;
   /**
    * `message` replaces the message of the step Continue commits (an edit stop's, #882). At an
    * edit stop, changes not staged reject with kind `RestLeft` unless `rest` says what to do with

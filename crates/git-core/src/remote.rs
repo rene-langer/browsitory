@@ -214,11 +214,18 @@ pub enum TransferErrorKind {
     /// Another Git program holds a lock file the transfer had to write (a tracking ref's, the
     /// index's), #1033.
     LockHeld,
+    /// A plain `http:` remote while a proxy applies to it, which libgit2 would connect to
+    /// around the proxy (#1312); nothing was sent.
+    ProxyUnsupported,
 }
 
 /// Stable callback marker used internally to classify a missing keychain token without sending
 /// the callback or transport diagnostic across the UI boundary.
 pub const MISSING_CREDENTIAL_ERROR: &str = "missing credential for remote";
+
+/// The refusal of a transfer to a plain `http:` remote while a proxy applies to it (#1312,
+/// `network::refuse_plain_http_through_proxy`); classified as `ProxyUnsupported`.
+pub const PLAIN_HTTP_PROXY_ERROR: &str = "plain http:// remotes can't go through the configured proxy (libgit2 would connect around it); nothing was sent";
 pub const CREDENTIAL_STORE_FAILURE_ERROR: &str = "credential keychain failure";
 pub const SSH_AGENT_FAILURE_ERROR: &str = "SSH agent failure";
 
@@ -260,6 +267,10 @@ pub trait TransferReporter {
     fn clone_complete(&mut self) -> bool {
         true
     }
+
+    /// Told of each local ref a pruning fetch deleted (a remote-tracking branch, or a tag with
+    /// pruneTags, #1334), by its full name.
+    fn pruned(&mut self, _reference: &str) {}
 }
 
 pub trait CredentialProvider {
@@ -309,6 +320,43 @@ fn effective_prune(config: &git2::Config, remote_name: &str) -> Result<bool, git
     }
 }
 
+/// Whether a fetch of `remote_name` adds `refs/tags/*:refs/tags/*` to the remote's refspecs, so
+/// a pruning fetch also deletes the local tags the remote lacks (#1334): `remote.<name>.pruneTags`,
+/// else `fetch.pruneTags`, else no. As in git, it applies whether or not the fetch prunes.
+fn effective_prune_tags(config: &git2::Config, remote_name: &str) -> Result<bool, git2::Error> {
+    match config_bool(config, &format!("remote.{remote_name}.pruneTags"))? {
+        Some(prune_tags) => Ok(prune_tags),
+        None => Ok(config_bool(config, "fetch.pruneTags")?.unwrap_or(false)),
+    }
+}
+
+/// The refspecs a fetch of `remote` downloads with: none (the remote's own) unless pruneTags
+/// adds `refs/tags/*:refs/tags/*` to them, which libgit2's update and prune then use too.
+fn fetch_refspecs(
+    config: &git2::Config,
+    remote: &git2::Remote<'_>,
+    remote_name: &str,
+) -> Result<Vec<String>, git2::Error> {
+    const TAGS: &str = "refs/tags/*:refs/tags/*";
+    if !effective_prune_tags(config, remote_name)? {
+        return Ok(Vec::new());
+    }
+    let mut refspecs: Vec<String> = remote
+        .fetch_refspecs()?
+        .iter()
+        .flatten()
+        .flatten()
+        .map(str::to_string)
+        .collect();
+    if !refspecs
+        .iter()
+        .any(|refspec| refspec.trim_start_matches('+') == TAGS)
+    {
+        refspecs.push(TAGS.to_string());
+    }
+    Ok(refspecs)
+}
+
 fn config_bool(config: &git2::Config, key: &str) -> Result<Option<bool>, git2::Error> {
     match config.get_bool(key) {
         Ok(value) => Ok(Some(value)),
@@ -335,17 +383,112 @@ pub struct UpstreamInfo {
     pub push_branch: Option<String>,
 }
 
-/// Where a push of a local branch to a remote lands, as `push.default` decides it.
+/// Where a push of a local branch to a remote lands: as the remote's `remote.<name>.push`
+/// refspecs say (#1325), else as `push.default` decides it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushTarget {
     /// Push to `refs/heads/<branch>` on `remote`.
     Branch { remote: String, branch: String },
+    /// `remote.<name>.push` sends the branch to these refs (full names), in its entries' order.
+    Refs {
+        remote: String,
+        destinations: Vec<PushDestination>,
+    },
+    /// `remote.<name>.push` has entries, and none of them pushes the branch: `git push` would
+    /// push nothing of it.
+    NotPushed {
+        remote: String,
+        local_branch: String,
+    },
     /// `push.default` does not settle a target; ask (the UI opens "Push to…" prefilled with
     /// `remote` and `local_branch`).
     NeedsChoice {
         remote: String,
         local_branch: String,
     },
+}
+
+/// One ref a `remote.<name>.push` entry sends the branch to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushDestination {
+    /// The full ref name on the remote, e.g. `refs/for/main`.
+    pub reference: String,
+    /// The entry starts with `+`: git pushes it even when it isn't a fast-forward.
+    pub force: bool,
+}
+
+/// The refs `remote.<name>.push` sends `local_branch` to, as `git push` without arguments reads
+/// them (#1325); `None` when the remote has no such entry and `push.default` decides. An entry's
+/// source matches the branch as `refs/heads/<branch>`, its short name, a `*` pattern, or `HEAD`
+/// (`@`) when `current` (it is the checked-out branch); a destination without `refs/` is a
+/// branch. A negative entry (`^…`) excludes the branch. Unlike `git push`, which pushes every
+/// entry, only the entries that push this branch are used: Push never sends other branches.
+fn configured_push_destinations(
+    remote: &git2::Remote<'_>,
+    local_branch: &str,
+    current: bool,
+) -> Result<Option<Vec<PushDestination>>, git2::Error> {
+    let entries: Vec<String> = remote
+        .push_refspecs()?
+        .iter()
+        .flatten()
+        .flatten()
+        .map(str::to_string)
+        .collect();
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let full = format!("refs/heads/{local_branch}");
+    let source_matches = |src: &str| -> Option<String> {
+        if src == "HEAD" || src == "@" {
+            return current.then(String::new);
+        }
+        let pattern = if src.starts_with("refs/") {
+            src.to_string()
+        } else {
+            format!("refs/heads/{}", src.strip_prefix("heads/").unwrap_or(src))
+        };
+        match pattern.split_once('*') {
+            Some((prefix, suffix)) => full
+                .strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+                .map(str::to_string),
+            None => (pattern == full).then(String::new),
+        }
+    };
+    if entries.iter().any(|entry| {
+        entry
+            .strip_prefix('^')
+            .is_some_and(|src| source_matches(src).is_some())
+    }) {
+        return Ok(Some(Vec::new()));
+    }
+    let mut destinations = Vec::new();
+    for entry in entries.iter().filter(|entry| !entry.starts_with('^')) {
+        let force = entry.starts_with('+');
+        let entry = entry.trim_start_matches('+');
+        let (src, dst) = entry.split_once(':').unwrap_or((entry, entry));
+        let Some(matched) = source_matches(src) else {
+            continue;
+        };
+        let dst = match dst {
+            "" | "HEAD" | "@" => full.clone(),
+            dst => dst.replacen('*', &matched, 1),
+        };
+        let reference = if dst.starts_with("refs/") {
+            dst
+        } else {
+            format!("refs/heads/{dst}")
+        };
+        if git2::Reference::is_valid_name(&reference)
+            && !destinations
+                .iter()
+                .any(|known: &PushDestination| known.reference == reference)
+        {
+            destinations.push(PushDestination { reference, force });
+        }
+    }
+    Ok(Some(destinations))
 }
 
 /// The single push-target rule shared by push, force push and the UI.
@@ -399,13 +542,17 @@ fn read_push_default(config: &git2::Config) -> Result<Option<String>, git2::Erro
     }
 }
 
-/// `resolve_push_target` for `local_branch` pushed to `remote_name`, reading `push.default` and
-/// the branch's upstream config.
+/// Where `local_branch` pushed to `remote_name` lands: through the remote's
+/// `remote.<name>.push` entries when it has some (`configured_push_destinations`), else
+/// `resolve_push_target`, reading `push.default` and the branch's upstream config.
 pub fn push_target(
     repo: &Repository,
     local_branch: &str,
     remote_name: &str,
 ) -> Result<PushTarget, RemoteError> {
+    if let Some(target) = configured_push_target(repo, local_branch, remote_name)? {
+        return Ok(target);
+    }
     let config = repo.config()?;
     let push_default = read_push_default(&config)?;
     let upstream = configured_upstream(&config, local_branch)?;
@@ -419,15 +566,63 @@ pub fn push_target(
     ))
 }
 
+/// The `PushTarget` `remote_name`'s `remote.<name>.push` entries give `local_branch`; `None`
+/// when it has none (or doesn't exist, which the push itself reports).
+fn configured_push_target(
+    repo: &Repository,
+    local_branch: &str,
+    remote_name: &str,
+) -> Result<Option<PushTarget>, git2::Error> {
+    let Ok(remote) = repo.find_remote(remote_name) else {
+        return Ok(None);
+    };
+    let current = repo
+        .head()
+        .ok()
+        .filter(git2::Reference::is_branch)
+        .and_then(|head| head.shorthand().ok().map(|name| name == local_branch))
+        .unwrap_or(false);
+    Ok(
+        configured_push_destinations(&remote, local_branch, current)?.map(|destinations| {
+            if destinations.is_empty() {
+                PushTarget::NotPushed {
+                    remote: remote_name.to_string(),
+                    local_branch: local_branch.to_string(),
+                }
+            } else {
+                PushTarget::Refs {
+                    remote: remote_name.to_string(),
+                    destinations,
+                }
+            }
+        }),
+    )
+}
+
 /// The `push_branch` for an `UpstreamInfo` of `local_branch` tracking `remote/remote_branch`
-/// and pushing to `push_remote`.
+/// and pushing to `push_remote`: the first ref a `remote.<name>.push` entry sends it to (a
+/// branch by its name, any other ref by its full name, #1325), else what `push.default` gives.
 fn upstream_push_branch(
+    repo: &Repository,
     config: &git2::Config,
     local_branch: &str,
     push_remote: &str,
     remote_name: &str,
     remote_branch: &str,
 ) -> Result<Option<String>, git2::Error> {
+    match configured_push_target(repo, local_branch, push_remote)? {
+        Some(PushTarget::Refs { destinations, .. }) => {
+            let reference = &destinations[0].reference;
+            return Ok(Some(
+                reference
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(reference)
+                    .to_string(),
+            ));
+        }
+        Some(_) => return Ok(None),
+        None => {}
+    }
     let push_default = read_push_default(config)?;
     Ok(
         match resolve_push_target(
@@ -437,7 +632,9 @@ fn upstream_push_branch(
             Some((remote_name, remote_branch)),
         ) {
             PushTarget::Branch { branch, .. } => Some(branch),
-            PushTarget::NeedsChoice { .. } => None,
+            PushTarget::Refs { .. }
+            | PushTarget::NotPushed { .. }
+            | PushTarget::NeedsChoice { .. } => None,
         },
     )
 }
@@ -630,14 +827,18 @@ pub enum PullStrategy {
     Merge,
     /// Rebase the branch's own commits onto the upstream (`pull.rebase=true`).
     Rebase,
+    /// Rebase keeping the branch's merge commits (`pull.rebase=merges`, git's
+    /// `--rebase-merges`).
+    RebaseMerges,
     /// Only fast-forward; a diverged pull stops (`pull.ff=only`).
     FastForwardOnly,
 }
 
 /// The pull strategy git config sets for the current branch, like `git pull` reads it:
-/// `branch.<name>.rebase`, else `pull.rebase` (any true value, `merges` or `interactive` is a
-/// rebase, a false one a merge), else `pull.ff=only`. `None` when nothing is configured: git
-/// then refuses a diverged pull until told how, and the app asks.
+/// `branch.<name>.rebase`, else `pull.rebase` (any true value or `interactive` is a rebase,
+/// `merges` a rebase that keeps merges, a false one a merge), else `pull.ff` (`only` is
+/// fast-forward only, a true or false value a merge, #1329). `None` when nothing is configured:
+/// git then refuses a diverged pull until told how, and the app asks.
 pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
     let config = repo.config().ok()?.snapshot().ok()?;
     let branch = repo
@@ -651,8 +852,11 @@ pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
     if let Some(strategy) = rebase.as_deref().and_then(strategy_from_pull_rebase) {
         return Some(strategy);
     }
-    match config.get_string("pull.ff").ok().as_deref().map(str::trim) {
-        Some(value) if value.eq_ignore_ascii_case("only") => Some(PullStrategy::FastForwardOnly),
+    let ff = config.get_string("pull.ff").ok()?;
+    match ff.trim().to_ascii_lowercase().as_str() {
+        "only" => Some(PullStrategy::FastForwardOnly),
+        "" | "true" | "yes" | "on" | "false" | "no" | "off" => Some(PullStrategy::Merge),
+        number if number.parse::<i64>().is_ok() => Some(PullStrategy::Merge),
         _ => None,
     }
 }
@@ -660,9 +864,10 @@ pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
 /// Maps a `pull.rebase` / `branch.<name>.rebase` value; `None` for one git wouldn't accept.
 pub fn strategy_from_pull_rebase(value: &str) -> Option<PullStrategy> {
     match value.trim().to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "1" | "merges" | "m" | "interactive" | "i" | "preserve" | "p" => {
+        "true" | "yes" | "on" | "1" | "interactive" | "i" | "preserve" | "p" => {
             Some(PullStrategy::Rebase)
         }
+        "merges" | "m" => Some(PullStrategy::RebaseMerges),
         "false" | "no" | "off" | "0" => Some(PullStrategy::Merge),
         _ => None,
     }
@@ -716,6 +921,15 @@ pub enum RemoteError {
         remote: String,
         local_branch: String,
     },
+    /// `remote.<remote>.push` has entries, and none of them pushes `local_branch` (#1325): `git
+    /// push` would push nothing of it. Nothing was sent.
+    #[error(
+        "remote.{remote}.push doesn't push '{local_branch}'; use Push to… to pick the remote branch"
+    )]
+    PushRefspecSkipsBranch {
+        remote: String,
+        local_branch: String,
+    },
     /// A gate hook (`pre-push`) failed; nothing was sent. `output` is what the user sees.
     #[error("the {hook} hook failed")]
     HookFailed { hook: String, output: String },
@@ -742,6 +956,10 @@ pub enum RemoteError {
     /// Signing an annotated tag failed (`tag.gpgSign`, #1298); no tag was written.
     #[error(transparent)]
     Sign(#[from] crate::signing::SignError),
+    /// Stashing the local changes for `merge.autoStash` or `rebase.autoStash`, or putting them
+    /// back, failed (#1332).
+    #[error(transparent)]
+    Stash(#[from] crate::stash::StashError),
 }
 
 impl RemoteError {
@@ -766,6 +984,11 @@ impl RemoteError {
             }
             Self::Git(error) if error.message() == SSH_AGENT_FAILURE_ERROR => {
                 TransferErrorKind::SshAgentFailure
+            }
+            Self::Git(error) | Self::Unreachable(error)
+                if error.message() == PLAIN_HTTP_PROXY_ERROR =>
+            {
+                TransferErrorKind::ProxyUnsupported
             }
             _ if crate::held_lock::is_lock_held(self) => TransferErrorKind::LockHeld,
             _ => TransferErrorKind::TransferFailed,
@@ -904,6 +1127,10 @@ fn fetch_with(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let mut remote = repo.find_remote(remote_name)?;
+    let refspecs = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
+    if let Ok(url) = remote.url() {
+        crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some(remote_name), url)?;
+    }
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     // Nobody asked for a background fetch: an SSH program must not ask anything either (#1264).
@@ -977,7 +1204,7 @@ fn fetch_with(
     // and writing (#1064): `download` writes only a new pack, which no ref names yet.
     let remote = connection.remote();
     remote
-        .download(&[] as &[&str], Some(&mut options))
+        .download(&refspecs, Some(&mut options))
         .map_err(|error| cancellation_or(cancel, error))?;
     drop(options);
     let _ = remote.disconnect();
@@ -986,9 +1213,13 @@ fn fetch_with(
     }
 
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.update_tips(|_reference, _old, _new| {
+    callbacks.update_tips(|reference, _old, new| {
         if cancel() {
             return false;
+        }
+        // Only `prune` below deletes a ref, and reports it with a zero new id.
+        if new.is_zero() {
+            reporter.borrow_mut().pruned(reference);
         }
         reporter.borrow_mut().report(TransferProgress {
             operation_id: operation_id.to_string(),
@@ -1185,6 +1416,37 @@ pub fn push_current_branch(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let local = current_local_branch_name(repo)?;
+    match configured_push_target(repo, &local, remote_name)? {
+        Some(PushTarget::Refs { destinations, .. }) => {
+            let refspecs: Vec<String> = destinations
+                .iter()
+                .map(|destination| {
+                    let force = if destination.force { "+" } else { "" };
+                    format!("{force}refs/heads/{local}:{}", destination.reference)
+                })
+                .collect();
+            return push_refs(
+                repo,
+                &PushRequest {
+                    remote_name,
+                    refspecs: &refspecs,
+                    operation: TransferOperation::PushBranch,
+                    leases: Vec::new(),
+                    no_verify,
+                },
+                credentials,
+                reporter,
+                cancel,
+            );
+        }
+        Some(_) => {
+            return Err(RemoteError::PushRefspecSkipsBranch {
+                remote: remote_name.to_string(),
+                local_branch: local,
+            })
+        }
+        None => {}
+    }
     if auto_sets_upstream(repo, &repo.config()?, &local, remote_name)? {
         return push_branch(
             repo,
@@ -1225,22 +1487,42 @@ pub fn force_push_current_branch(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
-    let (local, target) = current_push_destination(repo, remote_name)?;
-    validate_branch_name(&target)?;
-    let expected = repo
-        .find_reference(&format!("refs/remotes/{remote_name}/{target}"))
-        .ok()
-        .and_then(|reference| reference.target())
-        .unwrap_or(git2::Oid::ZERO_SHA1);
-    let dst = format!("refs/heads/{target}");
-    let refspec = format!("+refs/heads/{local}:{dst}");
+    let local = current_local_branch_name(repo)?;
+    let destinations = match configured_push_target(repo, &local, remote_name)? {
+        Some(PushTarget::Refs { destinations, .. }) => destinations
+            .into_iter()
+            .map(|destination| destination.reference)
+            .collect(),
+        Some(_) => {
+            return Err(RemoteError::PushRefspecSkipsBranch {
+                remote: remote_name.to_string(),
+                local_branch: local,
+            })
+        }
+        None => {
+            let (_, target) = current_push_destination(repo, remote_name)?;
+            validate_branch_name(&target)?;
+            vec![format!("refs/heads/{target}")]
+        }
+    };
+    let mut refspecs = Vec::new();
+    let mut leases = Vec::new();
+    for dst in destinations {
+        // What our remote-tracking ref says the remote has; none means "must not exist".
+        let expected = tracking_ref_of(repo, remote_name, &dst)?
+            .and_then(|tracking| repo.find_reference(&tracking).ok())
+            .and_then(|reference| reference.target())
+            .unwrap_or(git2::Oid::ZERO_SHA1);
+        refspecs.push(format!("+refs/heads/{local}:{dst}"));
+        leases.push((dst, expected));
+    }
     push_refs(
         repo,
         &PushRequest {
             remote_name,
-            refspecs: &[refspec],
+            refspecs: &refspecs,
             operation: TransferOperation::ForcePushBranch,
-            lease: Some((dst.as_str(), expected)),
+            leases,
             no_verify,
         },
         credentials,
@@ -1266,6 +1548,13 @@ fn current_push_destination(
     let local = current_local_branch_name(repo)?;
     match push_target(repo, &local, remote_name)? {
         PushTarget::Branch { branch, .. } => Ok((local, branch)),
+        // Callers handle the remote's push refspecs before asking for a branch.
+        PushTarget::Refs { remote, .. } | PushTarget::NotPushed { remote, .. } => {
+            Err(RemoteError::PushRefspecSkipsBranch {
+                remote,
+                local_branch: local,
+            })
+        }
         PushTarget::NeedsChoice {
             remote,
             local_branch,
@@ -1340,7 +1629,7 @@ pub fn push_branch(
             remote_name,
             refspecs: &[refspec],
             operation: TransferOperation::PushBranch,
-            lease: None,
+            leases: Vec::new(),
             no_verify,
         },
         credentials,
@@ -1374,7 +1663,7 @@ pub fn delete_remote_branch(
             remote_name,
             refspecs: &[format!(":refs/heads/{branch}")],
             operation: TransferOperation::DeleteRemoteBranch,
-            lease: None,
+            leases: Vec::new(),
             no_verify,
         },
         credentials,
@@ -1413,7 +1702,7 @@ pub fn delete_remote_tag(
             remote_name,
             refspecs: &[format!(":refs/tags/{tag}")],
             operation: TransferOperation::DeleteRemoteTag,
-            lease: None,
+            leases: Vec::new(),
             no_verify,
         },
         credentials,
@@ -1428,13 +1717,21 @@ fn tracking_ref_name(
     remote_name: &str,
     branch: &str,
 ) -> Result<Option<String>, RemoteError> {
+    tracking_ref_of(repo, remote_name, &format!("refs/heads/{branch}"))
+}
+
+/// The local ref `remote_name`'s fetch refspecs map the remote's ref `source` to, if any.
+fn tracking_ref_of(
+    repo: &Repository,
+    remote_name: &str,
+    source: &str,
+) -> Result<Option<String>, RemoteError> {
     let remote = repo.find_remote(remote_name)?;
-    let source = format!("refs/heads/{branch}");
     for refspec in remote.refspecs() {
-        if refspec.direction() != git2::Direction::Fetch || !refspec.src_matches(&source) {
+        if refspec.direction() != git2::Direction::Fetch || !refspec.src_matches(source) {
             continue;
         }
-        let mapped = refspec.transform(&source)?;
+        let mapped = refspec.transform(source)?;
         if let Ok(name) = mapped.as_str() {
             return Ok(Some(name.to_string()));
         }
@@ -1478,7 +1775,7 @@ pub fn push_tags(
             remote_name,
             refspecs: &refspecs,
             operation: TransferOperation::PushTags,
-            lease: None,
+            leases: Vec::new(),
             no_verify,
         },
         credentials,
@@ -1508,7 +1805,33 @@ pub fn pull_after_fetch(
     if pull_wants_merge_commit(repo, &local_branch)? {
         return Ok(PullOutcome::NoFastForward { upstream_ref });
     }
+    // `git pull` fast-forwards with `git merge --ff-only`, which stashes first with
+    // `merge.autoStash`, or with `rebase.autoStash` when the pull rebases (#1332).
+    let setting = match pull_defaults(repo) {
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges) => {
+            crate::autostash::Setting::Rebase
+        }
+        _ => crate::autostash::Setting::Merge,
+    };
+    let file = repo.path().join("browsitory").join("pull-autostash");
+    let stashed =
+        crate::autostash::wanted(repo, setting) && crate::autostash::create(repo, &file)?.is_some();
+    let pulled = fast_forward_pull(repo, &local_branch, &upstream_commit, upstream_ref);
+    if stashed {
+        crate::autostash::apply(repo, &file)?;
+    }
+    pulled
+}
 
+/// Fast-forwards `local_branch` (checked out) to `upstream_commit`, keeping local changes the
+/// checkout doesn't overwrite.
+fn fast_forward_pull(
+    repo: &Repository,
+    local_branch: &str,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_ref: String,
+) -> Result<PullOutcome, RemoteError> {
+    let upstream_oid = upstream_commit.id();
     // Safe checkouts create files through a symlinked folder (#114).
     let upstream_tree = upstream_commit.tree()?;
     crate::worktree_guard::refuse_linked_folders::<RemoteError>(
@@ -1570,7 +1893,10 @@ pub fn pull_after_fetch(
 /// `branch.<branch>.mergeoptions`, else `merge.ff`. A configured rebase (`branch.<name>.rebase`,
 /// `pull.rebase`) fast-forwards whatever these say, as `git pull` does.
 fn pull_wants_merge_commit(repo: &Repository, branch: &str) -> Result<bool, RemoteError> {
-    if pull_defaults(repo) == Some(PullStrategy::Rebase) {
+    if matches!(
+        pull_defaults(repo),
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
+    ) {
         return Ok(false);
     }
     let config = repo.config()?.snapshot()?;
@@ -1819,6 +2145,7 @@ pub fn current_upstream_cached(
     let push_remote =
         configured_push_remote(&config, &local_branch)?.unwrap_or_else(|| remote_name.clone());
     let push_branch = upstream_push_branch(
+        repo,
         &config,
         &local_branch,
         &push_remote,
@@ -1905,6 +2232,7 @@ pub fn remote_upstreams_cached(
         let push_remote = configured_push_remote(&config, local_branch)?
             .unwrap_or_else(|| remote_name.to_string());
         let push_branch = upstream_push_branch(
+            repo,
             &config,
             local_branch,
             &push_remote,
@@ -2073,8 +2401,8 @@ struct PushRequest<'a> {
     remote_name: &'a str,
     refspecs: &'a [String],
     operation: TransferOperation,
-    /// Force-with-lease: the destination ref and the value the remote must still have.
-    lease: Option<(&'a str, git2::Oid)>,
+    /// Force-with-lease: each destination ref and the value the remote must still have.
+    leases: Vec<(String, git2::Oid)>,
     /// Skip the `pre-push` hook.
     no_verify: bool,
 }
@@ -2107,6 +2435,11 @@ fn push_refs(
         .or_else(|| remote.url().ok())
         .unwrap_or_default()
         .to_string();
+    crate::network::refuse_plain_http_through_proxy(
+        &repo.config()?,
+        Some(request.remote_name),
+        &push_url,
+    )?;
     let run_pre_push = !request.no_verify
         && matches!(
             crate::hooks::find_hook(repo, "pre-push"),
@@ -2273,13 +2606,13 @@ fn negotiate(
     // (zero when absent). This runs after advertisement and before any pack data is sent,
     // so refusing here leaves the remote untouched — the same window
     // `git push --force-with-lease` has.
-    if let Some((dst, expected)) = request.lease {
+    for (dst, expected) in &request.leases {
         let current = updates
             .iter()
-            .find(|update| update.dst_refname() == Ok(dst))
+            .find(|update| update.dst_refname() == Ok(dst.as_str()))
             .map(|update| update.src())
             .unwrap_or(git2::Oid::ZERO_SHA1);
-        if current != expected {
+        if current != *expected {
             state.stale_lease.set(true);
             return Err(git2::Error::from_str("stale lease"));
         }
@@ -2393,6 +2726,8 @@ fn push_outcome(pushed: Result<(), git2::Error>, state: &PushState) -> Result<()
         Some(TransferErrorKind::HookFailed) => unreachable!(),
         // A held local lock fails the `push` call itself, never a per-ref rejection.
         Some(TransferErrorKind::LockHeld) => unreachable!(),
+        // Refused before connecting, never a per-ref rejection.
+        Some(TransferErrorKind::ProxyUnsupported) => unreachable!(),
         None => Ok(()),
     }
 }

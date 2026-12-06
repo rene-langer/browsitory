@@ -465,7 +465,7 @@ export type PullRequest = { id: string, number: number, title: string, url: stri
 
 export type PullRequestList = { pullRequests: Array<PullRequest>, truncated: boolean, };
 
-export type PullStrategy = "Merge" | "Rebase" | "FastForwardOnly";
+export type PullStrategy = "Merge" | "Rebase" | "RebaseMerges" | "FastForwardOnly";
 
 export type RebaseAbort = { restored: boolean, };
 
@@ -611,7 +611,7 @@ export type TimeFormat = "System" | "H12" | "H24";
 
 export type Trailer = { key: string, value: string, };
 
-export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "StaleLease" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "HookFailed" | "LockHeld";
+export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "StaleLease" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "HookFailed" | "LockHeld" | "ProxyUnsupported";
 
 export type TransferOperation = "Fetch" | "FetchAll" | "Pull" | "PushBranch" | "ForcePushBranch" | "PushTags" | "DeleteRemoteBranch" | "DeleteRemoteTag" | "Clone" | "BackgroundFetch";
 

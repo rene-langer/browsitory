@@ -334,3 +334,81 @@ fn a_part_with_an_empty_message_is_refused_and_no_rest_without_a_rebase() {
     );
     assert_eq!(rebase_progress(&handle), Some((1, 2)));
 }
+
+/// `main`: `a`, `c1`, the merge of `side` (`s1`, branched at `a`); `up`: `a`, `b` (#1326).
+fn branch_with_a_local_merge() -> (TempDir, Repository) {
+    let (dir, repo) = init_repo();
+    let run = |args: &[&str]| {
+        let output = test_support::git(dir.path(), args);
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    };
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "a");
+    run(&["branch", "up"]);
+    run(&["branch", "side"]);
+    write_file(dir.path(), "c.txt", "c1\n");
+    commit_all(&repo, "c1");
+    run(&["switch", "-q", "side"]);
+    write_file(dir.path(), "s.txt", "s1\n");
+    commit_all(&repo, "s1");
+    run(&["switch", "-q", "-"]);
+    run(&["merge", "-q", "--no-edit", "-m", "merge side", "side"]);
+    run(&["switch", "-q", "up"]);
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "b");
+    run(&["switch", "-q", "-"]);
+    (dir, repo)
+}
+
+/// The subjects from HEAD down to `up`, newest first, and how many parents HEAD's commit has.
+fn line_above_up(repo: &Repository) -> (Vec<String>, usize) {
+    let mut walk = repo.revwalk().unwrap();
+    walk.push_head().unwrap();
+    walk.hide(repo.revparse_single("up").unwrap().id()).unwrap();
+    walk.set_sorting(git2::Sort::TOPOLOGICAL).unwrap();
+    let subjects = walk
+        .map(|id| {
+            let commit = repo.find_commit(id.unwrap()).unwrap();
+            String::from_utf8_lossy(commit.summary_bytes().unwrap()).into_owned()
+        })
+        .collect();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    (subjects, head.parent_count())
+}
+
+#[test]
+fn pull_with_rebase_replays_a_local_merge_s_commits_through_the_worker() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = branch_with_a_local_merge();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let result = handle.pull_rebase("up".into(), false).unwrap();
+
+    assert_eq!(result, git_core::rebase::RebaseStepResult::Done);
+    assert_eq!(
+        line_above_up(&repo),
+        (vec!["s1".to_string(), "c1".to_string()], 1)
+    );
+    assert_eq!(rebase_progress(&handle), None);
+}
+
+#[test]
+fn pull_with_rebase_keeping_merges_keeps_the_local_merge_through_the_worker() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = branch_with_a_local_merge();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let result = handle.pull_rebase("up".into(), true).unwrap();
+
+    assert_eq!(result, git_core::rebase::RebaseStepResult::Done);
+    let (subjects, parents) = line_above_up(&repo);
+    assert_eq!(subjects.first().map(String::as_str), Some("merge side"));
+    assert_eq!(subjects.len(), 3);
+    assert_eq!(parents, 2);
+}

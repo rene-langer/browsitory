@@ -49,6 +49,7 @@ const TRANSFER_ERROR: Record<TransferErrorKind, string> = {
   Cancelled: "Cancelled",
   HookFailed: "The pre-push hook failed",
   LockHeld: "Another Git program held a lock file",
+  ProxyUnsupported: "An http:// remote can't go through the proxy",
 };
 
 /** A cancel is the user's own doing, not a failure. */

@@ -74,7 +74,7 @@ pub use patch::{
     save_patch_file,
 };
 pub use rebase::{
-    abort_rebase, commits_since, fold_staged_into, get_edit_rest, rebase_commit_part,
+    abort_rebase, commits_since, fold_staged_into, get_edit_rest, pull_rebase, rebase_commit_part,
     rebase_continue, start_rebase,
 };
 pub use reflog::{get_reflog, list_reflog_refs, restore_reflog_entry};

@@ -774,6 +774,16 @@ pub(crate) enum Command {
         events: Sender<HookEvent>,
         reply: Sender<Result<RebaseStepResult, ErrorDto>>,
     },
+    /// "Pull with rebase" (#1326): rebases the branch onto `upstream_ref` as `git pull --rebase`
+    /// does, or keeping its merges (`pull.rebase=merges`) with `keep_merges`.
+    PullRebase {
+        upstream_ref: String,
+        keep_merges: bool,
+        /// As for `StartRebase`.
+        operation_id: cancel::OperationId,
+        events: Sender<HookEvent>,
+        reply: Sender<Result<RebaseStepResult, ErrorDto>>,
+    },
     #[allow(dead_code)]
     RebaseContinue {
         /// Replaces the message of the step Continue lands (#882).

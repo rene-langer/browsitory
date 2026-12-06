@@ -45,6 +45,7 @@ function noticeText(remoteName: string, errorKind: TransferErrorKind | null): st
   if (errorKind === "MissingCredential") return `${skipped}: no HTTPS token is available without asking you. Fetch once yourself, or save a token.`;
   if (errorKind === "CredentialStoreFailure") return `${skipped}: the operating-system credential store is locked or unavailable.`;
   if (errorKind === "SshAgentFailure") return `${skipped}: the SSH agent has no key for it.`;
+  if (errorKind === "ProxyUnsupported") return `${skipped}: its http:// address can't go through your proxy.`;
   return null;
 }
 

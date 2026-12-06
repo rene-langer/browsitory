@@ -2242,6 +2242,30 @@ of a detached start, then git's `bisect_clean_state`).
   is such a rebase, so commits that reached the upstream in another form (a squash merge makes
   them empty) no longer come back as empty duplicates to push. Twinned with `git rebase` in
   `tests/rebase_upstream.rs`.
+- **Pull with rebase** (#1326, `pull_rebase`, the `PullRebase` command): the plan is not the
+  planner's first-parent `commits_since` (which keeps a merge commit in, and `validate_plan`
+  refuses it) but what `git rebase <upstream>` replays: the commits reachable from HEAD and not
+  from the upstream, merges left out, in the order of git's `rev-list --reverse --topo-order`
+  (reimplemented: of a merge's parents the first one's line is replayed first). `pull.rebase=
+  merges` (`PullStrategy::RebaseMerges`, from git config only) is `git rebase --rebase-merges`
+  for a pull: since the rebase engine replays a line of picks and can't pause inside a merge,
+  `rebase_merges` builds the whole new history in memory (picks with `cherrypick_commit`, each
+  merge merged again from its replayed parents with its message and author, cherry-picked and
+  emptied commits left out, signed as a rebase signs), then checks out the new tip and moves the
+  branch. A step that conflicts, a merge of a commit the upstream already has, or an octopus
+  merge refuses the pull with nothing changed. Twinned with `git rebase` and
+  `git rebase --rebase-merges` in `tests/pull_rebase.rs`.
+- **Autostash** (#1332, `autostash`): with `rebase.autoStash` (a rebase, `rebase_merges`, a
+  fast-forward pull that rebases) or `merge.autoStash` (a merge, a fast-forward pull), when
+  nothing is paused and tracked files have changes, the operation stashes them first like
+  `git stash create` + `reset --hard` (a stash commit outside the list; untracked files stay)
+  and keeps its id in a file while it is paused: `MERGE_AUTOSTASH` (git's, so a terminal
+  `git commit` or `git merge --abort` finds it) or `browsitory/rebase-autostash`. Putting it
+  back stores it as "autostash" and pops it without `--index`, as git's `apply_autostash`; a
+  conflict or refusal leaves it in the list. A merge puts it back when it doesn't pause, else
+  in `cleanup_after_commit` and `abort_merge`; a rebase when it is done (start or Continue),
+  refused, rolled back or aborted (an Abort that can't go back to the branch only moves it into
+  the list). Twinned with git in `tests/autostash.rs`.
 - **Messages that aren't UTF-8** (#1149, `message_text`): a rebase step's message, a group
   leader's, a cherry-pick's, a revert's subject and a fold's are read as git reads a message for
   a new commit: decoded by the commit's `encoding` header (ISO-8859-1 and Windows-1252; UTF-8
@@ -3841,7 +3865,17 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   (`git2::opts::set_ssl_cert_file`/`_dir`), which is process-wide and only adds, so they are
   trusted besides the system's CAs until the app quits, and only where libgit2 uses OpenSSL
   (Linux and other non-macOS Unix). libgit2 1.9 tunnels only `https://` through a proxy; a plain
-  `http://` remote's requests go straight to its host. `core.sshCommand` stays unread (#1307).
+  `http://` remote's requests go straight to its host, in the proxy's request form
+  (`httpclient.c`'s `http_client_connect`). So before connecting, every fetch, push, clone and
+  submodule fetch asks `network::refuse_plain_http_through_proxy` (#1312), which repeats
+  libgit2's lookup (`git_remote__http_proxy`: the settings in its order, an empty value meaning
+  no proxy, then `http_proxy`/`HTTP_PROXY` unless `no_proxy` matches as libgit2's untrimmed
+  `matches_pattern` does) for a plain `http://` URL and refuses with `PLAIN_HTTP_PROXY_ERROR`
+  (`TransferErrorKind::ProxyUnsupported`) when a proxy applies: nothing goes around the proxy.
+  Not on Windows, where libgit2's HTTP is WinHTTP, which proxies `http://` itself. A real fix is
+  libgit2's (connect to the proxy for `http://` too); a custom socket stream can't do it, since
+  libssh2's transport takes any registered stream for libgit2's own socket stream.
+  `core.sshCommand` stays unread (#1307).
 
 ## SSH program
 
