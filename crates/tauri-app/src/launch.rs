@@ -191,6 +191,62 @@ mod tests {
         assert_eq!(queue.subscribe(), Vec::<String>::new());
     }
 
+    fn packaging_file(relative: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    /// The `.deb` and `.rpm` (and the AppImage, built from the `.deb`'s files) offer Browsitory
+    /// on folders, hand the file manager's folders to it, and install a `browsitory` command
+    /// beside the app's own binary, `tauri-app`.
+    #[test]
+    fn the_linux_packages_open_folders_and_install_the_browsitory_command() {
+        let conf: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        for package in ["deb", "rpm"] {
+            let settings = &conf["bundle"]["linux"][package];
+            assert_eq!(
+                settings["desktopTemplate"], "linux/browsitory.desktop",
+                "{package}"
+            );
+            assert_eq!(
+                settings["files"]["/usr/bin/browsitory"], "linux/browsitory",
+                "{package}"
+            );
+        }
+        let entry = packaging_file("linux/browsitory.desktop");
+        let lines: Vec<&str> = entry.lines().collect();
+        assert!(lines.contains(&"Exec={{exec}} %F"), "{entry}");
+        assert!(lines.contains(&"MimeType=inode/directory;"), "{entry}");
+        let command = packaging_file("linux/browsitory");
+        assert!(command.starts_with("#!/bin/sh\n"), "{command}");
+        assert!(
+            command.contains("\nexec /usr/bin/tauri-app \"$@\"\n"),
+            "{command}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("linux/browsitory");
+            let mode = std::fs::metadata(path)
+                .expect("linux/browsitory")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "linux/browsitory isn't executable");
+        }
+    }
+
+    /// macOS opens a folder dropped on the Dock icon only in an app that declares folders.
+    #[test]
+    fn the_mac_app_accepts_folders() {
+        let plist = packaging_file("Info.plist");
+        assert!(plist.contains("<string>public.folder</string>"), "{plist}");
+        assert!(
+            plist.contains("<key>CFBundleDocumentTypes</key>"),
+            "{plist}"
+        );
+    }
+
     #[test]
     fn a_launch_without_paths_sends_nothing() {
         let mut queue = LaunchQueue::default();
