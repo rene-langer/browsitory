@@ -41,11 +41,25 @@ fn git(dir: &Path, args: &[&str]) {
     common::git_ok(dir, args);
 }
 
+/// The identity and settings `git commit` needs in a repository the git CLI made (CI has no
+/// global identity).
+fn identify(dir: &Path) {
+    for (key, value) in [
+        ("user.name", "Test User"),
+        ("user.email", "test@example.com"),
+        ("commit.gpgSign", "false"),
+        ("tag.gpgSign", "false"),
+    ] {
+        common::git_ok(dir, &["config", key, value]);
+    }
+}
+
 fn fixture() -> Fixture {
     let root = tempfile::TempDir::new().unwrap();
     let origin = root.path().join("origin");
     std::fs::create_dir(&origin).unwrap();
     git(&origin, &["init", "-q", "-b", "main"]);
+    identify(&origin);
     common::write_file(&origin, "a.txt", "a\n");
     git(&origin, &["add", "."]);
     git(&origin, &["commit", "-q", "-m", "a"]);
@@ -63,6 +77,7 @@ fn fixture() -> Fixture {
                 clone.to_str().unwrap(),
             ],
         );
+        identify(&clone);
         git(&clone, &["tag", "mine"]);
         clones.push(clone);
     }

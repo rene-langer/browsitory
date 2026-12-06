@@ -87,6 +87,19 @@ fn pull_ff_true_or_false_is_a_merge() {
     }
 }
 
+/// The identity and settings `git commit` needs in a repository the git CLI made (CI has no
+/// global identity).
+fn identify(dir: &std::path::Path) {
+    for (key, value) in [
+        ("user.name", "Test User"),
+        ("user.email", "test@example.com"),
+        ("commit.gpgSign", "false"),
+        ("tag.gpgSign", "false"),
+    ] {
+        common::git_ok(dir, &["config", key, value]);
+    }
+}
+
 /// A clone `local` whose branch and its upstream each have a commit the other lacks.
 fn diverged_clone() -> (tempfile::TempDir, std::path::PathBuf) {
     let root = tempfile::TempDir::new().unwrap();
@@ -95,6 +108,7 @@ fn diverged_clone() -> (tempfile::TempDir, std::path::PathBuf) {
     let git = |dir: &std::path::Path, args: &[&str]| common::git_ok(dir, args);
     std::fs::create_dir(&origin).unwrap();
     git(&origin, &["init", "-q", "-b", "main"]);
+    identify(&origin);
     write_file(&origin, "a.txt", "a\n");
     git(&origin, &["add", "."]);
     git(&origin, &["commit", "-q", "-m", "a"]);
@@ -107,6 +121,7 @@ fn diverged_clone() -> (tempfile::TempDir, std::path::PathBuf) {
             local.to_str().unwrap(),
         ],
     );
+    identify(&local);
     write_file(&origin, "b.txt", "b\n");
     git(&origin, &["add", "."]);
     git(&origin, &["commit", "-q", "-m", "b"]);
