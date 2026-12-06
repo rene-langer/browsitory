@@ -35,6 +35,7 @@ type TagMenu = { name: string; x: number; y: number; returnFocusTo?: HTMLElement
  * palette's "Go to tag…" (#441). Only the rows in view render (#1069), as in the Stashes section.
  */
 export function TagPanel({
+  repoPath: _repoPath,
   tags,
   remotes,
   onDelete,
@@ -54,6 +55,8 @@ export function TagPanel({
   userCommands: userCommandsProp,
   onRunUserCommand: onRunUserCommandProp,
 }: {
+  /** Where the chosen sort order is remembered (#1351). */
+  repoPath?: string;
   /** The user commands (#895); those set for tags close the tag menu. */
   userCommands?: UserCommand[];
   onRunUserCommand?: RunUserCommand;

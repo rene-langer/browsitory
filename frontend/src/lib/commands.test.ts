@@ -32,6 +32,7 @@ import type { RootFileName } from "../ipc/RepoClient";
 import { rootFileItems } from "./rootFiles";
 import { describedByText } from "../test/describedBy";
 import { globalShortcut } from "./keybindings";
+import { writeTagOrder } from "./tagSort";
 
 function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseAppStateResult {
   return {
@@ -2514,6 +2515,20 @@ describe("Go to pickers (#441)", () => {
     expect(handlers.onGoToTag).toHaveBeenCalledWith("v1.0", "aaa");
     picker("go-to-stash")!.picker!.items("wip")[0].run();
     expect(handlers.onGoToStash).toHaveBeenCalledWith("ccc");
+  });
+
+  it("lists the tags in the Tags panel's order (#1351)", () => {
+    const ranked = (name: string, versionRank: number) => ({
+      name, targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null,
+      timestamp: null, creatorTimestamp: null, versionRank,
+    });
+    const tags = [ranked("v1.10", 1), ranked("v1.9", 0), ranked("v2.0", 2)];
+    writeTagOrder("/repo", null);
+    const labels = () => pickers({ tags }).picker("go-to-tag")!.picker!.items("").map((i) => i.label);
+    expect(labels()).toEqual(["v1.10", "v1.9", "v2.0"]);
+    writeTagOrder("/repo", "version");
+    expect(labels()).toEqual(["v2.0", "v1.10", "v1.9"]);
+    writeTagOrder("/repo", null);
   });
 
   it("ranks a fully typed label first, ahead of a longer one that starts with it", () => {

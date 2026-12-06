@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteInfo, TagInfo } from "../ipc/RepoClient";
 import { formatAbsoluteDate } from "../lib/formatDate";
+import { readTagOrder } from "../lib/tagSort";
 import { TagPanel } from "./TagPanel";
 import { describedByText } from "../test/describedBy";
 import { layoutInPane, ROW } from "../test/virtualLayout";
@@ -650,5 +651,65 @@ describe("TagPanel row semantics (#355)", () => {
     expect(within(rowButton).queryByRole("button")).toBeNull();
     expect(within(rowButton).queryByRole("checkbox")).toBeNull();
     expect(item).toContainElement(screen.getByRole("checkbox", { name: "Select v1.0.0" }));
+  });
+});
+
+describe("TagPanel sort order (#1351)", () => {
+  const ranked = (name: string, versionRank: number, creatorTimestamp: number | null): TagInfo => ({
+    ...tag,
+    name,
+    versionRank,
+    creatorTimestamp,
+  });
+  // The backend's order (git's `tag.sort`, here none: by name), and each tag's version and date.
+  const tags = [ranked("v1.10.0", 2, 100), ranked("v1.9.0", 1, 300), ranked("v2.0.0", 3, 200), ranked("alpha", 0, null)];
+  const rowNames = () =>
+    screen.getAllByRole("button", { name: /^Actions for / }).map((b) => b.getAttribute("aria-label")!.slice(12));
+  const sortSelect = () => screen.getByRole("combobox", { name: "Sort tags" });
+
+  beforeEach(() => localStorage.clear());
+
+  it("lists the tags in the backend's order until an order is chosen", () => {
+    renderPanel({ tags, repoPath: "/repo/a" });
+    expect(sortSelect()).toHaveValue("");
+    expect(within(sortSelect()).getByRole("option", { selected: true })).toHaveTextContent("Default order");
+    expect(rowNames()).toEqual(["v1.10.0", "v1.9.0", "v2.0.0", "alpha"]);
+  });
+
+  it("sorts by name, by version or by date, newest first", () => {
+    renderPanel({ tags, repoPath: "/repo/a" });
+    fireEvent.change(sortSelect(), { target: { value: "version" } });
+    expect(rowNames()).toEqual(["v2.0.0", "v1.10.0", "v1.9.0", "alpha"]);
+    fireEvent.change(sortSelect(), { target: { value: "date" } });
+    expect(rowNames()).toEqual(["v1.9.0", "v2.0.0", "v1.10.0", "alpha"]);
+    fireEvent.change(sortSelect(), { target: { value: "name" } });
+    expect(rowNames()).toEqual(["alpha", "v1.10.0", "v1.9.0", "v2.0.0"]);
+  });
+
+  it("remembers the order per repository, and Default order forgets it", () => {
+    const first = renderPanel({ tags, repoPath: "/repo/a" });
+    fireEvent.change(sortSelect(), { target: { value: "version" } });
+    first.unmount();
+
+    const again = renderPanel({ tags, repoPath: "/repo/a" });
+    expect(sortSelect()).toHaveValue("version");
+    expect(rowNames()).toEqual(["v2.0.0", "v1.10.0", "v1.9.0", "alpha"]);
+    again.unmount();
+
+    const other = renderPanel({ tags, repoPath: "/repo/b" });
+    expect(sortSelect()).toHaveValue("");
+    other.unmount();
+
+    renderPanel({ tags, repoPath: "/repo/a" });
+    fireEvent.change(sortSelect(), { target: { value: "" } });
+    expect(rowNames()).toEqual(["v1.10.0", "v1.9.0", "v2.0.0", "alpha"]);
+    expect(readTagOrder("/repo/a")).toBeNull();
+  });
+
+  it("keeps the order while filtering", () => {
+    renderPanel({ tags, repoPath: "/repo/a" });
+    fireEvent.change(sortSelect(), { target: { value: "version" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter tags" }), { target: { value: "v1" } });
+    expect(rowNames()).toEqual(["v1.10.0", "v1.9.0"]);
   });
 });
