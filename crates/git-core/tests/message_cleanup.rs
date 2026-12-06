@@ -270,3 +270,45 @@ fn an_annotated_tag_drops_the_lines_of_the_comment_prefix() {
 fn an_annotated_tag_with_nothing_left_has_an_empty_message() {
     assert_tag(&[], "# only", "");
 }
+
+/// With `commit.cleanup=strip`, a co-author joins the trailer block before the comment lines
+/// that end the message, as `git commit --trailer` puts it; in the default mode it goes after
+/// them (they stay message text).
+#[test]
+fn trailers_go_before_the_comment_lines_strip_drops() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let trailer = git_core::commit::Trailer {
+        key: "Co-authored-by".to_string(),
+        value: "Ada <ada@x.org>".to_string(),
+    };
+    let message = "Add a\n\nKey: v\n# note\n";
+    let (dir, repo) = repo_with(&[("commit.cleanup", "strip")]);
+    let ours = git_core::commit::append_trailers_for(&repo, message, &[trailer.clone()]).unwrap();
+    assert_eq!(
+        ours,
+        "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n# note\n"
+    );
+    common::git_ok(
+        dir.path(),
+        &[
+            "commit",
+            "--allow-empty",
+            "-q",
+            "--trailer=Co-authored-by: Ada <ada@x.org>",
+            "-m",
+            message,
+        ],
+    );
+    assert_eq!(
+        stored_message(dir.path(), "commit", "HEAD"),
+        "Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n"
+    );
+
+    let (_dir, repo) = repo_with(&[]);
+    assert_eq!(
+        git_core::commit::append_trailers_for(&repo, message, &[trailer]).unwrap(),
+        "Add a\n\nKey: v\n# note\n\nCo-authored-by: Ada <ada@x.org>\n"
+    );
+}
