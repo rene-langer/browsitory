@@ -209,45 +209,7 @@ fn every_commit_of_random_histories_is_described_as_git_describes_it() {
     }
     for seed in 1..=12_u64 {
         let (_dir, repo) = init_repo();
-        let mut random = Lcg(seed);
-        let mut commits: Vec<git2::Oid> = Vec::new();
-        let mut tags = 0;
-        for n in 0..70_i64 {
-            let mut parents = Vec::new();
-            if !commits.is_empty() && random.below(12) != 0 {
-                let len = commits.len() as u64;
-                // Mostly a recent commit, sometimes an old one (a long-lived branch).
-                let back = if random.below(4) == 0 {
-                    random.below(len)
-                } else {
-                    random.below(len.min(4))
-                };
-                parents.push(commits[(len - 1 - back) as usize]);
-                if random.below(5) == 0 {
-                    let other = commits[random.below(len) as usize];
-                    if !parents.contains(&other) {
-                        parents.push(other);
-                    }
-                }
-            }
-            // Mostly forward in time, sometimes a clock that ran back.
-            let skew = if random.below(8) == 0 {
-                -(random.below(500) as i64)
-            } else {
-                random.below(50) as i64
-            };
-            let id = commit_at(&repo, &parents, 100_000 + n * 100 + skew, &format!("c{n}"));
-            commits.push(id);
-            for _ in 0..random.below(3).div_ceil(2) + u64::from(random.below(6) == 0) {
-                let name = format!("t{tags:03}-{}", random.below(1000));
-                tags += 1;
-                if random.below(2) == 0 {
-                    annotated(&repo, &name, id, 100_000 + random.below(10_000) as i64);
-                } else {
-                    lightweight(&repo, &name, id);
-                }
-            }
-        }
+        let commits = many_tags_history(&repo, seed);
         for id in &commits {
             assert_eq!(
                 describe(&repo, *id).map(|found| found.text),
@@ -256,6 +218,62 @@ fn every_commit_of_random_histories_is_described_as_git_describes_it() {
             );
         }
     }
+}
+
+/// The histories of the test above: 70 commits, merges, clocks that run back, many tags.
+fn many_tags_history(repo: &git2::Repository, seed: u64) -> Vec<git2::Oid> {
+    let mut random = Lcg(seed);
+    let mut commits: Vec<git2::Oid> = Vec::new();
+    let mut tags = 0;
+    for n in 0..70_i64 {
+        let mut parents = Vec::new();
+        if !commits.is_empty() && random.below(12) != 0 {
+            let len = commits.len() as u64;
+            // Mostly a recent commit, sometimes an old one (a long-lived branch).
+            let back = if random.below(4) == 0 {
+                random.below(len)
+            } else {
+                random.below(len.min(4))
+            };
+            parents.push(commits[(len - 1 - back) as usize]);
+            if random.below(5) == 0 {
+                let other = commits[random.below(len) as usize];
+                if !parents.contains(&other) {
+                    parents.push(other);
+                }
+            }
+        }
+        // Mostly forward in time, sometimes a clock that ran back.
+        let skew = if random.below(8) == 0 {
+            -(random.below(500) as i64)
+        } else {
+            random.below(50) as i64
+        };
+        let id = commit_at(repo, &parents, 100_000 + n * 100 + skew, &format!("c{n}"));
+        commits.push(id);
+        for _ in 0..random.below(3).div_ceil(2) + u64::from(random.below(6) == 0) {
+            let name = format!("t{tags:03}-{}", random.below(1000));
+            tags += 1;
+            if random.below(2) == 0 {
+                annotated(repo, &name, id, 100_000 + random.below(10_000) as i64);
+            } else {
+                lightweight(repo, &name, id);
+            }
+        }
+    }
+    commits
+}
+
+/// Seed 98 of those: with more than ten tags, git 2.56 gives up at the commit after the tenth
+/// candidate, not at the eleventh tagged commit, and the distance differs.
+#[test]
+fn the_walk_gives_up_at_the_commit_after_the_tenth_candidate_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo) = init_repo();
+    let commits = many_tags_history(&repo, 98);
+    assert_described_as_git(&repo, &commits, "seed 98");
 }
 
 /// The walk asks `spent` before each commit it visits and stops at the first `true`, without a
@@ -332,4 +350,117 @@ fn an_unknown_commit_is_an_error() {
     let (_dir, repo) = init_repo();
     assert!(describe_until(&repo, &"1".repeat(40), || false).is_err());
     assert!(describe_until(&repo, "not-a-sha", || false).is_err());
+}
+
+/// A random history like the one above: `tag_in` of the commits (one in `tag_in`) get a tag, and
+/// `same_time` gives every commit the same commit time, so the walk's ties decide its order.
+fn random_history(
+    repo: &git2::Repository,
+    seed: u64,
+    tag_in: u64,
+    same_time: bool,
+) -> Vec<git2::Oid> {
+    let mut random = Lcg(seed);
+    let mut commits: Vec<git2::Oid> = Vec::new();
+    for n in 0..50_i64 {
+        let mut parents = Vec::new();
+        if !commits.is_empty() && random.below(12) != 0 {
+            let len = commits.len() as u64;
+            let back = if random.below(4) == 0 {
+                random.below(len)
+            } else {
+                random.below(len.min(4))
+            };
+            parents.push(commits[(len - 1 - back) as usize]);
+            if random.below(4) == 0 {
+                let other = commits[random.below(len) as usize];
+                if !parents.contains(&other) {
+                    parents.push(other);
+                }
+            }
+        }
+        let time = if same_time {
+            100_000
+        } else {
+            100_000 + n * 100
+        };
+        let id = commit_at(repo, &parents, time, &format!("c{n}"));
+        commits.push(id);
+        if random.below(tag_in) == 0 {
+            let name = format!("t{n:03}");
+            if random.below(2) == 0 {
+                annotated(repo, &name, id, 100_000 + random.below(10_000) as i64);
+            } else {
+                lightweight(repo, &name, id);
+            }
+        }
+    }
+    commits
+}
+
+fn assert_described_as_git(repo: &git2::Repository, commits: &[git2::Oid], what: &str) {
+    for id in commits {
+        assert_eq!(
+            describe(repo, *id).map(|found| found.text),
+            git_describe(repo, *id),
+            "{what}, commit {id}"
+        );
+    }
+}
+
+/// Every commit at the same time: the walk takes ties in the order it reached them, as git's
+/// commit queue does, which decides which tag is met first and the distances.
+#[test]
+fn ties_in_commit_time_are_walked_in_the_order_git_walks_them() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for seed in 1..=8_u64 {
+        let (_dir, repo) = init_repo();
+        let commits = random_history(&repo, seed, 3, true);
+        assert_described_as_git(&repo, &commits, &format!("seed {seed}"));
+    }
+}
+
+/// Fewer tagged commits than git's ten candidates: git 2.56 stops the walk once every tag is a
+/// candidate and finishes the count from there.
+#[test]
+fn with_few_tags_the_walk_stops_once_every_tag_is_a_candidate() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for seed in 1..=8_u64 {
+        let (_dir, repo) = init_repo();
+        let commits = random_history(&repo, seed, 12, false);
+        assert_described_as_git(&repo, &commits, &format!("seed {seed}"));
+    }
+}
+
+/// git's shortcut: once the queue is empty and the commit taken last is reached from the best
+/// annotated candidates, nothing below can do better, so the long history below the tag isn't
+/// walked. The budget counts one check per commit.
+#[test]
+fn the_walk_stops_above_a_long_history_once_the_best_annotated_tag_covers_it() {
+    let (_dir, repo) = init_repo();
+    let mut below = commit_at(&repo, &[], 1_000_000, "root");
+    for n in 1..3_000_i64 {
+        below = commit_at(&repo, &[below], 1_000_000 + n, &format!("c{n}"));
+    }
+    let tagged = commit_at(&repo, &[below], 2_000_000, "tagged");
+    annotated(&repo, "v1", tagged, 2_000_000);
+    let tip = commit_at(&repo, &[tagged], 2_000_100, "tip");
+    // A tag no walk meets, so the walk doesn't end for having met every tag.
+    lightweight(&repo, "a-tree", repo.find_commit(tip).unwrap().tree_id());
+
+    let mut checks = 0;
+    let (found, complete) = describe_until(&repo, &tip.to_string(), || {
+        checks += 1;
+        checks > 10
+    })
+    .unwrap();
+    assert!(complete, "the walk went on below the tag");
+    assert_eq!(
+        found.unwrap().text,
+        format!("v1-1-g{}", &tip.to_string()[..7])
+    );
 }
