@@ -2018,6 +2018,22 @@ export interface RepoClient {
   listStashes(repoPath: string): Promise<StashEntry[]>;
   saveStash(repoPath: string, options: StashOptions): Promise<void>;
   /**
+   * Stashes the lines `lineIndices` of the unstaged hunk at `(oldStart, newStart)` of the tracked
+   * file `path` (#1320), as `git stash push -p` does, and takes them out of the working tree; the
+   * index is left alone. `expectedLines` is the hunk as displayed: rejects, changing nothing, when
+   * it reads otherwise. One undo step for the working tree; the stash is kept as any other.
+   */
+  stashLines(
+    repoPath: string,
+    path: string,
+    oldStart: number,
+    newStart: number,
+    hunk: HunkOptions,
+    lineIndices: number[],
+    expectedLines: string[],
+    message: string | null,
+  ): Promise<void>;
+  /**
    * Applies `stash@{index}`; `restoreIndex` also restages what was staged. Resolves `Conflicted`
    * (instead of rejecting) when the stash applied with conflicts. `commitId` is the stash's id as
    * listed: the backend refuses ("The stash list changed; refresh and try again.") when

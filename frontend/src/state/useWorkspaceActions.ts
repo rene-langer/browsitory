@@ -15,6 +15,7 @@ import type {
   StashActions,
 } from "../components/diffPaneShared";
 import type { SelectedRow } from "./useAppState";
+import type { StashLinesRequest } from "./workspaceDialog";
 import type { ExternalToolsApi } from "./useExternalTools";
 
 type HunkAction = (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void | Promise<void>;
@@ -104,6 +105,9 @@ export interface WorkspaceActions {
   onSaveStash: () => void;
   // "Stash…" (paths empty) and a file's "Stash file…" (that path): open the stash dialog.
   onOpenStashDialog: (paths: string[]) => void;
+  // "Stash hunk" / "Stash lines" in a working-tree diff (#1320): opens the stash dialog for those
+  // lines. Omitted, the button doesn't show.
+  onOpenStashLines?: (request: StashLinesRequest) => void;
   /** The commit dock's edited message at an edit stop, `null` when unchanged (#882). */
   onRebaseEditMessage?: (message: string | null) => void;
   /** Commits what is staged at an edit stop as a part (#884); `false` when it failed. */

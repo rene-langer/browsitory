@@ -43,7 +43,7 @@ export function RepoToolbar({
   sync: Omit<ComponentProps<typeof SyncBar>, "leading" | "trailing" | "ariaLabel" | "pane" | "applyPatch">;
   undo: ComponentProps<typeof UndoRedoButtons>;
   /** "Apply patch…" (#649), disabled with `disabledReason` while repository actions can't run. */
-  applyPatch: { disabledReason: string | null; onApplyPatch: () => void };
+  applyPatch: { disabledReason: string | null; onApplyPatch: () => void; onApplyPatchFromClipboard?: () => void };
   onRefresh: () => void;
 }) {
   useKeymap();
@@ -55,7 +55,11 @@ export function RepoToolbar({
       detachedAt={branch.rebasing == null ? sync.detachedAt : null}
       ariaLabel="Repository"
       pane
-      applyPatch={{ reason: applyPatch.disabledReason, onApplyPatch: applyPatch.onApplyPatch }}
+      applyPatch={{
+        reason: applyPatch.disabledReason,
+        onApplyPatch: applyPatch.onApplyPatch,
+        onApplyPatchFromClipboard: applyPatch.onApplyPatchFromClipboard,
+      }}
       leading={
         <>
           <button

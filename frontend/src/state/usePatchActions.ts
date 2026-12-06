@@ -4,6 +4,8 @@ import type { AppState } from "./useAppState";
 import { failedOperation, hookNextStep } from "../lib/operationErrors";
 import { failureError, type RunMutationWithOutcome } from "./useMutationRunner";
 import { withoutDialog } from "./workspaceDialog";
+import { copyText, readText } from "../lib/clipboard";
+import { copiedPatchMessage, looksLikePatch, patchContentOf, patchStats, patchTextOf } from "../lib/patchText";
 
 /**
  * A commit's file or hunk reverted or applied in the working tree, "Save as patch…" and "Apply
@@ -15,8 +17,15 @@ export interface PatchActions {
   applyCommitChange(change: CommitChangeRequest): Promise<void>;
   /** Asks where to save `source`'s patch, offering `suggestedName`. */
   savePatch(source: PatchSource, suggestedName: string): Promise<void>;
+  /**
+   * "Copy as patch" (#1321): `source`'s patch text on the clipboard, counted in the toast. A patch
+   * over 10 MB, or one that isn't UTF-8 text, is refused with a pointer to "Save as patch…".
+   */
+  copyPatch(source: PatchSource): Promise<void>;
   /** Asks for a patch file and opens its preview (#658), which applies it with `applyPatch`. */
   applyPatchFile(): Promise<void>;
+  /** "Apply patch from clipboard…" (#1321): opens the clipboard's patch in the same preview. */
+  applyPatchFromClipboard(): Promise<void>;
   /**
    * Applies the previewed patch `how` the preview's buttons say, closing the preview. A hook that
    * rejects a mail (#747) opens the hook dialog with its output instead of a toast.
@@ -35,6 +44,8 @@ function fileName(path: string): string {
 }
 
 const short = (id: string) => id.slice(0, 7);
+
+const NO_PATCH_HINT = "Copy a patch (a diff or a format-patch mail), then apply it from the clipboard again.";
 
 /** The toast after `change` landed: "Reverted hunk in a.txt from 1234567". */
 export function commitChangeMessage(change: CommitChangeRequest): string {
@@ -103,6 +114,44 @@ export function usePatchActions(
     },
     [client, repoPath, setState],
   );
+
+  // Reads only, like saving: no `pending`, no refresh.
+  const copyPatch = useCallback(
+    async (source: PatchSource) => {
+      setState((prev) => ({ ...prev, patchOutcome: null, error: null }));
+      try {
+        const text = patchTextOf(await client.getPatch(repoPath, source));
+        await copyText(text);
+        const message = copiedPatchMessage(patchStats(text));
+        setState((prev) => ({ ...prev, patchOutcome: { message, undoable: false } }));
+      } catch (err) {
+        setState((prev) => ({ ...prev, ...failureError(err, failedOperation.copyPatch()) }));
+      }
+    },
+    [client, repoPath, setState],
+  );
+
+  const applyPatchFromClipboard = useCallback(async () => {
+    setState((prev) => ({ ...prev, patchOutcome: null, error: null }));
+    let text;
+    try {
+      text = await readText();
+    } catch (err) {
+      setState((prev) => ({ ...prev, ...failureError(err, failedOperation.readClipboard()) }));
+      return;
+    }
+    if (!looksLikePatch(text)) {
+      setState((prev) => ({ ...prev, error: "The clipboard holds no patch.", errorHint: NO_PATCH_HINT }));
+      return;
+    }
+    const content = patchContentOf(text);
+    try {
+      const preview = await client.previewPatch(repoPath, content);
+      setState((prev) => ({ ...prev, dialog: { kind: "applyPatch", content, preview } }));
+    } catch (err) {
+      setState((prev) => ({ ...prev, ...failureError(err, failedOperation.readClipboardPatch()) }));
+    }
+  }, [client, repoPath, setState]);
 
   const applyPatchFile = useCallback(async () => {
     setState((prev) => ({ ...prev, patchOutcome: null, error: null }));
@@ -176,5 +225,5 @@ export function usePatchActions(
     [client, repoPath, runMutationWithOutcome, setState],
   );
 
-  return { applyCommitChange, savePatch, applyPatchFile, applyPatch, applyPatchFiles };
+  return { applyCommitChange, savePatch, copyPatch, applyPatchFile, applyPatchFromClipboard, applyPatch, applyPatchFiles };
 }

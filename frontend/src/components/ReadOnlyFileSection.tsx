@@ -36,6 +36,8 @@ export interface CommitFilePatchActions {
   onRevertFile: (stage: boolean) => void;
   onApplyFile: (stage: boolean) => void;
   onSavePatch: () => void;
+  /** "Copy file as patch" (#1321); absent, the item doesn't show. */
+  onCopyPatch?: () => void;
   onRevertHunk: (hunk: CommitHunk, stage: boolean) => void;
   onApplyHunk: (hunk: CommitHunk, stage: boolean) => void;
 }
@@ -136,6 +138,7 @@ export function ReadOnlyFileSection({
       if (action.kind === "revertCommitFile") return patch.onRevertFile(action.stage);
       if (action.kind === "applyCommitFile") return patch.onApplyFile(action.stage);
       if (action.kind === "saveFilePatch") return patch.onSavePatch();
+      if (action.kind === "copyFilePatch") return patch.onCopyPatch?.();
     }
     if (tools === null) return;
     if (action.kind === "openInEditor") tools.externalTools.openInEditor(path, null);
@@ -361,7 +364,8 @@ export function ReadOnlyFileSection({
           returnFocusTo={menu.returnFocusTo}
           items={commitFileMenuItems(onPickFileAction, {
             tools: tools !== null,
-            patch: patch === undefined ? null : { blockedReason: patch.blockedReason },
+            patch:
+              patch === undefined ? null : { blockedReason: patch.blockedReason, canCopy: patch.onCopyPatch !== undefined },
             folder,
           }).concat(userCommandItems)}
           onClose={() => setMenu(null)}

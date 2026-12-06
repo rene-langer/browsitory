@@ -26,6 +26,10 @@ export type FileAction =
   | { kind: "revertCommitFile"; stage: boolean }
   | { kind: "applyCommitFile"; stage: boolean }
   | { kind: "saveFilePatch" }
+  // "Copy file as patch" of a commit's file, "Copy diff" of a working-tree file or a selection (#1321).
+  | { kind: "copyFilePatch" }
+  | { kind: "copyDiff" }
+  | { kind: "copyDiffSelection" }
   // The history of the file's folder (#1023): in the read-only file menu, not a header button.
   | { kind: "folderHistory" };
 
@@ -59,6 +63,8 @@ export function fileMenuItems(
   stashDisabledReason: string | null = null,
   /** Offers "Edit staged version…" on a staged file (#1261). */
   canEditStaged = false,
+  /** Offers "Copy diff" on an unstaged file (#1321). */
+  canCopyDiff = false,
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (entry.untrackedFolder === true) {
@@ -99,6 +105,7 @@ export function fileMenuItems(
         { label: "Discard changes…", destructive: true, onSelect: () => onPick({ kind: "discard" }), group: "discard" },
         stash,
       );
+      if (canCopyDiff) items.push({ label: "Copy diff", onSelect: () => onPick({ kind: "copyDiff" }), group: "file" });
       if (isUntracked(entry)) {
         for (const { label, pattern } of ignorePatterns(entry.path)) {
           items.push({ label, onSelect: () => onPick({ kind: "ignore", pattern }), group: "file" });
@@ -172,6 +179,8 @@ export function selectionMenuItems(
   onPick: (action: FileAction) => void,
   busyReason: string | null,
   stashReason: string | null,
+  /** Offers "Copy diff" for an unstaged selection (#1321). */
+  canCopyDiff = false,
 ): ContextMenuItem[] {
   const n = summary.actionable;
   const blocked = (extra: boolean, reason: string | null = busyReason) => ({
@@ -214,6 +223,10 @@ export function selectionMenuItems(
     onSelect: () => onPick({ kind: "stashSelection" }),
     group: "file",
   });
+  // Reads only: never blocked.
+  if (canCopyDiff && !summary.staged) {
+    items.push({ label: "Copy diff", onSelect: () => onPick({ kind: "copyDiffSelection" }), group: "file" });
+  }
   return items;
 }
 
@@ -230,7 +243,11 @@ export function commitFileMenuItems(
     tools = true,
     patch = null,
     folder = null,
-  }: { tools?: boolean; patch?: { blockedReason: string | null } | null; folder?: string | null } = {},
+  }: {
+    tools?: boolean;
+    patch?: { blockedReason: string | null; canCopy?: boolean } | null;
+    folder?: string | null;
+  } = {},
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (patch !== null) {
@@ -262,6 +279,9 @@ export function commitFileMenuItems(
       },
       { label: "Save file as patch…", onSelect: () => onPick({ kind: "saveFilePatch" }), group: "patch" },
     );
+    if (patch.canCopy === true) {
+      items.push({ label: "Copy file as patch", onSelect: () => onPick({ kind: "copyFilePatch" }), group: "patch" });
+    }
   }
   if (folder !== null) {
     items.push({ label: `History of folder ${folder}`, onSelect: () => onPick({ kind: "folderHistory" }), group: "history" });

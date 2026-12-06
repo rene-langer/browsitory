@@ -69,6 +69,7 @@ const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   commitFlow: true,
   onSaveStash: true,
   onOpenStashDialog: true,
+  onOpenStashLines: true,
   onRebaseEditMessage: true,
   onRebaseCommitPart: true,
   splittingCommit: true,

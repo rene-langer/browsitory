@@ -639,6 +639,11 @@ export function UncommittedDiffPane({
     // Without the files Browsitory can't filter or convert (#1107); the stash dialog and the
     // discard confirmation leave those out themselves, and name them.
     const actionable = entries.filter((entry) => entry.kind !== "Conflicted" && !isLeftOut(entry));
+    // Reads only: never blocked.
+    if (kind === "copyDiffSelection") {
+      if (paths.length > 0) patchActions?.onCopyPatch?.({ kind: "Unstaged", paths });
+      return;
+    }
     if (kind === "stashSelection") {
       if (stashReason !== null || selectionBusyReason !== null || actionable.length === 0) return;
       onOpenStashDialog(paths);
@@ -889,6 +894,7 @@ export function UncommittedDiffPane({
         (action) => runSelectionAction(summary.staged, action.kind as SelectionActionKind),
         selectionBusyReason,
         stashReason,
+        patchActions?.onCopyPatch !== undefined,
       ).map((item) => (
         <button key={item.label} type="button" onClick={item.onSelect} disabled={item.disabled} title={item.title}>
           {item.label}
@@ -1373,6 +1379,16 @@ export function UncommittedDiffPane({
                   onClick={() => patchActions.onSavePatch({ kind: "Staged" }, "staged.patch")}
                 >
                   Save as patch…
+                </button>
+              )}
+              {patchActions?.onCopyPatch !== undefined && (
+                <button
+                  type="button"
+                  disabled={allStagedCount === 0}
+                  title={filtering ? "Copies every staged change, the ones the filter hides too" : undefined}
+                  onClick={() => patchActions.onCopyPatch?.({ kind: "Staged" })}
+                >
+                  Copy as patch
                 </button>
               )}
             </div>

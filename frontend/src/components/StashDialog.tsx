@@ -15,14 +15,18 @@ import styles from "./StashDialog.module.css";
  * leave nothing to stash. `blockedReason` (`stashBlockReason`) disables Stash while it applies:
  * a rebase or cherry-pick/revert sequence can start after the dialog opened (#508). The changed
  * files in `status` Browsitory can't filter or convert are left out, of `paths` or of everything,
- * and named; with only such files picked, nothing is stashed (#1107).
+ * and named; with only such files picked, nothing is stashed (#1107). With `lines` ("Stash hunk"
+ * / "Stash lines", #1320) it names the lines and asks only for the message: the index is always
+ * kept and a tracked file has no untracked files.
  */
 export function StashDialog({
   paths: picked,
   status = [],
   untrackedOnly = false,
   blockedReason: busyReason = null,
+  lines = null,
   onStash,
+  onStashLines,
   onCancel,
 }: {
   paths: string[];
@@ -31,7 +35,11 @@ export function StashDialog({
   untrackedOnly?: boolean;
   /** Why stashing is unavailable now, or `null`. */
   blockedReason?: string | null;
+  /** Only these lines of `path` (#1320). */
+  lines?: { path: string; count: number } | null;
   onStash: (options: StashOptions) => void;
+  /** Submits a `lines` stash with its message (`null` when blank). */
+  onStashLines?: (message: string | null) => void;
   onCancel: () => void;
 }) {
   // The visible reason the submit button is disabled is its description (#664).
@@ -54,6 +62,10 @@ export function StashDialog({
           // Enter in the message field submits even with the button disabled.
           if (blockedReason !== null) return;
           const trimmed = message.trim();
+          if (lines !== null) {
+            onStashLines?.(trimmed === "" ? null : trimmed);
+            return;
+          }
           onStash({
             message: trimmed === "" ? null : trimmed,
             keepIndex,
@@ -63,7 +75,13 @@ export function StashDialog({
           });
         }}
       >
-        {paths.length > 0 && <p className={styles.scope}>Only: {paths.join(", ")}</p>}
+        {lines !== null ? (
+          <p className={styles.scope}>
+            Only: {lines.count} {lines.count === 1 ? "line" : "lines"} of {lines.path}
+          </p>
+        ) : (
+          paths.length > 0 && <p className={styles.scope}>Only: {paths.join(", ")}</p>
+        )}
         {notice !== null && notice !== blockedReason && <p className={styles.scope}>{notice}</p>}
         <Field label="Message">
           {(controlProps) => (
@@ -77,11 +95,13 @@ export function StashDialog({
             />
           )}
         </Field>
-        <label className={styles.option}>
-          <input type="checkbox" checked={keepIndex} onChange={(event) => setKeepIndex(event.target.checked)} />
-          Keep staged changes
-        </label>
-        {!untrackedOnly && (
+        {lines === null && (
+          <label className={styles.option}>
+            <input type="checkbox" checked={keepIndex} onChange={(event) => setKeepIndex(event.target.checked)} />
+            Keep staged changes
+          </label>
+        )}
+        {lines === null && !untrackedOnly && (
           <label className={styles.option}>
             <input
               type="checkbox"
