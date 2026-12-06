@@ -94,7 +94,8 @@ pub fn fold_staged_into(
         repo,
         &mut hooks,
         None,
-        &committer,
+        // As `git commit --fixup`: authored by the author identity.
+        &crate::identity::author(repo)?,
         &committer,
         &format!("fixup! {summary}"),
         &staged,
