@@ -77,20 +77,28 @@ export interface BlameRequest {
   line?: number;
 }
 
+let pendingBlame: BlameRequest | null = null;
+const blameListeners = new Set<() => void>();
+
 export function requestBlame(request: BlameRequest): void {
-  void request;
+  pendingBlame = request;
+  for (const listener of [...blameListeners]) listener();
 }
 
 /** The pending blame request for `repoPath`, removed; `null` when there is none. */
 export function takeBlameRequest(repoPath: string): BlameRequest | null {
-  void repoPath;
-  return null;
+  if (pendingBlame === null || pendingBlame.repoPath !== repoPath) return null;
+  const request = pendingBlame;
+  pendingBlame = null;
+  return request;
 }
 
 /** Calls `listener` whenever a blame is requested, until the returned function is called. */
 export function onBlameRequest(listener: () => void): () => void {
-  void listener;
-  return () => {};
+  blameListeners.add(listener);
+  return () => {
+    blameListeners.delete(listener);
+  };
 }
 
 /**

@@ -8,7 +8,14 @@
 
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
+
+use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
+
+/// The event that carries a request to the webview (`tauriRepoClient.subscribeHostRequests`).
+const HOST_REQUEST_EVENT: &str = "host-request";
+/// The event the webview sends once it listens for [`HOST_REQUEST_EVENT`].
+const SUBSCRIBED_EVENT: &str = "host-requests-subscribed";
 
 /// The paths a launch names: every argument after the program's own path that isn't an option
 /// (macOS adds `-psn_…` to a launch from the Finder), relative ones against `cwd`, the launching
@@ -18,8 +25,12 @@ where
     I: IntoIterator<Item = A>,
     A: Into<OsString>,
 {
-    let _ = (args.into_iter().count(), cwd);
-    Vec::new()
+    args.into_iter()
+        .skip(1)
+        .map(Into::into)
+        .filter(|arg| !arg.is_empty() && !arg.to_string_lossy().starts_with('-'))
+        .map(|arg| cwd.join(arg).to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The paths waiting for the webview, and whether it listens yet.
@@ -33,19 +44,70 @@ impl LaunchQueue {
     /// Takes the paths of a launch: returns them to send now once the webview listens, else keeps
     /// them (and returns `None`, as for no paths at all).
     pub fn add(&mut self, paths: Vec<String>) -> Option<Vec<String>> {
-        let _ = (paths, &mut self.pending, self.subscribed);
-        None
+        if paths.is_empty() {
+            None
+        } else if self.subscribed {
+            Some(paths)
+        } else {
+            self.pending.extend(paths);
+            None
+        }
     }
 
     /// The webview listens from now on: returns the paths kept until now, to send at once.
     pub fn subscribe(&mut self) -> Vec<String> {
-        Vec::new()
+        self.subscribed = true;
+        std::mem::take(&mut self.pending)
     }
 }
 
 /// The app's [`LaunchQueue`], managed from before any plugin can hand over a second launch.
 #[derive(Debug, Default)]
 pub struct LaunchState(pub Mutex<LaunchQueue>);
+
+/// Opens `paths` as tabs: at once when the webview listens, else once it does.
+pub fn open_paths<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) {
+    let Some(state) = app.try_state::<LaunchState>() else {
+        return;
+    };
+    let ready = state
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .add(paths);
+    if let Some(paths) = ready {
+        send(app, paths);
+    }
+}
+
+/// Sends the kept paths once the webview says it listens. Call once, in `setup`.
+pub fn send_when_subscribed<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    app.listen_any(SUBSCRIBED_EVENT, move |_| {
+        // Not from inside the listener, which runs while the event system dispatches.
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(state) = handle.try_state::<LaunchState>() else {
+                return;
+            };
+            let paths = state
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .subscribe();
+            if !paths.is_empty() {
+                send(&handle, paths);
+            }
+        });
+    });
+}
+
+fn send<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) {
+    let request = serde_json::json!({ "kind": "openRepositories", "paths": paths });
+    if let Err(error) = app.emit(HOST_REQUEST_EVENT, request) {
+        log::warn!("could not hand the launch's repositories to the window: {error}");
+    }
+}
 
 #[cfg(test)]
 mod tests {

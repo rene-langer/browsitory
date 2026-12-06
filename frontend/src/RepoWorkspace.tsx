@@ -78,10 +78,12 @@ import { useUndoRedoActions } from "./state/useUndoRedoActions";
 import { useWorkspaceShortcuts } from "./state/useWorkspaceShortcuts";
 import { runShortcutCommand } from "./lib/shortcutCommands";
 import {
+  onBlameRequest,
   onCommitRequest,
   onHistoryRequest,
   onUserCommandRequest,
   onWorkspaceRequest,
+  takeBlameRequest,
   takeCommitRequest,
   takeHistoryRequest,
   takeUserCommandRequest,
@@ -89,6 +91,7 @@ import {
 import { WorkspaceActionsContext, type WorkspaceActions } from "./state/useWorkspaceActions";
 import { WorkspaceDialogs, type CommitDialogRequest } from "./WorkspaceDialogs";
 import { WorkspaceMain } from "./WorkspaceMain";
+import type { FileBlameRequest } from "./components/FileBlamePane";
 import { ConfirmDialog } from "./components/primitives/ConfirmDialog";
 import { UserCommandOutputDialog } from "./components/UserCommandOutputDialog";
 import { UserCommandsContext, type UserCommandsApi } from "./state/userCommandsContext";
@@ -241,13 +244,35 @@ export function RepoWorkspace({
   // always shows it.
   const closeCompare = compare.close;
   const selectRow = appState.selectRow;
+  // "Show Blame in Browsitory" from VSCode's menus (#1322): the file's blame in place of the diff
+  // pane until closed, a row is picked or a compare opens. `id` tells a repeated request apart.
+  const [fileBlame, setFileBlame] = useState<FileBlameRequest | null>(null);
+  const closeFileBlame = useCallback(() => setFileBlame(null), []);
+  const comparing = compare.compare !== null;
+  const [wasComparing, setWasComparing] = useState(comparing);
+  if (wasComparing !== comparing) {
+    setWasComparing(comparing);
+    if (comparing) setFileBlame(null);
+  }
   const selectRowClosingCompare = useCallback(
     (row: SelectedRow, kind?: VisitKind) => {
       closeCompare();
+      setFileBlame(null);
       selectRow(row, kind);
     },
     [closeCompare, selectRow],
   );
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeBlameRequest(repoPath);
+      if (request === null) return;
+      closeCompare();
+      setFileBlame((current) => ({ id: (current?.id ?? 0) + 1, path: request.path, line: request.line }));
+    };
+    take();
+    return onBlameRequest(take);
+  }, [active, repoPath, closeCompare]);
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
   const clearSearchFocusRequest = useCallback(() => setSearchFocusRequested(false), []);
   const closeFileHistory = fileHistory.close;
@@ -1223,6 +1248,8 @@ export function RepoWorkspace({
             fileHistory={fileHistory}
             commitSearch={commitSearch}
             compare={compare}
+            fileBlame={fileBlame}
+            onCloseFileBlame={closeFileBlame}
             searchFocusRequested={searchFocusRequested}
             onSearchFocusHandled={clearSearchFocusRequest}
             onRequestSearch={requestSearchFocus}
