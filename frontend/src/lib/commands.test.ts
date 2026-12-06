@@ -174,6 +174,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     clearCurrentUpstream: vi.fn(),
     listRemoteBranches: vi.fn(),
     fetchRemote: vi.fn(),
+    fetchHistory: vi.fn(),
     createTag: vi.fn(),
     openDialog: vi.fn(),
     closeDialog: vi.fn(),
@@ -3392,5 +3393,52 @@ describe("suggested commands (#1021)", () => {
   it("suggests continuing or aborting what is paused", () => {
     expect(suggested({ rebaseProgress: { currentStep: 1, totalSteps: 2 } }).sort()).toEqual(["rebase-abort", "rebase-continue"]);
     expect(suggested({ mergeMessage: "Merge x" })).toEqual(["merge-abort"]);
+  });
+});
+
+describe("history commands (#1319)", () => {
+  const headInfo = makeAppState().state.headInfo;
+
+  it("offers Fetch more history and Fetch full history from the upstream's remote in a shallow repository", () => {
+    const appState = makeAppState({ headInfo: { ...headInfo, shallow: true } });
+    const commands = commandsFor(appState);
+    const more = commands.find((command) => command.id === "fetch-more-history")!;
+    const full = commands.find((command) => command.id === "fetch-full-history")!;
+    expect(more.label).toBe("Fetch more history");
+    expect(full.label).toBe("Fetch full history");
+    expect(more.keywords).toEqual(expect.arrayContaining(["shallow", "deepen", "history"]));
+    expect(full.keywords).toEqual(expect.arrayContaining(["shallow", "unshallow", "history"]));
+    more.run();
+    expect(appState.fetchHistory).toHaveBeenCalledWith("origin", { kind: "Deepen", commits: 100 });
+    full.run();
+    expect(appState.fetchHistory).toHaveBeenCalledWith("origin", { kind: "Unshallow" });
+  });
+
+  it("has neither in a complete repository", () => {
+    const ids = commandsFor(makeAppState()).map((command) => command.id);
+    expect(ids).not.toContain("fetch-more-history");
+    expect(ids).not.toContain("fetch-full-history");
+  });
+
+  it("lists them as unavailable while another action runs", () => {
+    const all = buildPaletteCommands({
+      appState: makeAppState({ headInfo: { ...headInfo, shallow: true }, pending: true }),
+      sidebar: sidebar(),
+      tabs: tabs(),
+    });
+    expect(all.find((command) => command.id === "fetch-more-history")?.disabledReason).toBe("Another action is in progress.");
+  });
+
+  it("offers Fetch all branches for a remote that fetches one branch", () => {
+    const origin = makeAppState().state.remotes[0];
+    const appState = makeAppState({
+      remotes: [{ ...origin, singleBranch: true }, { ...origin, name: "fork" }],
+    });
+    const commands = commandsFor(appState);
+    const all = commands.find((command) => command.id === "fetch-all-branches:origin")!;
+    expect(all.label).toBe("Fetch all branches from origin");
+    expect(commands.some((command) => command.id === "fetch-all-branches:fork")).toBe(false);
+    all.run();
+    expect(appState.fetchHistory).toHaveBeenCalledWith("origin", { kind: "AllBranches" });
   });
 });

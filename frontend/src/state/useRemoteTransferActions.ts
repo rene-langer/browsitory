@@ -5,7 +5,7 @@ import { recordFetch } from "../lib/autoFetch";
 import { writeFetchPrune } from "../lib/fetchPrune";
 import { upstreamPushBranch, upstreamPushRemote } from "../lib/pushTarget";
 import { failureError, type MutationRunner } from "./useMutationRunner";
-import type { RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
+import type { HistoryFetch, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
 import type { AppState } from "./useAppState";
 import { withoutDialog } from "./workspaceDialog";
@@ -70,6 +70,8 @@ export interface RemoteTransferActions {
   clearCurrentUpstream(): Promise<void>;
   listRemoteBranches(remoteName: string): Promise<string[]>;
   fetchRemote(remoteName: string): Promise<void>;
+  /** Fetch more history, the full history or every branch of `remoteName` (#1319), as a Fetch. */
+  fetchHistory(remoteName: string, history: HistoryFetch): Promise<void>;
   // `Promise<string | null>` for the same reason as `addRemote` above. `target` is the commit to
   // tag (a full id), `null` for HEAD's commit.
   createTag(name: string, message: string | null, target: string | null): Promise<string | null>;
@@ -384,6 +386,13 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     },
     [client, startTransfer, repoPath],
   );
+  const fetchHistory = useCallback(
+    (remoteName: string, history: HistoryFetch) =>
+      startTransfer(transferRequest("Fetch", { subject: { kind: "fetch", remoteName } }), () =>
+        client.fetchHistory(repoPath, remoteName, history),
+      ),
+    [client, startTransfer, repoPath],
+  );
   const fetchAllRemotes = useCallback(() => {
     const request = transferRequest("FetchAll", {
       subject: { kind: "fetchAll", remoteCount: latest.current.remotes.length },
@@ -634,6 +643,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     clearCurrentUpstream,
     listRemoteBranches,
     fetchRemote,
+    fetchHistory,
     createTag,
     deleteTag,
     pushCurrentBranch,

@@ -12,6 +12,7 @@ import { ListRow } from "./primitives/ListRow";
 import { RefBadges } from "./RefBadges";
 import { useActiveRow } from "./useActiveRow";
 import { useVirtualRows } from "./useVirtualRows";
+import { SHALLOW_END } from "../lib/shallowHistory";
 import graphStyles from "./CommitGraph.module.css";
 import styles from "./FileHistoryList.module.css";
 
@@ -24,6 +25,7 @@ export function FileHistoryList({
   onClose,
   onLoadMore,
   onRetry,
+  shallow = false,
 }: {
   history: FileHistoryState;
   selectedRow: SelectedRow;
@@ -32,6 +34,8 @@ export function FileHistoryList({
   onClose: () => void;
   onLoadMore: () => void;
   onRetry: () => void;
+  /** The repository is shallow (#1319): the end of the history says older changes aren't downloaded. */
+  shallow?: boolean;
 }) {
   const dateFormat = useDateFormat();
   const selectedId = typeof selectedRow === "object" ? selectedRow.commitId : null;
@@ -148,6 +152,11 @@ export function FileHistoryList({
       {history.loading && history.entries.length > 0 && history.error === null && (
         <p className={graphStyles.loadMore} role="status">
           Searching older commits… ({history.entries.length} {history.entries.length === 1 ? "change" : "changes"} so far)
+        </p>
+      )}
+      {shallow && !history.hasMore && !history.loading && history.error === null && (
+        <p className={graphStyles.loadMore} role="note">
+          {SHALLOW_END}
         </p>
       )}
       {history.hasMore && !history.loading && (

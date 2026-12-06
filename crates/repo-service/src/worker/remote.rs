@@ -414,6 +414,44 @@ pub(super) fn fetch<S: CredentialStore + Send + Sync + 'static>(
     };
     complete_noting(&events, op, TransferOperation::Fetch, result, noted);
 }
+/// Fetch more history, full history or every branch of `remote_name` (#1319), reported as a
+/// Fetch.
+pub(super) fn fetch_history<S: CredentialStore + Send + Sync + 'static>(
+    host: &mut dyn TransferHost,
+    credentials: &Arc<CredentialService<S>>,
+    remote_name: String,
+    history: git_core::remote::HistoryFetch,
+    op: TransferOp,
+    events: Sender<TransferEvent>,
+    reply: Sender<Result<String, ErrorDto>>,
+) {
+    let _ = events.send(TransferEvent::Started {
+        operation_id: op.id.clone(),
+        operation: TransferOperation::Fetch,
+    });
+    let _ = reply.send(Ok(op.id.clone()));
+    let name = remote_name.clone();
+    let operation_id = op.id.clone();
+    let result = on_helper(
+        host,
+        credentials,
+        &remote_name,
+        &op,
+        &events,
+        move |repo, provider, reporter, cancel| {
+            git_core::remote::fetch_history(
+                repo,
+                &name,
+                history,
+                operation_id,
+                provider,
+                reporter,
+                cancel,
+            )
+        },
+    );
+    complete(&events, op, TransferOperation::Fetch, result);
+}
 pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     host: &mut dyn TransferHost,
     credentials: &Arc<CredentialService<S>>,
@@ -800,6 +838,25 @@ impl WorkerHandle {
         self.request(|reply| Command::FetchRemote {
             remote_name,
             prune,
+            history: None,
+            operation_id,
+            events,
+            reply,
+        })
+    }
+    /// Fetch more history, full history or every branch of `remote_name` (#1319): a Fetch as
+    /// far as progress, cancel and the transfer panel go.
+    pub fn fetch_history(
+        &self,
+        remote_name: String,
+        history: git_core::remote::HistoryFetch,
+        events: Sender<TransferEvent>,
+    ) -> Result<String, ErrorDto> {
+        let operation_id = self.cancelled.allocate("fetch");
+        self.request(|reply| Command::FetchRemote {
+            remote_name,
+            prune: None,
+            history: Some(history),
             operation_id,
             events,
             reply,

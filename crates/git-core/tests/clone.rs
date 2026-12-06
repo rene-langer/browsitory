@@ -102,6 +102,8 @@ fn opts(url: &str, dest: PathBuf) -> CloneOptions {
         dest,
         branch: None,
         recurse_submodules: false,
+        depth: None,
+        single_branch: false,
     }
 }
 

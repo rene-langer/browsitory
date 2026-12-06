@@ -65,6 +65,8 @@ export const EMPTY_RESULTS: Partial<RepoClient> = {
     tags: [],
     complete: true,
     notes: [],
+    describe: null,
+    describeComplete: true,
   }),
   searchCommits: async () => ({ commits: [], nextCursor: null, scanned: 0 }),
   cancelSearch: async () => {},

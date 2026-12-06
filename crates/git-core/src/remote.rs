@@ -299,6 +299,21 @@ pub struct RemoteInfo {
     pub push_url: Option<String>,
     /// Effective prune default: `remote.<name>.prune`, else `fetch.prune`, else `false`.
     pub prune: bool,
+    /// The remote fetches one branch only, as `git clone --single-branch` sets it up (#1319): no
+    /// fetch refspec takes every branch (`refs/heads/*`).
+    pub single_branch: bool,
+}
+
+/// What [`fetch_history`] fetches beyond a plain fetch (#1319).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryFetch {
+    /// About `n` more commits below the shallow boundary, as `git fetch --deepen=<n>`.
+    Deepen(u32),
+    /// The whole history, as `git fetch --unshallow`.
+    Unshallow,
+    /// Every branch of a single-branch remote, as `git remote set-branches <remote> '*'` then
+    /// `git fetch <remote>`.
+    AllBranches,
 }
 
 /// A per-remote credential provider built by `fetch_all`'s `credentials_for` callback.
@@ -1016,6 +1031,7 @@ pub fn fetch_remote(
         repo,
         remote_name,
         prune,
+        0,
         TransferOperation::Fetch,
         &operation_id,
         credentials,
@@ -1040,6 +1056,7 @@ pub fn fetch_remote_as(
         repo,
         remote_name,
         prune,
+        0,
         operation,
         operation_id,
         credentials,
@@ -1099,6 +1116,7 @@ pub fn fetch_all_as<'c>(
                 repo,
                 &name,
                 prune,
+                0,
                 operation,
                 &operation_id,
                 provider.as_mut(),
@@ -1115,11 +1133,143 @@ pub fn fetch_all_as<'c>(
     Ok(outcome)
 }
 
+/// Fetches `remote_name` with more history than a plain fetch (#1319): see [`HistoryFetch`].
+/// Progress, cancel and errors as [`fetch_remote`]'s.
+pub fn fetch_history(
+    repo: &Repository,
+    remote_name: &str,
+    history: HistoryFetch,
+    operation_id: String,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    // A depth asked of a complete repository would make it shallow: there it is a plain fetch.
+    let depth = match history {
+        HistoryFetch::Deepen(more) if repo.is_shallow() => {
+            let depth = current_depth(repo, remote_name)?.saturating_add(u64::from(more));
+            // Past `i32::MAX`, libgit2's "unshallow", it is the whole history anyway.
+            i32::try_from(depth).unwrap_or(i32::MAX)
+        }
+        HistoryFetch::Unshallow if repo.is_shallow() => i32::MAX,
+        HistoryFetch::AllBranches => {
+            fetch_every_branch(repo, remote_name)?;
+            0
+        }
+        _ => 0,
+    };
+    fetch_with(
+        repo,
+        remote_name,
+        None,
+        depth,
+        TransferOperation::Fetch,
+        &operation_id,
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// How deep the history of `remote_name`'s branches is (#1319): one more than the longest of
+/// the shortest paths from a remote-tracking branch (`HEAD` when there is none) down to a
+/// commit. A fetch with this depth plus `n` deepens each shallow boundary by about `n`, as
+/// `git fetch --deepen=<n>` does, while the remote's branches haven't moved; libgit2 can only
+/// ask for a depth from the branch tips.
+///
+/// The parents are read from the commit objects and the shallow file as it is now: libgit2
+/// keeps the commits it parsed before an earlier fetch of this `repo` deepened the history,
+/// with the parents they had then.
+fn current_depth(repo: &Repository, remote_name: &str) -> Result<u64, git2::Error> {
+    let mut tips: Vec<git2::Oid> = Vec::new();
+    for reference in repo.references_glob(&format!("refs/remotes/{remote_name}/*"))? {
+        let reference = reference?;
+        if let Ok(commit) = reference.peel_to_commit() {
+            tips.push(commit.id());
+        }
+    }
+    if tips.is_empty() {
+        if let Ok(commit) = repo.head().and_then(|head| head.peel_to_commit()) {
+            tips.push(commit.id());
+        }
+    }
+    let mut distance: std::collections::HashMap<git2::Oid, u64> = std::collections::HashMap::new();
+    let mut queue: std::collections::VecDeque<git2::Oid> = std::collections::VecDeque::new();
+    for tip in tips {
+        if distance.insert(tip, 0).is_none() {
+            queue.push_back(tip);
+        }
+    }
+    let odb = repo.odb()?;
+    let shallow = crate::graph::shallow_commits(repo);
+    let mut deepest = 0;
+    while let Some(id) = queue.pop_front() {
+        let here = distance[&id];
+        deepest = deepest.max(here);
+        if shallow.contains(&id) {
+            continue;
+        }
+        for parent in raw_parents(&odb, id)? {
+            if !odb.exists(parent) {
+                continue;
+            }
+            if let std::collections::hash_map::Entry::Vacant(slot) = distance.entry(parent) {
+                slot.insert(here + 1);
+                queue.push_back(parent);
+            }
+        }
+    }
+    Ok(deepest + 1)
+}
+
+/// The parents a commit object names, whatever the shallow file says.
+fn raw_parents(odb: &git2::Odb<'_>, id: git2::Oid) -> Result<Vec<git2::Oid>, git2::Error> {
+    let object = odb.read(id)?;
+    let header = object.data().split(|byte| *byte == b'\n');
+    Ok(header
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.strip_prefix(b"parent "))
+        .filter_map(|hex| git2::Oid::from_str(std::str::from_utf8(hex).ok()?).ok())
+        .collect())
+}
+
+/// Makes `remote_name` fetch every branch, as `git remote set-branches <remote> '*'` does: its
+/// fetch refspecs are replaced by `+refs/heads/*:refs/remotes/<remote>/*`.
+fn fetch_every_branch(repo: &Repository, remote_name: &str) -> Result<(), git2::Error> {
+    let mut config = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+    match config.remove_multivar(&format!("remote.{remote_name}.fetch"), ".*") {
+        Ok(()) => {}
+        Err(error) if error.code() == ErrorCode::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    repo.remote_add_fetch(
+        remote_name,
+        &format!("+refs/heads/*:refs/remotes/{remote_name}/*"),
+    )
+}
+
+/// Whether `remote` fetches one branch only (#1319): it has fetch refspecs and none of them
+/// takes every branch (`refs/heads/*`).
+fn fetches_single_branch(remote: &git2::Remote<'_>) -> Result<bool, git2::Error> {
+    let refspecs = remote.fetch_refspecs()?;
+    let sources: Vec<&str> = refspecs
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|refspec| {
+            let refspec = refspec.strip_prefix('+').unwrap_or(refspec);
+            refspec.split(':').next().unwrap_or_default()
+        })
+        .collect();
+    Ok(!sources.is_empty() && !sources.contains(&"refs/heads/*"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn fetch_with(
     repo: &Repository,
     remote_name: &str,
     prune: Option<bool>,
+    depth: i32,
     operation: TransferOperation,
     operation_id: &str,
     credentials: &mut dyn CredentialProvider,
@@ -1198,7 +1348,8 @@ fn fetch_with(
     let mut options = FetchOptions::new();
     options
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options());
+        .proxy_options(crate::network::proxy_options())
+        .depth(depth);
 
     // libgit2's `git_remote_fetch`, step by step, so the caller is asked between downloading
     // and writing (#1064): `download` writes only a new pack, which no ref names yet.
@@ -1278,7 +1429,7 @@ fn connect_error(cancel: &dyn Fn() -> bool, error: git2::Error, local: bool) -> 
 }
 
 /// A remote URL that names a path, not a host: `file://`, or an absolute or relative path.
-fn is_local_url(url: &str) -> bool {
+pub(crate) fn is_local_url(url: &str) -> bool {
     if url.starts_with("file://") || std::path::Path::new(url).is_absolute() {
         return true;
     }
@@ -1942,6 +2093,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
             fetch_url: listed_url(remote.url()?),
             push_url: remote.pushurl()?.map(listed_url),
             prune: effective_prune(&config, name)?,
+            single_branch: fetches_single_branch(&remote)?,
         });
     }
     Ok(remotes)

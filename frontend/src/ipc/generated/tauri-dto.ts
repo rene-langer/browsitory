@@ -6,7 +6,15 @@ export type CloneErrorPayload = { kind: string, message: string, };
 
 export type CloneOutcome = { path: string, submoduleFailures: Array<string>, credentialSaveFailed: boolean, };
 
-export type CloneRequest = { url: string, dest: string, branch: string | null, recurseSubmodules: boolean, https: HttpsInput | null, };
+export type CloneRequest = { url: string, dest: string, branch: string | null, recurseSubmodules: boolean, https: HttpsInput | null, 
+/**
+ * `git clone --depth` (#1319): only the latest commits; absent for the full history.
+ */
+depth?: number, 
+/**
+ * `git clone --single-branch` (#1319); absent is `false`.
+ */
+singleBranch?: boolean, };
 
 export type HttpsInput = { username: string, token: string, };
 

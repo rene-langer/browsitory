@@ -507,6 +507,8 @@ mod tests {
             dest,
             branch: None,
             recurse_submodules: false,
+            depth: None,
+            single_branch: false,
         }
     }
 

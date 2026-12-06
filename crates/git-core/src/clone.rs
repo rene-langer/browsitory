@@ -23,6 +23,11 @@ pub struct CloneOptions {
     pub dest: PathBuf,
     pub branch: Option<String>,
     pub recurse_submodules: bool,
+    /// `git clone --depth <n>` (#1319): only the latest `n` commits of each fetched branch.
+    pub depth: Option<u32>,
+    /// `git clone --single-branch` (#1319): only `branch` (or the remote's default branch) is
+    /// fetched, now and by later fetches.
+    pub single_branch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +49,10 @@ pub enum CloneError {
     BranchNotFound,
     #[error("Clone cancelled.")]
     Cancelled,
+    /// A shallow clone of a local path or `file://` URL (#1319): libgit2's local transport
+    /// can't fetch shallow, so nothing was made.
+    #[error("Only a repository on a server can be cloned with part of its history.")]
+    ShallowNeedsServer,
     #[error("{message}")]
     Transfer {
         kind: TransferErrorKind,
@@ -177,6 +186,10 @@ pub(crate) fn clone_repo_with(
         .as_deref()
         .map(str::trim)
         .filter(|b| !b.is_empty());
+    // libgit2's local transport (paths and `file://`) refuses a depth.
+    if opts.depth.is_some() && crate::remote::is_local_url(url) {
+        return Err(CloneError::ShallowNeedsServer);
+    }
     if cancel() {
         return Err(CloneError::Cancelled);
     }
@@ -185,6 +198,8 @@ pub(crate) fn clone_repo_with(
 
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
+    // The one branch a single-branch clone fetches.
+    let mut single_branch: Option<String> = None;
     let result = git2::Config::open_default()
         .and_then(|config| {
             // The new repository's remote is `origin`, which libgit2 looks the proxy up for.
@@ -212,10 +227,25 @@ pub(crate) fn clone_repo_with(
                 true
             });
             tls.check_certificates(&mut callbacks);
+            if opts.single_branch {
+                single_branch = match branch {
+                    Some(branch) => Some(branch.to_string()),
+                    None => remote_default_branch(url, &credentials, &tls)?,
+                };
+            }
             let mut fetch = FetchOptions::new();
             fetch
                 .remote_callbacks(callbacks)
                 .proxy_options(crate::network::proxy_options());
+            if let Some(depth) = opts.depth {
+                // A depth past `i32::MAX` (libgit2's "unshallow") and 0 both clone everything.
+                fetch.depth(i32::try_from(depth).unwrap_or(i32::MAX));
+                if single_branch.is_none() {
+                    // As `git clone --depth --no-single-branch`, which fetches every tag (each
+                    // with the depth); libgit2 would follow only the tags in the fetched history.
+                    fetch.download_tags(git2::AutotagOption::All);
+                }
+            }
 
             // No checkout yet: the tree is checked for case collisions first (#156).
             let mut no_checkout = CheckoutBuilder::new();
@@ -223,13 +253,28 @@ pub(crate) fn clone_repo_with(
 
             let mut builder = RepoBuilder::new();
             builder.fetch_options(fetch).with_checkout(no_checkout);
+            if let Some(single) = single_branch.clone() {
+                // As `git clone --single-branch`: only that branch, now and in later fetches.
+                builder.remote_create(move |repo, name, url| {
+                    repo.remote_with_fetch(
+                        name,
+                        url,
+                        &format!("+refs/heads/{single}:refs/remotes/{name}/{single}"),
+                    )
+                });
+            }
             if let Some(branch) = branch {
                 builder.branch(branch);
             }
             builder.clone(url, &opts.dest)
         });
 
-    let repo = match result {
+    let repo = match result.and_then(|repo| {
+        if let (Some(single), None) = (&single_branch, opts.depth) {
+            drop_tags_outside(&repo, &format!("refs/remotes/origin/{single}"))?;
+        }
+        Ok(repo)
+    }) {
         Ok(repo) => repo,
         Err(error) => {
             cleanup(&opts.dest, state);
@@ -267,6 +312,61 @@ pub(crate) fn clone_repo_with(
         path: opts.dest.clone(),
         submodule_failures,
     })
+}
+
+/// Deletes the tags that name no commit in `branch`'s history. libgit2's clone without a depth
+/// fetches every tag; `git clone --single-branch` only those in the branch's history, so the
+/// clone keeps those (the others' commits were downloaded but stay out of sight).
+fn drop_tags_outside(repo: &git2::Repository, branch: &str) -> Result<(), git2::Error> {
+    let Ok(tip) = repo.refname_to_id(branch) else {
+        return Ok(());
+    };
+    let mut outside = Vec::new();
+    for reference in repo.references_glob("refs/tags/*")? {
+        let reference = reference?;
+        let inside = reference.peel_to_commit().is_ok_and(|commit| {
+            commit.id() == tip || repo.graph_descendant_of(tip, commit.id()).unwrap_or(false)
+        });
+        if !inside {
+            if let Ok(name) = reference.name() {
+                outside.push(name.to_string());
+            }
+        }
+    }
+    for name in outside {
+        repo.find_reference(&name)?.delete()?;
+    }
+    Ok(())
+}
+
+/// The branch the remote's `HEAD` names, as `git clone --single-branch` without `--branch`
+/// takes it: a connection of its own before the clone, with the clone's credentials, TLS and
+/// proxy settings. `None` for a remote without one (an empty repository): the clone then
+/// fetches every branch.
+fn remote_default_branch(
+    url: &str,
+    credentials: &RefCell<&mut dyn CredentialProvider>,
+    tls: &crate::network::TlsSettings,
+) -> Result<Option<String>, git2::Error> {
+    let mut remote = git2::Remote::create_detached(url)?;
+    let mut callbacks = RemoteCallbacks::new();
+    callbacks.credentials(|url, username, allowed| {
+        credentials.borrow_mut().credential(url, username, allowed)
+    });
+    tls.check_certificates(&mut callbacks);
+    let connection = remote.connect_auth(
+        git2::Direction::Fetch,
+        Some(callbacks),
+        Some(crate::network::proxy_options()),
+    )?;
+    let Ok(head) = connection.default_branch() else {
+        return Ok(None);
+    };
+    Ok(head
+        .as_str()
+        .ok()
+        .and_then(|name| name.strip_prefix("refs/heads/"))
+        .map(str::to_string))
 }
 
 enum CheckoutFailure {
@@ -458,6 +558,8 @@ mod tests {
             dest,
             branch: None,
             recurse_submodules: false,
+            depth: None,
+            single_branch: false,
         };
         clone_repo_with(
             &opts,

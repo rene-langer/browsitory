@@ -48,6 +48,8 @@ fn clone_and_submodule_add_go_through_the_environment_s_proxy_as_git_clone_does(
             dest: dir.path().join("ours"),
             branch: None,
             recurse_submodules: false,
+            depth: None,
+            single_branch: false,
         },
         &mut NoCredentials,
         &mut Quiet,

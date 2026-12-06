@@ -547,6 +547,11 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         // Fetches, pulls and pushes.
         Command::FetchRemote {
             remote_name,
+            history: Some(history),
+            ..
+        } => on(history_label(*history), remote_name).transfer(),
+        Command::FetchRemote {
+            remote_name,
             prune: p,
             ..
         } => on("Fetch", remote_name)
@@ -958,5 +963,14 @@ fn apply_note(finish: &mut Finish, note: TransferNote, outcome: Outcome) {
     // The transport's own words say more than a pull's generic reply.
     if note.message.is_some() || outcome == Outcome::Transfer {
         finish.message = note.message;
+    }
+}
+
+/// The operation log's name for a fetch of more history (#1319).
+fn history_label(history: git_core::remote::HistoryFetch) -> &'static str {
+    match history {
+        git_core::remote::HistoryFetch::Deepen(_) => "Fetch more history",
+        git_core::remote::HistoryFetch::Unshallow => "Fetch full history",
+        git_core::remote::HistoryFetch::AllBranches => "Fetch all branches",
     }
 }

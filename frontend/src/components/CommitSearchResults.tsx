@@ -11,6 +11,7 @@ import { ListRow } from "./primitives/ListRow";
 import { RefBadges } from "./RefBadges";
 import { useActiveRow } from "./useActiveRow";
 import { useVirtualRows } from "./useVirtualRows";
+import { SHALLOW_END } from "../lib/shallowHistory";
 import graphStyles from "./CommitGraph.module.css";
 import styles from "./CommitSearchResults.module.css";
 
@@ -25,6 +26,7 @@ export function CommitSearchResults({
   onRequestSearch,
   listRef,
   onStepMatch,
+  shallow = false,
 }: {
   results: CommitSearchResultsState;
   selectedRow: SelectedRow;
@@ -38,6 +40,8 @@ export function CommitSearchResults({
   listRef?: RefObject<HTMLUListElement | null>;
   /** F3 / Shift+F3: the next / previous match (#687). */
   onStepMatch?: (direction: -1 | 1) => void;
+  /** The repository is shallow (#1319): a search that read every commit says older ones aren't downloaded. */
+  shallow?: boolean;
 }) {
   const dateFormat = useDateFormat();
   const selectedId = typeof selectedRow === "object" ? selectedRow.commitId : null;
@@ -141,6 +145,11 @@ export function CommitSearchResults({
           </ListRow>
         ))}
       </ul>
+      {shallow && results.nextCursor === null && !results.loading && results.error === null && (
+        <p className={graphStyles.loadMore} role="note">
+          {SHALLOW_END}
+        </p>
+      )}
       {results.nextCursor !== null && !results.loading && (
         <div className={graphStyles.loadMore}>
           <button type="button" onClick={onLoadMore}>

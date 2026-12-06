@@ -283,6 +283,30 @@ pub(super) fn fetch_remote(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct FetchHistoryParams {
+    repo_path: String,
+    remote_name: String,
+    history: repo_service::wire::HistoryFetchDto,
+}
+
+/// Fetch more history, full history or every branch (#1319).
+pub(super) fn fetch_history(
+    params: FetchHistoryParams,
+    repos: &Repos,
+    stdout: &Arc<Mutex<std::io::Stdout>>,
+) -> Result<Value, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    spawn_progress_relay(event_rx, Arc::clone(stdout));
+    let operation_id = worker_handle(repos, &params.repo_path)?.fetch_history(
+        params.remote_name,
+        params.history.into(),
+        event_tx,
+    )?;
+    Ok(Value::String(operation_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct FetchAllRemotesParams {
     repo_path: String,
     #[serde(default)]

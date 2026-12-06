@@ -384,6 +384,7 @@ methods!(|params, repos, stdout, route| {
     "create_tag" => main create_tag(CreateTagParams, repos),
     "delete_tag" => main delete_tag(DeleteTagParams, repos),
     "fetch_remote" => main fetch_remote(FetchRemoteParams, repos, stdout),
+    "fetch_history" => main fetch_history(FetchHistoryParams, repos, stdout),
     "cancel_transfer" => free cancel_transfer(CancelTransferParams, repos),
     "push_current_branch" => main push_current_branch(PushParams, repos, stdout),
     "force_push_current_branch" => main force_push_current_branch(PushParams, repos, stdout),

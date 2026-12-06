@@ -22,7 +22,14 @@ with "2 days ago" after it. When someone else committed it (a patch applied, a c
 an amend), **Committed** shows that time. **Contained in** lists the local branches, remote
 branches (dashed) and tags (with a tag icon) whose tip is the commit or comes after it, the first eight and
 the rest under **Show N more**, or "No branch or tag". In a repository with very many branches
-and tags the check stops after a moment and says "Not every branch and tag was checked." Web links (`http://` and `https://`) in the message open in your browser
+and tags the check stops after a moment and says "Not every branch and tag was checked."
+**Follows** names the nearest tag before the commit and how many commits came after it, as
+`git describe --tags` finds it: "v1.4.0 + 12 commits", or just "v1.4.0" when the commit is
+tagged; lightweight and annotated tags count, whichever branches the graph shows. Click the tag
+to go to its commit (when that is loaded), and **Copy describe** copies Git's form,
+`v1.4.0-12-gabc1234`. The commit's **Copy** menu in the graph has **Copy describe** too (the
+short SHA when no tag comes before the commit, as `git describe --always`). No tag before the
+commit: no row; a very long history: "Not every tag was checked." Web links (`http://` and `https://`) in the message open in your browser
 when you click them or press Enter on them; the link's tooltip shows where it goes. When the
 repository has a supported forge remote, issue references such as `#123` and `owner/repo#123`
 are links to that issue too (on the forge of the remote the current branch tracks, else
@@ -96,6 +103,35 @@ numbers or shows them again; the choice applies to every tab and is kept after a
 The bar above the graph has **Fetch**, **Pull** and **Push** buttons for the
 current branch's upstream, with ahead/behind counts (for example `↑2 ↓1`)
 based on the last fetch.
+
+## Shallow history
+
+A repository cloned with only the latest commits (**History: Only the latest *N* commits** in
+the [clone dialog](opening-repositories.md#cloning-and-creating-repositories), or
+`git clone --depth`) is *shallow*: the commits below a point weren't downloaded. The graph marks
+each commit whose parents are missing with **Shallow** ("History is shallow here: older commits
+aren't downloaded."), and below the last row offers:
+
+- **Fetch more history** — about 100 more commits below each marked commit, as
+  `git fetch --deepen=100`.
+- **Fetch full history** — everything, as `git fetch --unshallow`; the marks go.
+
+Both are in a marked row's right-click menu and the command palette too, fetch from the remote
+the toolbar's Fetch uses, and show their progress and **Cancel** like Fetch. Search, a file's
+history and blame say "Older history isn't downloaded (shallow clone)." where they reach the
+end of what is there; blame's **Blame before this change** is off on such a commit's lines.
+
+**Fetch all branches from *remote*** (command palette) makes a remote that fetches one branch
+(**Only this branch** in the clone dialog, `git clone --single-branch`) fetch all of them, as
+`git remote set-branches <remote> '*'` and a fetch.
+
+??? note "Details"
+    libgit2 asks the server for a depth counted from the branch tips, not for "100 more", so
+    Fetch more history asks for the current depth plus 100: each marked commit gets about 100
+    commits below it while the remote's branches haven't moved since the last fetch. A
+    repository that isn't shallow gets a plain fetch. Fetch all branches in a shallow repository
+    downloads the other branches' history down to the commits already marked, as `git fetch`
+    does there.
 
 ## Parent, child, back and forward
 

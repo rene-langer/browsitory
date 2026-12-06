@@ -108,6 +108,55 @@ function ContainedIn({ details }: { details: CommitDetails }) {
 }
 
 /**
+ * "Follows" (#1323): the nearest tag before the commit and how many commits after it, as
+ * `git describe --tags` finds it. The tag goes to its commit when that is loaded; Copy describe
+ * copies `git describe`'s text.
+ */
+function Follows({
+  details,
+  knownCommitIds,
+  onSelectRow,
+  onCopy,
+}: {
+  details: CommitDetails;
+  knownCommitIds: ReadonlySet<string>;
+  onSelectRow: (row: SelectedRow) => void;
+  onCopy: (text: string) => void;
+}) {
+  const describe = details.describe;
+  if (describe === null) {
+    return <span className={styles.relative}>Not every tag was checked.</span>;
+  }
+  const after = describe.distance === 1 ? "1 commit" : `${describe.distance} commits`;
+  return (
+    <>
+      {knownCommitIds.has(describe.tagCommitId) ? (
+        <button
+          type="button"
+          className={`${styles.ref} ${styles.refButton}`}
+          data-kind="tag"
+          aria-label={`Go to tag ${describe.tag}`}
+          onClick={() => onSelectRow({ commitId: describe.tagCommitId })}
+        >
+          <Tag size={10} aria-hidden="true" className={styles.refIcon} />
+          {describe.tag}
+        </button>
+      ) : (
+        <span className={styles.ref} data-kind="tag" title="Tag">
+          <Tag size={10} aria-hidden="true" className={styles.refIcon} />
+          {describe.tag}
+        </span>
+      )}
+      {/* The spaces keep the copied and spoken text apart; the row's gap spaces it on screen. */}
+      {describe.distance > 0 && <span> + {after}</span>}{" "}
+      <button type="button" className={styles.linkButton} onClick={() => onCopy(describe.text)}>
+        Copy describe
+      </button>
+    </>
+  );
+}
+
+/**
  * An annotated tag on the commit (#1297): its tagger and date, its full message with links, and
  * its signature status (#1298), checked when the section first shows; an unsigned tag (or a
  * failed check) has no signature row.
@@ -332,6 +381,14 @@ export function CommitHeader({
       });
   };
 
+  const copyDescribe = (text: string) => {
+    setOpenError(null);
+    copyText(text).catch((error: unknown) => {
+      const described = describeError(error);
+      setOpenError({ ...described, message: `Couldn't copy the describe: ${described.message}` });
+    });
+  };
+
   return (
     <section className={styles.header} aria-label="Commit details">
       <h2 className={styles.subject}>
@@ -418,6 +475,14 @@ export function CommitHeader({
             <dt>Contained in</dt>
             <dd className={styles.refs}>
               <ContainedIn key={commitId} details={details} />
+            </dd>
+          </>
+        )}
+        {details !== null && (details.describe !== null || !details.describeComplete) && (
+          <>
+            <dt>Follows</dt>
+            <dd className={styles.refs}>
+              <Follows details={details} knownCommitIds={knownCommitIds} onSelectRow={onSelectRow} onCopy={copyDescribe} />
             </dd>
           </>
         )}

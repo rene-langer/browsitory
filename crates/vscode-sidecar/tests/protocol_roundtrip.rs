@@ -1381,6 +1381,8 @@ fn commit_details_round_trip_through_the_sidecar() {
             "tags": [],
             "complete": true,
             "notes": [{"notesRef": "refs/notes/commits", "message": "Reviewed"}],
+            "describe": null,
+            "describeComplete": true,
         }),
         "{details}"
     );

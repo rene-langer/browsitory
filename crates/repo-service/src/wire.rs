@@ -378,6 +378,11 @@ pub struct RemoteInfoDto {
     pub auth_username: Option<String>,
     /// Effective git-config prune default for this remote (the UI's Prune toggle fallback).
     pub prune: bool,
+    /// The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub single_branch: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -444,6 +449,7 @@ impl
             auth_mode,
             auth_username,
             prune: remote.prune,
+            single_branch: remote.single_branch,
         }
     }
 }
@@ -497,6 +503,31 @@ impl From<git_core::remote::PullOutcome> for PullOutcomeDto {
             git_core::remote::PullOutcome::NoFastForward { upstream_ref } => {
                 PullOutcomeDto::NoFastForward { upstream_ref }
             }
+        }
+    }
+}
+
+/// What `fetch_history` fetches beyond a plain fetch (#1319): see
+/// `git_core::remote::HistoryFetch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "HistoryFetch"))]
+#[serde(tag = "kind", rename_all_fields = "camelCase")]
+pub enum HistoryFetchDto {
+    /// About `commits` more commits below the shallow boundary (`git fetch --deepen`).
+    Deepen { commits: u32 },
+    /// The whole history (`git fetch --unshallow`).
+    Unshallow,
+    /// Every branch of a single-branch remote.
+    AllBranches,
+}
+
+impl From<HistoryFetchDto> for git_core::remote::HistoryFetch {
+    fn from(dto: HistoryFetchDto) -> Self {
+        match dto {
+            HistoryFetchDto::Deepen { commits } => Self::Deepen(commits),
+            HistoryFetchDto::Unshallow => Self::Unshallow,
+            HistoryFetchDto::AllBranches => Self::AllBranches,
         }
     }
 }
@@ -654,6 +685,11 @@ pub struct BlameCommitDto {
     /// The file before this commit (#1302), for "Blame before this change": `null` where the
     /// commit added the file.
     pub previous: Option<BlamePreviousDto>,
+    /// The commit is a shallow boundary (#1319): its parents aren't downloaded, so its lines may
+    /// be older than it. Absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub boundary: bool,
 }
 
 #[derive(Serialize)]
@@ -696,6 +732,7 @@ impl From<Vec<git_core::blame::BlameLine>> for BlameDto {
                                 commit_id: previous.commit_id,
                                 path: previous.path,
                             }),
+                            boundary: line.boundary,
                         });
                         commits.len() - 1
                     });
@@ -733,6 +770,11 @@ pub struct GraphCommitDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub merged_count: Option<usize>,
+    /// The commit is a shallow boundary (#1319): its parents aren't downloaded. Absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub shallow: bool,
 }
 
 impl From<git_core::graph::GraphCommit> for GraphCommitDto {
@@ -750,6 +792,7 @@ impl From<git_core::graph::GraphCommit> for GraphCommitDto {
             remote_branch_refs: c.remote_branch_refs,
             tags: c.tags,
             merged_count: c.merged_count,
+            shallow: c.shallow,
         }
     }
 }
@@ -1279,6 +1322,24 @@ pub struct CommitDetailsDto {
     pub tags: Vec<String>,
     pub complete: bool,
     pub notes: Vec<CommitNoteDto>,
+    /// The nearest tag before the commit, as `git describe --tags` finds it (#1323); `null` when
+    /// no tag is reachable or `describeComplete` is `false`.
+    pub describe: Option<DescribeDto>,
+    /// `false` when the time limit ran out before the nearest tag was found.
+    pub describe_complete: bool,
+}
+
+/// See `git_core::commit_details::Describe` (#1323).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "Describe"))]
+#[serde(rename_all = "camelCase")]
+pub struct DescribeDto {
+    pub tag: String,
+    pub tag_commit_id: String,
+    pub distance: u64,
+    /// `<tag>-<distance>-g<abbreviated id>`, or the tag alone at distance 0.
+    pub text: String,
 }
 
 impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
@@ -1298,6 +1359,13 @@ impl From<git_core::commit_details::CommitDetails> for CommitDetailsDto {
                     message: note.message,
                 })
                 .collect(),
+            describe: d.describe.map(|describe| DescribeDto {
+                tag: describe.tag,
+                tag_commit_id: describe.tag_commit_id,
+                distance: describe.distance,
+                text: describe.text,
+            }),
+            describe_complete: d.describe_complete,
         }
     }
 }
@@ -1345,6 +1413,10 @@ pub struct HeadInfoDto {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<Vec<String>>", optional))]
     pub working_tree_encodings: Vec<String>,
+    /// The repository is shallow (#1319): some history isn't downloaded. Absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub shallow: bool,
 }
 
 /// `{ "kind": "Rebase" | "Am", "branch", "onto", "currentStep", "totalSteps" }`: `branch` and
@@ -1520,6 +1592,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             unborn_branch: info.unborn_branch,
             external_filters: info.external_filters,
             working_tree_encodings: info.working_tree_encodings,
+            shallow: info.shallow,
         }
     }
 }
@@ -4556,6 +4629,7 @@ mod ts_bindings {
             UpstreamInfoDto,
             PullOutcomeDto,
             PullStrategyDto,
+            HistoryFetchDto,
             StashSwitchOutcomeDto,
             StashEntryDto,
             BlameDto,
@@ -4584,6 +4658,7 @@ mod ts_bindings {
             CommitPersonDto,
             CommitNoteDto,
             CommitDetailsDto,
+            DescribeDto,
             HeadInfoDto,
             TerminalRebaseDto,
             ConfirmedAbortDto,
@@ -4916,6 +4991,7 @@ mod blame_conversion {
             timestamp: 1,
             orig_line_number: 0,
             previous: None,
+            boundary: false,
         }
     }
 

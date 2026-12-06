@@ -208,6 +208,23 @@ pub async fn fetch_remote(
     Ok(operation_id)
 }
 
+/// Fetch more history, full history or every branch (#1319): progress and cancel as Fetch's.
+#[tauri::command]
+pub async fn fetch_history(
+    repo_path: String,
+    remote_name: String,
+    history: repo_service::wire::HistoryFetchDto,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    let operation_id = repo_worker(&state, &repo_path)?
+        .call(move |w| w.fetch_history(remote_name, history.into(), event_tx))
+        .await?;
+    emit_transfer_events(app, event_rx);
+    Ok(operation_id)
+}
+
 #[tauri::command]
 pub async fn fetch_all_remotes(
     repo_path: String,

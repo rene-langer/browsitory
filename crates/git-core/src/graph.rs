@@ -30,6 +30,9 @@ pub struct GraphCommit {
     /// how many commits its other parents bring in, the rows [`merged_commits`] lists (#617).
     /// `None` everywhere else, also on the rows of search, file history and `merged_commits`.
     pub merged_count: Option<usize>,
+    /// The commit is a shallow boundary (#1319): it is listed in `.git/shallow`, so its
+    /// parents aren't downloaded and git shows it without them.
+    pub shallow: bool,
 }
 
 /// Local/remote branch names and tag names keyed by the commit they point at — the badges on
@@ -38,8 +41,20 @@ pub(crate) struct RefDecorations {
     local: HashMap<Oid, Vec<String>>,
     remote: HashMap<Oid, Vec<String>>,
     tags: HashMap<Oid, Vec<String>>,
+    /// The shallow boundary commits (#1319), which [`GraphCommit::shallow`] marks.
+    shallow: std::collections::HashSet<Oid>,
     /// The authors' names and emails go through it, as `git log` shows them (#1275).
     pub(crate) mailmap: crate::mailmap::Mailmap,
+}
+
+/// The commits `.git/shallow` lists (#1319): git shows them without their parents, which
+/// aren't downloaded. Empty in a repository that isn't shallow.
+pub(crate) fn shallow_commits(repo: &Repository) -> std::collections::HashSet<Oid> {
+    std::fs::read_to_string(repo.commondir().join("shallow"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| Oid::from_str(line.trim()).ok())
+        .collect()
 }
 
 impl RefDecorations {
@@ -96,6 +111,7 @@ impl RefDecorations {
             local,
             remote,
             tags,
+            shallow: shallow_commits(repo),
             mailmap,
         })
     }
@@ -125,6 +141,7 @@ impl RefDecorations {
             remote_branch_refs: self.remote.get(&oid).cloned().unwrap_or_default(),
             tags: self.tags.get(&oid).cloned().unwrap_or_default(),
             merged_count: None,
+            shallow: self.shallow.contains(&oid),
             id,
         }
     }
@@ -266,11 +283,11 @@ impl WalkCache {
 
     /// The cached walk whose cursor fingerprint is `fingerprint` (which names its order too),
     /// with whether it follows first parents only.
-    fn walk_of(&self, fingerprint: &str) -> Option<(bool, Arc<[Oid]>)> {
+    fn walk_of(&self, fingerprint: &str) -> Option<(WalkKey, Arc<[Oid]>)> {
         self.walks
             .iter()
             .find(|(_, print, _)| print == fingerprint)
-            .map(|(key, _, order)| (key.first_parent, Arc::clone(order)))
+            .map(|(key, _, order)| (key.clone(), Arc::clone(order)))
     }
 
     /// The cached badges of version `version`.
@@ -295,7 +312,11 @@ impl WalkCache {
         &mut self,
         repo: &Repository,
     ) -> Result<(String, Arc<RefDecorations>), git2::Error> {
-        let key = (refs_key(repo)?, crate::mailmap::sources(repo));
+        let key = (
+            refs_key(repo)?,
+            crate::mailmap::sources(repo),
+            std::fs::read(repo.commondir().join("shallow")).ok(),
+        );
         if let Some((cached, version, decorations)) = &self.decorations {
             if *cached == key {
                 return Ok((version.clone(), Arc::clone(decorations)));
@@ -319,8 +340,9 @@ impl WalkCache {
 /// symbolic target), sorted.
 type RefsKey = Vec<(Vec<u8>, Option<Oid>, Option<Vec<u8>>)>;
 
-/// What [`RefDecorations`] are read from: the refs and the mailmap's sources (#1275).
-type DecorationsKey = (RefsKey, crate::mailmap::Sources);
+/// What [`RefDecorations`] are read from: the refs, the mailmap's sources (#1275) and the
+/// shallow file (#1319).
+type DecorationsKey = (RefsKey, crate::mailmap::Sources, Option<Vec<u8>>);
 
 /// A version of the badges read from `key`: its hash, as 16 hex digits.
 fn refs_version(key: &DecorationsKey) -> String {
@@ -804,11 +826,15 @@ pub fn graph_refresh_cached(
     // Looked up before this read can push them out of the cache.
     let old_walk = cache.walk_of(&loaded.walk);
     let old_decorations = cache.decorations_of(&loaded.badges);
-    let (Some((old_first_parent, old)), Some(old_decorations)) = (old_walk, old_decorations) else {
+    let (Some((old_key, old)), Some(old_decorations)) = (old_walk, old_decorations) else {
         return graph_page_cached(repo, cache, selection, None, limit.max(loaded.rows));
     };
-    if old_first_parent != first_parent {
+    if old_key.first_parent != first_parent {
         // The kept rows' merge counts would be another walk's.
+        return graph_page_cached(repo, cache, selection, None, limit.max(loaded.rows));
+    }
+    if old_key.grafts != WalkKey::new(repo, &starts, first_parent).grafts {
+        // The kept rows' parents and shallow marks would be the old shallow file's (#1319).
         return graph_page_cached(repo, cache, selection, None, limit.max(loaded.rows));
     }
     let fingerprint = walk_fingerprint(&starts, first_parent, selection.order)?;
