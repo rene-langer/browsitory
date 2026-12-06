@@ -259,6 +259,39 @@ fn a_rebase_continued_after_a_conflict_runs_post_rewrite_once_as_git_does() {
     assert_eq!(ours[1], "post-rewrite 1 rebase");
 }
 
+/// The commits rewritten before the pause are listed too when the paused rebase was saved and
+/// loaded again in between (an app restart).
+#[test]
+fn post_rewrite_lists_the_steps_landed_before_a_restart() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    commit_file(dir.path(), "m", "topic's m\n", "t4");
+    install_hooks(dir.path(), &REBASE, &[]);
+    let (state, _) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[])).unwrap();
+    let saved = git_core::rebase_file::encode(&state).unwrap();
+    let mut state = git_core::rebase_file::decode(&saved, &repo).unwrap();
+    common::write_file(dir.path(), "m", "resolved\n");
+    git(dir.path(), &["add", "m"]);
+
+    let step = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let old = |name: &str| id(dir.path(), &format!("topic@{{1}}{name}"));
+    assert_eq!(
+        log(dir.path(), false),
+        [
+            "pre-rebase 1 main".to_string(),
+            "post-rewrite 1 rebase".to_string(),
+            format!("{} -> t1", old("~3")),
+            format!("{} -> t2", old("~2")),
+            format!("{} -> t3", old("~1")),
+            format!("{} -> t4", old("")),
+        ]
+    );
+}
+
 #[test]
 fn a_failing_pre_rebase_refuses_the_rebase_and_changes_nothing_as_git_does() {
     if !test_support::require_tool("git") {
