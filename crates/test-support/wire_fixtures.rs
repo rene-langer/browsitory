@@ -1926,6 +1926,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
         shallow: false,
+        untracked_files_hidden: false,
     }
 }
 
@@ -1968,6 +1969,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 external_filters: Vec::new(),
                 working_tree_encodings: Vec::new(),
                 shallow: false,
+                untracked_files_hidden: false,
             },
         ),
         // A new repository (#983): HEAD names a branch with no commit yet.

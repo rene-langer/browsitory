@@ -141,6 +141,9 @@ pub struct HeadInfo {
     /// The repository is shallow (#1319): `.git/shallow` lists commits whose parents aren't
     /// downloaded.
     pub shallow: bool,
+    /// `status.showUntrackedFiles` is `no` (or false, #1357): the status lists no untracked
+    /// files, as `git status` doesn't.
+    pub untracked_files_hidden: bool,
 }
 
 /// Which command a terminal rebase folder belongs to.
@@ -851,6 +854,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 external_filters: crate::external_filter::named_drivers(repo),
                 working_tree_encodings: crate::external_filter::named_encodings(repo),
                 shallow: repo.is_shallow(),
+                untracked_files_hidden: false,
             });
         }
         Err(error) => return Err(error.into()),
@@ -881,6 +885,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         external_filters: crate::external_filter::named_drivers(repo),
         working_tree_encodings: crate::external_filter::named_encodings(repo),
         shallow: repo.is_shallow(),
+        untracked_files_hidden: false,
     })
 }
 
