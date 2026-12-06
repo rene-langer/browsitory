@@ -38,6 +38,12 @@ export interface StatusEntry {
    * for you to resolve. Absent on every other entry.
    */
   mergeDriver?: string;
+  /**
+   * `true` on an entry whose file name isn't valid UTF-8 (#1354): `path` is git's quoting of it
+   * (`caf\351.txt`), a name to show, so Browsitory offers no action on it. Absent on every other
+   * entry.
+   */
+  nonUtf8Path?: boolean;
 }
 
 export type DiffLineOrigin = "Add" | "Remove" | "Context";

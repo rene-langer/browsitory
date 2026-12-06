@@ -416,6 +416,22 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             non_utf8_path: false,
         },
     ));
+    // A file whose name isn't UTF-8, named as git quotes it (#1354).
+    cases.push(case(
+        "non-utf8-path",
+        git_core::status::StatusEntry {
+            path: r"caf\351.txt".to_string(),
+            old_path: None,
+            staged: false,
+            kind: StatusKind::New,
+            untracked_folder: false,
+            external_filter: None,
+            working_tree_encoding: None,
+            intent_to_add: false,
+            merge_driver: None,
+            non_utf8_path: true,
+        },
+    ));
     cases
 }
 

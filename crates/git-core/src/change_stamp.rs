@@ -194,22 +194,17 @@ fn hash_work_tree(
             })
             .map(|entry| (entry.path_bytes().to_vec(), entry.status()))
             .collect();
-        let files = expansion
-            .files
-            .iter()
-            .map(|path| (path.as_bytes(), git2::Status::WT_NEW));
-        for (path, flags) in scanned
-            .iter()
-            .map(|(path, flags)| (path.as_slice(), *flags))
-            .chain(files)
-        {
+        for (path, flags) in &scanned {
             path.hash(&mut hasher);
             flags.bits().hash(&mut hasher);
             if flags.intersects(WORKDIR_CHANGES) {
-                if let Ok(path) = std::str::from_utf8(path) {
-                    file_version(&workdir.join(path)).hash(&mut hasher);
-                }
+                file_version(&workdir.join(crate::raw_path::to_path(path))).hash(&mut hasher);
             }
+        }
+        for file in &expansion.files {
+            file.path.as_bytes().hash(&mut hasher);
+            git2::Status::WT_NEW.bits().hash(&mut hasher);
+            file_version(&workdir.join(&file.relative)).hash(&mut hasher);
         }
     }
 

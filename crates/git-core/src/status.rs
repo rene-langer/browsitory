@@ -82,9 +82,17 @@ pub fn untracked_folder_files(
     else {
         unreachable!("a walk without a limit lists every file")
     };
-    let mut entries = files.into_iter().map(new_file).collect();
+    let mut entries = files.into_iter().map(found_file).collect();
     crate::external_filter::annotate(repo, &mut entries);
     Ok(entries)
+}
+
+/// The entry of a file an untracked folder's walk found.
+fn found_file(found: crate::untracked::Found) -> StatusEntry {
+    StatusEntry {
+        non_utf8_path: found.non_utf8,
+        ..new_file(found.path)
+    }
 }
 
 /// An unstaged new file (or nested repository) entry.
@@ -145,38 +153,31 @@ pub(crate) fn entries(
 
     for entry in statuses.iter() {
         // `entry.path()` is a rename's *old* path; each side's delta names its own paths.
-        let Ok(path) = entry.path() else { continue };
+        let raw = entry.path_bytes();
+        let (path, non_utf8) = crate::raw_path::display(raw);
         let flags = entry.status();
-        if expansion.small.contains(path) {
+        // Only UTF-8 folders are walked (`untracked::expand`).
+        if !non_utf8 && expansion.small.contains(&path) {
             continue;
         }
-        if expansion.large.contains(path) {
+        if !non_utf8 && expansion.large.contains(&path) {
             entries.push(StatusEntry {
                 untracked_folder: true,
-                ..new_file(path.to_string())
+                ..new_file(path)
             });
             continue;
         }
 
         if flags.is_conflicted() {
             entries.push(StatusEntry {
-                path: path.to_string(),
-                old_path: None,
-                staged: false,
                 kind: StatusKind::Conflicted,
-                untracked_folder: false,
-                external_filter: None,
-                working_tree_encoding: None,
-                intent_to_add: false,
-                merge_driver: None,
-                non_utf8_path: false,
+                non_utf8_path: non_utf8,
+                ..new_file(path)
             });
             continue;
         }
 
-        if flags.is_index_new()
-            && crate::index_marks::marks(index, path) & crate::index_marks::INTENT_TO_ADD != 0
-        {
+        if flags.is_index_new() && marks(index, raw) & crate::index_marks::INTENT_TO_ADD != 0 {
             // `git add -N`: not staged, one unstaged new file (deleted when it is gone).
             let kind = if flags.is_wt_deleted() {
                 StatusKind::Deleted
@@ -186,56 +187,42 @@ pub(crate) fn entries(
             entries.push(StatusEntry {
                 kind,
                 intent_to_add: true,
-                ..new_file(path.to_string())
+                non_utf8_path: non_utf8,
+                ..new_file(path)
             });
             continue;
         }
 
         if let Some(kind) = staged_kind(flags) {
             let delta = entry.head_to_index();
-            let (new, old) = delta_paths(delta.as_ref(), path);
+            let sides = delta_paths(delta.as_ref(), raw);
+            let renamed = kind == StatusKind::Renamed;
             entries.push(StatusEntry {
-                path: new,
-                old_path: if kind == StatusKind::Renamed {
-                    old
-                } else {
-                    None
-                },
+                old_path: if renamed { sides.old } else { None },
                 staged: true,
                 kind,
-                untracked_folder: false,
-                external_filter: None,
-                working_tree_encoding: None,
-                intent_to_add: false,
-                merge_driver: None,
-                non_utf8_path: false,
+                non_utf8_path: sides.new_non_utf8 || (renamed && sides.old_non_utf8),
+                ..new_file(sides.new)
             });
         }
         if let Some(kind) = unstaged_kind(flags) {
             let delta = entry.index_to_workdir();
-            let (new, _) = delta_paths(delta.as_ref(), path);
+            let sides = delta_paths(delta.as_ref(), raw);
             if kind == StatusKind::Deleted
-                && crate::index_marks::marks(index, &new) & crate::index_marks::SKIP_WORKTREE != 0
+                && marks(index, &sides.new_bytes) & crate::index_marks::SKIP_WORKTREE != 0
             {
                 continue;
             }
             entries.push(StatusEntry {
-                path: new,
-                old_path: None,
-                staged: false,
                 kind,
-                untracked_folder: false,
-                external_filter: None,
-                working_tree_encoding: None,
-                intent_to_add: false,
-                merge_driver: None,
-                non_utf8_path: false,
+                non_utf8_path: sides.new_non_utf8,
+                ..new_file(sides.new)
             });
         }
     }
 
     if !expansion.files.is_empty() {
-        entries.extend(expansion.files.iter().cloned().map(new_file));
+        entries.extend(expansion.files.iter().cloned().map(found_file));
         // Stable: a path's staged entry stays before its unstaged one.
         entries.sort_by(|a, b| a.path.cmp(&b.path));
     }
@@ -254,19 +241,44 @@ pub fn status_refreshing_index(repo: &git2::Repository) -> Result<Vec<StatusEntr
     Ok(entries)
 }
 
+/// The extended flags of the stage-0 index entry at the raw path `bytes`, 0 when there is none.
+fn marks(index: &git2::Index, bytes: &[u8]) -> u16 {
+    index
+        .get_path(&crate::raw_path::to_path(bytes), 0)
+        .map_or(0, |entry| entry.flags_extended)
+}
+
+/// A delta's two paths as listed (`raw_path::display`).
+struct DeltaPaths {
+    new: String,
+    new_bytes: Vec<u8>,
+    new_non_utf8: bool,
+    /// The old path when it differs from the new one.
+    old: Option<String>,
+    old_non_utf8: bool,
+}
+
 /// The delta's new path (falling back to `fallback`) and its old path when it differs.
-fn delta_paths(delta: Option<&git2::DiffDelta<'_>>, fallback: &str) -> (String, Option<String>) {
-    let utf8 = |file: git2::DiffFile<'_>| {
-        file.path_bytes()
-            .and_then(|bytes| std::str::from_utf8(bytes).ok())
-            .map(str::to_string)
+fn delta_paths(delta: Option<&git2::DiffDelta<'_>>, fallback: &[u8]) -> DeltaPaths {
+    let new_bytes = delta
+        .and_then(|delta| delta.new_file().path_bytes())
+        .unwrap_or(fallback)
+        .to_vec();
+    let old_bytes = delta
+        .and_then(|delta| delta.old_file().path_bytes())
+        .filter(|old| *old != new_bytes.as_slice());
+    let (new, new_non_utf8) = crate::raw_path::display(&new_bytes);
+    let (old, old_non_utf8) = match old_bytes.map(crate::raw_path::display) {
+        Some((old, non_utf8)) => (Some(old), non_utf8),
+        None => (None, false),
     };
-    let Some(delta) = delta else {
-        return (fallback.to_string(), None);
-    };
-    let new = utf8(delta.new_file()).unwrap_or_else(|| fallback.to_string());
-    let old = utf8(delta.old_file()).filter(|old| *old != new);
-    (new, old)
+    DeltaPaths {
+        new,
+        new_bytes,
+        new_non_utf8,
+        old,
+        old_non_utf8,
+    }
 }
 
 /// A rename with edits carries both the renamed and the modified flag; it is a rename.

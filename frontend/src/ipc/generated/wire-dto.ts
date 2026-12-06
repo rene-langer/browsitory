@@ -622,7 +622,12 @@ intentToAdd?: boolean,
  * The custom merge driver Browsitory doesn't run, on a conflicted file whose `merge`
  * attribute names one (#1165); absent otherwise.
  */
-mergeDriver?: string, };
+mergeDriver?: string, 
+/**
+ * Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
+ * (git's quoting of the bytes); no command can act on it.
+ */
+nonUtf8Path?: boolean, };
 
 export type StatusKind = "New" | "Modified" | "Deleted" | "Renamed" | "TypeChange" | "Conflicted";
 

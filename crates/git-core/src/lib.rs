@@ -40,6 +40,7 @@ mod patch_mail;
 pub mod pick;
 pub mod process;
 pub mod pull_rebase;
+mod raw_path;
 mod reach;
 pub mod rebase;
 pub mod rebase_file;
