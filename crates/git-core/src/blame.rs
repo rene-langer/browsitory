@@ -125,6 +125,7 @@ pub fn blame_file_limited(
     let ignored = ignored_revisions(repo);
     let (owners, paths) = line_owners(repo, oid, path, &ignored)?;
     let mailmap = crate::mailmap::Mailmap::load(repo);
+    let shallow = crate::graph::shallow_commits(repo);
 
     let mut commits: HashMap<Oid, (String, String, i64)> = HashMap::new();
     let mut previous: HashMap<(Oid, usize), Option<BlamePrevious>> = HashMap::new();
@@ -161,7 +162,7 @@ pub fn blame_file_limited(
             timestamp: *timestamp,
             orig_line_number,
             previous: previous[&(owner, path_index)].clone(),
-            boundary: false,
+            boundary: shallow.contains(&owner),
         });
     }
 
