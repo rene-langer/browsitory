@@ -816,6 +816,8 @@ pub struct TagInfo {
     pub message: Option<String>,
     pub tagger_name: Option<String>,
     pub timestamp: Option<i64>,
+    pub creator_timestamp: Option<i64>,
+    pub version_rank: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1485,6 +1487,8 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                     .as_ref()
                     .and_then(|signature| signature.name().ok().map(str::to_string)),
                 timestamp: tagger.map(|signature| signature.when().seconds()),
+                creator_timestamp: None,
+                version_rank: 0,
             });
         } else {
             tags.push(TagInfo {
@@ -1495,6 +1499,8 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                 message: None,
                 tagger_name: None,
                 timestamp: None,
+                creator_timestamp: None,
+                version_rank: 0,
             });
         }
     }

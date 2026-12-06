@@ -10,6 +10,8 @@ fn tag_info_dto_serializes_the_peeled_commit_id_in_camel_case() {
         message: Some("m".into()),
         tagger_name: None,
         timestamp: None,
+        creator_timestamp: None,
+        version_rank: 0,
     };
     let json = serde_json::to_value(TagInfoDto::from(tag(Some("abc")))).unwrap();
     assert_eq!(json["targetId"], "tagobj");
