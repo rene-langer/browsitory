@@ -325,8 +325,9 @@ start while tracked files have changes). **Undo** of a pull keeps your local cha
 
 ??? note "Details"
     Until you choose a strategy, Browsitory follows your git config like `git pull`:
-    `branch.<name>.rebase`, else `pull.rebase` (`true`, `merges` or `interactive` rebase,
-    `false` merges), else `pull.ff=only`. Only with none of them set does a diverged pull ask.
+    `branch.<name>.rebase`, else `pull.rebase` (`true` or `interactive` rebase, `merges`
+    rebases keeping your merge commits, `false` merges), else `pull.ff` (`only` is fast-forward
+    only, `true` or `false` merges). Only with none of them set does a diverged pull ask.
 
     If your git config asks for a merge commit instead of a fast-forward, like `git pull` reads
     it (`pull.ff=false`, else `--no-ff` in `branch.<name>.mergeoptions`, else

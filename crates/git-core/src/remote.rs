@@ -638,9 +638,10 @@ pub enum PullStrategy {
 }
 
 /// The pull strategy git config sets for the current branch, like `git pull` reads it:
-/// `branch.<name>.rebase`, else `pull.rebase` (any true value, `merges` or `interactive` is a
-/// rebase, a false one a merge), else `pull.ff=only`. `None` when nothing is configured: git
-/// then refuses a diverged pull until told how, and the app asks.
+/// `branch.<name>.rebase`, else `pull.rebase` (any true value or `interactive` is a rebase,
+/// `merges` a rebase that keeps merges, a false one a merge), else `pull.ff` (`only` is
+/// fast-forward only, a true or false value a merge, #1329). `None` when nothing is configured:
+/// git then refuses a diverged pull until told how, and the app asks.
 pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
     let config = repo.config().ok()?.snapshot().ok()?;
     let branch = repo
@@ -654,8 +655,11 @@ pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
     if let Some(strategy) = rebase.as_deref().and_then(strategy_from_pull_rebase) {
         return Some(strategy);
     }
-    match config.get_string("pull.ff").ok().as_deref().map(str::trim) {
-        Some(value) if value.eq_ignore_ascii_case("only") => Some(PullStrategy::FastForwardOnly),
+    let ff = config.get_string("pull.ff").ok()?;
+    match ff.trim().to_ascii_lowercase().as_str() {
+        "only" => Some(PullStrategy::FastForwardOnly),
+        "" | "true" | "yes" | "on" | "false" | "no" | "off" => Some(PullStrategy::Merge),
+        number if number.parse::<i64>().is_ok() => Some(PullStrategy::Merge),
         _ => None,
     }
 }
@@ -663,9 +667,10 @@ pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
 /// Maps a `pull.rebase` / `branch.<name>.rebase` value; `None` for one git wouldn't accept.
 pub fn strategy_from_pull_rebase(value: &str) -> Option<PullStrategy> {
     match value.trim().to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "1" | "merges" | "m" | "interactive" | "i" | "preserve" | "p" => {
+        "true" | "yes" | "on" | "1" | "interactive" | "i" | "preserve" | "p" => {
             Some(PullStrategy::Rebase)
         }
+        "merges" | "m" => Some(PullStrategy::RebaseMerges),
         "false" | "no" | "off" | "0" => Some(PullStrategy::Merge),
         _ => None,
     }
@@ -1570,7 +1575,10 @@ pub fn pull_after_fetch(
 /// `branch.<branch>.mergeoptions`, else `merge.ff`. A configured rebase (`branch.<name>.rebase`,
 /// `pull.rebase`) fast-forwards whatever these say, as `git pull` does.
 fn pull_wants_merge_commit(repo: &Repository, branch: &str) -> Result<bool, RemoteError> {
-    if pull_defaults(repo) == Some(PullStrategy::Rebase) {
+    if matches!(
+        pull_defaults(repo),
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
+    ) {
         return Ok(false);
     }
     let config = repo.config()?.snapshot()?;
