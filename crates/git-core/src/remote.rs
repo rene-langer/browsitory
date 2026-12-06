@@ -1120,7 +1120,8 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
 }
 
 /// Tags `target` (a full commit id), or HEAD's commit when `None`. A lightweight tag without
-/// `message`, an annotated one with it, signed as `tag.gpgSign` or `tag.forceSignAnnotated` ask
+/// `message`, an annotated one with it (cleaned up as `git tag -a -m` cleans it, #1328, the
+/// tagger the committer identity), signed as `tag.gpgSign` or `tag.forceSignAnnotated` ask
 /// (`signing::create_tag_with`, bounded by `SIGN_TIMEOUT`). An id that names no commit is an error, and never a
 /// revision expression: `HEAD~1` or a short id is refused like an unknown id.
 pub fn create_tag(
@@ -1142,13 +1143,15 @@ pub fn create_tag(
     };
     match message {
         Some(message) => {
-            let tagger = repo.signature()?;
+            let tagger = crate::identity::committer(repo)?;
+            // `git tag -a -m` keeps a message the cleanup empties (#1328).
+            let message = crate::commit::MessageCleanup::for_tag(repo).apply(message);
             crate::signing::create_tag_with(
                 repo,
                 name,
                 &target,
                 &tagger,
-                message,
+                &message,
                 &crate::signing::SignOptions::default(),
             )?;
         }

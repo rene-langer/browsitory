@@ -250,13 +250,16 @@ edit the field.
     scissors line and everything below it go. A template that is only comments leaves the box
     empty, and one that can't be read is skipped without a message.
 
-    The sign-off uses your git identity (`user.name` and `user.email`) and goes after the
-    co-authors, in the same block of trailers at the end of the message. It isn't added again
+    The sign-off uses your committer identity (see **Your name and email** below) and goes
+    after the co-authors, in the same block of trailers at the end of the message. It isn't added again
     when the message already ends with the same line, as git does; a sign-off earlier in the
     block doesn't count, so amending a commit whose last line is someone else's trailer adds
     yours below it. **Reword…** never adds one.
 
-    Co-author trailers go after any trailers the message already ends with, and never twice. The
+    Co-author trailers go after any trailers the message already ends with, and never twice.
+    Where the cleanup (below) drops the end of the message, co-authors and the sign-off go before
+    that part, as git puts them: before the comment and blank lines that end it with
+    `commit.cleanup=strip`, and before the scissors line with `commit.verbose`. The
     chips stay until the commit lands, so a failed hook keeps them, and **Commit without hooks**
     uses them too. They are hidden while a merge, cherry-pick or revert pre-fills the message.
 
@@ -266,11 +269,36 @@ edit the field.
     cherry-pick, revert or squash message that git wrote and you committed unchanged is not
     kept.
 
-**Your name and email.** Git records a name and an email address with every commit
-(`user.name` and `user.email`). When none is set, committing (or amending) opens **Set your git
-identity** instead of failing with git's error: enter both, choose **All repositories** (your
-global git config, as `git config --global` does) or **This repository only**, and **Save and
-commit** commits what you were committing. After an amend, the dialog only saves; amend again.
+**How the message is committed.** As `git commit -m` does, Browsitory cleans the message up
+before it commits: trailing spaces, blank lines at the start and end, and runs of blank lines
+go, and the message ends with a line break. `commit.cleanup` in your git config changes that:
+`strip` also drops comment lines (starting with `#`, or `core.commentChar` /
+`core.commentString`), `verbatim` commits the text exactly as typed (`whitespace`, `scissors`
+and `default` clean up the whitespace only). With `commit.verbose` set, the message ends before
+a scissors line (`# ------------------------ >8 ------------------------`). A message the
+cleanup leaves empty, or one of `Signed-off-by:` lines alone, isn't committed: "Aborting commit
+due to empty commit message." The message hooks see the message with its whitespace cleaned up
+(comments still in it), and what they add is cleaned up after them.
+
+**Your name and email.** Git records a name and an email address with every commit. Browsitory
+finds them as git does, for each of the two separately: the author (who wrote the change) from
+`author.name` and `author.email`, the committer (who committed it; also the tagger of an
+annotated tag and the name in a sign-off) from `committer.name` and `committer.email`, and
+either from `user.name` and `user.email` when those aren't set. The environment variables
+`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` come
+first. When no name or email is found, committing (or amending) opens **Set your git identity**
+instead of failing with git's error: enter both, choose **All repositories** (your global git
+config, as `git config --global` does) or **This repository only**, and **Save and commit**
+commits what you were committing. After an amend, the dialog only saves; amend again.
+
+??? note "Details"
+    Without any email setting, the `EMAIL` environment variable gives the email, unless
+    `user.useConfigOnly` is set. Where git guesses a missing name or email from your system,
+    Browsitory asks instead; and where git commits with an empty email (an email setting for one
+    of author and committer only, or an empty `GIT_AUTHOR_EMAIL`), Browsitory asks too, since it
+    can't write an empty email. Spaces and the characters `,:;"'\` at the start and end of a name
+    or email are left out, as git leaves them out; a name or email with `<` or `>` in it is
+    refused. `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are not read: commits are dated now.
 
 ## Staging individual lines
 

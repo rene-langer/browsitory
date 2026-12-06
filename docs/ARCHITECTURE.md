@@ -311,14 +311,44 @@ name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They a
 details, so a note added elsewhere shows when the commit is selected again.
 
 `commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
-commit box, which commits its text as typed (no cleanup, like `git commit -m`). So the text it
-gets is the template less what git's cleanup would take out of an edited message: comment
+commit box, whose text is cleaned up as `git commit -m` cleans it (below), not as an edited
+message. So the text it gets is the template less what git's cleanup would take out of an
+edited message: comment
 lines (`core.commentString`/`core.commentChar`; none for `auto`, where git's chosen character
 starts no line), the scissors line and below for `commit.cleanup=scissors`, nothing for
 `verbatim`/`whitespace`. The box seeds it through the same last-seeded check as a merge
 message, so it never replaces typed text, a seeded merge, pick, revert or squash message wins,
 and an unchanged template counts as no message, as `git commit` refuses it. `CommitDock` reads
 it again whenever HEAD moves.
+
+**Message cleanup** (#1328, `commit::MessageCleanup`): a commit, amend or reword gets
+`git commit -m`'s `cleanup_message`, an annotated tag `git tag -a -m`'s. A commit's mode comes
+from `commit.cleanup` for a message not edited in the editor (`default`, `scissors` and an
+unknown value are `whitespace`; `strip` also drops lines starting with `core.commentString` /
+`core.commentChar`, none for `auto`; `verbatim` none of it). Before the message hooks it gets
+`strbuf_stripspace` without comments (git's `clean_message_contents`, not for `verbatim`);
+after them `commit.verbose` (a boolean or a count, as git reads it) cuts at the scissors line
+(`wt_status_locate_end`), then the mode applies, and `message_is_empty` (only whitespace and
+`Signed-off-by:` lines, any text at all for `verbatim`) refuses with `EmptyMessage`. A tag is
+always `strip` (`auto` is `#` there, as `git tag` doesn't pick a character) and may end up
+empty. `append_trailers_for` and `append_signoff` put trailers before what the cleanup drops at
+the end (`ignored_log_message_bytes`): the scissors part when it cuts, and with `strip` the
+trailing comment and blank lines. git does that in every mode; in the others Browsitory keeps
+`#` lines as message text and appends after them (#1299's tests), so the result differs from
+git only where git would put a trailer above a `#` line that stays.
+
+**Identity** (#1324, `git_core::identity`): every commit, amend, cherry-pick, revert, rebase
+step, fold, stash, mail applied as a commit, annotated tag and sign-off takes its author and
+committer from `identity::author`/`committer` (never `Repository::signature`, which reads
+`user.*` only), as git's `ident.c`: per field the `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variable (even
+empty), then `author.*`/`committer.*`, then `user.*` (an empty setting counts as unset); an
+email from none of them is empty when any `*.email` setting exists, else `EMAIL` unless
+`user.useConfigOnly`. Leading and trailing crud goes (`strbuf_addstr_without_crud`). Where git
+guesses from the system or writes an empty email, `identity` returns `ErrorCode::NotFound`
+(`MissingIdentity`, the identity dialog): libgit2's `git_signature_new` refuses an empty email.
+`<` or `>` inside is refused, as libgit2 refused it (git drops them). Revert and fold's fixup
+commit are authored by the author identity, as git's; libgit2's stash (no untracked files)
+takes one signature, the author identity, for both. `GIT_*_DATE` isn't read.
 
 ## The `RepoClient` IPC boundary
 
@@ -2175,6 +2205,27 @@ of a detached start, then git's `bisect_clean_state`).
   step is `repo.cherrypick` on the detached HEAD, committed by `land_current_step` (which then
   clears `CHERRY_PICK_HEAD`); squash/fixup groups collapse when the group ends; `finish` moves
   the branch and reattaches HEAD. The branch ref is untouched until `finish`.
+- **Reflog** (#1330): HEAD moves with git's messages, never libgit2's `set_head`/
+  `set_head_detached` (`checkout: moving from …`, which `@{-1}` reads): `rebase (start): checkout
+  <onto as given>`, each step's commit `rebase (<action>): <subject>` (a collapsed group with
+  the last member's action; the group's intermediate commits write one entry more than git's
+  amends, a reword one less), `rebase (finish): returning to <branch>` and, on the branch,
+  `rebase (finish): <branch> onto <onto id>`; Abort and the start's rollback `rebase (abort):
+  returning to <branch>`. Split parts stay `commit:` entries, as `git commit` at an edit stop.
+- **`rebase.updateRefs`** (#1333): `start_rebase` records `RebaseState::update_refs`: the local
+  branches at the plan's commits, except the rebased branch, those a worktree holds
+  (`branches_held` under `MoveOrDelete`, git's `branch_checked_out`) and those at commits
+  `leave_out_upstream` dropped (not in git's todo). Each gets the plan entry after which git's
+  `update-ref` line would run (`update_steps`): git writes the line after its commit in history
+  order, and reordering moves lines around it. The entries in history order (the heaviest
+  increasing run, squash/fixup weighing less, so a fixup moved up counts as moved) stay put;
+  a line runs after the last of them at or before its commit, plus the moved entries that
+  directly follow (as `--autosquash` inserts a fixup before the target's `update-ref`).
+  `record_update_refs` gives a branch HEAD once its step is done, inside an open group only while
+  HEAD is the group's first commit (equal to git's), else at the joined commit. `finish` moves
+  each with `reference_matching` from its starting commit, reflog `rewritten during rebase`; one
+  moved meanwhile is left (git leaves it and stops with an error). Abort moves none. Another
+  worktree's stored rebase holds them like a terminal rebase's `update-refs`.
 - **Commits already upstream** (#1150), as `git rebase` leaves them out: `start_rebase` turns
   each `Pick` entry whose patch id (libgit2's `git_diff_patchid` of the commit against its first
   parent) equals that of a commit reachable from `onto` but not from the branch tip into `Drop`
@@ -2322,7 +2373,7 @@ of a detached start, then git's `bisect_clean_state`).
   `Edit` mean the step at `cursor` is applied to the index; `Error` means it isn't.
   `cursor == plan.len()` after a failed `finish`.
 - **Persistence**: `repo-service`'s `RebaseStore` (`worker/rebase_store.rs`) writes
-  `<gitdir>/browsitory/rebase.json` (per worktree, `version` 3, camelCase, temp file +
+  `<gitdir>/browsitory/rebase.json` (per worktree, `version` 4, camelCase, temp file +
   `sync_all` + rename) when a start or Continue pauses or fails, deletes it on `Done` and after a
   successful Abort, and is read on every use (no cache), so a restarted or respawned worker and
   the other app see the same rebase. On load the plan must be non-empty with `cursor <=
@@ -2352,7 +2403,7 @@ of a detached start, then git's `bisect_clean_state`).
 - **Split a commit** (#884): `rebase_commit_part` commits the index at an Edit step's stop as a
   part (the edited commit's author, no hooks, signed like a step), moves `expected_head` to it
   and counts it in `RebaseState::split_parts` (`splitParts` in `rebase.json`, format version 3;
-  `RebaseInfo.split_parts` while editing). The pick's `CHERRY_PICK_HEAD` stays, so the stop is
+  `RebaseInfo.split_parts` while editing; version 4 adds `updateRefs`, #1333). The pick's `CHERRY_PICK_HEAD` stays, so the stop is
   still this rebase's own paused pick. Continue then lands what is staged as the last part, or,
   with nothing staged, ends the step without a commit: after parts, no last part; without
   any, the commit is dropped (owner decision: nothing of it is left). Refused at a commit

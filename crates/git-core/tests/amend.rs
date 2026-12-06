@@ -32,7 +32,7 @@ fn amend_folds_staged_changes_and_new_message_into_head() {
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(head.id().to_string(), new_id);
     assert_ne!(head.id(), old_head.id());
-    assert_eq!(head.message().unwrap(), "second, amended");
+    assert_eq!(head.message().unwrap(), "second, amended\n");
     assert_eq!(head.parent_ids().collect::<Vec<_>>(), vec![parent_id]);
     assert_eq!(head.author().name(), old_head.author().name());
     assert!(head.tree().unwrap().get_name("c.txt").is_some());
@@ -55,7 +55,7 @@ fn message_only_amend_keeps_tree() {
     .unwrap();
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(head.tree_id(), old_tree);
-    assert_eq!(head.message().unwrap(), "reworded");
+    assert_eq!(head.message().unwrap(), "reworded\n");
 }
 
 /// Reword… on the latest commit changes only its message (#981): staged changes stay staged
@@ -78,7 +78,7 @@ fn reword_head_changes_only_the_message_and_leaves_staged_changes_staged() {
 
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(head.id().to_string(), new_id);
-    assert_eq!(head.message().unwrap(), "second, reworded");
+    assert_eq!(head.message().unwrap(), "second, reworded\n");
     assert_eq!(
         head.tree_id(),
         old_head.tree_id(),
@@ -213,7 +213,7 @@ fn amend_with_an_author_override_keeps_the_committer_and_the_original_author_tim
     assert_eq!(head.author().when().offset_minutes(), 120);
     assert_eq!(head.committer().name().ok(), Some("Test User"));
     assert_eq!(head.committer().email().ok(), Some("test@example.com"));
-    assert_eq!(head.message().ok(), Some("first, reworded"));
+    assert_eq!(head.message().ok(), Some("first, reworded\n"));
 }
 
 #[test]

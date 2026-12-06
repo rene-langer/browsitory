@@ -201,7 +201,7 @@ fn tag_crud_preserves_lightweight_and_annotated_tag_metadata() {
         tag.name == "release-note"
             && tag.target_id == target_id
             && tag.annotated
-            && tag.message.as_deref() == Some("ship it")
+            && tag.message.as_deref() == Some("ship it\n")
             && tag.tagger_name.as_deref() == Some("Test User")
             && tag.timestamp.is_some()
     }));

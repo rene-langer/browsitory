@@ -333,7 +333,7 @@ fn post_commit_failure_does_not_fail_the_commit() {
 
     commit(&mut repo, "kept", HookOptions::default()).unwrap();
 
-    assert_eq!(head_message(&repo), "kept");
+    assert_eq!(head_message(&repo), "kept\n");
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn amend_runs_the_commit_hooks() {
         },
     )
     .unwrap();
-    assert_eq!(head_message(&repo), "amended");
+    assert_eq!(head_message(&repo), "amended\n");
 }
 
 #[test]

@@ -243,7 +243,7 @@ fn amend_after_a_leftover_pick_amends_the_pick() {
 
     let head = head(&repo);
     assert_ne!(head.id(), pick);
-    assert_eq!(head.message().unwrap(), "reworded");
+    assert_eq!(head.message().unwrap(), "reworded\n");
     assert_eq!(head.parent_ids().collect::<Vec<_>>(), [x]);
     // Amend keeps HEAD's author: the picked commit's.
     assert_eq!(head.author().name().unwrap(), "Other Author");
@@ -259,7 +259,7 @@ fn amend_after_a_leftover_merge_keeps_both_parents() {
     amend_head(&repo, "Merge side, reworded", None, HookOptions::default()).unwrap();
 
     let head = head(&repo);
-    assert_eq!(head.message().unwrap(), "Merge side, reworded");
+    assert_eq!(head.message().unwrap(), "Merge side, reworded\n");
     assert_eq!(head.parent_ids().collect::<Vec<_>>(), parents);
     no_state_files(&repo);
 }

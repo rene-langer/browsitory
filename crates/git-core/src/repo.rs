@@ -540,7 +540,7 @@ fn worktree_branches(repo: &git2::Repository) -> Result<Vec<WorktreeBranches>, g
             .map(|name| name.trim().to_string())
             .and_then(branch);
         // git's `sequencer_get_update_refs_state`: refname, old id and new id per ref.
-        let update_refs = read("rebase-merge/update-refs")
+        let mut update_refs: Vec<String> = read("rebase-merge/update-refs")
             .map(|text| {
                 text.lines()
                     .step_by(3)
@@ -555,7 +555,11 @@ fn worktree_branches(repo: &git2::Repository) -> Result<Vec<WorktreeBranches>, g
             .then(|| std::fs::read(crate::rebase_file::file(&git_dir)).ok())
             .flatten()
             .and_then(|bytes| crate::rebase_file::decode(&bytes, repo).ok())
-            .map(|state| state.original_branch_ref);
+            .map(|state| {
+                // The branches it will update (#1333), as a terminal rebase's `update-refs`.
+                update_refs.extend(state.update_refs.into_iter().map(|update| update.name));
+                state.original_branch_ref
+            });
         // Likewise for a stored cherry-pick/revert (#293), which runs on its branch. Once that
         // worktree's HEAD left it, the sequence no longer touches it: Abort doesn't rewind it,
         // and Continue, which checks only the commit HEAD is on, goes on on HEAD's new branch.

@@ -737,14 +737,17 @@ fn commit_step(
     hooks: &mut HookOptions<'_>,
 ) -> Result<StepResult, PickError> {
     let tree = repo.find_tree(tree_id)?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     let (author, message) = match kind {
         // In UTF-8, as git writes it (#1149).
         Kind::CherryPick => (
             crate::message_text::author(target)?,
             crate::message_text::message(target),
         ),
-        Kind::Revert => (committer.clone(), revert_message(target, mainline)),
+        Kind::Revert => (
+            crate::identity::author(repo)?,
+            revert_message(target, mainline),
+        ),
     };
     // git's sequencer runs only `prepare-commit-msg` before a pick's commit. On failure or
     // cancel, git's pick state (and the staged result) stays, as after `git cherry-pick`.
@@ -1184,7 +1187,7 @@ fn finish_paused(
         return Ok(Paused::Done);
     }
     let target = repo.find_commit(Oid::from_str(&current)?)?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     // libgit2's MERGE_MSG lists the conflicts as `#` comment lines; strip them like git's
     // default commit cleanup does.
     let message = crate::merge::merge_message(repo)
@@ -1196,7 +1199,7 @@ fn finish_paused(
             message.unwrap_or_else(|| crate::message_text::message(&target)),
         ),
         SequenceKind::Revert => (
-            committer.clone(),
+            crate::identity::author(repo)?,
             message.unwrap_or_else(|| revert_message(&target, None)),
         ),
     };
