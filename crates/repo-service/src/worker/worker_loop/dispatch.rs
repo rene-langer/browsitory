@@ -802,23 +802,29 @@ where
             }
             Command::FetchRemote {
                 remote_name,
-                history: Some(_),
+                history: Some(history),
                 operation_id,
                 events,
                 reply,
                 ..
             } => {
-                let (mut host, credentials, memory) = self.transfer_parts();
-                remote::fetch(
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::fetch_history(
                     &mut host,
                     credentials,
-                    memory,
                     remote_name,
-                    None,
+                    history,
                     remote::TransferOp::new(operation_id),
                     events,
                     reply,
                 );
+                // libgit2 keeps the commits it parsed with the parents they had before the
+                // history grew: the repository is opened again so the graph shows the new ones.
+                if let Ok(repo) = git_core::repo::open(&self.repo_path) {
+                    #[cfg(test)]
+                    crate::worker::tests::add_user_config(&repo);
+                    self.repo = repo;
+                }
             }
             Command::PullCurrentUpstream {
                 operation_id,
