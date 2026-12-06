@@ -85,6 +85,12 @@ fn pull_ff_true_or_false_is_a_merge() {
             "pull.ff={value}"
         );
     }
+    // A value git refuses ("Invalid value for pull.ff") sets nothing: the app asks.
+    repo.config()
+        .unwrap()
+        .set_str("pull.ff", "sometimes")
+        .unwrap();
+    assert_eq!(pull_defaults(&repo), None);
 }
 
 /// The identity and settings `git commit` needs in a repository the git CLI made (CI has no

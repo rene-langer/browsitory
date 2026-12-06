@@ -565,3 +565,34 @@ fn force_push_follows_the_remote_push_refspec() {
         ref_list(&[("refs/for/main", "second"), ("refs/heads/main", "first")])
     );
 }
+
+/// Two entries sending the branch to the same ref push it once.
+#[test]
+fn a_repeated_push_refspec_destination_is_pushed_once() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    world.git(&[
+        "config",
+        "--add",
+        "remote.origin.push",
+        "HEAD:refs/for/main",
+    ]);
+    world.git(&[
+        "config",
+        "--add",
+        "remote.origin.push",
+        "refs/heads/main:refs/for/main",
+    ]);
+    let upstream = current_upstream(&world.repo()).unwrap().unwrap();
+    assert_eq!(upstream.push_branch.as_deref(), Some("refs/for/main"));
+    world.commit("second");
+
+    world.push_as_the_app_does();
+
+    assert_eq!(
+        world.all_refs("origin"),
+        ref_list(&[("refs/for/main", "second"), ("refs/heads/main", "first")])
+    );
+}

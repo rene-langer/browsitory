@@ -183,6 +183,10 @@ fn a_plain_http_fetch_with_a_proxy_is_refused_where_git_fetch_uses_the_proxy() {
 
     assert!(error.to_string().contains("proxy"), "{error}");
     assert_eq!(
+        error.transfer_error_kind(),
+        git_core::remote::TransferErrorKind::ProxyUnsupported
+    );
+    assert_eq!(
         remote.request_lines(),
         Vec::<String>::new(),
         "went around the proxy"

@@ -331,3 +331,36 @@ fn an_abort_that_cannot_return_to_the_branch_keeps_the_autostash_in_the_list() {
     assert!(!abort.restored);
     assert_eq!(state(dir.path()).1, "autostash\n");
 }
+
+/// A pull git config rebases fast-forwards with `rebase.autoStash`, as `git pull` runs its
+/// `git merge --ff-only` with `--autostash` then.
+#[test]
+fn a_fast_forward_pull_that_rebases_honours_rebase_autostash() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = dirty_repo("rebase.autoStash", false);
+    git(dir.path(), &["config", "pull.rebase", "true"]);
+    git(dir.path(), &["stash", "-q"]);
+    git(dir.path(), &["switch", "-q", "-c", "ff"]);
+    commit_file(dir.path(), "a.txt", "a ahead\n", "ahead");
+    git(dir.path(), &["switch", "-q", "main"]);
+    git(
+        dir.path(),
+        &["update-ref", "refs/remotes/origin/main", "ff"],
+    );
+    git(dir.path(), &["stash", "pop", "-q", "--index"]);
+    let (twin_dir, _twin) = common::twin(dir.path());
+
+    let outcome = git_core::remote::pull_after_fetch(&repo, "origin", "main").unwrap();
+    git(
+        twin_dir.path(),
+        &["merge", "-q", "--ff-only", "--autostash", "origin/main"],
+    );
+
+    assert!(
+        matches!(outcome, git_core::remote::PullOutcome::FastForwarded { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+}

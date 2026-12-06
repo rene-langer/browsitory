@@ -1088,6 +1088,48 @@ mod tests {
     use crate::credentials::CredentialStoreError;
     use crate::wire::{ErrorDto, ErrorKind};
 
+    /// Answers each question with `answer` and counts the pruned refs it hears of.
+    struct Asked {
+        answer: bool,
+        pruned: usize,
+    }
+    impl git_core::remote::TransferReporter for Asked {
+        fn report(&mut self, _event: git_core::remote::TransferProgress) {}
+        fn connected(&mut self) -> bool {
+            self.answer
+        }
+        fn writing(&mut self) -> bool {
+            self.answer
+        }
+        fn clone_complete(&mut self) -> bool {
+            self.answer
+        }
+        fn pruned(&mut self, _reference: &str) {
+            self.pruned += 1;
+        }
+    }
+
+    /// The wrapper that keeps a fetch's pruned tags (#1334) passes every answer of the reporter
+    /// it wraps on, so a cancel while connecting or before writing still stops the fetch.
+    #[test]
+    fn pruned_tags_passes_the_wrapped_reporter_s_answers_on() {
+        use git_core::remote::TransferReporter;
+        for answer in [false, true] {
+            let mut inner = Asked { answer, pruned: 0 };
+            let mut wrapper = super::PrunedTags {
+                inner: &mut inner,
+                tags: Vec::new(),
+            };
+            assert_eq!(wrapper.connected(), answer);
+            assert_eq!(wrapper.writing(), answer);
+            assert_eq!(wrapper.clone_complete(), answer);
+            wrapper.pruned("refs/tags/v1");
+            wrapper.pruned("refs/remotes/origin/gone");
+            assert_eq!(wrapper.tags, ["v1"]);
+            assert_eq!(inner.pruned, 2);
+        }
+    }
+
     /// A pull stopped at a file another program holds open names it (#321), not "pull failed".
     #[test]
     fn a_pull_stopped_at_a_held_file_says_so() {
