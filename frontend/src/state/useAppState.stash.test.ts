@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RepoClient, StashEntry } from "../ipc/RepoClient";
 import { useAppState } from "./useAppState";
 import { TEST_REPO_PATH, transferClient } from "./useAppStateTestClient";
@@ -159,5 +159,47 @@ describe("useAppState", () => {
     await act(() => result.current.dropStash(0));
 
     expect(result.current.state.selectedRow).toEqual({ commitId: "some-other-commit" });
+  });
+
+  it("stashLines stashes the hunk's lines, closes the stash dialog and refreshes (#1320)", async () => {
+    const stashLines = vi.fn(async () => {});
+    const listStashes = vi.fn(async () => []);
+    const client: RepoClient = transferClient({ stashLines, listStashes });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    const request = {
+      path: "a.txt",
+      oldStart: 3,
+      newStart: 4,
+      hunk: { contextLines: 3, algorithm: "Default" as const },
+      lineIndices: [1, 2],
+      expectedLines: ["x\n", "+y\n", "+z\n"],
+    };
+    act(() => result.current.openDialog({ kind: "stash", paths: ["a.txt"], lines: request }));
+
+    await act(() => result.current.stashLines(request, "just these"));
+
+    expect(stashLines).toHaveBeenCalledWith(TEST_REPO_PATH, "a.txt", 3, 4, request.hunk, [1, 2], request.expectedLines, "just these");
+    expect(result.current.state.dialog).toBeNull();
+    expect(listStashes).toHaveBeenCalled();
+  });
+
+  it("stashLines shows why the lines couldn't be stashed (#1320)", async () => {
+    const client: RepoClient = transferClient({
+      stashLines: async () => {
+        throw new Error("The diff changed since it was shown, so nothing was stashed. Select the lines again.");
+      },
+    });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await act(() =>
+      result.current.stashLines(
+        { path: "a.txt", oldStart: 1, newStart: 1, hunk: { contextLines: 3, algorithm: "Default" }, lineIndices: [0], expectedLines: ["+a\n"] },
+        null,
+      ),
+    );
+
+    expect(result.current.state.error).toBe(
+      "Couldn't stash the selected lines in a.txt: The diff changed since it was shown, so nothing was stashed. Select the lines again.",
+    );
   });
 });

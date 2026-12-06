@@ -482,6 +482,49 @@ describe("DiffView line selection", () => {
     expect(onDiscardLines).toHaveBeenCalledWith(1, 1, [2], shown);
   });
 
+  it("Stash hunk stashes every changed line of the hunk, and z does the same (#1320)", () => {
+    const onStashLines = vi.fn();
+    render(<DiffView hunks={[lineHunk]} onStageHunk={vi.fn()} onStashLines={onStashLines} />);
+    fireEvent.click(screen.getByRole("button", { name: "Stash hunk" }));
+    expect(onStashLines).toHaveBeenLastCalledWith(1, 1, [1, 2, 4], shown);
+    fireEvent.keyDown(screen.getByRole("group", { name: "Diff hunks" }), { key: "z" });
+    expect(onStashLines).toHaveBeenCalledTimes(2);
+    expect(onStashLines).toHaveBeenLastCalledWith(1, 1, [1, 2, 4], shown);
+  });
+
+  it("Stash lines stashes only the selected lines, by button and by z (#1320)", () => {
+    const onStashLines = vi.fn();
+    const { container } = render(<DiffView hunks={[lineHunk]} onStageHunk={vi.fn()} onStashLines={onStashLines} />);
+    fireEvent.click(row(container, 4));
+    fireEvent.click(screen.getByRole("button", { name: "Stash lines (1)" }));
+    expect(onStashLines).toHaveBeenLastCalledWith(1, 1, [4], shown);
+    fireEvent.keyDown(screen.getByRole("group", { name: "Diff hunks" }), { key: "z" });
+    expect(onStashLines).toHaveBeenCalledTimes(2);
+    expect(onStashLines).toHaveBeenLastCalledWith(1, 1, [4], shown);
+  });
+
+  it("disables Stash hunk with the reason, and z does nothing (#1320)", () => {
+    const onStashLines = vi.fn();
+    render(
+      <DiffView
+        hunks={[lineHunk]}
+        onStageHunk={vi.fn()}
+        onStashLines={onStashLines}
+        stashLinesDisabledReason="An untracked file can only be stashed whole: use Stash file…."
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Stash hunk" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "An untracked file can only be stashed whole: use Stash file….");
+    fireEvent.keyDown(screen.getByRole("group", { name: "Diff hunks" }), { key: "z" });
+    expect(onStashLines).not.toHaveBeenCalled();
+  });
+
+  it("offers no Stash hunk without the callback (#1320)", () => {
+    render(<DiffView hunks={[lineHunk]} onStageHunk={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Stash hunk" })).toBeNull();
+  });
+
   it("partialActionsDisabled hides hunk and line actions and shows the hint", () => {
     render(<DiffView hunks={[lineHunk]} onStageHunk={vi.fn()} onStageLines={vi.fn()} partialActionsDisabled />);
     expect(screen.queryByRole("button", { name: "Stage hunk" })).toBeNull();

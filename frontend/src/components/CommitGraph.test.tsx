@@ -855,6 +855,23 @@ describe("CommitGraph", () => {
     expect(onSavePatch).toHaveBeenLastCalledWith(["B", "D"]);
   });
 
+  it("copies one commit, or the selected ones oldest first, as a patch next to saving it (#1321)", () => {
+    const onCopyPatch = vi.fn();
+    renderChain({ operationsBlocked: true, onSavePatch: vi.fn(), onCopyPatch });
+    fireEvent.contextMenu(row("C"));
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Copy as patch")).toBe(labels.indexOf("Save as patch…") + 1);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy as patch" }));
+    expect(onCopyPatch).toHaveBeenLastCalledWith(["C"]);
+
+    fireEvent.click(row("B"));
+    fireEvent.click(row("D"), { ctrlKey: true });
+    const copy = screen.getByRole("button", { name: "Copy 2 commits as patch" });
+    expect(copy).toBeEnabled();
+    fireEvent.click(copy);
+    expect(onCopyPatch).toHaveBeenLastCalledWith(["B", "D"]);
+  });
+
   it("offers Diff against working tree on a single commit", () => {
     const onCompareWithWorkingTree = vi.fn();
     renderChain({ operationsBlocked: true, onCompareWithWorkingTree });

@@ -215,6 +215,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     deleteRemoteBranch: vi.fn(),
     deleteRemoteTag: vi.fn(),
     saveStash: vi.fn(),
+    stashLines: vi.fn(),
     applyStash: vi.fn(),
     popStash: vi.fn(),
     dropStash: vi.fn(),
@@ -246,6 +247,8 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     applyCommitChange: vi.fn(),
     savePatch: vi.fn(),
     applyPatchFile: vi.fn(),
+    copyPatch: vi.fn(),
+    applyPatchFromClipboard: vi.fn(),
     applyPatch: vi.fn(),
     applyPatchFiles: vi.fn(),
     setGraphBranchSelection: vi.fn(),
@@ -484,6 +487,23 @@ describe("buildCommands", () => {
     const ids = (overrides: Parameters<typeof makeAppState>[0]) => commandsFor(makeAppState(overrides)).map((c) => c.id);
     expect(ids({ pending: true })).not.toContain("apply-patch");
     expect(ids({ status: [] })).not.toContain("save-staged-patch");
+  });
+
+  it("offers Apply patch from clipboard… unless an operation runs, and Copy staged changes as patch with staged files (#1321)", () => {
+    const appState = makeAppState({ status: [{ path: "a.txt", oldPath: null, staged: true, kind: "Modified" }] });
+    const commands = commandsFor(appState);
+    const fromClipboard = commands.find((command) => command.id === "apply-patch-from-clipboard")!;
+    expect(fromClipboard.label).toBe("Apply patch from clipboard…");
+    fromClipboard.run();
+    expect(appState.applyPatchFromClipboard).toHaveBeenCalled();
+    const copyStaged = commands.find((command) => command.id === "copy-staged-patch")!;
+    expect(copyStaged.label).toBe("Copy staged changes as patch");
+    copyStaged.run();
+    expect(appState.copyPatch).toHaveBeenCalledWith({ kind: "Staged" });
+
+    const ids = (overrides: Parameters<typeof makeAppState>[0]) => commandsFor(makeAppState(overrides)).map((c) => c.id);
+    expect(ids({ pending: true })).not.toContain("apply-patch-from-clipboard");
+    expect(ids({ status: [] })).not.toContain("copy-staged-patch");
   });
 
   it("includes a shortcuts command only when a handler is supplied", () => {

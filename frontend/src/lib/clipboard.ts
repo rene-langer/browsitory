@@ -14,3 +14,7 @@ export async function copyText(text: string): Promise<void> {
   }
   await clipboard.writeText(text);
 }
+
+export async function readText(): Promise<string> {
+  throw new Error("not implemented");
+}
