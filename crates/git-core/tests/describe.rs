@@ -238,7 +238,7 @@ fn every_commit_of_random_histories_is_described_as_git_describes_it() {
             };
             let id = commit_at(&repo, &parents, 100_000 + n * 100 + skew, &format!("c{n}"));
             commits.push(id);
-            for _ in 0..(random.below(3) + 1) / 2 + u64::from(random.below(6) == 0) {
+            for _ in 0..random.below(3).div_ceil(2) + u64::from(random.below(6) == 0) {
                 let name = format!("t{tags:03}-{}", random.below(1000));
                 tags += 1;
                 if random.below(2) == 0 {
