@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { error as logError } from "@tauri-apps/plugin-log";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriRepoClient } from "./tauriRepoClient";
@@ -11,6 +11,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(),
+  emit: vi.fn(async () => {}),
 }));
 
 vi.mock("@tauri-apps/plugin-log", () => ({
@@ -1106,6 +1107,48 @@ describe("tauriRepoClient file drops (#649)", () => {
     vi.mocked(invoke).mockResolvedValueOnce({ base64: "aGk=" });
     await expect(tauriRepoClient.readPatchFile("/tmp/fix.patch")).resolves.toEqual({ base64: "aGk=" });
     expect(invoke).toHaveBeenLastCalledWith("read_patch_file", { path: "/tmp/fix.patch" });
+  });
+});
+
+// #1316: repositories named on the command line, by "Open with" or by a second launch.
+describe("tauriRepoClient launch requests", () => {
+  it("says it listens only once its listener is registered, forwards requests and unregisters", async () => {
+    const order: string[] = [];
+    const unlisten = vi.fn();
+    let hostListener: ((event: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation(async (event, listener) => {
+      order.push(`listen ${event}`);
+      if (event === "host-request") hostListener = listener as typeof hostListener;
+      return unlisten;
+    });
+    vi.mocked(emit).mockImplementation(async (event) => {
+      order.push(`emit ${event}`);
+    });
+    const received = vi.fn();
+
+    const unsubscribe = tauriRepoClient.subscribeHostRequests(received);
+
+    await vi.waitFor(() => expect(order).toEqual(["listen host-request", "emit host-requests-subscribed"]));
+    const payload = { kind: "openRepositories", paths: ["/work/app", "/work/lib"] };
+    hostListener?.({ payload });
+    expect(received).toHaveBeenCalledWith(payload);
+    unsubscribe();
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it("unregisters a listener that registers after the unsubscribe, without saying it listens", async () => {
+    let register: (unlisten: () => void) => void = () => {};
+    vi.mocked(listen).mockImplementation(() => new Promise((resolve) => (register = resolve)));
+    vi.mocked(emit).mockClear();
+    const unlisten = vi.fn();
+
+    const unsubscribe = tauriRepoClient.subscribeHostRequests(vi.fn());
+    await vi.waitFor(() => expect(listen).toHaveBeenCalledWith("host-request", expect.any(Function)));
+    unsubscribe();
+    register(unlisten);
+
+    await vi.waitFor(() => expect(unlisten).toHaveBeenCalledOnce());
+    expect(emit).not.toHaveBeenCalled();
   });
 });
 

@@ -102,8 +102,9 @@ watchers live in the sidecar, so after a transport loss `useRepoWatch` starts it
 on each `transportStatus` notification (#1130); until it answers, the checks poll.
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
-webview to open repositories, show a file's or lines' history, select a commit (from the Timeline
-view, through `useGoTo` like Go to), or run a global shortcut with an id-less
+webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), select a
+commit (from the Timeline view, through `useGoTo` like Go to), or run a global shortcut with an id-less
 `hostRequest` notification (`extension/src/hostRequests.ts`; `RepoClient.subscribeHostRequests`
 on the frontend). The extension never imports from `frontend/`, so it keeps its own copies of
 `HostRequest`, `DiffSource` and `OpenRepos`; `extension/src/frontendTypes.contract.test.ts` compares them with
@@ -4028,6 +4029,22 @@ with `BROWSITORY_CONFIG_DIR` set skips the guard, as it shares no `config.toml` 
 app (the E2E suites, a dev build beside the installed app on Windows or macOS). On Linux the GTK
 application id (`enableGTKAppId`) also ends a second launch's event loop at once, after its
 plugins started; the plugin ends it before that.
+
+**Repositories named at launch (#1316).** `launch.rs` takes the arguments after the program path
+that aren't options (macOS adds `-psn_…`), relative ones against the launching process's working
+folder: the first launch's `std::env::args_os()`, a second launch's arguments and folder from the
+single-instance callback, and on macOS the folders of `RunEvent::Opened` (dropped on the Dock
+icon; `Info.plist` declares `public.folder` as a viewer type). They reach the webview as the
+`host-request` event `{ kind: "openRepositories", paths }`, the `HostRequest` VSCode sends, which
+`useHostRequests` opens as a dropped folder (repository root, the not-a-repository banner). The
+webview subscribes only once the restored tabs are open, so `LaunchQueue` keeps paths until
+`tauriRepoClient.subscribeHostRequests` has registered its listener and emits
+`host-requests-subscribed`; after that they go out at once. The Linux `.deb`/`.rpm` (and the
+AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's default template
+with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
+Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
+so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
+`/usr/bin/tauri-app`; on macOS and Windows the guide has an alias.
 
 ## Archive export
 

@@ -30,12 +30,15 @@ export function BlameHistory({
   blame,
   path,
   onSelectRow,
+  highlightLine,
 }: {
   client: RepoClient;
   repoPath: string;
   blame: Blame;
   path: string;
   onSelectRow: (row: SelectedRow) => void;
+  /** A line (1-based) of `blame` to scroll to and mark while it shows (#1322). */
+  highlightLine?: number;
 }) {
   const [steps, setSteps] = useState<Step[]>([]);
   const [returnedTo, setReturnedTo] = useState<number | undefined>(undefined);
@@ -88,8 +91,10 @@ export function BlameHistory({
 
   const shown = top === undefined ? blame : top.blame;
   const shownPath = top === undefined ? path : top.target.path;
-  // The line the newest step opened at, or after Back the line it came from.
-  const highlight = top !== undefined && returnedTo === undefined ? top.target.line : returnedTo;
+  // The line the newest step opened at, or after Back the line it came from; on the file's own
+  // blame before any step, the one asked for.
+  const highlight =
+    top !== undefined && returnedTo === undefined ? top.target.line : (returnedTo ?? (top === undefined ? highlightLine : undefined));
   const lineOf = (target: BlameBefore) => {
     if (shown === null) return 1;
     // The chosen line's place in the blame shown: the first line of its commit with that number there.

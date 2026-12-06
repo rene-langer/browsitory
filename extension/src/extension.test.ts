@@ -134,7 +134,11 @@ function createHarness() {
         | undefined
         | {
             document: { uri: { scheme: string; fsPath: string } };
-            selection: { start: { line: number }; end: { line: number; character: number } };
+            selection: {
+              start: { line: number };
+              end: { line: number; character: number };
+              active?: { line: number };
+            };
           },
       registerWebviewPanelSerializer: vi.fn((_viewType: string, value: typeof serializer) => {
         serializer = value;
@@ -612,6 +616,37 @@ describe("extension commands and integration points (#677, #678, #679)", () => {
       { kind: "showHistory", repoPath: "/work/lib", path: "README.md" },
       { kind: "showHistory", repoPath: "/work/lib", path: "src/a.ts", lines: { startLine: 3, endLine: 5 } },
     ]);
+  });
+
+  it("shows a file's blame, at the cursor's line when the file is in the editor (#1322)", async () => {
+    harness.existing.add("/work/lib/.git");
+    harness.vscode.window.activeTextEditor = {
+      document: { uri: { scheme: "file", fsPath: "/work/lib/src/a.ts" } },
+      // The cursor on line 7, the selection anchored above it.
+      selection: { start: { line: 2 }, end: { line: 6, character: 4 }, active: { line: 6 } },
+    };
+    activate(harness.context);
+    await harness.runCommand("browsitory.showBlame", { scheme: "file", fsPath: "/work/lib/src/a.ts" });
+    // From the Explorer, on a file other than the editor's.
+    await harness.runCommand("browsitory.showBlame", { scheme: "file", fsPath: "/work/lib/README.md" });
+    // From the Command Palette: the editor's file.
+    await harness.runCommand("browsitory.showBlame");
+    await harness.dispatch({ jsonrpc: "2.0", method: "hostReady" });
+
+    expect(hostRequests()).toEqual([
+      { kind: "showBlame", repoPath: "/work/lib", path: "src/a.ts", line: 7 },
+      { kind: "showBlame", repoPath: "/work/lib", path: "README.md" },
+      { kind: "showBlame", repoPath: "/work/lib", path: "src/a.ts", line: 7 },
+    ]);
+  });
+
+  it("says so when there is no file to blame or it isn't in a repository (#1322)", async () => {
+    activate(harness.context);
+    await harness.runCommand("browsitory.showBlame");
+    expect(harness.vscode.window.showInformationMessage).toHaveBeenLastCalledWith("Open a file to see its blame in Browsitory.");
+    await harness.runCommand("browsitory.showBlame", { scheme: "file", fsPath: "/tmp/plain/notes.txt" });
+    expect(harness.vscode.window.showInformationMessage).toHaveBeenLastCalledWith("notes.txt isn't in a Git repository.");
+    expect(harness.vscode.window.createWebviewPanel).not.toHaveBeenCalled();
   });
 
   it("hands contributed shortcut keys to the webview and tracks its focus for their when clause", async () => {

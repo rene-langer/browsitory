@@ -28,7 +28,22 @@ warn you the first time:
 **One window.** The desktop app runs once per user: starting it again (from the Start menu, a
 desktop entry or the Dock) brings the window that is already open to the front, also when it is
 minimized or on another desktop, instead of starting a second copy on the same tabs and
-settings.
+settings. Folders named on the second start (`browsitory <folder>`, **Open With**) open there.
+
+**Browsitory on the command line.** `browsitory <folder>…` opens repositories from a terminal
+(see [Open from the command line](opening-repositories.md#from-the-command-line-or-the-file-manager)).
+The `.deb` and `.rpm` install the command as `/usr/bin/browsitory`, already on your `PATH`. For
+the others, put it there yourself:
+
+- **AppImage:** make the file executable and link it as `browsitory` into a folder on your
+  `PATH`, for example `ln -s ~/Applications/Browsitory_<version>_amd64.AppImage
+  ~/.local/bin/browsitory`.
+- **macOS:** add `alias browsitory=/Applications/Browsitory.app/Contents/MacOS/tauri-app` to
+  your `~/.zshrc` (the app's program inside `Browsitory.app` is called `tauri-app`).
+- **Windows:** the program is `tauri-app.exe` in the folder Browsitory is installed in
+  (`%LOCALAPPDATA%\Browsitory` for the `.exe` installer, `C:\Program Files\Browsitory` for the
+  `.msi`). In PowerShell, add `Set-Alias browsitory "$env:LOCALAPPDATA\Browsitory\tauri-app.exe"`
+  to your profile (`notepad $PROFILE`).
 
 **Updates.** The desktop app checks for new versions by itself and offers to restart when one
 is ready (see [The main window](main-window.md)). To check only when you ask, clear **Check for
@@ -93,6 +108,12 @@ Enabled** setting (`browsitory.statusBar.enabled`).
   the [history of those lines](file-history.md#history-of-lines). The line numbers count in the
   last commit (HEAD), so in a file with uncommitted changes above the selection the history may
   be of other lines.
+- **Show Blame in Browsitory**: right-click a file in the Explorer, an editor's tab, or inside
+  an editor (also in the Command Palette) to see the file's [blame](history.md) as of
+  the last commit (HEAD), scrolled to the line the cursor is on and marking it. As with line
+  history, in a file with uncommitted changes above the cursor that may be another line. **×**
+  or Escape closes the blame; picking a commit does too. A binary file, a file too large to
+  blame and a file not committed yet have no blame; Browsitory says so.
 - **Show Commit in Browsitory**: right-click a commit in the **Timeline** view (in the Explorer)
   to select that commit in Browsitory's graph. Browsitory loads as much history as it needs, as
   [Go to commit…](history.md) does.

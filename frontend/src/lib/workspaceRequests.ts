@@ -68,6 +68,40 @@ export function onHistoryRequest(listener: () => void): () => void {
 }
 
 /**
+ * A file's blame the VSCode extension asked for (#1322), for the workspace of `repoPath`, with
+ * the editor's cursor line. Kept until that workspace takes it, as a history request is.
+ */
+export interface BlameRequest {
+  repoPath: string;
+  path: string;
+  line?: number;
+}
+
+let pendingBlame: BlameRequest | null = null;
+const blameListeners = new Set<() => void>();
+
+export function requestBlame(request: BlameRequest): void {
+  pendingBlame = request;
+  for (const listener of [...blameListeners]) listener();
+}
+
+/** The pending blame request for `repoPath`, removed; `null` when there is none. */
+export function takeBlameRequest(repoPath: string): BlameRequest | null {
+  if (pendingBlame === null || pendingBlame.repoPath !== repoPath) return null;
+  const request = pendingBlame;
+  pendingBlame = null;
+  return request;
+}
+
+/** Calls `listener` whenever a blame is requested, until the returned function is called. */
+export function onBlameRequest(listener: () => void): () => void {
+  blameListeners.add(listener);
+  return () => {
+    blameListeners.delete(listener);
+  };
+}
+
+/**
  * A commit the VSCode extension asked to select (#759), from the Timeline view, for the
  * workspace of `repoPath`. Kept until that workspace takes it, as a history request is.
  */

@@ -7,6 +7,7 @@ import { credentialRemediation } from "./lib/errorMessages";
 import { publishTransportStatus } from "./ipc/transportStatus";
 import type { ReleaseNotesEntry } from "./components/ReleaseNotesModal";
 import { fakeRepoClient, graphPage, commitFiles } from "./test/fakeRepoClient";
+import { blameOf } from "./test/blame";
 import { chooseCommitMenuItem, commitMenuItems } from "./test/commitMenu";
 import { STALE_UNDO_MESSAGE } from "./state/useUndoRedoActions";
 import { writeSearchView } from "./lib/searchViewPreference";
@@ -79,6 +80,43 @@ describe("App", () => {
 
     await waitFor(() => expect(getFileHistory).toHaveBeenCalledWith("/repos/b", "src/a.ts", expect.any(Number)));
     expect(screen.getByRole("tab", { name: /^b/, selected: true })).toBeInTheDocument();
+  });
+
+  it("opens a repository and a file's blame at the editor's line when the VSCode extension asks, until closed (#1322)", async () => {
+    let emit: (request: HostRequest) => void = () => {};
+    const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    const getBlame = vi.fn(async () =>
+      blameOf([
+        { content: "first line", commitId: "c1", shortId: "c111111", authorName: "A", timestamp: 1 },
+        { content: "second line", commitId: "c2", shortId: "c222222", authorName: "B", timestamp: 2 },
+        { content: "third line", commitId: "c2", shortId: "c222222", authorName: "B", timestamp: 2 },
+      ]),
+    );
+    const client = fakeClient({
+      listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
+      openRepo: async (path: string) => path,
+      persistOpenRepos: async () => {},
+      getBlame,
+      subscribeHostRequests,
+    });
+    render(<App client={client} />);
+    await waitFor(() => expect(subscribeHostRequests).toHaveBeenCalledOnce());
+
+    act(() => emit({ kind: "showBlame", repoPath: "/repos/b", path: "src/a.ts", line: 2 }));
+
+    await waitFor(() => expect(getBlame).toHaveBeenCalledWith("/repos/b", "HEAD", "src/a.ts"));
+    expect(screen.getByRole("tab", { name: /^b/, selected: true })).toBeInTheDocument();
+    expect(await screen.findByText("Blame of src/a.ts")).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('[data-line-number="2"]')).toHaveAttribute("aria-current", "true"));
+    expect(document.querySelector('[data-line-number="1"]')).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close blame" }));
+
+    await waitFor(() => expect(screen.queryByText("Blame of src/a.ts")).toBeNull());
+    expect(screen.queryByText("second line")).toBeNull();
   });
 
   it("selects a commit in the graph when the VSCode extension asks, loading history for one not loaded yet (#759)", async () => {
