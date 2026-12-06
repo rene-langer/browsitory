@@ -5,7 +5,8 @@ import { DiffViewOptionsProvider } from "../state/DiffViewOptionsProvider";
 import { layoutInPane } from "../test/virtualLayout";
 import { BlameView } from "./BlameView";
 import { DiffView } from "./DiffView";
-import { FindScope, hasFindScope, openFind, openFindAt } from "./FindScope";
+import { FindScope } from "./FindScope";
+import { hasFindScope, openFind, openFindAt } from "./findDocument";
 import { ReadOnlyFileSection } from "./ReadOnlyFileSection";
 import type { RepoClient } from "../ipc/RepoClient";
 
