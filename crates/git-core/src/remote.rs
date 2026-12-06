@@ -214,7 +214,7 @@ pub enum TransferErrorKind {
     /// Another Git program holds a lock file the transfer had to write (a tracking ref's, the
     /// index's), #1033.
     LockHeld,
-    /// A plain `http://` remote while a proxy applies to it, which libgit2 would connect to
+    /// A plain `http:` remote while a proxy applies to it, which libgit2 would connect to
     /// around the proxy (#1312); nothing was sent.
     ProxyUnsupported,
 }
@@ -223,7 +223,7 @@ pub enum TransferErrorKind {
 /// the callback or transport diagnostic across the UI boundary.
 pub const MISSING_CREDENTIAL_ERROR: &str = "missing credential for remote";
 
-/// The refusal of a transfer to a plain `http://` remote while a proxy applies to it (#1312,
+/// The refusal of a transfer to a plain `http:` remote while a proxy applies to it (#1312,
 /// `network::refuse_plain_http_through_proxy`); classified as `ProxyUnsupported`.
 pub const PLAIN_HTTP_PROXY_ERROR: &str = "plain http:// remotes can't go through the configured proxy (libgit2 would connect around it); nothing was sent";
 pub const CREDENTIAL_STORE_FAILURE_ERROR: &str = "credential keychain failure";

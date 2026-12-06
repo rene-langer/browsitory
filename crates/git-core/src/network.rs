@@ -22,12 +22,12 @@ pub(crate) fn proxy_options() -> git2::ProxyOptions<'static> {
     options
 }
 
-/// Refuses a transfer to the plain `http://` `url` of the remote `remote_name` while a proxy
+/// Refuses a transfer to the plain `http:` `url` of the remote `remote_name` while a proxy
 /// applies to it (#1312): libgit2 1.9 (`httpclient.c`'s `http_client_connect`) goes through the
-/// proxy only for `https://` and writes a plain `http://` request in the proxy's form straight
+/// proxy only for `https:` and writes a plain `http:` request in the proxy's form straight
 /// to the remote's host, around the proxy the user set. Nothing is sent then; the error's
 /// message is [`crate::remote::PLAIN_HTTP_PROXY_ERROR`]. On Windows libgit2's HTTP is WinHTTP,
-/// which uses the proxy for `http://` too.
+/// which uses the proxy for `http:` too.
 pub(crate) fn refuse_plain_http_through_proxy(
     config: &git2::Config,
     remote_name: Option<&str>,
@@ -43,7 +43,7 @@ pub(crate) fn refuse_plain_http_through_proxy(
 }
 
 /// The proxy libgit2's automatic lookup (`git_remote__http_proxy`) picks for a transfer to the
-/// plain `http://` `url` of the remote `remote_name`; `None` for another scheme, or when no
+/// plain `http:` `url` of the remote `remote_name`; `None` for another scheme, or when no
 /// proxy applies. Its order: `remote.<name>.proxy`, `http.<url>.proxy` for the URL and each
 /// shorter prefix of its path down to the host, `http.proxy`, then `http_proxy` (else
 /// `HTTP_PROXY`) unless `no_proxy` (else `NO_PROXY`) names the host. The first value found

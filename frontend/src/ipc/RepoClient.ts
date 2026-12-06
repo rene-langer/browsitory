@@ -682,7 +682,7 @@ export type TransferErrorKind =
   | "StaleLease"
   | "HookFailed"
   | "LockHeld"
-  /** A plain `http://` remote while a proxy is set, which libgit2 would reach around it (#1312). */
+  /** A plain `http:` remote while a proxy is set, which libgit2 would reach around it (#1312). */
   | "ProxyUnsupported";
 
 /**
