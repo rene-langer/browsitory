@@ -203,6 +203,15 @@ in sync, or when its upstream has never been fetched.
     the same rule. On a push remote other than the upstream's, `simple` pushes to the same name,
     like `current`.
 
+    **Push refspecs.** When the push remote has `remote.<name>.push` entries, they decide
+    instead, as for `git push`: with Gerrit's `HEAD:refs/for/main` (or
+    `refs/heads/*:refs/for/*`) Push sends the branch to `refs/for/main` for review and leaves
+    the remote's `main` alone, and the tooltip says "Push to origin/refs/for/main". An entry
+    starting with `+` is pushed even when it isn't a fast-forward. Unlike `git push`, which
+    pushes every entry, Push sends only the current branch. When no entry names the current
+    branch, Push opens **Push to…** instead of pushing nothing. Force push uses the same
+    entries. Ahead/behind still counts against the upstream.
+
     **Proxy and certificates.** Fetch, pull, push, clone and submodule transfers use the proxy
     git uses: `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then the `https_proxy`
     and `http_proxy` environment variables (unless `no_proxy` names the host). libgit2 tunnels

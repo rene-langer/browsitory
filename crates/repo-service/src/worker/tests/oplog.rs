@@ -555,11 +555,18 @@ fn a_fetch_that_prunes_tags_names_them_in_the_log() {
     let worker = Worker::spawn(local_dir.path().to_path_buf()).unwrap();
     let handle = worker.handle();
     let (event_tx, event_rx) = mpsc::channel();
-    handle.fetch_remote("origin".into(), None, event_tx).unwrap();
+    handle
+        .fetch_remote("origin".into(), None, event_tx)
+        .unwrap();
     let _: Vec<_> = event_rx.iter().collect();
     let tip = local
         .find_reference("refs/remotes/origin/HEAD")
-        .or_else(|_| local.references_glob("refs/remotes/origin/*")?.next().unwrap())
+        .or_else(|_| {
+            local
+                .references_glob("refs/remotes/origin/*")?
+                .next()
+                .unwrap()
+        })
         .unwrap()
         .peel_to_commit()
         .unwrap();
@@ -567,7 +574,9 @@ fn a_fetch_that_prunes_tags_names_them_in_the_log() {
     local.tag_lightweight("v2", tip.as_object(), false).unwrap();
 
     let (event_tx, event_rx) = mpsc::channel();
-    handle.fetch_remote("origin".into(), None, event_tx).unwrap();
+    handle
+        .fetch_remote("origin".into(), None, event_tx)
+        .unwrap();
     let _: Vec<_> = event_rx.iter().collect();
 
     assert!(local.find_reference("refs/tags/v1").is_err());

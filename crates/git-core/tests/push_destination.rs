@@ -433,7 +433,11 @@ impl World {
 
 fn assert_same_all_refs(ours: &World, theirs: &World) {
     for remote in ["origin", "fork"] {
-        assert_eq!(ours.all_refs(remote), theirs.all_refs(remote), "on {remote}");
+        assert_eq!(
+            ours.all_refs(remote),
+            theirs.all_refs(remote),
+            "on {remote}"
+        );
     }
 }
 
@@ -485,7 +489,10 @@ fn a_remote_push_refspec_to_another_branch_is_followed_as_git_push_does() {
     assert_same_all_refs(&ours, &theirs);
     assert_eq!(
         ours.all_refs("origin"),
-        ref_list(&[("refs/heads/main", "first"), ("refs/heads/release", "second")])
+        ref_list(&[
+            ("refs/heads/main", "first"),
+            ("refs/heads/release", "second")
+        ])
     );
 }
 
@@ -529,10 +536,7 @@ fn push_refuses_when_no_remote_push_refspec_pushes_the_branch() {
     )
     .unwrap_err();
 
-    assert!(
-        error.to_string().contains("remote.origin.push"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("remote.origin.push"), "{error}");
     assert_eq!(world.all_refs("origin"), before);
 }
 

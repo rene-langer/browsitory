@@ -157,8 +157,14 @@ fn prune_tags_without_pruning_deletes_no_tag_as_git_fetch_does() {
 
     let (ours, theirs) = fixture.fetch(None, &[]);
 
-    assert!(theirs.contains(&"gone".to_string()), "git fetch: {theirs:?}");
-    assert!(theirs.contains(&"mine".to_string()), "git fetch: {theirs:?}");
+    assert!(
+        theirs.contains(&"gone".to_string()),
+        "git fetch: {theirs:?}"
+    );
+    assert!(
+        theirs.contains(&"mine".to_string()),
+        "git fetch: {theirs:?}"
+    );
     assert_eq!(ours, theirs);
 }
 
@@ -188,7 +194,10 @@ fn the_remote_s_prune_tags_wins_over_fetch_prune_tags() {
 
     let (ours, theirs) = fixture.fetch(None, &[]);
 
-    assert!(theirs.contains(&"gone".to_string()), "git fetch: {theirs:?}");
+    assert!(
+        theirs.contains(&"gone".to_string()),
+        "git fetch: {theirs:?}"
+    );
     assert_eq!(ours, theirs);
 
     let fixture = self::fixture();
@@ -212,7 +221,10 @@ fn an_explicit_no_prune_deletes_no_tag_as_git_fetch_no_prune_does() {
 
     let (ours, theirs) = fixture.fetch(Some(false), &["--no-prune"]);
 
-    assert!(theirs.contains(&"gone".to_string()), "git fetch: {theirs:?}");
+    assert!(
+        theirs.contains(&"gone".to_string()),
+        "git fetch: {theirs:?}"
+    );
     assert_eq!(ours, theirs);
 }
 
