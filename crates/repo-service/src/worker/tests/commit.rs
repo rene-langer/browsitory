@@ -147,21 +147,25 @@ fn trailers_go_before_what_the_cleanup_drops() {
             .unwrap();
         let expected = format!("Add a\n\nKey: v\nCo-authored-by: Ada <ada@x.org>\n{SIGN_OFF}\n");
         assert_eq!(head_commit_message(&repo), expected, "{key}={value}");
-        let output = test_support::git(
-            dir.path(),
-            &[
-                "commit",
-                "--allow-empty",
-                "-q",
-                "-s",
-                "--trailer",
+        // git adds `--trailer`s after `-s`, Browsitory the sign-off last (#1299): each alone.
+        for (flag, trailer) in [
+            (
+                "--trailer=Co-authored-by: Ada <ada@x.org>",
                 "Co-authored-by: Ada <ada@x.org>",
-                "-m",
-                message,
-            ],
-        );
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!(head_commit_message(&repo), expected, "git, {key}={value}");
+            ),
+            ("-s", SIGN_OFF),
+        ] {
+            let output = test_support::git(
+                dir.path(),
+                &["commit", "--allow-empty", "-q", flag, "-m", message],
+            );
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                head_commit_message(&repo),
+                format!("Add a\n\nKey: v\n{trailer}\n"),
+                "git {flag}, {key}={value}"
+            );
+        }
     }
 }
 
@@ -207,7 +211,7 @@ fn without_sign_off_no_sign_off_is_added() {
         .commit_with_sign_off("Add a".into(), false, vec![], false, mpsc::channel().0)
         .unwrap();
 
-    assert_eq!(head_commit_message(&repo), "Add a");
+    assert_eq!(head_commit_message(&repo), "Add a\n");
 }
 
 #[test]
@@ -297,7 +301,7 @@ fn reword_head_keeps_staged_changes_out_of_the_commit() {
     handle
         .reword_head("first, reworded".into(), false, mpsc::channel().0)
         .unwrap();
-    assert_eq!(head_commit_message(&repo), "first, reworded");
+    assert_eq!(head_commit_message(&repo), "first, reworded\n");
     assert_eq!(
         repo.head().unwrap().peel_to_commit().unwrap().tree_id(),
         old_tree

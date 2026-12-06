@@ -872,7 +872,7 @@ fn a_commit_after_a_leftover_pick_state_is_authored_by_the_user() {
     assert_eq!(head.author().name().unwrap(), "Test User");
     assert_eq!(head.author().email().unwrap(), "test@example.com");
     assert_eq!(head.parent_id(0).unwrap(), pick);
-    assert_eq!(head.message().unwrap(), "after the pick");
+    assert_eq!(head.message().unwrap(), "after the pick\n");
     assert_eq!(repo.state(), git2::RepositoryState::Clean);
     assert!(!repo.path().join("MERGE_MSG").exists());
 }
