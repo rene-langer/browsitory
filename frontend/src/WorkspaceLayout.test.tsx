@@ -394,7 +394,7 @@ describe("the current-branch switcher (#638)", () => {
     fireEvent.click(await within(toolbar()).findByRole("button", { name: /^Current branch main/ }));
     expect(screen.queryByRole("option", { name: "origin/feature" })).toBeNull();
     fireEvent.click(await screen.findByRole("option", { name: "origin/spike" }));
-    await waitFor(() => expect(createBranch).toHaveBeenCalledWith("/repos/a", "spike", "origin/spike", true));
+    await waitFor(() => expect(createBranch).toHaveBeenCalledWith("/repos/a", "spike", "refs/remotes/origin/spike", true));
     await waitFor(() => expect(setCurrentUpstream).toHaveBeenCalledWith("/repos/a", "origin", "spike"));
   });
 });
