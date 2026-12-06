@@ -1423,6 +1423,11 @@ pub struct HeadInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub shallow: bool,
+    /// `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub untracked_files_hidden: bool,
 }
 
 /// `{ "kind": "Rebase" | "Am", "branch", "onto", "currentStep", "totalSteps" }`: `branch` and
@@ -1599,6 +1604,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             external_filters: info.external_filters,
             working_tree_encodings: info.working_tree_encodings,
             shallow: info.shallow,
+            untracked_files_hidden: info.untracked_files_hidden,
         }
     }
 }

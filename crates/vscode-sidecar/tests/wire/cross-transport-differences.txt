@@ -81,6 +81,7 @@ HeadInfo/operation-CherryPick key-order
 HeadInfo/operation-Merge key-order
 HeadInfo/operation-Revert key-order
 HeadInfo/unborn key-order
+HeadInfo/untracked-files-hidden key-order
 HeadInfo/working-tree-encodings key-order
 HookProgress/Finished-Commit key-order
 HookProgress/Started-Checkout key-order

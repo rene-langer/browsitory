@@ -373,7 +373,12 @@ workingTreeEncodings?: Array<string>,
 /**
  * The repository is shallow (#1319): some history isn't downloaded. Absent otherwise.
  */
-shallow?: boolean, };
+shallow?: boolean, 
+/**
+ * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
+ * otherwise.
+ */
+untrackedFilesHidden?: boolean, };
 
 export type HistoryEditKind = "Reword" | "Squash" | "Fixup" | "MoveUp" | "MoveDown" | "Drop" | "Edit" | "Split";
 

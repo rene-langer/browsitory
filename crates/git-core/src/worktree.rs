@@ -928,7 +928,7 @@ fn remove_entry(
         if !names.is_empty() {
             return Err(WorktreeError::HasSubmodules { names });
         }
-        if !crate::status::status(&linked_repo)
+        if !crate::status::status_with_untracked(&linked_repo)
             .map_err(|_| WorktreeError::Git)?
             .is_empty()
         {

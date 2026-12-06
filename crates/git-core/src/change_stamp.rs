@@ -155,7 +155,7 @@ fn work_tree_stamp(repo: &git2::Repository) -> Result<String, git2::Error> {
     };
     let scan = match repo.workdir() {
         Some(workdir) => {
-            let statuses = repo.statuses(Some(&mut crate::status::status_options()))?;
+            let statuses = repo.statuses(Some(&mut crate::status::status_options(repo)))?;
             let expansion = crate::untracked::expand(repo, &statuses);
             Some((statuses, expansion, workdir))
         }

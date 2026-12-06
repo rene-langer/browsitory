@@ -117,11 +117,16 @@ fn new_file(path: String) -> StatusEntry {
 /// ignored files (whose flags then resolve to `None`/`None` and get dropped by `status`) and
 /// they leave rename detection off. Renames are detected between HEAD and the index only, like
 /// `git status`: a file moved but not staged is "deleted" + "new", so per-file stage and discard
-/// keep acting on one path (#137).
-pub(crate) fn status_options() -> git2::StatusOptions {
+/// keep acting on one path (#137). Untracked files are listed unless `status.showUntrackedFiles`
+/// says not to ([`shows_untracked_files`], #1357).
+pub(crate) fn status_options(repo: &git2::Repository) -> git2::StatusOptions {
+    options_listing_untracked(shows_untracked_files(repo))
+}
+
+fn options_listing_untracked(untracked: bool) -> git2::StatusOptions {
     let mut options = git2::StatusOptions::new();
     options
-        .include_untracked(true)
+        .include_untracked(untracked)
         // A wholly untracked folder is one `dir/` entry; `untracked::expand` lists the small
         // ones file by file (#845).
         .recurse_untracked_dirs(false)
@@ -131,11 +136,41 @@ pub(crate) fn status_options() -> git2::StatusOptions {
     options
 }
 
+/// The setting `git status` reads for which untracked files to list; libgit2 never reads it.
+const SHOW_UNTRACKED_FILES: &str = "status.showUntrackedFiles";
+
+/// Whether the status lists untracked files: not when `status.showUntrackedFiles` is `no` or
+/// false, as git reads it (`off`, `0`, any case; #1357). `normal`, true (`yes`, `1`, written
+/// without a value) and `all` list them; so do an unset setting and a value git rejects, which
+/// shows more rather than hide files. `all` changes nothing else: small untracked folders are
+/// listed file by file anyway, and one over [`UNTRACKED_FOLDER_THRESHOLD`] stays one entry.
+pub(crate) fn shows_untracked_files(repo: &git2::Repository) -> bool {
+    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+        return true;
+    };
+    !matches!(config.get_bool(SHOW_UNTRACKED_FILES), Ok(false))
+}
+
 /// The status of `repo`, read only: the index's stat data stays as it is (the internal reads of
 /// write commands use it), and files under an external filter driver are neither marked nor
 /// left out. The app's own status reads use [`status_refreshing_index`].
 pub fn status(repo: &git2::Repository) -> Result<Vec<StatusEntry>, StatusError> {
-    let statuses = repo.statuses(Some(&mut status_options()))?;
+    read(repo, &mut status_options(repo))
+}
+
+/// [`status`] with untracked files listed whatever `status.showUntrackedFiles` says: for checks
+/// that would otherwise delete files the user doesn't see (Remove worktree, #1357).
+pub(crate) fn status_with_untracked(
+    repo: &git2::Repository,
+) -> Result<Vec<StatusEntry>, StatusError> {
+    read(repo, &mut options_listing_untracked(true))
+}
+
+fn read(
+    repo: &git2::Repository,
+    options: &mut git2::StatusOptions,
+) -> Result<Vec<StatusEntry>, StatusError> {
+    let statuses = repo.statuses(Some(options))?;
     let expansion = crate::untracked::expand(repo, &statuses);
     Ok(entries(&statuses, &expansion, &repo.index()?))
 }

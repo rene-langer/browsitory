@@ -456,6 +456,11 @@ export interface HeadInfo {
   workingTreeEncodings?: string[];
   /** The repository is shallow (#1319): some of its history isn't downloaded. Absent otherwise. */
   shallow?: boolean;
+  /**
+   * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files, as
+   * `git status` doesn't. Absent otherwise.
+   */
+  untrackedFilesHidden?: boolean;
 }
 /**
  * A terminal rebase (`kind: "Rebase"`) or `git am` (`"Am"`). `branch` is the rebased branch's short

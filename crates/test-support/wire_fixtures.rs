@@ -1996,6 +1996,14 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 ..empty_head()
             },
         ),
+        // `status.showUntrackedFiles=no` (#1357).
+        case(
+            "untracked-files-hidden",
+            git_core::repo::HeadInfo {
+                untracked_files_hidden: true,
+                ..empty_head()
+            },
+        ),
     ];
     cases.extend(operation_kinds().into_iter().map(|kind| {
         case(

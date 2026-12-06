@@ -854,7 +854,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 external_filters: crate::external_filter::named_drivers(repo),
                 working_tree_encodings: crate::external_filter::named_encodings(repo),
                 shallow: repo.is_shallow(),
-                untracked_files_hidden: false,
+                untracked_files_hidden: !crate::status::shows_untracked_files(repo),
             });
         }
         Err(error) => return Err(error.into()),
@@ -885,7 +885,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         external_filters: crate::external_filter::named_drivers(repo),
         working_tree_encodings: crate::external_filter::named_encodings(repo),
         shallow: repo.is_shallow(),
-        untracked_files_hidden: false,
+        untracked_files_hidden: !crate::status::shows_untracked_files(repo),
     })
 }
 
