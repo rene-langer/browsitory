@@ -495,6 +495,13 @@ name is only shown: the Changes pane gives such an entry no row (a notice names 
 path lists (`stagePaths.ts`) leave it out, so no command receives it. Everything that decides
 "clean" from the status (Remove worktree) sees it as a change. On Windows git stores names as
 UTF-8; a file name that isn't Unicode is listed with replacement characters and marked.
+The commands that work on paths as text refuse such a file rather than skip it (#1363): the undo
+snapshot leaves it out where the command can't change it and fails with
+`UndoError::NonUtf8Path` where it may (an uncapped snapshot, or a folder stored whole), and a
+restore never writes such a path (`flatten_tree` leaves it out with everything below it); Stash
+(all, with untracked files, or a selected folder) fails with `StashError::NonUtf8Path`; the
+switch's in-the-way check and a discard of a tracked file that is now a folder holding one
+refuse, naming it.
 The stamp has two parts (`ChangeStamp`, `{ refs, workTree }`, #685): `refs` covers HEAD, the
 references, the stash list, the configuration, the operation files and the linked worktrees;
 `workTree` the index and the work tree. `refresh()` keeps the history reads (the graph and its
