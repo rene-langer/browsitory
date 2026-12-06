@@ -54,6 +54,27 @@ describe("extension/package.json's integration points (#759)", () => {
     }
   });
 
+  // #1322: wherever the file history is offered, with the same `when` clause.
+  it("offers Show Blame in Browsitory beside Show File History in every menu", () => {
+    expect(manifest.contributes.commands).toContainEqual({ command: "browsitory.showBlame", title: "Show Blame in Browsitory" });
+    const menus = manifest.contributes.menus;
+    const withHistory = Object.keys(menus).filter((name) =>
+      menus[name]!.some((entry) => entry.command === "browsitory.showFileHistory"),
+    );
+    expect(withHistory.sort()).toEqual(["commandPalette", "editor/context", "editor/title/context", "explorer/context"]);
+    for (const name of withHistory) {
+      const history = menus[name]!.find((entry) => entry.command === "browsitory.showFileHistory")!;
+      const blame = menus[name]!.find((entry) => entry.command === "browsitory.showBlame");
+      expect(blame, name).toBeDefined();
+      expect(blame!.when, name).toBe(history.when);
+      // In the menu's Browsitory group, after the history entries.
+      expect(blame!.group?.split("@")[0], name).toBe(history.group?.split("@")[0]);
+    }
+    expect(Object.keys(menus).filter((name) => menus[name]!.some((entry) => entry.command === "browsitory.showBlame")).sort()).toEqual(
+      withHistory.sort(),
+    );
+  });
+
   it("starts after VSCode does, for the status bar button, which a setting hides", () => {
     expect(manifest.activationEvents).toContain("onStartupFinished");
     expect(manifest.contributes.configuration.properties["browsitory.statusBar.enabled"]).toMatchObject({

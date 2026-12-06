@@ -28,7 +28,7 @@ import extensionNativeMethods from "./generated/extension-native-methods.json";
 import extensionHostSidecarMethods from "./generated/extension-host-sidecar-methods.json";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-log", () => ({ error: vi.fn(async () => {}) }));
 
 type Method = keyof RepoClient;

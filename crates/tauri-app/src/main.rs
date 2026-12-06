@@ -3,6 +3,7 @@
 mod commands;
 mod exit;
 mod identifier_migration;
+mod launch;
 mod single_instance;
 mod spell_check;
 
