@@ -51,6 +51,32 @@ for example).
 Browsitory asks where to save the file and suggests a name (`0001-<subject>.patch` for one
 commit). Binary files are included.
 
+## Copy as patch
+
+To paste a diff into a chat, a review comment or an issue, copy it instead of saving it:
+
+- **Copy as patch** next to each **Save … as patch…** above: in a commit's menu, **Copy N commits
+  as patch** for several selected commits, **Copy file as patch** in a commit file's menu, and
+  **Copy as patch** in the Staged heading (or **Copy staged changes as patch** in the
+  [command palette](command-palette.md)). The text is what the saved file would hold.
+- **Copy diff** in a working-tree file's **…** menu, or in the bar of a selection of unstaged
+  files, copies their unstaged changes (what `git diff -- <files>` shows); an untracked file is
+  copied as a new file.
+- **Copy hunk** in a hunk header of the working tree's diff (staged or unstaged) copies that hunk
+  as a patch of its own, with up to three lines around the change. It is hidden while **Ignore
+  whitespace** is on.
+
+A toast says what was copied ("Copied patch (3 files, +12 −4)"). A patch larger than 10 MB, or
+one with a file that isn't UTF-8 text, isn't copied: save it as a patch file instead.
+
+## Apply a patch from the clipboard
+
+**Apply patch from clipboard…**, next to **Apply patch…** in the **Stash** button's menu and in
+the command palette, reads the clipboard and opens the same preview as
+[a patch file](#apply-a-patch-file), with **Apply**, **Apply and stage** and **Apply as commits**.
+When the clipboard holds no diff, the error banner says "The clipboard holds no patch." The app may
+ask you once to allow it to read the clipboard.
+
 ??? note "Details"
     The mails' headers are written as `git format-patch` writes them: a name or subject with
     characters outside ASCII is encoded for mail (`=?UTF-8?q?…?=`), long header lines are folded,
