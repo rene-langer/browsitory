@@ -426,6 +426,7 @@ fn graph_commit(summary: &str) -> git_core::graph::GraphCommit {
         remote_branch_refs: strings(&["origin/main"]),
         tags: strings(&["v1.0.0"]),
         merged_count: None,
+        shallow: false,
     }
 }
 
@@ -833,6 +834,8 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                     notes_ref: "refs/notes/commits".to_string(),
                     message: "Reviewed by CI: green".to_string(),
                 }],
+                describe: None,
+                describe_complete: true,
             },
         ),
         case(
@@ -845,6 +848,8 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
                 tags: Vec::new(),
                 complete: false,
                 notes: Vec::new(),
+                describe: None,
+                describe_complete: true,
             },
         ),
     ]
@@ -1590,6 +1595,7 @@ pub fn remotes() -> Cases<(
         fetch_url: "https://example.com/app.git".to_string(),
         push_url,
         prune,
+        single_branch: false,
     };
     let cases = vec![
         case("no-auth", (remote(None, false), None)),
@@ -1896,6 +1902,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         unborn_branch: None,
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
+        shallow: false,
     }
 }
 
@@ -1937,6 +1944,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 unborn_branch: None,
                 external_filters: Vec::new(),
                 working_tree_encodings: Vec::new(),
+                shallow: false,
             },
         ),
         // A new repository (#983): HEAD names a branch with no commit yet.
@@ -2377,6 +2385,7 @@ pub fn blames() -> Cases<Vec<git_core::blame::BlameLine>> {
             timestamp,
             orig_line_number: line_number,
             previous: None,
+            boundary: false,
         }
     };
     let before = |mut line: git_core::blame::BlameLine, orig: usize, commit: &str, path: &str| {

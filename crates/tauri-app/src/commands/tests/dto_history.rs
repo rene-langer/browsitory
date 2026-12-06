@@ -15,6 +15,7 @@ fn graph_commit_dto_serializes_camel_case_fields() {
         remote_branch_refs: vec!["origin/main".into()],
         tags: vec!["v1.0".into()],
         merged_count: None,
+        shallow: false,
     });
 
     assert_eq!(
@@ -50,6 +51,7 @@ fn file_history_entry_dto_serializes_camel_case_and_null_old_path() {
         remote_branch_refs: vec![],
         tags: vec![],
         merged_count: None,
+        shallow: false,
     };
     let plain = FileHistoryEntryDto::from(git_core::history::FileHistoryEntry {
         commit: commit.clone(),
@@ -85,6 +87,7 @@ fn search_page_dto_serializes_camel_case_and_null_cursor() {
         remote_branch_refs: vec![],
         tags: vec![],
         merged_count: None,
+        shallow: false,
     };
     let done = serde_json::to_value(SearchPageDto::from(git_core::search::SearchPage {
         commits: vec![commit.clone()],

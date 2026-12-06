@@ -1167,6 +1167,8 @@ fn clone_into_git_dir(repo: &Repository) -> Result<std::path::PathBuf, String> {
         dest: dest.clone(),
         branch: None,
         recurse_submodules: false,
+        depth: None,
+        single_branch: false,
     };
     git_core::clone::clone_repo(&options, &mut NoCredentials, &mut NoProgress, &|| false)
         .map(|_| dest.clone())

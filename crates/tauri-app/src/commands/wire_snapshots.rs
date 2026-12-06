@@ -162,6 +162,7 @@ fn clone_errors() -> Vec<(String, CloneErrorDto)> {
         ),
         ("DestNotEmpty".into(), CloneError::DestNotEmpty),
         ("BranchNotFound".into(), CloneError::BranchNotFound),
+        ("ShallowNeedsServer".into(), CloneError::ShallowNeedsServer),
         ("Cancelled".into(), CloneError::Cancelled),
         (
             "Io".into(),
@@ -216,6 +217,7 @@ fn clone_errors() -> Vec<(String, CloneErrorDto)> {
         CloneError::CredentialBearingUrl,
         CloneError::DestNotEmpty,
         CloneError::BranchNotFound,
+        CloneError::ShallowNeedsServer,
         CloneError::Cancelled,
         CloneError::Transfer { .. },
         CloneError::Io(_),

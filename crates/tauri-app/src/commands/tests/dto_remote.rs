@@ -55,6 +55,7 @@ fn remote_info_dto_serializes_the_prune_default() {
             fetch_url: "https://example.com/repo.git".into(),
             push_url: None,
             prune: true,
+            single_branch: false,
         },
         None,
     )))

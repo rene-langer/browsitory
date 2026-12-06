@@ -73,6 +73,7 @@ impl From<CloneError> for CloneErrorDto {
             CloneError::CredentialBearingUrl => "CredentialBearingUrl".to_string(),
             CloneError::DestNotEmpty => "DestNotEmpty".to_string(),
             CloneError::BranchNotFound => "BranchNotFound".to_string(),
+            CloneError::ShallowNeedsServer => "ShallowNeedsServer".to_string(),
             CloneError::Cancelled => "Cancelled".to_string(),
             CloneError::Transfer { kind, .. } => format!("{kind:?}"),
             CloneError::Io(_) => "Io".to_string(),
@@ -117,6 +118,8 @@ pub async fn clone_repo(
         dest: PathBuf::from(request.dest),
         branch: request.branch,
         recurse_submodules: request.recurse_submodules,
+        depth: None,
+        single_branch: false,
     };
     let https = request.https.map(|input| HttpsCredentialInput {
         username: input.username,

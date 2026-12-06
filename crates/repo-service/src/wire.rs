@@ -4885,6 +4885,7 @@ mod blame_conversion {
             timestamp: 1,
             orig_line_number: 0,
             previous: None,
+            boundary: false,
         }
     }
 

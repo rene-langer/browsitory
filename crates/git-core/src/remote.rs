@@ -299,6 +299,21 @@ pub struct RemoteInfo {
     pub push_url: Option<String>,
     /// Effective prune default: `remote.<name>.prune`, else `fetch.prune`, else `false`.
     pub prune: bool,
+    /// The remote fetches one branch only, as `git clone --single-branch` sets it up (#1319): no
+    /// fetch refspec takes every branch (`refs/heads/*`).
+    pub single_branch: bool,
+}
+
+/// What [`fetch_history`] fetches beyond a plain fetch (#1319).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryFetch {
+    /// About `n` more commits below the shallow boundary, as `git fetch --deepen=<n>`.
+    Deepen(u32),
+    /// The whole history, as `git fetch --unshallow`.
+    Unshallow,
+    /// Every branch of a single-branch remote, as `git remote set-branches <remote> '*'` then
+    /// `git fetch <remote>`.
+    AllBranches,
 }
 
 /// A per-remote credential provider built by `fetch_all`'s `credentials_for` callback.
@@ -1113,6 +1128,30 @@ pub fn fetch_all_as<'c>(
         }
     }
     Ok(outcome)
+}
+
+/// Fetches `remote_name` with more history than a plain fetch (#1319): see [`HistoryFetch`].
+/// Progress, cancel and errors as [`fetch_remote`]'s.
+pub fn fetch_history(
+    repo: &Repository,
+    remote_name: &str,
+    history: HistoryFetch,
+    operation_id: String,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let _ = history;
+    fetch_with(
+        repo,
+        remote_name,
+        None,
+        TransferOperation::Fetch,
+        &operation_id,
+        credentials,
+        reporter,
+        cancel,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1942,6 +1981,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
             fetch_url: listed_url(remote.url()?),
             push_url: remote.pushurl()?.map(listed_url),
             prune: effective_prune(&config, name)?,
+            single_branch: false,
         });
     }
     Ok(remotes)

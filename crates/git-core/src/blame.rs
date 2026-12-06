@@ -70,6 +70,9 @@ pub struct BlameLine {
     /// The file before the line's commit (#1302): its first parent and the file's path there,
     /// as `git blame --porcelain`'s `previous`. `None` when the commit added the file.
     pub previous: Option<BlamePrevious>,
+    /// The line's commit is a shallow boundary (#1319): it has no parents here because they
+    /// aren't downloaded, so the line may be older than it (`git blame`'s `boundary`).
+    pub boundary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +161,7 @@ pub fn blame_file_limited(
             timestamp: *timestamp,
             orig_line_number,
             previous: previous[&(owner, path_index)].clone(),
+            boundary: false,
         });
     }
 

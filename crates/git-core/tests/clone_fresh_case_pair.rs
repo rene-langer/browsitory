@@ -37,6 +37,8 @@ fn clone(src: &std::path::Path, dest: std::path::PathBuf) -> Result<(), CloneErr
         dest,
         branch: None,
         recurse_submodules: false,
+        depth: None,
+        single_branch: false,
     };
     clone_repo(&opts, &mut NoCredentials, &mut Quiet, &|| false).map(|_| ())
 }

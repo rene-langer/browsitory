@@ -123,6 +123,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         unborn_branch: None,
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
+        shallow: false,
     });
     assert_eq!(
         serde_json::to_value(dto).unwrap(),
@@ -145,6 +146,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         unborn_branch: None,
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
+        shallow: false,
     });
     assert_eq!(
         serde_json::to_value(dto).unwrap()["squashMessage"],
@@ -246,6 +248,7 @@ fn sequence_outcome_and_progress_dtos_serialize_tagged_camel_case() {
             unborn_branch: None,
             external_filters: Vec::new(),
             working_tree_encodings: Vec::new(),
+            shallow: false,
         }))
         .unwrap()
     };
@@ -520,6 +523,7 @@ fn head_info_with_rebase(health: git_core::rebase::RebaseHealth) -> serde_json::
         unborn_branch: None,
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
+        shallow: false,
     }))
     .unwrap()
 }
@@ -566,6 +570,7 @@ fn head_info_dto_serializes_a_terminal_sequence() {
             unborn_branch: None,
             external_filters: Vec::new(),
             working_tree_encodings: Vec::new(),
+            shallow: false,
         }))
         .unwrap()
     };
@@ -614,6 +619,7 @@ fn head_info_dto_serializes_a_terminal_rebase() {
             unborn_branch: None,
             external_filters: Vec::new(),
             working_tree_encodings: Vec::new(),
+            shallow: false,
         }))
         .unwrap()
     };
@@ -667,6 +673,7 @@ fn head_info_dto_serializes_a_bisect() {
             unborn_branch: None,
             external_filters: Vec::new(),
             working_tree_encodings: Vec::new(),
+            shallow: false,
         }))
         .unwrap()
     };

@@ -530,6 +530,8 @@ fn run_rows(order: Order, ignore_case: IgnoreCase, rows: &mut Vec<Row>) {
                 dest: dest.clone(),
                 branch: Some("evil".into()),
                 recurse_submodules: false,
+                depth: None,
+                single_branch: false,
             },
             &mut NoCredentials,
             &mut NoReport,

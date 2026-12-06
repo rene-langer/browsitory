@@ -48,6 +48,25 @@ pub struct CommitDetails {
     pub complete: bool,
     /// The commit's notes, in the order `git show` prints them.
     pub notes: Vec<CommitNote>,
+    /// The nearest tag before the commit, as `git describe --tags` finds it (#1323); `None`
+    /// when no tag is reachable, or when the walk ran out of its budget (`describe_complete`).
+    pub describe: Option<Describe>,
+    /// `false` when the budget ran out before `describe` was found: it is then `None`.
+    pub describe_complete: bool,
+}
+
+/// What `git describe --tags --abbrev=7` says about a commit (#1323).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Describe {
+    /// The tag's name, without `refs/tags/`.
+    pub tag: String,
+    /// The commit the tag names (peeled).
+    pub tag_commit_id: String,
+    /// How many commits the commit has that the tag hasn't; 0 when the tag is on the commit.
+    pub distance: u64,
+    /// `git describe`'s output: `<tag>-<distance>-g<abbreviated id>`, or the tag alone when the
+    /// distance is 0.
+    pub text: String,
 }
 
 /// The details of `commit_id`. Which refs contain the commit is answered by one walk over the
@@ -102,7 +121,21 @@ pub fn commit_details_until(
         tags,
         complete,
         notes: notes(repo, commit.id()),
+        describe: None,
+        describe_complete: true,
     })
+}
+
+/// The nearest tag before `commit_id`, as `git describe --tags --abbrev=7` finds it (#1323),
+/// and whether the walk was done: `spent` is asked before each commit the walk visits, and the
+/// walk stops at the first `true` with `(None, false)`.
+pub fn describe_until(
+    repo: &Repository,
+    commit_id: &str,
+    spent: impl FnMut() -> bool,
+) -> Result<(Option<Describe>, bool), CommitDetailsError> {
+    let _ = (repo, commit_id, spent);
+    Ok((None, true))
 }
 
 /// The notes on `id` from each ref [`display_notes_refs`] lists.

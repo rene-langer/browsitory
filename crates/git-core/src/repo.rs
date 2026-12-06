@@ -138,6 +138,9 @@ pub struct HeadInfo {
     /// The `working-tree-encoding` values other than UTF-8 that the same attribute files name,
     /// which Browsitory can't convert (#1156); sorted, each once.
     pub working_tree_encodings: Vec<String>,
+    /// The repository is shallow (#1319): `.git/shallow` lists commits whose parents aren't
+    /// downloaded.
+    pub shallow: bool,
 }
 
 /// Which command a terminal rebase folder belongs to.
@@ -847,6 +850,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 unborn_branch: unborn_branch(repo),
                 external_filters: crate::external_filter::named_drivers(repo),
                 working_tree_encodings: crate::external_filter::named_encodings(repo),
+                shallow: false,
             });
         }
         Err(error) => return Err(error.into()),
@@ -876,6 +880,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         unborn_branch: None,
         external_filters: crate::external_filter::named_drivers(repo),
         working_tree_encodings: crate::external_filter::named_encodings(repo),
+        shallow: false,
     })
 }
 

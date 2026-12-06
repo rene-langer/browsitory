@@ -322,6 +322,8 @@ fn a_clone_updates_its_submodules_with_its_provider() {
         dest: dir.path().join("clone"),
         branch: None,
         recurse_submodules: true,
+        depth: None,
+        single_branch: false,
     };
 
     let outcome = clone_repo(&options, &mut provider, &mut Quiet, &|| false).unwrap();

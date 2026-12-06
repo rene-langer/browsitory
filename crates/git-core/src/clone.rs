@@ -23,6 +23,11 @@ pub struct CloneOptions {
     pub dest: PathBuf,
     pub branch: Option<String>,
     pub recurse_submodules: bool,
+    /// `git clone --depth <n>` (#1319): only the latest `n` commits of each fetched branch.
+    pub depth: Option<u32>,
+    /// `git clone --single-branch` (#1319): only `branch` (or the remote's default branch) is
+    /// fetched, now and by later fetches.
+    pub single_branch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +49,10 @@ pub enum CloneError {
     BranchNotFound,
     #[error("Clone cancelled.")]
     Cancelled,
+    /// A shallow clone of a local path or `file://` URL (#1319): libgit2's local transport
+    /// can't fetch shallow, so nothing was made.
+    #[error("Only a repository on a server can be cloned with part of its history.")]
+    ShallowNeedsServer,
     #[error("{message}")]
     Transfer {
         kind: TransferErrorKind,
@@ -458,6 +467,8 @@ mod tests {
             dest,
             branch: None,
             recurse_submodules: false,
+            depth: None,
+            single_branch: false,
         };
         clone_repo_with(
             &opts,

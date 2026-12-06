@@ -30,6 +30,9 @@ pub struct GraphCommit {
     /// how many commits its other parents bring in, the rows [`merged_commits`] lists (#617).
     /// `None` everywhere else, also on the rows of search, file history and `merged_commits`.
     pub merged_count: Option<usize>,
+    /// The commit is a shallow boundary (#1319): it is listed in `.git/shallow`, so its
+    /// parents aren't downloaded and git shows it without them.
+    pub shallow: bool,
 }
 
 /// Local/remote branch names and tag names keyed by the commit they point at — the badges on
@@ -125,6 +128,7 @@ impl RefDecorations {
             remote_branch_refs: self.remote.get(&oid).cloned().unwrap_or_default(),
             tags: self.tags.get(&oid).cloned().unwrap_or_default(),
             merged_count: None,
+            shallow: false,
             id,
         }
     }

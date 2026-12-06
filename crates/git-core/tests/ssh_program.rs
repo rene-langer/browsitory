@@ -287,6 +287,8 @@ mod fake {
             dest: dest.clone(),
             branch: None,
             recurse_submodules: false,
+            depth: None,
+            single_branch: false,
         };
 
         clone_repo(&options, &mut NoCredentials, &mut Quiet, &|| false).unwrap();

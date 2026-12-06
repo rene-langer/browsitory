@@ -43,10 +43,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Once, OnceLock};
 
 mod auth_server;
+mod git_server;
 mod release_wait;
 mod required_tool;
 mod stalled_server;
 pub use auth_server::AuthServer;
+pub use git_server::GitServer;
 pub use release_wait::wait_for_release;
 pub use required_tool::{program_available, require, require_tool};
 pub use stalled_server::{StalledServer, STALLED_BRANCH_TIP};
