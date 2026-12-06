@@ -39,6 +39,9 @@ cherry-pick** and **Abort cherry-pick** (or revert) in the status strip.
     ⟨branch⟩)…** asks for the parent to keep (parent 1 undoes what the merge brought in), and the
     message names it like `git revert -m` does.
 
+    As in git, a reset, a merge, a pull and a rebase record the commit HEAD was on in
+    `ORIG_HEAD`, so `git reset --hard ORIG_HEAD` in a terminal goes back to it.
+
     Reset and the aborts keep the files git hides: those outside a sparse checkout and those
     marked with `git update-index --skip-worktree` stay marked. **Reset hard** leaves such a file
     as it is when the commit you reset to has the same version of it, and doesn't bring back the
