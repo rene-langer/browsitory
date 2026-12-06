@@ -101,4 +101,16 @@ describe("useAppState git defaults (#652, #653, #656, #689)", () => {
     expect(result.current.state.rebaseOnto).toBeNull();
     expect(result.current.state.historyEditOutcome).toEqual({ message: "Rebased onto origin/main" });
   });
+
+  it("a diverged pull with pull.rebase=merges rebases keeping the merges (#1326)", async () => {
+    const pullRebase = vi.fn(async () => ({ kind: "Done" as const }));
+    const client = transferClient({ pullRebase });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await act(() => result.current.rebasePull("refs/remotes/origin/main", true));
+
+    expect(pullRebase).toHaveBeenCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", true);
+    expect(result.current.state.rebaseOnto).toBeNull();
+    expect(result.current.state.historyEditOutcome).toEqual({ message: "Rebased onto origin/main" });
+  });
 });
