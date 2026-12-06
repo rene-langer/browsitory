@@ -40,6 +40,8 @@ pub enum PatchError {
     NothingToApply(String),
     #[error("There are no staged changes.")]
     NothingStaged,
+    #[error("There are no unstaged changes in those files.")]
+    NothingUnstaged,
     #[error("Pick at least one commit.")]
     NoCommits,
     /// libgit2's check refused the patch; nothing was written.
@@ -392,6 +394,29 @@ pub fn staged_patch(repo: &git2::Repository) -> Result<Vec<u8>, PatchError> {
         return Err(PatchError::NothingStaged);
     }
     Ok(out)
+}
+
+/// The unstaged changes (index → working tree) of `paths` as patch text, like `git diff --
+/// <paths>`, binary content included; an untracked file among them is a new file (#1321).
+pub fn unstaged_patch(repo: &git2::Repository, paths: &[String]) -> Result<Vec<u8>, PatchError> {
+    let _ = (repo, paths);
+    todo!()
+}
+
+/// One hunk of a working-tree file's diff as a one-hunk patch (#1321): the hunk the diff pane
+/// showed at `(old_start, new_start)` with `options`, of the staged diff (HEAD → index) or the
+/// unstaged one (index → working tree, an untracked file as a new file), its context trimmed to
+/// `APPLY_CONTEXT_LINES` on each side.
+pub fn working_hunk_patch(
+    repo: &git2::Repository,
+    path: &str,
+    staged: bool,
+    old_start: u32,
+    new_start: u32,
+    options: HunkOptions,
+) -> Result<Vec<u8>, PatchError> {
+    let _ = (repo, path, staged, old_start, new_start, options);
+    todo!()
 }
 
 /// Applies the patch file `content` to the working tree: a plain diff, or one or more
