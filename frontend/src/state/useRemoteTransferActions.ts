@@ -426,7 +426,18 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
                 ...prev,
                 tags: [
                   ...prev.tags,
-                  { name, targetId: "", commitId: null, annotated: message !== null, message, taggerName: null, timestamp: null },
+                  // Placed by the refresh that follows; until then it sorts as undated and lowest.
+                  {
+                    name,
+                    targetId: "",
+                    commitId: null,
+                    annotated: message !== null,
+                    message,
+                    taggerName: null,
+                    timestamp: null,
+                    creatorTimestamp: null,
+                    versionRank: 0,
+                  },
                 ],
               },
         () => client.createTag(repoPath, name, message, target),

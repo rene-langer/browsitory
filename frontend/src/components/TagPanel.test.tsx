@@ -14,6 +14,8 @@ const tag: TagInfo = {
   message: null,
   taggerName: null,
   timestamp: null,
+  creatorTimestamp: null,
+  versionRank: 0,
 };
 
 const origin: RemoteInfo = {
@@ -77,6 +79,8 @@ describe("TagPanel annotated tags (#1297)", () => {
       message: "Release 2.0\n\nFixes the thing.\n",
       taggerName: "Ada Lovelace",
       timestamp: 1_700_000_000,
+      creatorTimestamp: null,
+      versionRank: 0,
     };
     renderPanel({ tags: [annotated, tag] });
 
@@ -89,7 +93,7 @@ describe("TagPanel annotated tags (#1297)", () => {
 
   it("shortens a long message in the tooltip", () => {
     const message = Array.from({ length: 12 }, (_, line) => `line ${line + 1}`).join("\n");
-    const annotated: TagInfo = { ...tag, name: "v3.0", annotated: true, message, taggerName: "Ada", timestamp: 1_700_000_000 };
+    const annotated: TagInfo = { ...tag, name: "v3.0", annotated: true, message, taggerName: "Ada", timestamp: 1_700_000_000, creatorTimestamp: null, versionRank: 0 };
     renderPanel({ tags: [annotated] });
 
     const title = within(tagRow("v3.0")).getByText("v3.0").getAttribute("title") ?? "";

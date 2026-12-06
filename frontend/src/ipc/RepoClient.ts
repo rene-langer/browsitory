@@ -910,6 +910,13 @@ export interface TagInfo {
   message: string | null;
   taggerName: string | null;
   timestamp: number | null;
+  /**
+   * git's `creatordate` (#1351): the tagger's time, or the commit's for a lightweight tag;
+   * `null` for a lightweight tag of a tree or blob.
+   */
+  creatorTimestamp: number | null;
+  /** Position in `git tag --sort=v:refname` order, `versionsort.suffix` included. */
+  versionRank: number;
 }
 
 export interface StashEntry {

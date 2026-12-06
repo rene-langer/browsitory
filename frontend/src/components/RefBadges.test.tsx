@@ -41,6 +41,8 @@ describe("RefBadges", () => {
           message: "Release 1.0\n",
           taggerName: "Ada",
           timestamp: 1_700_000_000,
+          creatorTimestamp: null,
+          versionRank: 0,
         },
       ],
     ]);

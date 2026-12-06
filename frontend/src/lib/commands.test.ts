@@ -76,7 +76,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
       ],
       reflogHasMore: false,
       remotes: [{ name: "origin", fetchUrl: "https://example.com/repo.git", pushUrl: null, authMode: null, authUsername: null }],
-      tags: [{ name: "v1.0", targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null, timestamp: null }],
+      tags: [{ name: "v1.0", targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 }],
       upstream: { localBranch: "main", remoteName: "origin", remoteBranch: "main" },
       remoteUpstreams: {},
       forgeRepositories: [],
@@ -2285,7 +2285,7 @@ describe("remote and tag palette entries", () => {
   it("checks out the commit a tag peels to, even with the Tags panel hidden", () => {
     // An annotated tag of a tag targets the inner tag object; `commitId` is the peeled commit.
     const tags = [
-      { name: "v1", targetId: "tagobj", commitId: "c1", annotated: true, message: "m", taggerName: "t", timestamp: 1 },
+      { name: "v1", targetId: "tagobj", commitId: "c1", annotated: true, message: "m", taggerName: "t", timestamp: 1, creatorTimestamp: null, versionRank: 0 },
     ];
     const appState = makeAppState({ tags });
     const command = commandsFor(appState, { sidebar: sidebar({ ...allVisible, tags: false }), tabs: tabs({ onOpenRepoTab: vi.fn(), onSwitchRepoTab: vi.fn() }) }).find(
@@ -2299,7 +2299,7 @@ describe("remote and tag palette entries", () => {
 
   it("opens Delete from remote… for each tag while a remote exists", () => {
     const tags = [
-      { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null },
+      { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 },
     ];
     const appState = makeAppState({ tags });
     const command = commandsFor(appState).find((c) => c.id === "delete-remote-tag:v1");
@@ -2315,7 +2315,7 @@ describe("remote and tag palette entries", () => {
 
   it("offers no checkout for a tag that doesn't peel to a commit", () => {
     const tags = [
-      { name: "tree", targetId: "t1", commitId: null, annotated: true, message: "m", taggerName: "t", timestamp: 1 },
+      { name: "tree", targetId: "t1", commitId: null, annotated: true, message: "m", taggerName: "t", timestamp: 1, creatorTimestamp: null, versionRank: 0 },
     ];
     const ids = commandsFor(makeAppState({ tags })).map((c) => c.id);
     expect(ids).not.toContain("checkout-tag:tree");
@@ -3331,7 +3331,7 @@ describe("command names (#990)", () => {
 
   // #993: tags have their own group, before the remotes.
   it("lists every tag command under Tags", () => {
-    const tags = [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null }];
+    const tags = [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 }];
     // A HEAD commit, for "Create tag at HEAD…".
     const headInfo = { ...makeAppState().state.headInfo, headId: "c1" };
     const commands = commandsFor(makeAppState({ tags, headInfo }));
