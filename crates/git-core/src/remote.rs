@@ -214,11 +214,18 @@ pub enum TransferErrorKind {
     /// Another Git program holds a lock file the transfer had to write (a tracking ref's, the
     /// index's), #1033.
     LockHeld,
+    /// A plain `http://` remote while a proxy applies to it, which libgit2 would connect to
+    /// around the proxy (#1312); nothing was sent.
+    ProxyUnsupported,
 }
 
 /// Stable callback marker used internally to classify a missing keychain token without sending
 /// the callback or transport diagnostic across the UI boundary.
 pub const MISSING_CREDENTIAL_ERROR: &str = "missing credential for remote";
+
+/// The refusal of a transfer to a plain `http://` remote while a proxy applies to it (#1312,
+/// `network::refuse_plain_http_through_proxy`); classified as `ProxyUnsupported`.
+pub const PLAIN_HTTP_PROXY_ERROR: &str = "plain http:// remotes can't go through the configured proxy (libgit2 would connect around it); nothing was sent";
 pub const CREDENTIAL_STORE_FAILURE_ERROR: &str = "credential keychain failure";
 pub const SSH_AGENT_FAILURE_ERROR: &str = "SSH agent failure";
 
@@ -978,6 +985,11 @@ impl RemoteError {
             Self::Git(error) if error.message() == SSH_AGENT_FAILURE_ERROR => {
                 TransferErrorKind::SshAgentFailure
             }
+            Self::Git(error) | Self::Unreachable(error)
+                if error.message() == PLAIN_HTTP_PROXY_ERROR =>
+            {
+                TransferErrorKind::ProxyUnsupported
+            }
             _ if crate::held_lock::is_lock_held(self) => TransferErrorKind::LockHeld,
             _ => TransferErrorKind::TransferFailed,
         }
@@ -1116,6 +1128,9 @@ fn fetch_with(
 ) -> Result<(), RemoteError> {
     let mut remote = repo.find_remote(remote_name)?;
     let refspecs = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
+    if let Ok(url) = remote.url() {
+        crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some(remote_name), url)?;
+    }
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     // Nobody asked for a background fetch: an SSH program must not ask anything either (#1264).
@@ -2417,6 +2432,11 @@ fn push_refs(
         .or_else(|| remote.url().ok())
         .unwrap_or_default()
         .to_string();
+    crate::network::refuse_plain_http_through_proxy(
+        &repo.config()?,
+        Some(request.remote_name),
+        &push_url,
+    )?;
     let run_pre_push = !request.no_verify
         && matches!(
             crate::hooks::find_hook(repo, "pre-push"),
@@ -2703,6 +2723,8 @@ fn push_outcome(pushed: Result<(), git2::Error>, state: &PushState) -> Result<()
         Some(TransferErrorKind::HookFailed) => unreachable!(),
         // A held local lock fails the `push` call itself, never a per-ref rejection.
         Some(TransferErrorKind::LockHeld) => unreachable!(),
+        // Refused before connecting, never a per-ref rejection.
+        Some(TransferErrorKind::ProxyUnsupported) => unreachable!(),
         None => Ok(()),
     }
 }

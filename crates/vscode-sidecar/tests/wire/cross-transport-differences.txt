@@ -161,6 +161,7 @@ TransferProgress/Completed-HookFailed key-order
 TransferProgress/Completed-LockHeld key-order
 TransferProgress/Completed-MissingCredential key-order
 TransferProgress/Completed-NonFastForward key-order
+TransferProgress/Completed-ProxyUnsupported key-order
 TransferProgress/Completed-RejectedRemoteRef key-order
 TransferProgress/Completed-SshAgentFailure key-order
 TransferProgress/Completed-StaleLease key-order
@@ -184,6 +185,7 @@ TransferProgress/RemoteFailed-HookFailed key-order
 TransferProgress/RemoteFailed-LockHeld key-order
 TransferProgress/RemoteFailed-MissingCredential key-order
 TransferProgress/RemoteFailed-NonFastForward key-order
+TransferProgress/RemoteFailed-ProxyUnsupported key-order
 TransferProgress/RemoteFailed-RejectedRemoteRef key-order
 TransferProgress/RemoteFailed-SshAgentFailure key-order
 TransferProgress/RemoteFailed-StaleLease key-order

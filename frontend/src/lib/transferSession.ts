@@ -289,6 +289,10 @@ const CANCELLED: Record<OperationFamily, string> = {
   other: "Transfer cancelled.",
 };
 
+// libgit2 sends a plain http:// remote's requests around the proxy (#1312), so it isn't asked.
+const PROXY_UNSUPPORTED =
+  "This remote's address starts with http://, which Browsitory can't send through your proxy without going around it, so nothing was sent. Use the remote's https:// address, or run git in a terminal.";
+
 /** Kinds that read the same whatever the operation. */
 const BY_KIND: Partial<Record<TransferErrorKind, (upstreamLabel: string) => string>> = {
   HookFailed: () => hookFailedMessage("pre-push"),
@@ -296,6 +300,7 @@ const BY_KIND: Partial<Record<TransferErrorKind, (upstreamLabel: string) => stri
   CredentialStoreFailure: () => credentialRemediation("CredentialStoreFailure"),
   SshAgentFailure: () => credentialRemediation("SshAgentFailure"),
   StaleLease: (upstreamLabel) => `${upstreamLabel} changed since your last fetch. Fetch and review before force pushing.`,
+  ProxyUnsupported: () => PROXY_UNSUPPORTED,
 };
 
 // A lock file another Git program holds (#1033). The transfer event carries no text; the
@@ -334,6 +339,7 @@ function remoteHint(errorKind: TransferErrorKind | null): string | null {
   if (errorKind === "MissingCredential" || errorKind === "CredentialStoreFailure" || errorKind === "SshAgentFailure") {
     return credentialRemediation(errorKind);
   }
+  if (errorKind === "ProxyUnsupported") return PROXY_UNSUPPORTED;
   return errorKind === "LockHeld" ? LOCK_HELD : null;
 }
 

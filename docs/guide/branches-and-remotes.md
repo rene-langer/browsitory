@@ -221,7 +221,12 @@ in sync, or when its upstream has never been fetched.
     **Proxy and certificates.** Fetch, pull, push, clone and submodule transfers use the proxy
     git uses: `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then the `https_proxy`
     and `http_proxy` environment variables (unless `no_proxy` names the host). libgit2 tunnels
-    `https://` remotes through it; a plain `http://` remote is reached directly, proxy or not.
+    `https://` remotes through it. A plain `http://` remote can't go through a proxy (libgit2,
+    the Git library Browsitory uses, would connect to it directly), so while a proxy applies to
+    it, Browsitory refuses to fetch, pull, push or clone it instead of going around your proxy:
+    use the remote's `https://` address, turn the proxy off for it (`remote.<name>.proxy` set
+    to an empty value, or `no_proxy`), or run git in a terminal. On Windows the proxy works for
+    `http://` remotes too.
     `http.sslVerify = false` (or `GIT_SSL_NO_VERIFY`) accepts any server certificate.
     `http.sslCAInfo` and `http.sslCAPath` (or `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH`) add the
     certificates of an internal CA on Linux, where they are trusted besides the system's ones

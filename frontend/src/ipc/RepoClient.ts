@@ -671,7 +671,19 @@ export type TransferOperation =
   /** The quiet Fetch all of the "Fetch automatically" setting (`backgroundFetch`). */
   | "BackgroundFetch";
 /** Mirrors `git_core::remote::TransferErrorKind`; the wire value is its Rust variant name. */
-export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "StaleLease" | "HookFailed" | "LockHeld";
+export type TransferErrorKind =
+  | "NonFastForward"
+  | "RejectedRemoteRef"
+  | "MissingCredential"
+  | "CredentialStoreFailure"
+  | "SshAgentFailure"
+  | "TransferFailed"
+  | "Cancelled"
+  | "StaleLease"
+  | "HookFailed"
+  | "LockHeld"
+  /** A plain `http://` remote while a proxy is set, which libgit2 would reach around it (#1312). */
+  | "ProxyUnsupported";
 
 /**
  * Mirrors `repo_service::wire::ErrorKind` (#496): what kind of failure a rejected request was,

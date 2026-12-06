@@ -125,7 +125,8 @@ pub fn transfer_error_kinds() -> Vec<TransferErrorKind> {
         TransferFailed,
         Cancelled,
         HookFailed,
-        LockHeld
+        LockHeld,
+        ProxyUnsupported
     })
 }
 

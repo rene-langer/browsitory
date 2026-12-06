@@ -3787,7 +3787,17 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   (`git2::opts::set_ssl_cert_file`/`_dir`), which is process-wide and only adds, so they are
   trusted besides the system's CAs until the app quits, and only where libgit2 uses OpenSSL
   (Linux and other non-macOS Unix). libgit2 1.9 tunnels only `https://` through a proxy; a plain
-  `http://` remote's requests go straight to its host. `core.sshCommand` stays unread (#1307).
+  `http://` remote's requests go straight to its host, in the proxy's request form
+  (`httpclient.c`'s `http_client_connect`). So before connecting, every fetch, push, clone and
+  submodule fetch asks `network::refuse_plain_http_through_proxy` (#1312), which repeats
+  libgit2's lookup (`git_remote__http_proxy`: the settings in its order, an empty value meaning
+  no proxy, then `http_proxy`/`HTTP_PROXY` unless `no_proxy` matches as libgit2's untrimmed
+  `matches_pattern` does) for a plain `http://` URL and refuses with `PLAIN_HTTP_PROXY_ERROR`
+  (`TransferErrorKind::ProxyUnsupported`) when a proxy applies: nothing goes around the proxy.
+  Not on Windows, where libgit2's HTTP is WinHTTP, which proxies `http://` itself. A real fix is
+  libgit2's (connect to the proxy for `http://` too); a custom socket stream can't do it, since
+  libssh2's transport takes any registered stream for libgit2's own socket stream.
+  `core.sshCommand` stays unread (#1307).
 
 ## SSH program
 

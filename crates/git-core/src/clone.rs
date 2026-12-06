@@ -186,7 +186,11 @@ pub(crate) fn clone_repo_with(
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     let result = git2::Config::open_default()
-        .and_then(|config| crate::network::TlsSettings::prepare(&config))
+        .and_then(|config| {
+            // The new repository's remote is `origin`, which libgit2 looks the proxy up for.
+            crate::network::refuse_plain_http_through_proxy(&config, Some("origin"), url)?;
+            crate::network::TlsSettings::prepare(&config)
+        })
         .and_then(|tls| {
             let mut callbacks = RemoteCallbacks::new();
             callbacks.credentials(|url, username, allowed| {
