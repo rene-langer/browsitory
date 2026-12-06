@@ -45,6 +45,27 @@ pub enum BranchError {
     /// A branch setting written without a value that libgit2 can't rewrite (#1180).
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// [`delete_branches`] never deletes this branch; it deleted none of them (#1318).
+    #[error("{name} wasn't deleted: {reason}. Nothing was deleted.")]
+    Protected { name: String, reason: Protection },
+}
+
+/// Why [`delete_branches`] keeps a branch (#1318).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protection {
+    Current,
+    Default,
+    Elsewhere,
+}
+
+impl std::fmt::Display for Protection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Protection::Current => "it is the current branch",
+            Protection::Default => "it is the default branch",
+            Protection::Elsewhere => "another worktree uses it",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +78,9 @@ pub struct BranchInfo {
     pub ahead: Option<usize>,
     /// Commits on the tracking ref not on the branch; `None` as for `ahead`.
     pub behind: Option<usize>,
+    /// The upstream is configured but its tracking ref doesn't exist: `[gone]` in
+    /// `git branch -vv` (#1318).
+    pub upstream_gone: bool,
 }
 
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, BranchError> {
@@ -94,6 +118,7 @@ pub fn list_branches_cached(
             upstream: configured.map(|(remote, remote_branch)| format!("{remote}/{remote_branch}")),
             ahead,
             behind,
+            upstream_gone: false,
         });
     }
     cache.retain(&pairs);
@@ -478,4 +503,50 @@ pub fn delete_branch(repo: &Repository, name: &str, force: bool) -> Result<(), B
         crate::config_section::Settings::section::<BranchError>(repo, &format!("branch.{name}"))?;
     branch.into_reference().delete()?;
     settings.remove::<BranchError>()
+}
+
+/// What Clean up branches offers (#1318).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchCleanup {
+    /// The full ref name the merged branches are merged into; `None` when there is none.
+    pub target: Option<String>,
+    /// The full ref names the target can be chosen from.
+    pub targets: Vec<String>,
+    /// Local branches merged into `target`.
+    pub merged: Vec<String>,
+    /// Local branches whose upstream is gone, not merged into `target`.
+    pub gone: Vec<GoneBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoneBranch {
+    pub name: String,
+    /// `<remote>/<branch>`.
+    pub upstream: String,
+    /// Commits no other branch or tag has ([`commits_only_on_branch`]).
+    pub commits_only: usize,
+}
+
+/// A branch tip's committer time (#1317).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchTipTime {
+    /// `refs/heads/<name>` or `refs/remotes/<remote>/<name>`.
+    pub ref_name: String,
+    /// Seconds since the epoch.
+    pub time: i64,
+}
+
+pub fn branch_cleanup(
+    _repo: &Repository,
+    _target: Option<&str>,
+) -> Result<BranchCleanup, BranchError> {
+    todo!()
+}
+
+pub fn delete_branches(_repo: &Repository, _names: &[String]) -> Result<(), BranchError> {
+    todo!()
+}
+
+pub fn branch_tip_times(_repo: &Repository) -> Result<Vec<BranchTipTime>, BranchError> {
+    todo!()
 }
