@@ -159,6 +159,60 @@ fn quotes_backslashes_quotes_and_control_characters_as_git_does() {
     );
 }
 
+/// Unstaging a rename needs its old path too, so a rename from such a name is marked.
+#[test]
+fn a_staged_rename_from_such_a_name_is_marked() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = committed_repo();
+    let file = write_raw(dir.path(), LATIN1, "same content\n");
+    git_ok(dir.path(), &["add", "-A"]);
+    git_ok(dir.path(), &["commit", "-qm", "latin1"]);
+    std::fs::rename(&file, dir.path().join("cafe.txt")).unwrap();
+    git_ok(dir.path(), &["add", "-A"]);
+
+    assert_eq!(
+        git_porcelain(dir.path(), &[]),
+        [r#"R  "caf\351.txt" -> cafe.txt"#]
+    );
+    let entries = status(&repo).unwrap();
+    let renamed: Vec<_> = entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.path.as_str(),
+                entry.old_path.as_deref(),
+                entry.kind,
+                entry.non_utf8_path,
+            )
+        })
+        .collect();
+    assert_eq!(
+        renamed,
+        [("cafe.txt", Some(r"caf\351.txt"), StatusKind::Renamed, true)]
+    );
+}
+
+/// `git add -N` with such a name: an unstaged new file, as with any other name (#1173).
+#[test]
+fn an_intent_to_add_file_with_such_a_name_is_an_unstaged_new_file() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = committed_repo();
+    write_raw(dir.path(), LATIN1, "x\n");
+    git_ok(dir.path(), &["add", "-N", "."]);
+
+    assert_eq!(git_porcelain(dir.path(), &[]), [r#" A "caf\351.txt""#]);
+    let entries = status(&repo).unwrap();
+    assert_eq!(
+        non_utf8(&entries),
+        [(r"caf\351.txt".to_string(), false, StatusKind::New)]
+    );
+    assert!(entries[0].intent_to_add, "{entries:?}");
+}
+
 #[test]
 fn a_tracked_file_whose_name_is_not_utf8_is_listed_modified_and_staged() {
     if !test_support::require_tool("git") {
