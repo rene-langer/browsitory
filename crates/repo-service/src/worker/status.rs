@@ -513,7 +513,7 @@ pub(super) fn commit(
     };
     // Before the hooks, so `prepare-commit-msg`/`commit-msg` see them (`git commit --trailer`,
     // `-s`). The sign-off goes after the co-authors (#1299).
-    let result = git_core::commit::append_trailers(&message, &trailers)
+    let result = git_core::commit::append_trailers_for(repo, &message, &trailers)
         .and_then(|message| signed_off(repo, message, sign_off))
         .and_then(|message| {
             git_core::commit::commit_with(

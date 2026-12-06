@@ -82,6 +82,28 @@ selection back to one commit.
 its right-click menu runs that edit directly, without the planner (see
 [Editing older commits](rewriting-commits.md)).
 
+**Stacked branches.** With `rebase.updateRefs` set in your git config (as `git rebase
+--update-refs` does), the rebase also moves the other local branches that point at its commits
+to the rewritten ones, when it finishes; Abort moves none. A branch at a dropped commit goes to
+the commit before it, one at a commit fixed up into an earlier one to the joined commit. A
+branch checked out in another worktree stays, and so does one at a commit left out because the
+new base has it. While the rebase is paused, the windows of other worktrees can't move or delete
+those branches.
+
+??? note "Details"
+    Each branch takes the commit the rebase reached where `git rebase` would run its
+    `update-ref` line: right after the branch's commit. A branch at a commit you moved in the
+    planner stays after the commit that came before it in the history, and a commit moved next
+    to the one it fixes up (as `--autosquash` places it) comes before the fixed-up commit's
+    branch. Inside a squash or fixup group, a branch at the group's first commit gets that
+    commit alone, a branch further inside the group the joined commit. A branch moved while the
+    rebase was paused stays where it was moved (git leaves it too, and stops with an error).
+
+**The reflog.** A rebase writes git's own reflog entries: `rebase (start): checkout ⟨base⟩`, one
+`rebase (pick)` (or `reword`, `edit`, `squash`, `fixup`) entry per commit, and `rebase (finish):
+returning to ⟨branch⟩` (`rebase (abort): …` after Abort). So `git checkout -` (`@{-1}`) still
+returns to the branch you were on before the rebase, as after `git rebase`.
+
 **A paused rebase survives restarts.** Browsitory stores a paused rebase in the repository's
 `.git/browsitory/` folder, so quitting the app, closing the tab, reloading the VSCode window or a
 backend crash doesn't lose it: when the repository opens again the status strip and the commit

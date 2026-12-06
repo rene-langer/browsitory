@@ -565,7 +565,7 @@ fn tags_and_branch_push_round_trip_through_the_worker() {
         )
     );
     assert!(tags[0].annotated);
-    assert_eq!(tags[0].message.as_deref(), Some("first release"));
+    assert_eq!(tags[0].message.as_deref(), Some("first release\n"));
     assert_eq!(tags[0].tagger_name.as_deref(), Some("Test User"));
     assert!(tags[0].timestamp.is_some());
 

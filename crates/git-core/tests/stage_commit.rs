@@ -323,7 +323,7 @@ fn commit_creates_a_commit_with_the_given_message_and_staged_content() {
     let commit = repo
         .find_commit(git2::Oid::from_str(&oid).unwrap())
         .unwrap();
-    assert_eq!(commit.message().unwrap(), "add greeting");
+    assert_eq!(commit.message().unwrap(), "add greeting\n");
 }
 
 #[test]

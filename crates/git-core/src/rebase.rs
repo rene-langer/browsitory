@@ -335,6 +335,22 @@ pub struct RebaseState {
     /// Split a commit (#884): how many parts of the commit at an edit stop were committed with
     /// `rebase_commit_part`; 0 at any other stop.
     pub split_parts: usize,
+    /// The branches `rebase.updateRefs` moves when the rebase finishes (#1333).
+    pub update_refs: Vec<UpdateRef>,
+}
+
+/// A local branch at one of the rebased commits (a stacked branch) that the rebase moves to the
+/// rewritten commit when it finishes, as git's `update-ref` todo line does (#1333).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateRef {
+    /// `refs/heads/<name>`.
+    pub name: String,
+    /// Where it pointed when the rebase started; `finish` moves it only from there.
+    pub before: Oid,
+    /// The plan entry after which it takes HEAD; `None` before the first, at `onto`.
+    pub step: Option<usize>,
+    /// The commit it moves to, once its step is done.
+    pub after: Option<Oid>,
 }
 
 impl RebaseState {
@@ -481,7 +497,16 @@ fn start_clean_rebase(
     let head_ref = repo.head()?;
     let original_branch_ref = head_ref.name()?.to_string();
     let original_tip = head_ref.peel_to_commit()?.id();
+    let given: Vec<RebaseAction> = plan.iter().map(|entry| entry.action.clone()).collect();
     let plan = leave_out_upstream(repo, plan, onto_commit.id(), original_tip)?;
+    let update_refs = stacked_branches(
+        repo,
+        &given,
+        &plan,
+        &original_branch_ref,
+        onto_commit.id(),
+        original_tip,
+    )?;
 
     // Checking out before detaching HEAD means a refused checkout (modified/untracked files in
     // the way) leaves the repo exactly as it was — the same safety ordering
@@ -510,7 +535,13 @@ fn start_clean_rebase(
             })?;
         Ok::<_, RebaseError>(filters.check()?)
     })?;
-    repo.set_head_detached(onto_commit.id())?;
+    // git's message, not libgit2's `checkout: moving from …`, which `@{-1}` reads (#1330).
+    repo.reference(
+        "HEAD",
+        onto_commit.id(),
+        true,
+        &format!("rebase (start): checkout {onto}"),
+    )?;
 
     let mut state = RebaseState {
         plan,
@@ -523,6 +554,7 @@ fn start_clean_rebase(
         stop: RebaseStop::Error,
         fold_base: None,
         split_parts: 0,
+        update_refs,
     };
 
     // Everything past the detach above must roll back on failure: an `Err` escaping here would
@@ -667,7 +699,7 @@ pub fn rebase_commit_part(
         return Err(RebaseError::NothingStagedForPart);
     }
     let original = repo.find_commit(Oid::from_str(&entry.commit_id)?)?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     let part = crate::commit::create_signed_reporting(
         repo,
         &mut hooks,
@@ -1064,7 +1096,7 @@ fn adopt_step(
         let head = repo.head()?.peel_to_commit()?;
         if head.message_bytes() != message.as_bytes() {
             let parent = head.parent(0)?;
-            let committer = repo.signature()?;
+            let committer = crate::identity::committer(repo)?;
             let reworded = crate::commit::create_signed_reporting(
                 repo,
                 hooks,
@@ -1075,7 +1107,13 @@ fn adopt_step(
                 &head.tree()?,
                 &[&parent],
             )?;
-            repo.set_head_detached(reworded)?;
+            let reworded_commit = repo.find_commit(reworded)?;
+            repo.reference(
+                "HEAD",
+                reworded,
+                true,
+                &step_reflog("reword", &reworded_commit),
+            )?;
         }
     }
     state.expected_head = repo.head()?.peel_to_commit()?.id();
@@ -1124,6 +1162,7 @@ fn advance(
         let entry = state.plan[state.cursor].clone();
 
         if matches!(entry.action, RebaseAction::Drop) {
+            record_update_refs(repo, state)?;
             state.cursor += 1;
             continue;
         }
@@ -1314,13 +1353,13 @@ fn land_current_step(
     let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
     let tree = repo.find_tree(tree_id)?;
     let parent = repo.head()?.peel_to_commit()?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     crate::commit::create_signed_reporting(
         repo,
         hooks,
         Some(crate::signing::HeadUpdate {
             expected: Some(parent.id()),
-            reflog_operation: "commit",
+            reflog_operation: &format!("rebase ({})", action_name(&entry.action)),
         }),
         &crate::message_text::author(&original_commit)?,
         &committer,
@@ -1343,7 +1382,7 @@ fn after_landed(
     state: &mut RebaseState,
     hooks: &mut HookOptions<'_>,
 ) -> Result<(), RebaseError> {
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     if ends_a_group(&state.plan, state.cursor) {
         // Walk backward to the nearest preceding entry that's neither `Squash`/`Fixup` (a group
         // member) nor `Drop` (never landed, so it can't be the leader either) — that's the group
@@ -1406,7 +1445,9 @@ fn after_landed(
                 &final_tree,
                 &[&group_parent],
             )?;
-            repo.set_head_detached(final_oid)?;
+            let final_commit = repo.find_commit(final_oid)?;
+            let action = action_name(&state.plan[state.cursor].action);
+            repo.reference("HEAD", final_oid, true, &step_reflog(action, &final_commit))?;
         }
         state.group_start_parent = None;
     }
@@ -1415,6 +1456,7 @@ fn after_landed(
     // during a rebase, so re-baseline the drift check from wherever it just landed.
     state.expected_head = repo.head()?.peel_to_commit()?.id();
     state.split_parts = 0;
+    record_update_refs(repo, state)?;
     // The step is committed: forget its CHERRY_PICK_HEAD/MERGE_MSG, so a later stop (an error
     // before the next pick, a failed `finish`) is a clean state, never a stale pick. Only the
     // pick's own files: a terminal bisect goes on (#249).
@@ -1459,7 +1501,10 @@ fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, Re
         final_oid,
         true,
         state.original_tip,
-        "rebase (finish): returning to branch",
+        &format!(
+            "rebase (finish): {} onto {}",
+            state.original_branch_ref, state.onto
+        ),
     )
     .map_err(|error| match error.code() {
         git2::ErrorCode::Modified => RebaseError::BranchMoved {
@@ -1467,7 +1512,8 @@ fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, Re
         },
         _ => error.into(),
     })?;
-    repo.set_head(&state.original_branch_ref)?;
+    move_stacked_branches(repo, state);
+    return_to_branch(repo, &state.original_branch_ref, "finish")?;
     // Clears CHERRY_PICK_HEAD and any other in-progress-operation state left behind by the
     // `cherrypick()` calls in `advance` — without this, `repo.state()` stays `CherryPick` even
     // though the rebase (from this module's own state machine's point of view) is done. Only
@@ -1603,9 +1649,208 @@ fn restore_original_branch(
         index.read(true)?;
         crate::index_marks::reset_index_to_tree(&mut index, &tree, &marks.skip_worktree)?;
     }
-    repo.set_head(branch_ref)?;
+    return_to_branch(repo, branch_ref, "abort")?;
     crate::commit::clear_operation_files(repo)?;
     Ok(())
+}
+
+/// With `rebase.updateRefs`, the local branches at the plan's commits (#1333), as git's
+/// `todo_list_add_update_ref_commands` finds them: not the rebased branch, not one a worktree
+/// holds (git's `branch_checked_out`), and not one at a commit `leave_out_upstream` dropped
+/// (git leaves those out of the todo). Each takes HEAD where git's `update-ref` line would run,
+/// after its commit's entry: see [`update_steps`].
+fn stacked_branches(
+    repo: &Repository,
+    given: &[RebaseAction],
+    plan: &[RebasePlanEntry],
+    original_branch_ref: &str,
+    onto: Oid,
+    tip: Oid,
+) -> Result<Vec<UpdateRef>, RebaseError> {
+    let enabled = match repo.config()?.snapshot()?.get_bool("rebase.updateRefs") {
+        Ok(enabled) => enabled,
+        Err(error) if error.code() == git2::ErrorCode::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if !enabled {
+        return Ok(Vec::new());
+    }
+    let held: Vec<String> = crate::repo::branches_held(repo, crate::repo::HoldRule::MoveOrDelete)?
+        .into_iter()
+        .map(|held| format!("refs/heads/{}", held.branch))
+        .collect();
+    let mut at_commit: std::collections::HashMap<Oid, Vec<String>> = Default::default();
+    for branch in repo.branches(Some(git2::BranchType::Local))? {
+        let (branch, _) = branch?;
+        let reference = branch.get();
+        let (Some(name), Some(target)) = (reference.name().ok(), reference.target()) else {
+            continue;
+        };
+        if name != original_branch_ref && !held.iter().any(|held| held == name) {
+            at_commit.entry(target).or_default().push(name.to_string());
+        }
+    }
+    let steps = update_steps(repo, plan, onto, tip)?;
+    let mut update_refs = Vec::new();
+    for (index, entry) in plan.iter().enumerate() {
+        let left_out = entry.action == RebaseAction::Drop && given[index] != RebaseAction::Drop;
+        let commit = Oid::from_str(&entry.commit_id)?;
+        let Some(names) = at_commit.get(&commit).filter(|_| !left_out) else {
+            continue;
+        };
+        for name in names {
+            update_refs.push(UpdateRef {
+                name: name.clone(),
+                before: commit,
+                step: steps[index],
+                after: steps[index].is_none().then_some(onto),
+            });
+        }
+    }
+    update_refs.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(update_refs)
+}
+
+/// For each plan entry, where an `update-ref` line for its commit runs: the plan entry after
+/// which it takes HEAD (`None`: before the first). git puts the line right after the commit's
+/// line in the todo it generates, in history order; reordering moves the other lines around
+/// it. So the entries that kept their history order (the longest such run, preferring to keep
+/// entries that aren't squash or fixup) stay put, and the others count as moved, each placed
+/// right after the entry it now follows, as `--autosquash` places a fixup: an `update-ref` line
+/// runs after the last kept entry at or before its commit in the history, and after the moved
+/// entries that directly follow that one.
+fn update_steps(
+    repo: &Repository,
+    plan: &[RebasePlanEntry],
+    onto: Oid,
+    tip: Oid,
+) -> Result<Vec<Option<usize>>, RebaseError> {
+    let mut history = Vec::new();
+    let mut walk = repo.revwalk()?;
+    walk.push(tip)?;
+    walk.hide(onto)?;
+    walk.simplify_first_parent()?;
+    for oid in walk {
+        history.push(oid?.to_string());
+    }
+    history.reverse();
+    let positions: Option<Vec<usize>> = plan
+        .iter()
+        .map(|entry| history.iter().position(|id| *id == entry.commit_id))
+        .collect();
+    // Not the branch's history (a plan made some other way): take the plan's own order.
+    let positions = positions.unwrap_or_else(|| (0..plan.len()).collect());
+
+    // The heaviest run of entries in increasing history order (O(n²), plans are short).
+    let weight = |entry: &RebasePlanEntry| match entry.action {
+        RebaseAction::Squash | RebaseAction::Fixup => 1,
+        _ => 2,
+    };
+    let mut best: Vec<(usize, Option<usize>)> = Vec::with_capacity(plan.len());
+    for index in 0..plan.len() {
+        let mut here = (weight(&plan[index]), None);
+        for before in 0..index {
+            if positions[before] < positions[index]
+                && best[before].0 + weight(&plan[index]) > here.0
+            {
+                here = (best[before].0 + weight(&plan[index]), Some(before));
+            }
+        }
+        best.push(here);
+    }
+    let mut kept = vec![false; plan.len()];
+    let mut next = (0..plan.len()).max_by_key(|&index| (best[index].0, std::cmp::Reverse(index)));
+    while let Some(index) = next {
+        kept[index] = true;
+        next = best[index].1;
+    }
+
+    Ok((0..plan.len())
+        .map(|index| {
+            let anchor = (0..plan.len())
+                .filter(|&other| kept[other] && positions[other] <= positions[index])
+                .max_by_key(|&other| positions[other])?;
+            let moved_after = (anchor + 1..plan.len()).take_while(|&next| !kept[next]);
+            Some(moved_after.last().unwrap_or(anchor))
+        })
+        .collect())
+}
+
+/// After the entry at the cursor is done: the branches whose `update-ref` lines have run take
+/// HEAD. Inside a squash/fixup group, where git amends one commit and Browsitory lands a chain
+/// it joins at the end, only right after the group's first commit (HEAD the same as git's);
+/// later lines wait for the joined commit.
+fn record_update_refs(repo: &Repository, state: &mut RebaseState) -> Result<(), RebaseError> {
+    if state
+        .update_refs
+        .iter()
+        .all(|update| update.after.is_some())
+    {
+        return Ok(());
+    }
+    let head = repo.head()?.peel_to_commit()?;
+    if let Some(group_parent) = state.group_start_parent {
+        if head.parent_id(0).ok() != Some(group_parent) {
+            return Ok(());
+        }
+    }
+    let cursor = state.cursor;
+    for update in &mut state.update_refs {
+        if update.after.is_none() && update.step.is_some_and(|step| step <= cursor) {
+            update.after = Some(head.id());
+        }
+    }
+    Ok(())
+}
+
+/// `finish`'s `update-ref`s: each branch moves from where it was to its new commit, with git's
+/// reflog message. One moved or deleted meanwhile stays as it is (git leaves it too, but stops
+/// the rebase with an error).
+fn move_stacked_branches(repo: &Repository, state: &RebaseState) {
+    for update in &state.update_refs {
+        let Some(after) = update.after.filter(|after| *after != update.before) else {
+            continue;
+        };
+        let _ = repo.reference_matching(
+            &update.name,
+            after,
+            true,
+            update.before,
+            "rewritten during rebase",
+        );
+    }
+}
+
+/// Attaches HEAD to `branch_ref` with git's `rebase (finish|abort): returning to <branch>`
+/// reflog message, which `@{-1}` skips (#1330).
+fn return_to_branch(repo: &Repository, branch_ref: &str, how: &str) -> Result<(), git2::Error> {
+    repo.reference_symbolic(
+        "HEAD",
+        branch_ref,
+        true,
+        &format!("rebase ({how}): returning to {branch_ref}"),
+    )?;
+    Ok(())
+}
+
+/// The name git's reflog gives a step (`rebase (<name>): <subject>`).
+fn action_name(action: &RebaseAction) -> &'static str {
+    match action {
+        RebaseAction::Pick => "pick",
+        RebaseAction::Reword { .. } => "reword",
+        RebaseAction::Edit => "edit",
+        RebaseAction::Squash => "squash",
+        RebaseAction::Fixup => "fixup",
+        RebaseAction::Drop => "drop",
+    }
+}
+
+/// git's reflog message for a step that moved HEAD to `commit`.
+fn step_reflog(action: &str, commit: &git2::Commit<'_>) -> String {
+    format!(
+        "rebase ({action}): {}",
+        crate::message_text::summary(commit)
+    )
 }
 
 /// `restore_original_branch`'s forced checkout of `tree`, limited to the literal `paths` when
