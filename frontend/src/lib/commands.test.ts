@@ -19,7 +19,7 @@ import {
 } from "./commands";
 import type { AppState, UseAppStateResult } from "../state/useAppState";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BranchTree } from "../components/BranchTree";
 import { CommitGraph } from "../components/CommitGraph";
 import { StashPanel } from "../components/StashPanel";
@@ -33,6 +33,7 @@ import { rootFileItems } from "./rootFiles";
 import { describedByText } from "../test/describedBy";
 import { globalShortcut } from "./keybindings";
 import { writeTagOrder } from "./tagSort";
+import { FindScope } from "../components/FindScope";
 
 function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseAppStateResult {
   return {
@@ -3455,5 +3456,18 @@ describe("history commands (#1319)", () => {
     expect(commands.some((command) => command.id === "fetch-all-branches:fork")).toBe(false);
     all.run();
     expect(appState.fetchHistory).toHaveBeenCalledWith("origin", { kind: "AllBranches" });
+  });
+});
+
+describe("Find in diff (#1345)", () => {
+  it("is offered while a pane can show the find bar, and opens it", () => {
+    expect(commandsFor(makeAppState()).some((c) => c.id === "find-in-diff")).toBe(false);
+    const { unmount } = render(createElement(FindScope, null, createElement("p", null, "diff")));
+    const find = commandsFor(makeAppState()).find((c) => c.id === "find-in-diff");
+    expect(find?.label).toBe("Find in diff");
+    expect(find?.group).toBe("Diff");
+    act(() => find!.run());
+    expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
+    unmount();
   });
 });
