@@ -33,6 +33,8 @@ export type WorkspaceDialog =
   | { kind: "exportArchive"; commitId: string; label: string | null; folder: string | null }
   // The Submodules section's + and the palette's "Add submodule…" (#1258).
   | { kind: "addSubmodule" }
+  // The Branches section's + and the palette's "Clean up branches…" (#1318).
+  | { kind: "cleanUpBranches" }
   // A remote's Edit / Credentials / Remove dialog (`RemoteDialogs`).
   | { kind: "remote"; action: "edit" | "credentials" | "remove"; remoteName: string }
   // The merge options dialog for that branch.

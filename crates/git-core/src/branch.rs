@@ -45,6 +45,27 @@ pub enum BranchError {
     /// A branch setting written without a value that libgit2 can't rewrite (#1180).
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// [`delete_branches`] never deletes this branch; it deleted none of them (#1318).
+    #[error("{name} wasn't deleted: {reason}. Nothing was deleted.")]
+    Protected { name: String, reason: Protection },
+}
+
+/// Why [`delete_branches`] keeps a branch (#1318).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protection {
+    Current,
+    Default,
+    Elsewhere,
+}
+
+impl std::fmt::Display for Protection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Protection::Current => "it is the current branch",
+            Protection::Default => "it is the default branch",
+            Protection::Elsewhere => "another worktree uses it",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +78,9 @@ pub struct BranchInfo {
     pub ahead: Option<usize>,
     /// Commits on the tracking ref not on the branch; `None` as for `ahead`.
     pub behind: Option<usize>,
+    /// The upstream is configured but its tracking ref doesn't exist: `[gone]` in
+    /// `git branch -vv` (#1318).
+    pub upstream_gone: bool,
 }
 
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, BranchError> {
@@ -80,6 +104,9 @@ pub fn list_branches_cached(
             continue;
         };
         let configured = crate::remote::configured_upstream(&config, name)?;
+        let upstream_gone = configured
+            .as_ref()
+            .is_some_and(|(remote, remote_branch)| upstream_is_gone(repo, remote, remote_branch));
         let (ahead, behind) = match &configured {
             Some((remote, remote_branch)) => {
                 let pair = crate::remote::tracking_pair(repo, name, remote, remote_branch);
@@ -94,6 +121,7 @@ pub fn list_branches_cached(
             upstream: configured.map(|(remote, remote_branch)| format!("{remote}/{remote_branch}")),
             ahead,
             behind,
+            upstream_gone,
         });
     }
     cache.retain(&pairs);
@@ -478,4 +506,256 @@ pub fn delete_branch(repo: &Repository, name: &str, force: bool) -> Result<(), B
         crate::config_section::Settings::section::<BranchError>(repo, &format!("branch.{name}"))?;
     branch.into_reference().delete()?;
     settings.remove::<BranchError>()
+}
+
+/// What Clean up branches offers (#1318).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchCleanup {
+    /// The full ref name the merged branches are merged into; `None` when there is none.
+    pub target: Option<String>,
+    /// The full ref names the target can be chosen from.
+    pub targets: Vec<String>,
+    /// Local branches merged into `target`.
+    pub merged: Vec<String>,
+    /// Local branches whose upstream is gone, not merged into `target`.
+    pub gone: Vec<GoneBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoneBranch {
+    pub name: String,
+    /// `<remote>/<branch>`.
+    pub upstream: String,
+    /// Commits no other branch or tag has ([`commits_only_on_branch`]).
+    pub commits_only: usize,
+}
+
+/// A branch tip's committer time (#1317).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchTipTime {
+    /// `refs/heads/<name>` or `refs/remotes/<remote>/<name>`.
+    pub ref_name: String,
+    /// Seconds since the epoch.
+    pub time: i64,
+}
+
+/// Whether the tracking ref of an upstream is missing, as git's `[gone]`: `refs/heads/<branch>`
+/// for an upstream in this repository (`branch.<name>.remote = .`), else
+/// `refs/remotes/<remote>/<branch>`.
+fn upstream_is_gone(repo: &Repository, remote: &str, remote_branch: &str) -> bool {
+    let tracking = if remote == "." {
+        format!("refs/heads/{remote_branch}")
+    } else {
+        format!("refs/remotes/{remote}/{remote_branch}")
+    };
+    repo.find_reference(&tracking).is_err()
+}
+
+/// The default branch: the branch a remote's HEAD points at (`origin` first, then the other
+/// remotes in order), as `refs/remotes/<remote>/<branch>`; else the local branch named by
+/// `init.defaultBranch`, `main` or `master`, the first that exists.
+fn default_branch_ref(repo: &Repository) -> Result<Option<String>, BranchError> {
+    if let Some(head) = remote_heads(repo)?.into_iter().next() {
+        return Ok(Some(head));
+    }
+    let configured = repo
+        .config()?
+        .get_string("init.defaultBranch")
+        .ok()
+        .filter(|name| !name.is_empty());
+    for name in configured
+        .iter()
+        .map(String::as_str)
+        .chain(["main", "master"])
+    {
+        let full = format!("refs/heads/{name}");
+        if repo.find_reference(&full).is_ok() {
+            return Ok(Some(full));
+        }
+    }
+    Ok(None)
+}
+
+/// Each remote's HEAD branch (`refs/remotes/<remote>/<branch>`, existing), `origin`'s first.
+fn remote_heads(repo: &Repository) -> Result<Vec<String>, BranchError> {
+    let mut names: Vec<String> = repo
+        .remotes()?
+        .iter()
+        .flatten()
+        .flatten()
+        .map(String::from)
+        .collect();
+    names.sort_by_key(|name| name != "origin");
+    let mut heads = Vec::new();
+    for name in names {
+        let Ok(head) = repo.find_reference(&format!("refs/remotes/{name}/HEAD")) else {
+            continue;
+        };
+        let Some(target) = head.symbolic_target().ok().flatten().map(String::from) else {
+            continue;
+        };
+        if repo.find_reference(&target).is_ok() {
+            heads.push(target);
+        }
+    }
+    Ok(heads)
+}
+
+/// The branch name a full ref name ends in: `main` for `refs/heads/main` and for
+/// `refs/remotes/origin/main`.
+fn short_branch_name(repo: &Repository, full: &str) -> Option<String> {
+    if let Some(name) = full.strip_prefix("refs/heads/") {
+        return Some(name.to_string());
+    }
+    let rest = full.strip_prefix("refs/remotes/")?;
+    // The longest remote name that prefixes it: a remote may be named `team/origin`.
+    let remotes = repo.remotes().ok()?;
+    remotes
+        .iter()
+        .flatten()
+        .flatten()
+        .filter_map(|remote| rest.strip_prefix(remote)?.strip_prefix('/'))
+        .min_by_key(|name| name.len())
+        .map(String::from)
+}
+
+/// The local branches a cleanup never touches, with the reason: the current branch, every branch
+/// another worktree holds (checked out, rebased, bisected) and the default branch.
+fn protected_branches(
+    repo: &Repository,
+) -> Result<std::collections::HashMap<String, Protection>, BranchError> {
+    let mut protected = std::collections::HashMap::new();
+    if let Some(default) = default_branch_ref(repo)?.and_then(|full| short_branch_name(repo, &full))
+    {
+        protected.insert(default, Protection::Default);
+    }
+    for held in crate::repo::branches_held(repo, crate::repo::HoldRule::MoveOrDelete)? {
+        protected.insert(held.branch, Protection::Elsewhere);
+    }
+    for entry in repo.branches(Some(BranchType::Local))? {
+        let (branch, _) = entry?;
+        let Ok(Some(name)) = branch.name() else {
+            continue;
+        };
+        if crate::repo::check_branch_not_rebased(repo, name).is_err() {
+            protected.insert(name.to_string(), Protection::Elsewhere);
+        }
+        if branch.is_head() {
+            protected.insert(name.to_string(), Protection::Current);
+        }
+    }
+    Ok(protected)
+}
+
+/// The branches Clean up branches offers (#1318): local branches merged into `target` (a full
+/// ref name; `None`: the default branch), as `git branch --merged <target>`, and those whose
+/// upstream is gone and aren't merged, as `[gone]` in `git branch -vv`. Never listed: the current
+/// branch, a branch another worktree uses, the default branch and the target's branch.
+pub fn branch_cleanup(
+    repo: &Repository,
+    target: Option<&str>,
+) -> Result<BranchCleanup, BranchError> {
+    let target = match target {
+        Some(target) => Some(target.to_string()),
+        None => default_branch_ref(repo)?,
+    };
+    let mut targets = remote_heads(repo)?;
+    let mut protected = protected_branches(repo)?;
+    let target_tip = match &target {
+        Some(full) => {
+            if let Some(name) = short_branch_name(repo, full) {
+                protected.entry(name).or_insert(Protection::Default);
+            }
+            Some(repo.find_reference(full)?.peel_to_commit()?.id())
+        }
+        None => None,
+    };
+    let config = repo.config()?;
+    let mut merged = Vec::new();
+    let mut gone = Vec::new();
+    for entry in repo.branches(Some(BranchType::Local))? {
+        let (branch, _) = entry?;
+        let Ok(Some(name)) = branch.name() else {
+            continue;
+        };
+        let name = name.to_string();
+        targets.push(format!("refs/heads/{name}"));
+        if protected.contains_key(&name) {
+            continue;
+        }
+        let tip = branch.get().peel_to_commit()?.id();
+        let is_merged = match target_tip {
+            Some(target_tip) => {
+                crate::reach::count_unreachable_from(repo, tip, [target_tip].into())? == 0
+            }
+            None => false,
+        };
+        if is_merged {
+            merged.push(name);
+            continue;
+        }
+        let Some((remote, remote_branch)) = crate::remote::configured_upstream(&config, &name)?
+        else {
+            continue;
+        };
+        if upstream_is_gone(repo, &remote, &remote_branch) {
+            gone.push(GoneBranch {
+                commits_only: commits_only_on_branch(repo, &name)?,
+                name,
+                upstream: format!("{remote}/{remote_branch}"),
+            });
+        }
+    }
+    Ok(BranchCleanup {
+        target,
+        targets,
+        merged,
+        gone,
+    })
+}
+
+/// Deletes the local branches `names` (#1318), each as `git branch -D`. Checks them all first:
+/// when one is the current branch, the default branch or used by another worktree, none is
+/// deleted.
+pub fn delete_branches(repo: &Repository, names: &[String]) -> Result<(), BranchError> {
+    let protected = protected_branches(repo)?;
+    for name in names {
+        if let Some(reason) = protected.get(name) {
+            return Err(BranchError::Protected {
+                name: name.clone(),
+                reason: *reason,
+            });
+        }
+        repo.find_branch(name, BranchType::Local)?;
+    }
+    for name in names {
+        delete_branch(repo, name, true)?;
+    }
+    Ok(())
+}
+
+/// The committer time of every local and remote-tracking branch tip (#1317); a symbolic ref
+/// (`refs/remotes/origin/HEAD`) is left out.
+pub fn branch_tip_times(repo: &Repository) -> Result<Vec<BranchTipTime>, BranchError> {
+    let mut times = Vec::new();
+    for reference in repo.references()? {
+        let reference = reference?;
+        if !(reference.is_branch() || reference.is_remote())
+            || reference.kind() != Some(git2::ReferenceType::Direct)
+        {
+            continue;
+        }
+        let Ok(name) = reference.name() else {
+            continue;
+        };
+        let name = name.to_string();
+        // A tip that isn't a commit has no date to sort by.
+        if let Ok(commit) = reference.peel_to_commit() {
+            times.push(BranchTipTime {
+                ref_name: name,
+                time: commit.committer().when().seconds(),
+            });
+        }
+    }
+    Ok(times)
 }

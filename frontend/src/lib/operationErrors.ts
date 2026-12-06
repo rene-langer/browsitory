@@ -86,6 +86,11 @@ export const failedOperation = {
       `Couldn't delete branch ${name}`,
       "If another worktree is on it, switch that worktree to another branch, then delete it again.",
     ),
+  deleteBranches: (count: number) =>
+    op(
+      count === 1 ? "Couldn't delete the branch" : `Couldn't delete the ${count} branches`,
+      "Open Clean up branches again to see which are left, then delete them again.",
+    ),
   renameBranch: (oldName: string, newName: string) =>
     op(`Couldn't rename branch ${oldName} to ${newName}`, "Pick another name, then rename it again."),
   createTag: (name: string) => op(`Couldn't create tag ${name}`, "Check the name and the commit, then create it again."),

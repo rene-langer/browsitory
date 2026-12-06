@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { coversEveryBranch } from "../lib/graphSelection";
 import type { BranchLaneColors } from "../lib/laneColors";
 import { GitBranch, Plus } from "lucide-react";
-import type { BranchInfo, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
+import type { BranchInfo, BranchTipTime, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { rectAnchor } from "../lib/menuKeys";
 import type { OperationBlockers } from "../lib/operationStatus";
 import { scrollBehavior } from "../lib/scrollBehavior";
@@ -101,7 +101,16 @@ function BranchTreeContent({
   revealRequest,
   userCommands: userCommandsProp,
   onRunUserCommand: onRunUserCommandProp,
+  onOpenCleanUpBranches,
+  onListBranchTipTimes,
+  repoPath,
 }: {
+  /** "Clean up branches…" in the "+" menu (#1318): opens its dialog in app state. */
+  onOpenCleanUpBranches?: () => void;
+  /** Every branch tip's committer time, for "Sort by most recent commit" (#1317). */
+  onListBranchTipTimes?: () => Promise<BranchTipTime[]>;
+  /** The repository, whose sort order is remembered (#1317). */
+  repoPath?: string;
   /** The user commands (#895); those set for branches close the branch menus. */
   userCommands?: UserCommand[];
   onRunUserCommand?: RunUserCommand;
@@ -225,6 +234,41 @@ function BranchTreeContent({
   const [announcement, setAnnouncement] = useState("");
   const treeRef = useRef<HTMLDivElement>(null);
   const remoteCache = useRemoteBranchCache({ remotes, listRemoteBranches: onListRemoteBranches, refreshGeneration });
+  // The Filter branches field (#1317). A remote never expanded is loaded for it.
+  const [filter, setFilter] = useState("");
+  const filtering = filter.trim() !== "";
+  const remoteNames = remotes.map((remote) => remote.name).join("\n");
+  useEffect(() => {
+    if (!filtering) return;
+    for (const remote of remotes) remoteCache.loadForFilter(remote.name);
+    // A new filter or a new remote loads; the cache itself skips loaded lists.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtering, remoteNames]);
+  // Name order, or newest commit first (#1317), remembered per repository.
+  const sortKey = repoPath === undefined ? null : `branchtree.sort.${repoPath}`;
+  const [sortByDate, setSortByDate] = useState(() => readSortByDate(sortKey));
+  const [tipTimes, setTipTimes] = useState<ReadonlyMap<string, number> | null>(null);
+  const toggleSortByDate = () => {
+    const next = !sortByDate;
+    setSortByDate(next);
+    writeSortByDate(sortKey, next);
+  };
+  const loadsTipTimes = sortByDate && onListBranchTipTimes !== undefined;
+  useEffect(() => {
+    if (!loadsTipTimes) return;
+    let current = true;
+    onListBranchTipTimes()
+      .then((times) => {
+        if (current) setTipTimes(new Map(times.map((tip) => [tip.refName, tip.time])));
+      })
+      // Without the dates the rows stay in name order.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+    // Branches that moved (a refresh) or a fetch bring new dates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadsTipTimes, branches, refreshGeneration]);
   const copyToClipboard = useCopyToClipboard();
   // The menus' availability and labels come from the shared action rules (#509), like the palette's.
   const blockers: OperationBlockers = { blocked: operationDisabled, reason: operationDisabledReason };
@@ -283,7 +327,8 @@ function BranchTreeContent({
       onSwitchBranch(branchName);
       return;
     }
-    const failure = await onCreateBranch(branchName, `${remoteName}/${branchName}`);
+    // The full ref: a short `origin/x` resolves to a tag or local branch of that name first (#1331).
+    const failure = await onCreateBranch(branchName, `refs/remotes/${remoteName}/${branchName}`);
     if (failure !== null) {
       setCheckoutError(failure);
       return;
@@ -552,6 +597,29 @@ function BranchTreeContent({
         <p role="status" className={styles.srOnly}>
           {announcement}
         </p>
+        <label className={styles.filter}>
+          Filter branches
+          <input
+            type="search"
+            value={filter}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && filter !== "") {
+                // Clears the field only; the section and any dialog keep their Escape.
+                event.preventDefault();
+                event.stopPropagation();
+                setFilter("");
+              } else if (event.key === "ArrowDown") {
+                const row = treeRef.current?.querySelector<HTMLElement>('[role="tree"] [role="treeitem"][tabindex="0"]');
+                if (row == null) return;
+                event.preventDefault();
+                row.focus();
+              }
+            }}
+          />
+        </label>
         <div ref={treeRef}>
           <BranchTreeView
             branches={branches}
@@ -573,6 +641,8 @@ function BranchTreeContent({
             onGoToBranch={onGoToBranch}
             drag={treeDrag}
             onStartDrag={startDrag}
+            filter={filter}
+            tipTimes={loadsTipTimes ? tipTimes : null}
           />
         </div>
         {labelAt !== null && dragLabel !== null && (
@@ -692,6 +762,12 @@ function BranchTreeContent({
               onOpenCreateBranchDraft,
               onOpenAddRemoteDraft,
               onShowAllGraphBranches,
+              cleanUp:
+                onOpenCleanUpBranches === undefined
+                  ? undefined
+                  : { blockedReason: operationDisabled ? (operationDisabledReason ?? "Another operation is in progress.") : null, onOpen: onOpenCleanUpBranches },
+              sortByDate:
+                onListBranchTipTimes === undefined ? undefined : { checked: sortByDate, onToggle: toggleSortByDate },
             })}
           />
         )}
@@ -816,6 +892,25 @@ function BranchTreeContent({
       </AccordionSection>
     </>
   );
+}
+
+function readSortByDate(key: string | null): boolean {
+  if (key === null) return false;
+  try {
+    return localStorage.getItem(key) === "date";
+  } catch {
+    return false;
+  }
+}
+
+function writeSortByDate(key: string | null, byDate: boolean): void {
+  if (key === null) return;
+  try {
+    if (byDate) localStorage.setItem(key, "date");
+    else localStorage.removeItem(key);
+  } catch {
+    // Not remembered; this session still sorts.
+  }
 }
 
 /** Renders again only when its data changed (#844); see `stableMemo`. */

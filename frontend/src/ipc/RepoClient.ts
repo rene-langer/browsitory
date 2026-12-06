@@ -296,6 +296,37 @@ export interface BranchInfo {
   /** Commits to push / to pull against the tracking ref; null when unknown (no upstream or never fetched). */
   ahead?: number | null;
   behind?: number | null;
+  /** The upstream's tracking ref is gone: deleted on the remote and pruned (`[gone]`, #1318). */
+  upstreamGone?: boolean;
+}
+
+/** A local branch whose upstream is gone, offered by Clean up branches (#1318). */
+export interface GoneBranch {
+  name: string;
+  /** `<remote>/<branch>`. */
+  upstream: string;
+  /** Commits no other branch or tag has. */
+  commitsOnly: number;
+}
+
+/** What Clean up branches offers (#1318). */
+export interface BranchCleanup {
+  /** The full ref name the merged branches are merged into; null without a default branch. */
+  target: string | null;
+  /** The full ref names the target can be picked from. */
+  targets: string[];
+  /** Local branches merged into `target`. */
+  merged: string[];
+  /** Local branches whose upstream is gone, not merged into `target`. */
+  gone: GoneBranch[];
+}
+
+/** A branch tip's committer time, for sorting by date (#1317). */
+export interface BranchTipTime {
+  /** `refs/heads/<name>` or `refs/remotes/<remote>/<name>`. */
+  refName: string;
+  /** Seconds since the epoch. */
+  time: number;
 }
 
 export interface WorktreeInfo {
@@ -1846,6 +1877,12 @@ export interface RepoClient {
   /** How many commits of `name` no other branch has: what deleting it would leave on no branch (#996). */
   countCommitsOnlyOnBranch(repoPath: string, name: string): Promise<number>;
   deleteBranch(repoPath: string, name: string, force: boolean): Promise<void>;
+  /** What Clean up branches offers against `target` (a full ref name; null: the default branch, #1318). */
+  branchCleanup(repoPath: string, target: string | null): Promise<BranchCleanup>;
+  /** Deletes the local branches `names` in one undo step; none when one is protected (#1318). */
+  deleteBranches(repoPath: string, names: string[]): Promise<void>;
+  /** Every local and remote-tracking branch tip's committer time (#1317). */
+  listBranchTipTimes(repoPath: string): Promise<BranchTipTime[]>;
   renameBranch(repoPath: string, oldName: string, newName: string): Promise<void>;
   listWorktrees(repoPath: string): Promise<WorktreeInfo[]>;
   createWorktree(repoPath: string, name: string, path: string, branch: string, startPoint: string | null): Promise<void>;

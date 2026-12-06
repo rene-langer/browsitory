@@ -437,6 +437,18 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         ),
         (cmd!(GetSwitchConflicts { name: s("topic") }), "read"),
         (cmd!(CountCommitsOnlyOnBranch { name: s("topic") }), "read"),
+        (cmd!(BranchCleanup { target: None }), "read"),
+        (cmd!(ListBranchTipTimes), "read"),
+        (
+            cmd!(DeleteBranches {
+                names: vec![s("a"), s("b")]
+            }),
+            "undo(RefsAndIndex, Delete 2 branches) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(DeleteBranches { names: vec![s("a")] }),
+            "undo(RefsAndIndex, Delete branch a) lock busy=Repository hold gate",
+        ),
         (
             cmd!(StashAndSwitch {
                 name: s("topic"),

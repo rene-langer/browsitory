@@ -1,6 +1,7 @@
 use repo_service::wire::BranchInfoDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StashSwitchOutcomeDto;
+use repo_service::wire::{BranchCleanupDto, BranchTipTimeDto};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
@@ -52,6 +53,54 @@ pub(super) fn count_commits_only_on_branch(
     let count =
         worker_handle(repos, &params.repo_path)?.count_commits_only_on_branch(params.name)?;
     serde_json::to_value(count).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BranchCleanupParams {
+    repo_path: String,
+    /// A full ref name; absent: the default branch.
+    target: Option<String>,
+}
+
+/// What Clean up branches offers (#1318).
+pub(super) fn branch_cleanup(
+    params: BranchCleanupParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let cleanup: BranchCleanupDto = worker_handle(repos, &params.repo_path)?
+        .branch_cleanup(params.target)?
+        .into();
+    serde_json::to_value(cleanup).map_err(ErrorDto::from_error)
+}
+
+/// Every branch tip's committer time (#1317).
+pub(super) fn list_branch_tip_times(
+    params: RepoPathParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let times: Vec<BranchTipTimeDto> = worker_handle(repos, &params.repo_path)?
+        .list_branch_tip_times()?
+        .into_iter()
+        .map(BranchTipTimeDto::from)
+        .collect();
+    serde_json::to_value(times).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DeleteBranchesParams {
+    repo_path: String,
+    names: Vec<String>,
+}
+
+/// Deletes several local branches in one undo step (#1318).
+pub(super) fn delete_branches(
+    params: DeleteBranchesParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.delete_branches(params.names)?;
+    Ok(Value::Null)
 }
 
 #[derive(Deserialize)]

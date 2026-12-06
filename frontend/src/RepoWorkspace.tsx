@@ -692,12 +692,12 @@ export function RepoWorkspace({
         },
         remoteBranches,
         // Like the Branches tree's remote Checkout: a local branch from the remote one, then
-        // its upstream (#726).
+        // its upstream (#726), from the full ref so a tag named `origin/x` can't win (#1331).
         onCheckoutRemoteBranch: (remoteName, branchName) =>
           void (async () => {
             const failure = await announce(`Switched to ${branchName}, tracking ${remoteName}/${branchName}`, appState.createBranch, {
               undoable: true,
-            })(branchName, `${remoteName}/${branchName}`, true);
+            })(branchName, `refs/remotes/${remoteName}/${branchName}`, true);
             // The banner shows the failure (#1124).
             if (failure !== null) return;
             await appState.setCurrentUpstream(remoteName, branchName);

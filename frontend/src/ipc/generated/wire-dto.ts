@@ -87,7 +87,23 @@ origLine: number, };
 
 export type BlamePrevious = { commitId: string, path: string, };
 
-export type BranchInfo = { name: string, isCurrent: boolean, upstream: string | null, ahead: number | null, behind: number | null, };
+export type BranchCleanup = { 
+/**
+ * Full ref name; `null` when there is no default branch.
+ */
+target: string | null, 
+/**
+ * Full ref names.
+ */
+targets: Array<string>, merged: Array<string>, gone: Array<GoneBranch>, };
+
+export type BranchInfo = { name: string, isCurrent: boolean, upstream: string | null, ahead: number | null, behind: number | null, 
+/**
+ * The upstream's tracking ref is gone (`[gone]` in `git branch -vv`, #1318).
+ */
+upstreamGone: boolean, };
+
+export type BranchTipTime = { refName: string, time: number, };
 
 export type ChangeStamp = { refs: string, workTree: string, };
 
@@ -226,6 +242,8 @@ export type GitConfigSource = "System" | "Xdg" | "Global" | "Local" | "Worktree"
 export type GitToolInfo = { name: string, command: string | null, source: GitConfigSource, viaMergeTool: boolean, problem: string | null, };
 
 export type GitTools = { diffTool: GitToolInfo | null, mergeTool: GitToolInfo | null, };
+
+export type GoneBranch = { name: string, upstream: string, commitsOnly: number, };
 
 export type GraphCommit = { id: string, shortId: string, summary: string, authorName: string, authorEmail: string, 
 /**

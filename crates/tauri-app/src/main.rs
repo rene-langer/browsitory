@@ -54,7 +54,9 @@ use commands::{
 use commands::{read_staged_text, write_staged_text};
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
+// Clean up branches and sort by date (#1318, #1317).
 use commands::{add_submodule, init_all_submodules, sync_submodules, update_all_submodules};
+use commands::{branch_cleanup, delete_branches, list_branch_tip_times};
 // Bisect from the app (#1278).
 use commands::{bisect_mark, bisect_reset, bisect_start};
 // Git defaults: pull strategy, stash and switch, identity (#652, #653, #689).
@@ -198,7 +200,10 @@ commands![
     get_switch_conflicts,
     stash_and_switch,
     count_commits_only_on_branch,
+    branch_cleanup,
+    list_branch_tip_times,
     delete_branch,
+    delete_branches,
     rename_branch,
     list_worktrees,
     create_worktree,

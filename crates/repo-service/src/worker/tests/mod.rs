@@ -18,6 +18,7 @@ use crate::pull_requests::{ForgeApiError, ForgeHttpRequest, ForgeHttpResponse};
 
 mod basics;
 mod branch;
+mod branch_cleanup;
 mod cancel;
 mod commit;
 mod forge;

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { AddSubmoduleDialog } from "./components/AddSubmoduleDialog";
 import { ApplyPatchDialog } from "./components/ApplyPatchDialog";
+import { CleanUpBranchesDialog } from "./components/CleanUpBranchesDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { CreateTagDialog } from "./components/CreateTagDialog";
 import { DeleteTagMessage } from "./components/DeleteTagMessage";
@@ -156,6 +157,7 @@ export function WorkspaceDialogs({
   const stashDialog = dialogOf(dialog, "stash");
   const applyPatchDialog = dialogOf(dialog, "applyPatch");
   const deleteRemoteBranchDialog = dialogOf(dialog, "deleteRemoteBranch");
+  const cleanUpBranchesDialog = dialogOf(dialog, "cleanUpBranches");
   const deleteRemoteTagDialog = dialogOf(dialog, "deleteRemoteTag");
   const deleteTagDialog = dialogOf(dialog, "deleteTag");
   const dropStashDialog = dialogOf(dialog, "dropStash");
@@ -422,6 +424,19 @@ export function WorkspaceDialogs({
           onSetRemoteAuthMode={appState.setRemoteAuthMode}
           onClose={() => closeDialog("remote")}
           onRemoteGone={(name) => pushToast(`Remote ${name} was removed or renamed.`, { tone: "warning" })}
+        />
+      )}
+      {active && cleanUpBranchesDialog !== null && (
+        <CleanUpBranchesDialog
+          onLoad={appState.branchCleanup}
+          blockedReason={repositoryOperationDisabled ? (operationDisabledReason ?? "Another operation is in progress.") : null}
+          onDelete={(names) => {
+            if (repositoryOperationDisabled) return;
+            closeDialog("cleanUpBranches");
+            const label = names.length === 1 ? `Deleted branch ${names[0]}` : `Deleted ${names.length} branches`;
+            void announce(label, appState.deleteBranches, { undoable: true })(names);
+          }}
+          onCancel={() => closeDialog("cleanUpBranches")}
         />
       )}
       {active && deleteRemoteBranchDialog !== null && (

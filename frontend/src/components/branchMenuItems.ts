@@ -316,16 +316,36 @@ export function addMenuItems({
   onOpenCreateBranchDraft,
   onOpenAddRemoteDraft,
   onShowAllGraphBranches,
+  cleanUp,
+  sortByDate,
 }: {
   /** A local or a remote graph selection is saved: "Show all branches" has something to undo. */
   hasGraphSelection: boolean;
   onOpenCreateBranchDraft: (startPoint: string) => void;
   onOpenAddRemoteDraft: () => void;
   onShowAllGraphBranches: () => void;
+  /** "Clean up branches…" (#1318), off with the reason while an operation runs. */
+  cleanUp?: { blockedReason: string | null; onOpen: () => void };
+  /** "Sort by most recent commit" (#1317), a checkbox item. */
+  sortByDate?: { checked: boolean; onToggle: () => void };
 }): ContextMenuItem[] {
   return [
     { label: "New branch…", onSelect: () => onOpenCreateBranchDraft("HEAD"), group: "new" },
     { ...menuItem(addRemoteAction(), onOpenAddRemoteDraft), group: "new" },
+    ...(cleanUp === undefined
+      ? []
+      : [
+          {
+            ...menuItem(
+              { label: "Clean up branches…", enabled: cleanUp.blockedReason === null, reason: cleanUp.blockedReason ?? undefined },
+              cleanUp.onOpen,
+            ),
+            group: "clean",
+          },
+        ]),
+    ...(sortByDate === undefined
+      ? []
+      : [{ label: "Sort by most recent commit", checked: sortByDate.checked, onSelect: sortByDate.onToggle, group: "view" }]),
     showAllBranchesItem({ active: hasGraphSelection, onShowAll: onShowAllGraphBranches }),
   ];
 }
