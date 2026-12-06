@@ -146,6 +146,60 @@ fn a_restarted_worker_continues_the_rebase_to_completion() {
     assert_eq!(rebase_progress(&handle), None);
 }
 
+/// `rebase.updateRefs` (#1333): the branches the rebase will move survive a restart, each with
+/// the commit it moves to (`at_a`, set when its step landed before the pause) or its step
+/// (`at_b`, after the pause).
+#[test]
+fn a_restarted_worker_still_moves_the_stacked_branches() {
+    let (dir, repo) = init_repo();
+    repo.config()
+        .unwrap()
+        .set_bool("rebase.updateRefs", true)
+        .unwrap();
+    let (onto, mut plan, _, tip) = edit_then_pick(dir.path(), &repo);
+    let a = plan[0].commit_id.clone();
+    plan[0].action = git_core::rebase::RebaseAction::Pick;
+    plan[1].action = git_core::rebase::RebaseAction::Edit;
+    repo.reference(
+        "refs/heads/at_a",
+        git2::Oid::from_str(&a).unwrap(),
+        false,
+        "",
+    )
+    .unwrap();
+    repo.reference("refs/heads/at_b", tip, false, "").unwrap();
+    // A commit of its own on `onto`, so the rebase rewrites a and b.
+    let base = repo
+        .find_commit(git2::Oid::from_str(&onto).unwrap())
+        .unwrap();
+    let sig = repo.signature().unwrap();
+    let moved_onto = repo
+        .commit(None, &sig, &sig, "onto", &base.tree().unwrap(), &[&base])
+        .unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    assert_eq!(
+        handle
+            .start_rebase(moved_onto.to_string(), plan, None)
+            .unwrap(),
+        git_core::rebase::RebaseStepResult::PausedForEdit
+    );
+    let (_worker, handle) = restart(worker, handle, dir.path());
+    assert_eq!(
+        handle.rebase_continue().unwrap(),
+        git_core::rebase::RebaseStepResult::Done
+    );
+
+    let reopened = Repository::open(dir.path()).unwrap();
+    let head = reopened.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(branch_target(dir.path(), "refs/heads/at_b"), head.id());
+    assert_eq!(
+        branch_target(dir.path(), "refs/heads/at_a"),
+        head.parent_id(0).unwrap()
+    );
+    assert_eq!(head.parent(0).unwrap().parent_id(0).unwrap(), moved_onto);
+}
+
 /// Edit commit… (#882): the stop survives a restart with the edited commit named, and the
 /// restarted worker recommits it under the message Continue passes.
 #[test]
