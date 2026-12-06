@@ -35,6 +35,17 @@ pub enum PatchSource {
     },
     /// The staged changes.
     Staged,
+    /// The unstaged changes of these working-tree paths (#1321).
+    Unstaged(Vec<String>),
+    /// One hunk of a working-tree file's staged or unstaged diff, as the diff pane showed it
+    /// (#1321).
+    WorkingHunk {
+        path: String,
+        staged: bool,
+        old_start: u32,
+        new_start: u32,
+        hunk: git_core::diff::HunkOptions,
+    },
 }
 
 pub(super) fn apply_commit_change(
@@ -74,6 +85,10 @@ pub(super) fn get_patch(
             old_path,
         } => git_core::patch::commit_file_patch(repo, &commit_id, &path, old_path.as_deref()),
         PatchSource::Staged => git_core::patch::staged_patch(repo),
+        PatchSource::Unstaged(_) | PatchSource::WorkingHunk { .. } => {
+            let _ = reply.send(Err("not implemented".into()));
+            return;
+        }
     };
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }

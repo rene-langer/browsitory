@@ -620,6 +620,17 @@ pub(crate) enum Command {
         options: git_core::stash::StashOptions,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// #1320: lines of one hunk of a tracked file's unstaged diff stashed (`git stash push -p`).
+    StashLines {
+        path: String,
+        old_start: u32,
+        new_start: u32,
+        hunk: git_core::diff::HunkOptions,
+        line_indices: Vec<u32>,
+        expected_lines: Vec<String>,
+        message: Option<String>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     ApplyStash {
         index: usize,
         commit_id: String,

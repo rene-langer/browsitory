@@ -642,6 +642,18 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "lock busy=Repository gate=stash-save",
         ),
         (
+            cmd!(StashLines {
+                path: s("a.txt"),
+                old_start: 1,
+                new_start: 1,
+                hunk: HUNK,
+                line_indices: vec![],
+                expected_lines: vec![],
+                message: None
+            }),
+            "undo(FullUncapped, Stash lines in a.txt) lock busy=Discard hold gate=stash-save",
+        ),
+        (
             cmd!(ApplyStash {
                 index: 0,
                 commit_id: s(ONTO),
@@ -1366,6 +1378,18 @@ fn discards_that_change_only_the_work_tree() {
         (cmd!(DiscardFile { path: s("a.txt") }), true),
         (cmd!(DiscardAllUnstaged { paths: vec![] }), true),
         (
+            cmd!(StashLines {
+                path: s("a.txt"),
+                old_start: 1,
+                new_start: 1,
+                hunk: HUNK,
+                line_indices: vec![],
+                expected_lines: vec![],
+                message: None
+            }),
+            true,
+        ),
+        (
             cmd!(RestoreFileVersion {
                 commit_id: s(ONTO),
                 path: s("a.txt")
@@ -1454,6 +1478,18 @@ diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
             Some(Some(vec!["a.txt"])),
         ),
         (lines("b.txt"), Some(Some(vec!["b.txt"]))),
+        (
+            cmd!(StashLines {
+                path: s("a.txt"),
+                old_start: 1,
+                new_start: 1,
+                hunk: HUNK,
+                line_indices: vec![],
+                expected_lines: vec![],
+                message: None
+            }),
+            Some(Some(vec!["a.txt"])),
+        ),
         (cmd!(DiscardFile { path: s("d/") }), Some(Some(vec!["d/"]))),
         (
             cmd!(DiscardAllUnstaged {

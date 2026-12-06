@@ -250,3 +250,78 @@ fn branch_from_stash_refuses_staged_changes_through_the_worker() {
     assert!(repo.find_branch("topic", git2::BranchType::Local).is_err());
     assert_eq!(handle.list_stashes().unwrap().len(), 1);
 }
+
+/// #1320: a hunk's lines stashed through the worker; Undo puts the lines back in the working
+/// tree and keeps the stash.
+#[test]
+fn stash_lines_round_trips_and_undo_keeps_the_stash() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "1\n2\n3\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "f.txt", "1\nA\nB\n2\n3\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let opts = git_core::diff::DiffOptions::default();
+    let hunk = handle
+        .get_working_diff("f.txt".into(), false, opts, None)
+        .unwrap()
+        .remove(0);
+    let shown: Vec<String> = hunk.lines.iter().map(|l| l.content.clone()).collect();
+    let a = shown.iter().position(|l| l == "A\n").unwrap() as u32;
+    let options = git_core::diff::HunkOptions {
+        context_lines: opts.context_lines,
+        algorithm: opts.algorithm,
+    };
+
+    handle
+        .stash_lines(
+            "f.txt".into(),
+            hunk.old_start,
+            hunk.new_start,
+            options,
+            vec![a],
+            shown,
+            Some("just A".into()),
+        )
+        .unwrap();
+
+    let read = || std::fs::read_to_string(dir.path().join("f.txt")).unwrap();
+    assert_eq!(read(), "1\nB\n2\n3\n");
+    let stashes = handle.list_stashes().unwrap();
+    assert_eq!(stashes.len(), 1);
+    assert!(stashes[0].message.ends_with("just A"), "{stashes:?}");
+    let label = "Stash lines in f.txt".to_string();
+    assert_eq!(handle.get_undo_state().unwrap().undo, Some(label.clone()));
+
+    assert_eq!(handle.undo().unwrap(), UndoOutcome::Done { label });
+    assert_eq!(read(), "1\nA\nB\n2\n3\n");
+    assert_eq!(handle.list_stashes().unwrap().len(), 1);
+}
+
+/// #1320: a refused line stash records nothing.
+#[test]
+fn a_refused_line_stash_records_nothing() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f.txt", "1\n2\n3\n");
+    commit_all(&repo, "base");
+    write_file(dir.path(), "f.txt", "1\nA\n2\n3\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let options = git_core::diff::HunkOptions {
+        context_lines: 3,
+        algorithm: git_core::diff::DiffAlgorithm::Default,
+    };
+
+    let error = handle
+        .stash_lines("f.txt".into(), 99, 99, options, vec![1], vec![], None)
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        crate::wire::ErrorDto::from(
+            "The diff changed since it was shown, so nothing was stashed. Select the lines again."
+        )
+    );
+    assert!(handle.list_stashes().unwrap().is_empty());
+    assert_eq!(handle.get_undo_state().unwrap().undo, None);
+}

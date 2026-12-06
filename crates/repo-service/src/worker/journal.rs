@@ -445,6 +445,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             }
             .reply()
         }
+        Command::StashLines { path, .. } => on("Stash lines", path).reply(),
         Command::ApplyStash { index, .. } => {
             on("Apply stash", format!("stash@{{{index}}}")).reply()
         }

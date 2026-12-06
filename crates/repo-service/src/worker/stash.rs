@@ -23,6 +23,15 @@ pub(super) fn save(
     let _ = reply.send(result);
 }
 
+pub(super) fn save_lines(
+    repo: &git2::Repository,
+    request: git_core::stash::LineStash<'_>,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = (repo, request);
+    let _ = reply.send(Err("not implemented".into()));
+}
+
 pub(super) fn apply(
     repo: &mut git2::Repository,
     index: usize,
@@ -82,6 +91,32 @@ pub(super) fn drop(
 impl WorkerHandle {
     pub fn save_stash(&self, options: StashOptions) -> Result<(), ErrorDto> {
         self.request(|reply| Command::SaveStash { options, reply })
+    }
+
+    /// #1320: stashes the lines `line_indices` of the unstaged hunk at `(old_start, new_start)`
+    /// in `path` (read with `hunk`; `expected_lines` as displayed), and takes them out of the
+    /// working tree; one undo step for the working tree, the stash kept as any other.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stash_lines(
+        &self,
+        path: String,
+        old_start: u32,
+        new_start: u32,
+        hunk: git_core::diff::HunkOptions,
+        line_indices: Vec<u32>,
+        expected_lines: Vec<String>,
+        message: Option<String>,
+    ) -> Result<(), ErrorDto> {
+        self.request(|reply| Command::StashLines {
+            path,
+            old_start,
+            new_start,
+            hunk,
+            line_indices,
+            expected_lines,
+            message,
+            reply,
+        })
     }
 
     /// Applies `stash@{index}`, which must still be the stash `commit_id` (else "The stash list

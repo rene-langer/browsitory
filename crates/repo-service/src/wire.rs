@@ -3564,6 +3564,22 @@ pub enum PatchSourceDto {
         old_path: Option<String>,
     },
     Staged,
+    /// The unstaged changes of these working-tree paths (#1321).
+    #[serde(rename_all = "camelCase")]
+    Unstaged {
+        paths: Vec<String>,
+    },
+    /// One hunk of a working-tree file's diff (#1321): `(oldStart, newStart)` read from the
+    /// staged or unstaged side with `contextLines` and `algorithm`.
+    #[serde(rename_all = "camelCase")]
+    WorkingHunk {
+        path: String,
+        staged: bool,
+        old_start: u32,
+        new_start: u32,
+        context_lines: u32,
+        algorithm: DiffAlgorithmDto,
+    },
 }
 
 impl From<PatchSourceDto> for crate::worker::PatchSource {
@@ -3580,6 +3596,21 @@ impl From<PatchSourceDto> for crate::worker::PatchSource {
                 old_path,
             },
             PatchSourceDto::Staged => Self::Staged,
+            PatchSourceDto::Unstaged { paths } => Self::Unstaged(paths),
+            PatchSourceDto::WorkingHunk {
+                path,
+                staged,
+                old_start,
+                new_start,
+                context_lines,
+                algorithm,
+            } => Self::WorkingHunk {
+                path,
+                staged,
+                old_start,
+                new_start,
+                hunk: hunk_options(context_lines, algorithm),
+            },
         }
     }
 }
