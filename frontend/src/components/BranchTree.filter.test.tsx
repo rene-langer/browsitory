@@ -72,7 +72,7 @@ describe("Branches filter (#1317)", () => {
     type("foo");
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(field()).toHaveValue("");
-    expect(rows()).toHaveLength(5);
+    expect(rows()).toHaveLength(7);
 
     type("foo");
     act(() => field().focus());
