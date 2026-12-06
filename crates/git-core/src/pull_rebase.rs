@@ -137,7 +137,7 @@ fn rebase_merges_clean(
     let branch_ref = head_ref.name()?.to_string();
     let original_tip = head_ref.peel_to_commit()?.id();
     drop(head_ref);
-    if original_tip == onto_id || repo.graph_descendant_of(onto_id, original_tip)? {
+    if original_tip == onto_id {
         return Ok(RebaseStepResult::Done);
     }
 
@@ -226,7 +226,8 @@ fn rebase_merges_clean(
         new_ids.insert(*id, new_id);
     }
 
-    let new_tip = repo.find_commit(new_ids[&original_tip])?;
+    // A branch behind `onto` replays nothing and moves to it, as git fast-forwards it.
+    let new_tip = repo.find_commit(new_ids.get(&original_tip).copied().unwrap_or(onto_id))?;
     check_out(repo, &new_tip)?;
     let branch = branch_ref
         .strip_prefix("refs/heads/")
