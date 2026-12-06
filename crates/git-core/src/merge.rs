@@ -99,6 +99,20 @@ pub enum MergeError {
     /// Stashing the local changes for `merge.autoStash`, or putting them back, failed (#1332).
     #[error(transparent)]
     Stash(#[from] crate::stash::StashError),
+    /// A merge with "No fast-forward" into the unborn branch `{0}` (#1361), refused with git's
+    /// words; nothing changed.
+    #[error(
+        "Non-fast-forward commit does not make sense into an empty head: '{0}' has no commits \
+         yet. Merge with fast-forward instead."
+    )]
+    MergeCommitIntoUnborn(String),
+    /// A squash merge into the unborn branch `{0}` (#1361), refused with git's words; nothing
+    /// changed.
+    #[error(
+        "Squash commit into empty head not supported yet: '{0}' has no commits yet. Merge \
+         without squashing instead."
+    )]
+    SquashIntoUnborn(String),
 }
 
 /// Why Mark resolved didn't stage a folder (`MergeError::FolderNotStaged`, #213).
@@ -303,6 +317,9 @@ pub fn start_merge(
     target: &str,
     opts: MergeOptions,
 ) -> Result<MergeOutcome, MergeError> {
+    if matches!(repo.head(), Err(error) if error.code() == git2::ErrorCode::UnbornBranch) {
+        return merge_into_unborn(repo, target, opts);
+    }
     let file = crate::autostash::merge_file(repo);
     let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Merge)
         && crate::autostash::create(repo, &file)?.is_some();
@@ -419,6 +436,67 @@ fn start_clean_merge(
     } else {
         Ok(MergeOutcome::Conflicted { files })
     }
+}
+
+/// `git merge` on a branch without commits (#1361): the branch's tree is checked out (safe:
+/// files in the way, untracked or staged, refuse it and nothing changes; other staged files
+/// stay), then the unborn branch is created at `target`'s commit with git's reflog message
+/// "initial pull". `--no-ff` and `--squash` are refused, as git refuses them. No autostash and
+/// no `ORIG_HEAD`: git makes neither without a HEAD commit.
+fn merge_into_unborn(
+    repo: &Repository,
+    target: &str,
+    opts: MergeOptions,
+) -> Result<MergeOutcome, MergeError> {
+    crate::valueless_setting::refuse_for_merge::<MergeError>(repo)?;
+    if is_merging(repo) || repo.index()?.has_conflicts() {
+        return Err(MergeError::AlreadyMerging);
+    }
+    let head = repo.find_reference("HEAD")?;
+    let branch_ref = head
+        .symbolic_target()?
+        .ok_or_else(|| git2::Error::from_str("HEAD names no branch"))?
+        .to_string();
+    let branch = branch_ref
+        .strip_prefix("refs/heads/")
+        .unwrap_or(&branch_ref)
+        .to_string();
+    if opts.squash {
+        return Err(MergeError::SquashIntoUnborn(branch));
+    }
+    if opts.fast_forward == FastForward::Never {
+        return Err(MergeError::MergeCommitIntoUnborn(branch));
+    }
+    let refname = if target.starts_with("refs/") {
+        target.to_string()
+    } else {
+        format!("refs/heads/{target}")
+    };
+    let their_commit = repo.find_reference(&refname)?.peel_to_commit()?;
+    let their_tree = their_commit.tree()?;
+    // The guards of a fast-forward, against an empty HEAD.
+    crate::worktree_guard::refuse_linked_folders::<MergeError>(
+        repo,
+        &[crate::worktree_guard::Incoming::Checkout(&their_tree)],
+    )?;
+    crate::worktree_guard::refuse_case_pair_brought_in::<MergeError>(
+        repo,
+        &crate::worktree_guard::GuardSource::Tree(&their_tree),
+        None,
+    )?;
+    let outcome = crate::outside_cone::Outcome::Tree(&their_tree);
+    crate::outside_cone::around(repo, outcome, || {
+        let mut checkout = git2::build::CheckoutBuilder::new();
+        let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+        repo.checkout_tree(their_commit.as_object(), Some(&mut checkout))
+            .map_err(crate::worktree_guard::held_open::<MergeError>(
+                repo.workdir(),
+                crate::HeldDuring::FastForward,
+            ))?;
+        Ok::<_, MergeError>(filters.check()?)
+    })?;
+    repo.reference(&branch_ref, their_commit.id(), false, "initial pull")?;
+    Ok(MergeOutcome::FastForwarded)
 }
 
 /// With `core.ignorecase` on, libgit2's merge checkout refuses whenever HEAD or the index holds
