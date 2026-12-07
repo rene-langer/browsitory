@@ -36,8 +36,8 @@ enum AutoRebase {
 }
 
 fn track(config: &Config) -> Track {
+    // Unset, it is `true`: `get_bool` fails below as well.
     match config.get_string("branch.autoSetupMerge").as_deref() {
-        Err(error) if error.code() == ErrorCode::NotFound => Track::Remote,
         Ok("always") => Track::Always,
         Ok("simple") => Track::Simple,
         Ok("inherit") => Track::Inherit,
@@ -90,14 +90,14 @@ pub(crate) fn set_up(repo: &Repository, name: &str, start_point: &str) -> Result
         let tracked = tracked_by(repo, &start)?;
         match tracked.as_slice() {
             [] if track == Track::Always => (None, vec![start.clone()]),
-            [] => return Ok(()),
             [(remote, source)] => {
                 if track == Track::Simple && source.strip_prefix("refs/heads/") != Some(name) {
                     return Ok(());
                 }
                 (Some(remote.clone()), vec![source.clone()])
             }
-            // git refuses ambiguous remotes ("not tracking: ambiguous information").
+            // No remote, or ambiguous ones, which git refuses ("not tracking: ambiguous
+            // information").
             _ => return Ok(()),
         }
     };

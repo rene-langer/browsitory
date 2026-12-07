@@ -63,19 +63,23 @@ fn parse_at(date: &[u8], now: i64, local: &dyn Fn(i64) -> Option<i32>) -> Option
     let mut offset = NO_OFFSET;
     let mut gmt = false;
     let mut at = 0;
+    // Right after the `T` of a compact ISO 8601 time (no name starts with `T` and a digit).
+    let mut after_t = false;
     while at < date.len() && date[at] != b'\n' && date[at] != 0 {
         let rest = &date[at..];
         let c = rest[0];
+        let time_follows = c == b'T' && byte(rest, 1).is_ascii_digit() && tm.hour == -1;
         let used = if c.is_ascii_alphabetic() {
             match_alpha(rest, &mut tm, &mut offset)
         } else if c.is_ascii_digit() {
-            match_digit(rest, &mut tm, &mut offset, &mut gmt, now)
+            match_digit(rest, &mut tm, &mut offset, &mut gmt, after_t, now)
         } else if (c == b'-' || c == b'+') && byte(rest, 1).is_ascii_digit() {
             match_tz(rest, &mut offset)
         } else {
             0
         };
         at += used.max(1);
+        after_t = time_follows;
     }
     let mut timestamp = tm_to_time_t(&tm)?;
     if offset == NO_OFFSET {
@@ -85,7 +89,8 @@ fn parse_at(date: &[u8], now: i64, local: &dyn Fn(i64) -> Option<i32>) -> Option
     if !gmt {
         timestamp -= i64::from(offset) * 60;
     }
-    Some((timestamp, offset))
+    // git's timestamps are unsigned: one before the epoch is refused.
+    (timestamp >= 0).then_some((timestamp, offset))
 }
 
 /// The byte at `at`, 0 past the end (the C string's terminator).
@@ -262,7 +267,14 @@ fn match_alpha(date: &[u8], tm: &mut Tm, offset: &mut i32) -> usize {
 }
 
 /// A number: seconds since the epoch, a time, a date, a year, a zone or a day/month.
-fn match_digit(date: &[u8], tm: &mut Tm, offset: &mut i32, gmt: &mut bool, now: i64) -> usize {
+fn match_digit(
+    date: &[u8],
+    tm: &mut Tm,
+    offset: &mut i32,
+    gmt: &mut bool,
+    after_t: bool,
+    now: i64,
+) -> usize {
     let (num, digits) = number(date);
     // More than eight digits: seconds since the epoch (eight could be `YYYYMMDD`).
     if num >= 100_000_000 && tm.is_unset() {
@@ -278,6 +290,15 @@ fn match_digit(date: &[u8], tm: &mut Tm, offset: &mut i32, gmt: &mut bool, now: 
         if matched > 0 {
             return matched;
         }
+    }
+    // `T` then `HH` or `HHMM`, as git reads them.
+    if after_t && (digits == 2 || digits == 4) {
+        let (hour, minute) = match digits {
+            4 => (num / 100, num % 100),
+            _ => (num, 0),
+        };
+        set_time(hour as i64, minute as i64, 0, tm);
+        return digits;
     }
     let mut end = digits;
     if digits == 8 || digits == 6 {
