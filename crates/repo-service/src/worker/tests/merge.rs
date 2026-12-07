@@ -88,6 +88,48 @@ fn merge_defaults_round_trip_through_the_worker() {
     assert!(!defaults.squash);
 }
 
+/// #1346: the merge dialog's preview, read through the worker.
+#[test]
+fn merge_preview_round_trips_through_the_worker() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("feature", &head, false).unwrap();
+    repo.set_head("refs/heads/feature").unwrap();
+    write_file(dir.path(), "b.txt", "b\nb\n");
+    commit_all(&repo, "feature");
+    repo.set_head(head_branch_ref(&repo, &head).as_str())
+        .unwrap();
+    let mut checkout = git2::build::CheckoutBuilder::new();
+    repo.checkout_head(Some(checkout.force())).unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+
+    let preview = worker.handle().merge_preview("feature".into()).unwrap();
+
+    assert!(preview.fast_forward);
+    assert_eq!(preview.incoming, Some(1));
+    assert_eq!(
+        preview.files.map(|files| files
+            .into_iter()
+            .map(|file| (file.path, file.insertions))
+            .collect::<Vec<_>>()),
+        Some(vec![("b.txt".to_string(), 2)])
+    );
+}
+
+/// The branch other than `feature` that points at `commit`: the repository's first branch.
+fn head_branch_ref(repo: &Repository, commit: &git2::Commit) -> String {
+    repo.branches(Some(git2::BranchType::Local))
+        .unwrap()
+        .map(|branch| branch.unwrap().0)
+        .find(|branch| {
+            branch.name().unwrap() != Some("feature") && branch.get().target() == Some(commit.id())
+        })
+        .map(|branch| branch.get().name().unwrap().to_string())
+        .unwrap()
+}
+
 #[test]
 fn start_merge_and_get_merge_message_round_trip_through_the_worker() {
     let (dir, repo) = init_repo();

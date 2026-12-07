@@ -244,6 +244,48 @@ fn a_missing_pull_request_is_reported_by_name() {
     assert_eq!(target(local.path(), "refs/remotes/origin/pr/99"), None);
 }
 
+/// The operation log shows a diverged or checked-out pull request branch as stopped, saying why.
+#[test]
+fn the_operation_log_shows_a_branch_left_alone_as_stopped() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_bare, local, fork, fix) = forge();
+    git(local.path(), &["branch", "pr/12-feature", &fix]);
+    let worker = Worker::spawn(local.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let last = |handle: &super::super::WorkerHandle| {
+        handle.get_status().unwrap();
+        let entry = handle.operation_log(None, 1).entries.remove(0);
+        assert_eq!(entry.name, "Pull request branch");
+        (entry.outcome, entry.message)
+    };
+
+    handle
+        .set_pull_request_branch(12, "feature".into(), fork.clone(), None, false)
+        .unwrap();
+    assert_eq!(
+        last(&handle),
+        (
+            crate::oplog::OperationOutcome::Stopped,
+            Some("The branch has diverged from the pull request.".to_string())
+        )
+    );
+
+    let main = git(local.path(), &["rev-parse", "origin/main"]);
+    git(local.path(), &["switch", "-q", "pr/12-feature"]);
+    handle
+        .set_pull_request_branch(12, "feature".into(), main, None, true)
+        .unwrap();
+    assert_eq!(
+        last(&handle),
+        (
+            crate::oplog::OperationOutcome::Stopped,
+            Some("The branch is checked out.".to_string())
+        )
+    );
+}
+
 /// A branch that diverged from the pull request is kept unless reset is asked for.
 #[test]
 fn a_diverged_pull_request_branch_is_kept_unless_reset() {
