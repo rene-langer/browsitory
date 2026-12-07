@@ -18,7 +18,7 @@ use git_core::undo::SnapshotScope::{self, Full, FullUncapped, RefsAndIndex};
 use super::undo::{
     amend_label, count_label, fit, fold_staged_label, merge_label, quoted, reset_label,
     reword_label, several, short, start_rebase_label, with_path, DiscardPlan, HeldReplies,
-    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY,
+    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY, WITHOUT_COMMITTING,
 };
 use super::Command;
 
@@ -234,6 +234,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetCommitSignature { .. }
         | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
+        | Command::GetNote { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
@@ -259,6 +260,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }
@@ -329,6 +331,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::SetCurrentUpstream { .. }
         | Command::ClearCurrentUpstream { .. }
         | Command::FetchRemote { .. }
+        | Command::FetchPullRequest { .. }
         | Command::FetchAllRemotes { .. }
         | Command::ForcePushCurrentBranch { .. }
         | Command::PushCurrentBranch { .. }
@@ -454,6 +457,18 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::SwitchBranch { name, .. } => {
             P::recorded(fit(format!("Switch to {name}")), Full).gated(Refused)
         }
+        Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            ..
+        } => P::recorded(
+            fit(format!(
+                "Branch {} for pull request #{number}",
+                git_core::branch::pull_request_branch_name(*number, source_branch)
+            )),
+            RefsAndIndex,
+        )
+        .gated(Refused),
         // One step (#653): Undo goes back to the old branch with the changes in the work tree.
         // The stash entry the switch left (when not re-applied) stays in the stash list: the
         // undo stack doesn't cover stashes. A re-apply that conflicts isn't recorded at all
@@ -489,6 +504,18 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         }
         Command::DeleteTag { name, .. } => {
             P::recorded(fit(format!("Delete tag {name}")), RefsAndIndex)
+        }
+        // A note is a commit on the notes ref (#1352): Undo moves that ref back.
+        Command::SetNote {
+            commit_id, message, ..
+        } => {
+            let removes = message.as_deref().is_none_or(|text| text.trim().is_empty());
+            let label = if removes {
+                format!("Remove note from {}", short(commit_id))
+            } else {
+                format!("Set note on {}", short(commit_id))
+            };
+            P::recorded(label, RefsAndIndex)
         }
         Command::CreateWorktree { branch, .. } => P::locked().gated(Gate::Branch(branch.clone())),
 
@@ -580,6 +607,21 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::RevertMany { commit_ids, .. } => {
             P::recorded(count_label("Revert", commit_ids.len()), Full).gated(Refused)
         }
+        // Stages the change and writes the work tree (#1350): the whole work tree's entry, as a
+        // pick's, so Undo puts back the files it changed.
+        Command::ApplyWithoutCommit {
+            kind, commit_ids, ..
+        } => {
+            let verb = match kind {
+                git_core::pick::SequenceKind::CherryPick => "Cherry-pick",
+                git_core::pick::SequenceKind::Revert => "Revert",
+            };
+            let what = match commit_ids.as_slice() {
+                [id] => format!("{verb} {}", short(id)),
+                ids => count_label(verb, ids.len()),
+            };
+            P::recorded(fit(format!("{what}{WITHOUT_COMMITTING}")), Full).gated(Refused)
+        }
         Command::ContinueSequence { .. } => P::continuing(),
         Command::AbortSequence { .. } => P::aborting(),
 
@@ -667,6 +709,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetCommitSignature,
         GetTagSignature,
         GetCommitDetails,
+        GetNote,
         GetBlame,
         GetFileHistory,
         GetLineHistory,
@@ -743,6 +786,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ListTags,
         CreateTag,
         DeleteTag,
+        SetNote,
         ListStashes,
         SaveStash,
         StashLines,
@@ -753,6 +797,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         DropStash,
         StartMerge,
         GetMergeDefaults,
+        GetMergePreview,
         GetConflictHunks,
         ResolveConflict,
         AbortMerge,
@@ -784,6 +829,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetEditRest,
         AbortRebase,
         FetchRemote,
+        FetchPullRequest,
+        SetPullRequestBranch,
         PullCurrentUpstream,
         GetHeadInfo,
         AmendCommit,
@@ -791,6 +838,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         RevertCommit,
         CherryPickMany,
         RevertMany,
+        ApplyWithoutCommit,
         ContinueSequence,
         AbortSequence,
         ResetToCommit,

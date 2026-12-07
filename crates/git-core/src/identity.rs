@@ -5,9 +5,13 @@
 //! setting exists, else `EMAIL` (unless `user.useConfigOnly`). git would guess a missing name or
 //! email from the system, and writes an empty email as `<>`; Browsitory refuses both instead
 //! (`ErrorCode::NotFound`, which commits show as `MissingIdentity`, #689): libgit2 can't write
-//! an empty email. `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE` are not read.
+//! an empty email. `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE` date the identity as git reads them
+//! (`parse_date`, #1337), an empty one meaning now; one git can't read is refused, as git refuses
+//! it ("invalid date format"). The settings are read with the files that
+//! `includeIf "hasconfig:remote.*.url:…"` includes, which libgit2 skips (`remote_url_includes`,
+//! #1358).
 
-use git2::{Config, ErrorClass, ErrorCode, Repository, Signature};
+use git2::{Config, ErrorClass, ErrorCode, Repository, Signature, Time};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -23,6 +27,13 @@ impl Role {
         }
     }
 
+    fn date_variable(self) -> &'static str {
+        match self {
+            Role::Author => "GIT_AUTHOR_DATE",
+            Role::Committer => "GIT_COMMITTER_DATE",
+        }
+    }
+
     fn settings(self) -> (&'static str, &'static str) {
         match self {
             Role::Author => ("author.name", "author.email"),
@@ -31,13 +42,24 @@ impl Role {
     }
 }
 
-/// The identity `repo` writes for `role`, timed now.
+/// The identity `repo` writes for `role`, timed by its date variable, else now.
 pub fn signature(repo: &Repository, role: Role) -> Result<Signature<'static>, git2::Error> {
-    let config = repo.config()?.snapshot()?;
-    let (name, email) = name_and_email(&config, role, &|name| {
-        std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
-    })?;
-    Signature::now(&name, &email)
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
+    let env = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    let (name, email) = name_and_email(&config, role, &env)?;
+    match env(role.date_variable()).filter(|date| !date.is_empty()) {
+        Some(date) => {
+            let (seconds, offset) = crate::git_date::parse(&date).ok_or_else(|| {
+                git2::Error::new(
+                    ErrorCode::Invalid,
+                    ErrorClass::Invalid,
+                    format!("invalid date format: {date}"),
+                )
+            })?;
+            Signature::new(&name, &email, &Time::new(seconds, offset))
+        }
+        None => Signature::now(&name, &email),
+    }
 }
 
 pub fn author(repo: &Repository) -> Result<Signature<'static>, git2::Error> {

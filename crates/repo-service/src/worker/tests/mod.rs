@@ -21,14 +21,17 @@ mod branch;
 mod branch_cleanup;
 mod cancel;
 mod commit;
+mod commit_pick_options;
 mod forge;
 mod git_defaults;
 mod history;
 #[cfg(unix)]
 mod hooks;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
+mod pull_request_checkout;
 mod read_lane;
 mod rebase;
 mod remote;

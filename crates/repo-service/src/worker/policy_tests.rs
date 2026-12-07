@@ -142,6 +142,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (cmd!(GetCommitSignature { commit_id: s(ONTO) }), "read"),
         (cmd!(GetTagSignature { tag_name: s("v1") }), "read"),
         (cmd!(GetCommitDetails { commit_id: s(ONTO) }), "read"),
+        (cmd!(GetNote { commit_id: s(ONTO) }), "read"),
         (
             cmd!(GetBlame {
                 commit_id: s(ONTO),
@@ -413,6 +414,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 no_verify: false,
                 trailers: vec![],
                 sign_off: false,
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -636,6 +638,27 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(DeleteTag { name: s("v1") }),
             "undo(RefsAndIndex, Delete tag v1) lock busy=Repository hold",
         ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: Some(s("Deployed"))
+            }),
+            "undo(RefsAndIndex, Set note on 707e824) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: Some(s(" \n"))
+            }),
+            "undo(RefsAndIndex, Remove note from 707e824) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: None
+            }),
+            "undo(RefsAndIndex, Remove note from 707e824) lock busy=Repository hold",
+        ),
         (cmd!(ListStashes), "read"),
         (
             cmd!(SaveStash {
@@ -709,6 +732,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(Full, Squash merge origin/topic) lock busy=Repository hold gate",
         ),
         (cmd!(GetMergeDefaults), "read"),
+        (
+            cmd!(GetMergePreview {
+                branch_name: s("topic")
+            }),
+            "read",
+        ),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
         (
             cmd!(ResolveConflict {
@@ -886,6 +915,31 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "undo(Full, Pull) lock busy=Repository hold gate",
         ),
+        (
+            cmd!(FetchPullRequest {
+                remote_name: s("origin"),
+                checkout: crate::pull_requests::PullRequestCheckout {
+                    provider: git_core::forge::ForgeProvider::GitHub,
+                    number: 12,
+                    source_branch: s("fix"),
+                    same_repository: false,
+                    head_repository: None,
+                },
+                operation_id: op(),
+                events: channel().0
+            }),
+            "-",
+        ),
+        (
+            cmd!(SetPullRequestBranch {
+                number: 12,
+                source_branch: s("fix"),
+                commit_id: s(ONTO),
+                upstream: None,
+                reset: false,
+            }),
+            "undo(RefsAndIndex, Branch pr/12-fix for pull request #12) lock busy=Repository hold gate",
+        ),
         (cmd!(GetHeadInfo), "read"),
         (
             cmd!(AmendCommit {
@@ -904,6 +958,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(CherryPick {
                 commit_id: s(ONTO),
                 mainline: None,
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -921,6 +976,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (
             cmd!(CherryPickMany {
                 commit_ids: vec![s(ONTO), s(ONTO)],
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -933,6 +989,24 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 events: channel().0
             }),
             "undo(Full, Revert 1 commit) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(ApplyWithoutCommit {
+                kind: git_core::pick::SequenceKind::CherryPick,
+                commit_ids: vec![s(ONTO)],
+                mainline: None,
+                record_origin: true
+            }),
+            "undo(Full, Cherry-pick 707e824 without committing) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(ApplyWithoutCommit {
+                kind: git_core::pick::SequenceKind::Revert,
+                commit_ids: vec![s(ONTO), s(ONTO)],
+                mainline: None,
+                record_origin: false
+            }),
+            "undo(Full, Revert 2 commits without committing) lock busy=Repository hold gate",
         ),
         (
             cmd!(ContinueSequence {

@@ -29,7 +29,7 @@ import {
   type RebaseSelectionResult,
 } from "../lib/rebaseSelection";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "../lib/historyEdits";
-import { commitActions } from "../lib/actions/commitActions";
+import { commitActions, type PickAction } from "../lib/actions/commitActions";
 import { NO_BRANCH } from "../lib/actions/action";
 import type { VisitKind } from "../lib/navigationHistory";
 import type { SelectedRow } from "../state/useAppState";
@@ -54,9 +54,11 @@ import { useActiveRow } from "./useActiveRow";
 import { useVirtualRows } from "./useVirtualRows";
 import { tagMenuItems } from "./tagMenuItems";
 import { branchesAt, type BranchesAtCommit } from "../lib/graphSelection";
-import type { UserCommand } from "../ipc/RepoClient";
+import type { SequenceKind, UserCommand } from "../ipc/RepoClient";
 import { NO_SELECTION, userCommandMenuItems, type RunUserCommand } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
+import { useForgeLinks } from "../state/forgeLinksContext";
+import { commitUrl } from "../lib/forgeLinks";
 import { DeleteTagMessage } from "./DeleteTagMessage";
 import styles from "./CommitGraph.module.css";
 
@@ -89,6 +91,7 @@ function CommitGraphContent({
   onRevert,
   onCherryPickMany,
   onRevertMany,
+  onApplyWithoutCommit,
   onCheckoutCommit,
   onBisectStart,
   onBisectMark,
@@ -117,6 +120,7 @@ function CommitGraphContent({
   onPushTag,
   onDeleteTag,
   onCreateTag,
+  onEditNote,
   onHideBranchesAt,
   onShowOnlyBranchesAt,
   onDeleteTagFromRemote,
@@ -174,6 +178,8 @@ function CommitGraphContent({
   /** Multi-selection "Cherry-pick N commits" / "Revert N commits"; ids oldest-first. */
   onCherryPickMany?: (commitIdsOldestFirst: string[]) => void;
   onRevertMany?: (commitIdsOldestFirst: string[]) => void;
+  /** "Cherry-pick … without committing" / "Revert … without committing" (#1350); ids oldest-first. */
+  onApplyWithoutCommit?: (kind: SequenceKind, commitIdsOldestFirst: string[]) => void;
   onCheckoutCommit: (commitId: string) => void;
   /**
    * Bisect (#1278): "Start bisect here (bad)" without a bisect; while one runs, the marks (in
@@ -187,7 +193,13 @@ function CommitGraphContent({
    * is rendered by `RepoWorkspace`, the one instance the command palette opens too (#514);
    * `returnFocusTo` is this list (#146).
    */
-  onChooseParent: (action: "Cherry-pick" | "Revert", commitId: string, returnFocusTo: HTMLElement | null) => void;
+  onChooseParent: (
+    action: "Cherry-pick" | "Revert",
+    commitId: string,
+    returnFocusTo: HTMLElement | null,
+    /** Applied without committing (#1350); absent for a commit. */
+    withoutCommitting?: boolean,
+  ) => void;
   /** "Reset <branch> to here…": opens the reset dialog (see `onChooseParent`). */
   onRequestReset: (commitId: string, returnFocusTo: HTMLElement | null) => void;
   /** HEAD's Reword…: opens the amend box with its message. */
@@ -255,6 +267,8 @@ function CommitGraphContent({
   onShowOnlyBranchesAt?: (at: BranchesAtCommit) => void;
   /** Opens the create-tag dialog for that commit (the single-commit menu's "Create tag…"). */
   onCreateTag?: (commitId: string) => void;
+  /** Opens the note dialog for that commit (#1352): "Add or edit note…". */
+  onEditNote?: (commitId: string) => void;
   /** Opens the "Delete from remote" dialog for that tag (the tag badge menu). */
   onDeleteTagFromRemote?: (tag: string) => void;
   /** A tag badge's "Compare with current branch" (#119): `refs/tags/<tag>` and the tag. Read-only. */
@@ -412,6 +426,7 @@ function CommitGraphContent({
     list.querySelector<HTMLElement>(`:scope > li[data-row-index="${index}"]`) ?? undefined;
 
   const userCommandsApi = useUserCommandsContext();
+  const forgeLinks = useForgeLinks();
   const userCommands = userCommandsProp ?? userCommandsApi?.commands ?? [];
   const onRunUserCommand = onRunUserCommandProp ?? userCommandsApi?.run;
 
@@ -441,6 +456,10 @@ function CommitGraphContent({
         group,
       });
       if (onCreateTag !== undefined) items.push(menuItem(actions.createTag, () => onCreateTag(commitId), "refs"));
+      // Only opens the dialog, whose Save button carries the busy rule, as Create tag… does.
+      if (onEditNote !== undefined) {
+        items.push({ label: "Add or edit note…", onSelect: () => onEditNote(commitId), group: "refs" });
+      }
       items.push(...branchFilterItems(commit));
       // Both open the planner (#991): onto this commit, or from it (onto its parent, the commit
       // itself the first Pick).
@@ -468,6 +487,22 @@ function CommitGraphContent({
           () => (actions.revert.needsParent ? onChooseParent("Revert", commitId, listElement) : onRevert(commitId, null)),
           "apply",
         ),
+      );
+      // Their change staged instead of committed (#1350).
+      if (onApplyWithoutCommit !== undefined) {
+        const withoutCommit = (action: "Cherry-pick" | "Revert", pick: PickAction, kind: SequenceKind) =>
+          menuItem(
+            pick,
+            () =>
+              pick.needsParent ? onChooseParent(action, commitId, listElement, true) : onApplyWithoutCommit(kind, [commitId]),
+            "apply",
+          );
+        items.push(
+          withoutCommit("Cherry-pick", actions.cherryPickWithoutCommit, "CherryPick"),
+          withoutCommit("Revert", actions.revertWithoutCommit, "Revert"),
+        );
+      }
+      items.push(
         menuItem(actions.checkout, () => onCheckoutCommit(commitId), "head"),
         // Reset can discard work (Hard), so it is marked like Drop (#988).
         { ...menuItem(actions.reset, () => onRequestReset(commitId, listElement), "head"), destructive: true },
@@ -492,6 +527,7 @@ function CommitGraphContent({
       items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, null), group: "export" });
     }
     if (commit?.shallow === true) items.push(...historyItems());
+    items.push(...forgeItems(commitId));
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
@@ -539,6 +575,13 @@ function CommitGraphContent({
     return items;
   }
 
+  // The commit's page on its forge (#1347), before the Copy submenu, which copies its link.
+  function forgeItems(commitId: string): ContextMenuItem[] {
+    if (forgeLinks === null) return [];
+    const url = commitUrl(forgeLinks.web, commitId);
+    return [{ label: `Open on ${forgeLinks.name}`, onSelect: () => forgeLinks.open(url), group: "forge" }];
+  }
+
   // "Copy …" (#614): the Copy submenu, last in the menu (#992), never disabled (copying is not a Git
   // operation). The date is the instant the commit details show, in ISO 8601.
   function copyItems(commitId: string, commit: GraphCommit | undefined): ContextMenuItem[] {
@@ -548,6 +591,10 @@ function CommitGraphContent({
       group: "copy",
     });
     const items: ContextMenuItem[] = [copy("Copy SHA", commitId, "SHA")];
+    if (forgeLinks !== null) {
+      const url = commitUrl(forgeLinks.web, commitId);
+      items.push({ label: "Copy link to commit", onSelect: () => forgeLinks.copy(url, "link to commit"), group: "copy" });
+    }
     if (commit === undefined) return items;
     const author = `${commit.authorName} <${commit.authorEmail}>`;
     const date = new Date(commit.timestamp * 1000).toISOString();
@@ -1076,6 +1123,25 @@ function CommitGraphContent({
     }
     return items;
   })();
+  // The same commits as one change staged instead of committed (#1350): in the menu, after the
+  // picks; the selection toolbar keeps its shorter list.
+  const noCommitItems: ContextMenuItem[] = (() => {
+    if (!multiSelected || onApplyWithoutCommit === undefined) return [];
+    const count = effectiveSelection.ids.size;
+    const selected = selectedOldestFirst();
+    const idsOldestFirst = selected.map((commit) => commit.id);
+    const hasMerge = selected.some((commit) => commit.parentIds.length > 1);
+    return (["CherryPick", "Revert"] as const).map((kind) => {
+      const verb = kind === "CherryPick" ? "Cherry-pick" : "Revert";
+      return {
+        label: `${verb} ${count} commits without committing`,
+        onSelect: () => onApplyWithoutCommit(kind, idsOldestFirst),
+        disabled: operationsBlocked || hasMerge,
+        title: hasMerge ? `${verb} merge commits one at a time.` : undefined,
+        group: "apply",
+      };
+    });
+  })();
   // Read-only too: a mailbox of the selected commits, oldest first.
   const selectedIdsOldestFirst = () => selectedOldestFirst().map((commit) => commit.id);
   const savePatchItem: ContextMenuItem | null =
@@ -1103,6 +1169,9 @@ function CommitGraphContent({
     ...(copyPatchItem === null ? [] : [copyPatchItem]),
     ...rebaseItems.filter((item) => item.group === "drop"),
   ];
+  const multiSelectMenuItems: ContextMenuItem[] = multiSelectItems.flatMap((item) =>
+    item === pickItems[pickItems.length - 1] ? [item, ...noCommitItems] : [item],
+  );
 
   // `null` means "show every remote badge" — skip building the membership set entirely in that
   // case rather than deriving one from `commits` just to have every `.includes()` check pass.
@@ -1296,7 +1365,7 @@ function CommitGraphContent({
           const stash = stashRows.get(contextMenu.commitId);
           if (stash !== undefined) return stashItems(stash);
           return multiSelected && effectiveSelection.ids.has(contextMenu.commitId)
-            ? multiSelectItems
+            ? multiSelectMenuItems
             : singleCommitItems(contextMenu.commitId);
         })()}
       />

@@ -103,7 +103,13 @@ on each `transportStatus` notification (#1130); until it answers, the checks pol
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
 webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
-`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), select a
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare; the desktop
+palette's "Blame of current file", #1340, opens it too, for the current diff's file at the
+selected commit, or at HEAD in the working tree, and not in a compare), show a folder's
+history (#1353, the Explorer's folders: the desktop's `path:` search; a repository's root folder
+sends `openRepositories`) or a working tree file (#1353, Source Control's changes:
+`UncommittedDiffPane`'s `fileRequest` makes it current in the group it was clicked in, read from
+the Git extension's undeclared `resourceGroupType`, 1 being the index), select a
 commit (from the Timeline view, through `useGoTo` like Go to), or run a global shortcut with an id-less
 `hostRequest` notification (`extension/src/hostRequests.ts`; `RepoClient.subscribeHostRequests`
 on the frontend). The extension never imports from `frontend/`, so it keeps its own copies of
@@ -308,7 +314,21 @@ The commit details' notes (#1277) come from the refs `git show` reads (`load_dis
 `core.notesRef` (via libgit2's `note_default_ref`), then each `notes.displayRef` in config
 order (files by level, system first, as git reads them), a glob expanded to its refs sorted by
 name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They are read with the
-details, so a note added elsewhere shows when the commit is selected again.
+details, which `CommitHeader` reads again on each refresh (`refreshGeneration`), so a note
+changed or undone shows.
+
+Writing a note (#1352, `git_core::notes`) goes to `core.notesRef` only (`refs/notes/commits`
+when unset; a ref outside `refs/notes/` is refused, as `git notes` refuses it); the
+`notes.displayRef` refs stay read-only. `set_note` is `git notes add -f -m`: the message cleaned
+with `commit::stripspace` (no comment stripping), an empty result removing the note (nothing
+written without one), and `remove_note` is `git notes remove` (refused without a note). The tree
+is edited with libgit2's `TreeUpdateBuilder`, not `git_note_create`, so the notes commit carries
+git's message ("Notes added by 'git notes add'", "Notes removed by 'git notes add'" /
+"… 'git notes remove'") and reflog entry (`notes: <message>`) with `identity`'s author and
+committer: an existing note is replaced where it is in a fanout tree, a new one goes into the
+deepest fanout folder of its id, as libgit2 does (git rebalances the fanout on write; both read
+any). The ref moves with `reference_matching`, so a concurrent change is refused. `SetNote` is a
+`RefsAndIndex` undo step: the snapshots record `refs/notes/*` too.
 
 `commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
 commit box, whose text is cleaned up as `git commit -m` cleans it (below), not as an edited
@@ -348,7 +368,22 @@ guesses from the system or writes an empty email, `identity` returns `ErrorCode:
 (`MissingIdentity`, the identity dialog): libgit2's `git_signature_new` refuses an empty email.
 `<` or `>` inside is refused, as libgit2 refused it (git drops them). Revert and fold's fixup
 commit are authored by the author identity, as git's; libgit2's stash (no untracked files)
-takes one signature, the author identity, for both. `GIT_*_DATE` isn't read.
+takes one signature, the author identity, for both. `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`
+(#1337) date it, read by `git_date::parse`, a port of the grammar of git's `parse_date_basic`
+(`approxidate` stays out, as `fmt_ident` leaves it out): a date without a zone is local time,
+through the C library's `localtime_r`/`localtime_s` at that instant (git's `mktime`); an empty
+variable is now, an unreadable one `ErrorCode::Invalid` ("invalid date format").
+
+**`includeIf "hasconfig:remote.*.url:…"`** (#1358): libgit2 1.9 evaluates only `gitdir:`,
+`gitdir/i:` and `onbranch:` and skips this one silently, so identity and signing read their
+config through `remote_url_includes::config`. Without a matching include it is `repo.config()`;
+with one, every level is rebuilt from its entries in order (libgit2's own includes already
+spliced in, include lines dropped) with the included file's entries at its `path` entry, written
+per level to a temporary file, added at the level's own `ConfigLevel` and snapshotted. The
+pattern is `wildmatch`ed (`WM_PATHNAME`) against every `remote.*.url` value (git reads them from
+the whole config first). The level stays the including file's, so a signing program included
+from the user's config is trusted as theirs (#1121). A remote URL inside such a file is refused
+with git's message. Other readers (`http.proxy`, `push.default` …) still see libgit2's view.
 
 ## The `RepoClient` IPC boundary
 
@@ -1131,6 +1166,39 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   the checkout (also pull's rebase, fold, autostash and `rebase.updateRefs` runs), and
   `rebase_merges` before it builds the new history. A merge into an unborn branch writes none,
   as git. Undo snapshots ignore it (`change_stamp`). Compared with git in `tests/orig_head.rs`.
+- Fast-forward reflog messages (#1367) are git's: `merge <name>: Fast-forward` (the target as
+  given, `origin/x` for a remote-tracking ref) and `pull: Fast-forward` (git's `pull` with no
+  arguments); a merge or pull into an unborn branch writes "initial pull". Compared with git in
+  `tests/fast_forward_reflog.rs`.
+- Pull into an unborn branch (#1366, git's `pull_into_void`): `pull_after_fetch` checks out the
+  upstream's tree with the pull's safe checkout (`check_out_pulled_tree`, which names the files
+  in the way) and creates the branch with "initial pull"; no `ORIG_HEAD`, autostash or
+  `post-merge`. A pull that rebases refuses while the index has entries
+  (`RemoteError::UnbornWithStagedChanges`), as git. `current_upstream` reports a configured
+  upstream on an unborn branch with no counts, so the toolbar offers Pull there.
+- Check out pull request (#1348): `PullRequest` carries the head repository (GitHub
+  `head.repo.full_name`, `null` for a deleted fork; Bitbucket `source.repository.full_name`) and
+  whether it is the base's. `fetchPullRequest` (`Command::FetchPullRequest`, a transfer like a
+  pull: free of the undo stack, its reply at the end) builds a `remote::PullRequestSource` from
+  it (`PullRequestCheckout::source`): GitHub's `refs/pull/<n>/head` into
+  `refs/remotes/<remote>/pr/<n>` (and the source branch into its tracking ref for a
+  same-repository one), Bitbucket's source branch, or a Bitbucket fork's branch from
+  `forge::fork_url` (the remote's URL with the fork's `owner/name`) into `refs/remotes/pr/<n>`.
+  `fetch_with` takes these explicit refspecs (and the URL, as an anonymous remote with the named
+  remote's credentials and settings), checks that the remote advertises every source ref before
+  it downloads, and never prunes. A provider's branch name reaches a refspec only when
+  `Branch::name_is_valid`. `setPullRequestBranch` (one undo step, `RefsAndIndex`) makes
+  `pr/<n>-<source>` with its upstream written to config, fast-forwards it, resets it only when
+  asked, and never moves a branch checked out here or in another worktree; the frontend then
+  switches with `switchBranch`, so the usual switch rules and dialogs apply.
+- Merge preview (#1346, `merge::merge_preview`, `getMergePreview`): read-only. Up to date and
+  fast-forward come from `merge_analysis`; the incoming count (a revwalk), the files (merge base
+  to theirs, `find_similar`, per-file line stats) and the conflicts each start only while the
+  worker's 1 s budget (`MERGE_PREVIEW_BUDGET`) lasts, and the walk and the file loop also stop
+  when it runs out (`None`, "couldn't check in time"). libgit2's in-memory merge itself can't be
+  interrupted. The conflicts are the merge's own: `refuse_unsafe_merge` (and the other refusal
+  checks `start_merge` makes) run as for the real merge, the file/folder recording is applied to
+  the in-memory index, and a refusal is reported as its text (`refusal`) instead of conflicts.
 - `cleanup_state` does not remove `SQUASH_MSG` and neither does `clear_operation_files`;
   `merge::clear_squash_message` does, after a commit, an abort, a reset or an undo.
 - During a terminal `git rebase` or `git am` libgit2 reports `RebaseMerge`/`RebaseInteractive`/
@@ -1519,6 +1587,19 @@ repositories that aren't recent), and again from a spelling to the path its open
 entries after its own up to its limit. The VSCode window's saved tabs (`workspaceState`) are
 rewritten with display paths the next time the tabs change.
 
+### Forge page links
+
+"Open on GitHub" and "Copy link" (#1347) need no request: `git_core::web_link::web_repository`
+reads a remote's page from its fetch URL as libgit2 loaded it (`url.<base>.insteadOf` already
+applied, as `git remote get-url` shows it) and `list_remotes` sends it as `RemoteInfo.web`
+(`{ provider, url }`). Hosts are known by name (`github.com`, `gitlab.com`, `bitbucket.org`,
+`codeberg.org`, `gitea.com`) or by the host name's first label (`github.`, `gitlab.`, `gitea.`,
+`forgejo.`); Bitbucket Data Center is left out, its URLs differ. The page never holds a user name
+or password. The frontend's `lib/forgeLinks.ts` builds the commit, file, line and branch URLs per
+provider, and `ForgeLinksContext` (provided by `RepoWorkspace`) picks the remote as issue links
+do and opens a link through `openExternalUrl`, the host's open-external path in both frontends.
+Unlike `ForgeRepository`, this never enables the pull request integration.
+
 ### Forge HTTP client
 
 The pull-request adapters talk to GitHub and Bitbucket through `ReqwestForgeApi`
@@ -1539,7 +1620,7 @@ certificate.
 
 ## Undo stack
 
-- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*`, the index as a tree,
+- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*` + `refs/notes/*` (#1352), the index as a tree,
   and, for commands that touch the working tree, a "worktree tree" (HEAD tree with every
   modified/deleted/untracked file overlaid, raw bytes, no filters). Undo restores `before` over
   `after`, redo the reverse, touching only components that differ and only after verifying each
@@ -2113,7 +2194,7 @@ certificate.
   `sequence_file` codec, like `RebaseStore`) persists it as
   `<gitdir>/browsitory/sequence.json` (per worktree, versioned, temp file + `sync_all` + rename,
   like `undo.json`), written only when a sequence stops and deleted when it completes or is
-  aborted. On load it must parse, have a known version (2; a version 1 file loads as an error
+  aborted. On load it must parse, have a known version (3; 2 has no `recordOrigin`, and a version 1 file loads as an error
   stop with an unknown original ref), and name commits that exist in the repository; anything
   else is logged once and treated as absent, never fatal. The format and these checks are
   `git_core::sequence_file` (`encode`/`decode`), so the other worktrees load the file exactly
@@ -2363,6 +2444,10 @@ of a detached start, then git's `bisect_clean_state`).
   (libgit2 writes `--`). The output is always UTF-8 (git would use `i18n.logOutputEncoding`).
   Apply as commits reads all of it back (`patch_mail::parse`, quoted names unescaped).
   Compared byte for byte with `git format-patch --stdout` in `tests/patch_mail_headers.rs`.
+  `patch_mail::parse` also reads in-body `From:`/`Subject:`/`Date:` lines as `mailinfo`'s
+  `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
+  message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
+  `--- <file>`).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
@@ -2726,6 +2811,30 @@ of a detached start, then git's `bisect_clean_state`).
   per repository in `localStorage` (`lib/signOff.ts`) and the commit and amend actions read it
   when they send, so every way to commit (the box, Commit and push, the palette, a retry
   without hooks) honours it; the client sends `signOff` only when set.
+- Commit all and commit with no changes (#1349): `Command::Commit` carries
+  `git_core::commit::CommitOptions { all, allow_empty }` (`commit_configured`). Without
+  `allow_empty`, a commit whose tree is HEAD's (the empty tree on an unborn branch) is refused
+  after `pre-commit` and before the message hooks, as `git commit` does, with git's reason
+  (`NothingToCommit`); concluding a merge, cherry-pick or revert is exempt. `all` stages the
+  tracked changes (`stage::stage_tracked`, `git add -u`) inside the same command, so staging and
+  commit are one undo step, and writes the index file back (`stage::IndexSnapshot`) when the
+  commit fails, as `git commit -a` keeps its temporary index only on success. After any commit
+  that concludes nothing, a leftover `MERGE_MSG` is removed, as git does. The frontend computes
+  Commit all from the status (unstaged tracked changes, nothing staged) and a per-machine
+  preference (`lib/commitOptions.ts`); the client sends `all`/`allowEmpty` only when set.
+- Cherry-pick options (#1350): `PickOptions { record_origin }` on `CherryPick` and
+  `CherryPickMany` (`cherry_pick_with`, `cherry_pick_many_with`) adds git's `-x` line
+  (`commit::append_origin`, trailer block found as for the sign-off) to the committed message,
+  to the `MERGE_MSG` of a paused pick (which also takes git's `# Conflicts:` heading) and, via
+  `SequenceState::record_origin` (`sequence.json` version 3, `recordOrigin`), to Continue's
+  commits. Browsitory's sequences don't write git's `.git/sequencer`, so there is no
+  `opts/record-origin` to keep. `ApplyWithoutCommit` (`pick::apply_without_commit`) is `-n`: the
+  commits' changes are merged in memory, each onto the tree of the ones before, then written by
+  a safe checkout of the combined (or the conflicting step's) index after the pick's checks and
+  libgit2's own local-change check (its checkout skips a changed file when conflicts are
+  allowed). It leaves no `CHERRY_PICK_HEAD`/`REVERT_HEAD`, only `MERGE_MSG`; the frontend keeps a
+  `MERGE_MSG` without a paused operation as `preparedMessage`, which fills the commit box but
+  blocks nothing, and Undo of the entry ("… without committing") removes it.
 
 ## Worktree writes and symlinks
 
@@ -3127,6 +3236,18 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
   first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
   git does and refuses a `file://` URL before writing it.
+- **Submodule update modes (#1356).** libgit2's `git_submodule_update` has no update modes,
+  so `submodule_update_mode` reads `submodule.<name>.update` (the superproject's config, else the
+  work tree's `.gitmodules`) before anything is fetched: `none` returns at once (Update all, a
+  clone's submodules and nested updates skip it, never cloning it); `!command` and unknown values
+  are `SubmoduleError::UpdateCommand`/`UnknownUpdateMode`, never run (libgit2 can't load any
+  submodule when `.gitmodules` holds a command, so that load error is replaced by the refusal
+  naming the setting). `guarded_update` leaves a checked-out submodule whose HEAD is the target
+  alone in every mode (git compares the two first); for `rebase`/`merge` it does only what comes
+  down to a fast-forward (`step`: HEAD already holds the target, or is behind it; a rebase over
+  merges or `merge.ff = false` would take more) through the same guards and a safe checkout,
+  then moves the branch (or a detached HEAD); more is `UpdateNeedsBranchWork`. A fresh clone is
+  checked out for `rebase`/`merge`, as git's `just_cloned`.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
   checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
   the configured URL, nested ones) asks the caller's provider through
@@ -3945,6 +4066,14 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   under the local name and sets the upstream (`push.default` `simple`, `current`, and `upstream`
   on the default remote, as `git push`), and `HeadInfo.auto_push_remote` names git's push remote
   (pushRemote, pushDefault, the only remote, else `origin`) so Push needs no dialog (#1296).
+- **A new branch's upstream (#1359).** `create_branch_only` and `create_branch` call
+  `branch_tracking::set_up` right after `repo.branch`, as git's `setup_tracking`: the start point
+  counts when `dwim` resolves it to a local branch or to a remote-tracking ref some remote's fetch
+  refspec maps (`rtransform` gives the remote's branch); `branch.autoSetupMerge` (`true`,
+  `always`, `simple`, `inherit`, `false`) and `branch.autoSetupRebase` decide `.remote`,
+  `.merge` (several for `inherit`) and `.rebase = true`, written to the repository's own config.
+  The frontend's remote **Switch to** no longer sets the upstream itself. Compared with `git
+  branch`/`git switch -c` in `tests/branch_tracking.rs`.
 - **`push.followTags` (#1296).** After connecting, `push_refs` lists the remote's refs and adds a
   refspec for each annotated local tag the remote lacks whose commit a pushed ref reaches
   (`followed_tags`), for branch pushes only.
@@ -4179,7 +4308,14 @@ AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's 
 with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
 Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
 so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
-`/usr/bin/tauri-app`; on macOS and Windows the guide has an alias.
+`/usr/bin/tauri-app`. The Windows installers carry `windows/browsitory.cmd` (#1339), a resource
+listed in `tauri.windows.conf.json`, which Tauri merges into `tauri.conf.json` on Windows, so it
+lands next to `tauri-app.exe`; it runs `start "" "%~dp0tauri-app.exe" %*`, and the guide has the
+install folder put on `PATH`. On macOS the guide has an alias. The desktop entry's
+`StartupWMClass={{exec}}` is the binary's name, which the window reports (Wayland app_id
+`tauri-app`, X11 `WM_CLASS` `tauri-app`/`Tauri-app`), so docks match the window to the entry.
+Setting `mainBinaryName` would rename the binary everywhere instead, but the Windows updaters
+would then leave the old `tauri-app.exe` and shortcuts to it behind (an owner decision, #1339).
 
 ## Archive export
 

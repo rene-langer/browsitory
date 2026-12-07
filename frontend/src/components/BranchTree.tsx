@@ -50,6 +50,7 @@ import { useRefocusRemovedRow } from "./useRefocusRemovedRow";
 import type { UserCommand } from "../ipc/RepoClient";
 import { NO_SELECTION, userCommandMenuItems, type RunUserCommand } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
+import { useForgeLinks } from "../state/forgeLinksContext";
 
 /**
  * The sidebar's Branches section: the local and remote branch tree (`BranchTreeView`), its
@@ -270,6 +271,7 @@ function BranchTreeContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadsTipTimes, branches, refreshGeneration]);
   const copyToClipboard = useCopyToClipboard();
+  const forgeLinks = useForgeLinks();
   // The menus' availability and labels come from the shared action rules (#509), like the palette's.
   const blockers: OperationBlockers = { blocked: operationDisabled, reason: operationDisabledReason };
 
@@ -328,12 +330,9 @@ function BranchTreeContent({
       return;
     }
     // The full ref: a short `origin/x` resolves to a tag or local branch of that name first (#1331).
+    // The backend sets the upstream with the create, as `branch.autoSetupMerge` says (#1359).
     const failure = await onCreateBranch(branchName, `refs/remotes/${remoteName}/${branchName}`);
-    if (failure !== null) {
-      setCheckoutError(failure);
-      return;
-    }
-    await onSetUpstream(remoteName, branchName);
+    if (failure !== null) setCheckoutError(failure);
   };
 
   const openRowMenu = (menu: RowContextMenu) => setRowMenu(menu);
@@ -714,6 +713,7 @@ function BranchTreeContent({
                   onCopy: copyToClipboard,
                   onDelete: (name) => void handleDeleteClick(name),
                   counting: counting.has(branch.name),
+                  forge: forgeLinks,
                 }).concat(
                   onRunUserCommand === undefined
                     ? []
@@ -818,6 +818,7 @@ function BranchTreeContent({
               graphFilter,
               onCopy: copyToClipboard,
               onOpenDeleteRemoteBranch,
+              forge: forgeLinks,
             }).concat(
               onRunUserCommand === undefined
                 ? []

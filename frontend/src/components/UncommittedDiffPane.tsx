@@ -161,6 +161,12 @@ const UNTRACKED_HIDDEN_NOTE =
   "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
   "Stage all and Delete untracked… leave them alone.";
 
+/** A working tree file to make current (#1353); each request is a new object. */
+export interface WorkingFileRequest {
+  path: string;
+  staged: boolean;
+}
+
 export function UncommittedDiffPane({
   repoPath,
   client,
@@ -178,6 +184,8 @@ export function UncommittedDiffPane({
   onDiscardRequestChange: setDiscardRequest,
   conflictRequest = false,
   onConflictRequestHandled,
+  fileRequest = null,
+  onFileRequestHandled,
   statusLoaded = true,
   initialCommitDraft,
   selectionBusyReason,
@@ -205,6 +213,13 @@ export function UncommittedDiffPane({
    */
   conflictRequest?: boolean;
   onConflictRequestHandled?: () => void;
+  /**
+   * "Show Changes in Browsitory" from VSCode's Source Control (#1353): the file becomes the
+   * current one in its group, or in the other when it is only there; then `onFileRequestHandled`
+   * (also when the status, once read, doesn't list it).
+   */
+  fileRequest?: WorkingFileRequest | null;
+  onFileRequestHandled?: () => void;
   /** Until the first status read is in, an empty list says nothing (no "clean" claim). */
   statusLoaded?: boolean;
   initialCommitDraft?: CommitDraft;
@@ -454,6 +469,11 @@ export function UncommittedDiffPane({
   }, []);
   const allStagedCount = status.filter((entry) => entry.staged).length;
   const allUnstagedCount = status.length - allStagedCount;
+  // What Commit all would stage (#1349): unstaged changes to tracked files, an intent-to-add file
+  // among them, as `git commit -a` takes them.
+  const trackedUnstagedCount = status.filter(
+    (entry) => !entry.staged && entry.kind !== "Conflicted" && (entry.kind !== "New" || entry.intentToAdd === true),
+  ).length;
   const stagedCount = allStagedCount;
   const conflictCount = status.filter((entry) => entry.kind === "Conflicted").length;
   // Both bulk actions skip conflicts (see `lib/stagePaths`). "Stage modified" (#621) also skips
@@ -574,6 +594,24 @@ export function UncommittedDiffPane({
   useEffect(() => {
     if (conflictRequest && conflictRequestSeen) onConflictRequestHandled?.();
   }, [conflictRequest, conflictRequestSeen, onConflictRequestHandled]);
+
+  // "Show Changes in Browsitory" (#1353): once per request, as soon as the status lists the file
+  // (the request may have opened the tab); a status read that doesn't list it ends the request.
+  const [fileRequestSeen, setFileRequestSeen] = useState<WorkingFileRequest | null>(null);
+  if (fileRequest !== null && fileRequest !== fileRequestSeen) {
+    const requested =
+      allEntries.find((entry) => entry.path === fileRequest.path && entry.staged === fileRequest.staged) ??
+      allEntries.find((entry) => entry.path === fileRequest.path);
+    if (requested !== undefined) {
+      setFileRequestSeen(fileRequest);
+      selectEntry(requested);
+    } else if (statusLoaded) {
+      setFileRequestSeen(fileRequest);
+    }
+  }
+  useEffect(() => {
+    if (fileRequest !== null && fileRequest === fileRequestSeen) onFileRequestHandled?.();
+  }, [fileRequest, fileRequestSeen, onFileRequestHandled]);
 
   // Ctrl/Cmd+click toggles a file, Shift+click selects the range from the anchor.
   const handleRowClick = (entry: StatusEntry) => (event?: MouseEvent) => {
@@ -1216,6 +1254,7 @@ export function UncommittedDiffPane({
       rebaseProgress={rebaseProgress}
       stagedCount={stagedCount}
       unstagedCount={allUnstagedCount}
+      trackedUnstagedCount={trackedUnstagedCount}
       conflictCount={conflictCount}
       initialCommitDraft={initialCommitDraft}
       focusCommitMessage={focusCommitMessage}

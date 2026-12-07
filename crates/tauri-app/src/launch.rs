@@ -236,6 +236,49 @@ mod tests {
         }
     }
 
+    /// The app's window names itself after the binary, `tauri-app` (#1339): its Wayland app_id
+    /// and its X11 WM_CLASS instance, checked on 0.24.0's `.rpm` under sway. The desktop entry's
+    /// window class follows the binary's name, so docks and task bars match the window to it.
+    #[test]
+    fn the_desktop_entry_matches_the_window_to_the_binary() {
+        let entry = packaging_file("linux/browsitory.desktop");
+        let lines: Vec<&str> = entry.lines().collect();
+        assert!(lines.contains(&"StartupWMClass={{exec}}"), "{entry}");
+        assert!(lines.contains(&"Icon={{icon}}"), "{entry}");
+    }
+
+    /// The Windows installers put `browsitory.cmd` beside the app's binary, `tauri-app.exe`
+    /// (#1339), so the install folder on `PATH` gives a `browsitory` command in cmd and
+    /// PowerShell. It starts the app without waiting for it, from the caller's folder, with all
+    /// the arguments.
+    #[test]
+    fn the_windows_installers_put_a_browsitory_command_beside_the_app() {
+        let conf: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.windows.conf.json"))
+                .expect("tauri.windows.conf.json");
+        assert_eq!(
+            conf["bundle"]["resources"]["windows/browsitory.cmd"], "browsitory.cmd",
+            "{conf}"
+        );
+        // Tauri merges the platform file into tauri.conf.json: the notices stay.
+        let base: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(
+            base["bundle"]["resources"]["../../THIRD_PARTY_NOTICES.md"],
+            "THIRD_PARTY_NOTICES.md"
+        );
+        let command = packaging_file("windows/browsitory.cmd");
+        assert!(command.starts_with("@echo off\r\n"), "{command:?}");
+        assert!(
+            command.contains("\r\nstart \"\" \"%~dp0tauri-app.exe\" %*\r\n"),
+            "{command:?}"
+        );
+        assert!(
+            !command.replace("\r\n", "").contains('\n'),
+            "browsitory.cmd needs CRLF line ends: {command:?}"
+        );
+    }
+
     /// macOS opens a folder dropped on the Dock icon only in an app that declares folders.
     #[test]
     fn the_mac_app_accepts_folders() {

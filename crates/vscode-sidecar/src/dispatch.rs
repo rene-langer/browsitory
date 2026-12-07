@@ -18,6 +18,7 @@ mod forge;
 mod graph;
 mod history;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
 mod rebase;
@@ -44,6 +45,7 @@ use forge::*;
 use graph::*;
 use history::*;
 use merge::*;
+use notes::*;
 use oplog::*;
 use patch::*;
 use rebase::*;
@@ -383,6 +385,8 @@ methods!(|params, repos, stdout, route| {
     "list_tags" => read list_tags(RepoPathParams, repos),
     "create_tag" => main create_tag(CreateTagParams, repos),
     "delete_tag" => main delete_tag(DeleteTagParams, repos),
+    "get_note" => read get_note(GetCommitFilesParams, repos),
+    "set_note" => main set_note(SetNoteParams, repos),
     "fetch_remote" => main fetch_remote(FetchRemoteParams, repos, stdout),
     "fetch_history" => main fetch_history(FetchHistoryParams, repos, stdout),
     "cancel_transfer" => free cancel_transfer(CancelTransferParams, repos),
@@ -398,6 +402,7 @@ methods!(|params, repos, stdout, route| {
     "cherry_pick" => main cherry_pick(PickParams, repos, stdout),
     "revert_commit" => main revert_commit(PickParams, repos, stdout),
     "cherry_pick_many" => main cherry_pick_many(CommitIdsParams, repos, stdout),
+    "apply_without_commit" => main apply_without_commit(ApplyWithoutCommitParams, repos),
     "revert_many" => main revert_many(CommitIdsParams, repos, stdout),
     "continue_sequence" => main continue_sequence(ContinueSequenceParams, repos, stdout),
     "abort_sequence" => main abort_sequence(AbortSequenceParams, repos),
@@ -426,6 +431,7 @@ methods!(|params, repos, stdout, route| {
     "get_blame" => read get_blame(GetBlameParams, repos),
     "start_merge" => main start_merge(StartMergeParams, repos, stdout),
     "get_merge_options" => read get_merge_options(RepoPathParams, repos),
+    "get_merge_preview" => read get_merge_preview(MergePreviewParams, repos),
     "set_merge_options" => free set_merge_options(SetMergeOptionsParams),
     "get_conflict_hunks" => read get_conflict_hunks(RepoFilePathParams, repos),
     "resolve_conflict" => main resolve_conflict(ResolveConflictParams, repos),
@@ -447,6 +453,8 @@ methods!(|params, repos, stdout, route| {
     "forget_forge_token" => main forget_forge_token(ForgetForgeTokenParams, repos),
     "list_pull_requests" => main list_pull_requests(ListPullRequestsParams, repos),
     "create_pull_request" => main create_pull_request(CreatePullRequestParams, repos),
+    "fetch_pull_request" => main fetch_pull_request(FetchPullRequestParams, repos, stdout),
+    "set_pull_request_branch" => main set_pull_request_branch(SetPullRequestBranchParams, repos),
 });
 
 /// Locks `repos` only long enough to clone out a `WorkerHandle` (a cheap channel `Sender`
@@ -513,6 +521,12 @@ struct CommitMessageParams {
     /// The committer's `Signed-off-by` after the trailers (#1299); not with `message_only`.
     #[serde(default)]
     sign_off: bool,
+    /// `commit` only: stage every tracked change first, as `git commit -a` (#1349).
+    #[serde(default)]
+    all: bool,
+    /// `commit` only: commit HEAD's tree unchanged, as `git commit --allow-empty` (#1349).
+    #[serde(default)]
+    allow_empty: bool,
 }
 
 /// A hook event channel relayed as `hookProgress` notifications for `repo_path`.

@@ -1918,6 +1918,164 @@ fn reflog_lists_and_restores_through_the_sidecar() {
     assert_eq!(restored["result"], serde_json::Value::Null);
 }
 
+/// #1352, #1347: a note set, read and removed, and a remote's forge page, over the sidecar.
+#[test]
+fn notes_and_a_remotes_page_round_trip_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "file.txt", "v1");
+    commit_all(&repo, "initial commit");
+    repo.remote("origin", "ssh://git@gitlab.com/group/sub/app.git")
+        .unwrap();
+    let id = repo.head().unwrap().target().unwrap().to_string();
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let set = sidecar.call(
+        2,
+        "set_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id, "message": "Deployed\n"}),
+    );
+    assert_eq!(set["result"], serde_json::Value::Null, "{set}");
+    let note = sidecar.call(
+        3,
+        "get_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id}),
+    );
+    assert_eq!(
+        note["result"],
+        serde_json::json!({"notesRef": "refs/notes/commits", "message": "Deployed"})
+    );
+    let removed = sidecar.call(
+        4,
+        "set_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id, "message": null}),
+    );
+    assert_eq!(removed["result"], serde_json::Value::Null, "{removed}");
+    let none = sidecar.call(
+        5,
+        "get_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id}),
+    );
+    assert_eq!(none["result"]["message"], serde_json::Value::Null);
+
+    let remotes = sidecar.call(
+        6,
+        "list_remotes",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(
+        remotes["result"][0]["web"],
+        serde_json::json!({"provider": "GitLab", "url": "https://gitlab.com/group/sub/app"})
+    );
+}
+
+#[test]
+fn commit_and_pick_options_round_trip_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "file.txt", "v1");
+    commit_all(&repo, "initial commit");
+    // `side` adds side.txt on the first commit.
+    let side = {
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        let mut builder = repo.treebuilder(Some(&base.tree().unwrap())).unwrap();
+        builder
+            .insert("side.txt", repo.blob(b"side\n").unwrap(), 0o100644)
+            .unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let signature = repo.signature().unwrap();
+        repo.commit(
+            Some("refs/heads/side"),
+            &signature,
+            &signature,
+            "side",
+            &tree,
+            &[&base],
+        )
+        .unwrap()
+        .to_string()
+    };
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+    let head_message = || {
+        let repo = git2::Repository::open(dir.path()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        head.message().unwrap().to_string()
+    };
+
+    // #1349: an unchanged tree only with allowEmpty; `all` stages the tracked change.
+    let refused = sidecar.call(
+        2,
+        "commit",
+        serde_json::json!({"repoPath": repo_path, "message": "nothing"}),
+    );
+    assert_eq!(
+        refused["error"]["message"], "Nothing to commit, working tree clean.",
+        "{refused}"
+    );
+    let empty = sidecar.call(
+        3,
+        "commit",
+        serde_json::json!({"repoPath": repo_path, "message": "mark", "allowEmpty": true}),
+    );
+    assert_eq!(empty["result"]["kind"], "Committed", "{empty}");
+    write_file(dir.path(), "file.txt", "v2");
+    let all = sidecar.call(
+        4,
+        "commit",
+        serde_json::json!({"repoPath": repo_path, "message": "all", "all": true}),
+    );
+    assert_eq!(all["result"]["kind"], "Committed", "{all}");
+    assert_eq!(head_message(), "all\n");
+
+    // #1350: recordOrigin and a pick without committing.
+    let staged = sidecar.call(
+        5,
+        "apply_without_commit",
+        serde_json::json!({
+            "repoPath": repo_path,
+            "kind": "CherryPick",
+            "commitIds": [side],
+            "recordOrigin": true,
+        }),
+    );
+    assert_eq!(
+        staged["result"],
+        serde_json::json!({"kind": "Staged"}),
+        "{staged}"
+    );
+    let message = sidecar.call(
+        6,
+        "get_merge_message",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(
+        message["result"],
+        format!("side\n\n(cherry picked from commit {side})\n")
+    );
+    git_reset_hard(dir.path());
+    let picked = sidecar.call(
+        7,
+        "cherry_pick",
+        serde_json::json!({"repoPath": repo_path, "commitId": side, "recordOrigin": true}),
+    );
+    assert_eq!(picked["result"]["kind"], "Committed", "{picked}");
+    assert_eq!(
+        head_message(),
+        format!("side\n\n(cherry picked from commit {side})\n")
+    );
+}
+
+/// Drops the staged pick and its MERGE_MSG, as `git reset --hard` does.
+fn git_reset_hard(dir: &std::path::Path) {
+    let repo = git2::Repository::open(dir).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.reset(head.as_object(), git2::ResetType::Hard, None)
+        .unwrap();
+    let _ = std::fs::remove_file(repo.path().join("MERGE_MSG"));
+}
+
 #[test]
 fn remote_lifecycle_round_trips_through_the_sidecar() {
     let (dir, repo) = init_repo();

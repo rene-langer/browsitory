@@ -7,7 +7,10 @@ diff** in the file's header returns to the diff. The clock button after the SHA 
 before this change** in a line's right-click menu) shows the blame of the file as it was just
 before that commit, at the path it had there, scrolled to that line: the way to dig past a
 reformatting or a refactoring. **Back** above it returns. A commit that added the file has
-nothing before it, and the button says so. A merge commit's diff is against its first
+nothing before it, and the button says so. **Blame of current file** in the command palette
+shows the blame of the file whose diff you clicked last, in place of the diffs: as of the
+selected commit, or as of the last commit (HEAD) in the uncommitted changes. **×** or Escape
+closes it. A merge commit's diff is against its first
 parent: **Changes compared with** above the diff names that parent and lets you pick another
 one. **All files** above the list browses every file of the commit
 instead (see [Files at a commit](files-at-a-commit.md)). Each row shows the branches and tags that point at the commit,
@@ -56,6 +59,27 @@ short notification confirms the copy; if the clipboard refuses, an error says so
 and tag menus have copy items too (see [Branches and remotes](branches-and-remotes.md) and
 [Tags](tags.md)).
 
+**Opening a commit on GitHub.** When a remote is on GitHub, GitLab, Bitbucket, Gitea or Forgejo
+(Codeberg), a commit's menu has **Open on GitHub** (with the forge's name), and its **Copy** submenu
+**Copy link to commit**; the details have **Open on …** and **Copy link** next to the SHA, and the
+command palette **Open commit … on …** and **Copy link to commit …**. The link goes to the remote
+the current branch tracks, else `origin`, else the first remote on a forge. A commit that no
+remote branch contains may not be on the forge yet: the details' buttons say "Not pushed: the link
+may not work yet". A file in a commit's diff (its **…** menu) gets **Open file on …** and **Copy
+link to file**, a line in Blame (right-click it) **Open line on …** and **Copy link to line**, and
+a branch whose upstream is on a forge, or a remote branch, **Open branch on …**. File and line
+links name the commit, so they keep pointing at that version. The link opens in your web browser.
+
+??? note "Details"
+    The forge page comes from the remote's fetch URL, after `url.<base>.insteadOf` as
+    `git remote get-url` shows it: `https://`, `ssh://`, `git@host:owner/name` and `git://` forms
+    all lead to `https://<host>/<owner>/<name>` (an `http://` remote keeps its scheme and port),
+    without a user name or password. Hosts are known by name (`github.com`, `gitlab.com`,
+    `bitbucket.org`, `codeberg.org`, `gitea.com`) or, for a self-hosted forge, by the host name's
+    first part: `github.`, `gitlab.`, `gitea.` or `forgejo.` (for example
+    `gitlab.example.com`). GitLab groups can nest; the others are `owner/name`. Bitbucket Data
+    Center's links differ from Bitbucket Cloud's, so its remotes have none.
+
 **Authors and `.mailmap`.** Authors and committers show as `git log` and `git blame` show them,
 with the repository's `.mailmap` applied: when it maps an old name or email address to someone's
 current one, the rows, the details, blame and the rebase list show the current one, and
@@ -75,8 +99,23 @@ history.
 **Notes.** A commit's git notes show below its message in the details, as `git show` prints
 them: the notes of `refs/notes/commits` under **Notes**, a note from another ref under **Notes
 (name)**, for example **Notes (review)**. The ref is `core.notesRef` when your git config sets it,
-and `notes.displayRef` adds refs (also patterns like `refs/notes/*`). Notes are read when you
-select the commit; Browsitory doesn't add or edit them.
+and `notes.displayRef` adds refs (also patterns like `refs/notes/*`).
+
+To write one, choose **Add or edit note…** in the commit's menu or the command palette, or
+**Edit** next to the note in the details. The dialog shows the commit's note, if it has one;
+**Save** writes it as `git notes add -f` does, and **Remove note…** removes it after asking (an
+emptied note is removed too). Browsitory writes only to `core.notesRef` (`refs/notes/commits`
+when unset): a note from a `notes.displayRef` ref is read-only, and its heading names the ref
+that can be edited. Each change is one **Undo** step. Git doesn't push notes with your branches:
+push them with `git push <remote> refs/notes/commits` (or your notes ref).
+
+??? note "Details"
+    The note is cleaned up as git cleans it (spaces at line ends and blank lines at the start and
+    end go, several blank lines become one; lines starting with `#` stay). Each change is a commit
+    on the notes ref with your name and email and git's message ("Notes added by 'git notes
+    add'", "Notes removed by 'git notes remove'"), so `git notes` and `git log refs/notes/commits`
+    show it as one of git's own. A `core.notesRef` outside `refs/notes/` is refused, as git
+    refuses it.
 
 **Lines changed.** Each commit row shows how big the commit is, for example `+12 −3`: lines
 added in green, lines removed in red (screen readers read "12 lines added, 3 removed"). The

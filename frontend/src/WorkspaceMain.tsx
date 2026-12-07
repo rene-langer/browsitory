@@ -13,6 +13,7 @@ import { CommitSearchBar } from "./components/CommitSearchBar";
 import { CommitSearchResults } from "./components/CommitSearchResults";
 import { CompareDiffPane } from "./components/CompareDiffPane";
 import { DiffPane, type DiscardRequest } from "./components/DiffPane";
+import type { WorkingFileRequest } from "./components/UncommittedDiffPane";
 import { FileBlamePane, type FileBlameRequest } from "./components/FileBlamePane";
 import { FileHistoryList } from "./components/FileHistoryList";
 import { GoToNotice } from "./components/GoToNotice";
@@ -20,7 +21,7 @@ import { SkeletonRows } from "./components/primitives/SkeletonRows";
 import { SplitView } from "./components/primitives/SplitView";
 import { StackedSplitView } from "./components/primitives/StackedSplitView";
 import { useDetailsPosition } from "./lib/layoutPreferences";
-import type { RepoClient } from "./ipc/RepoClient";
+import type { RepoClient, SequenceKind } from "./ipc/RepoClient";
 import { issueForgeRepository } from "./lib/messageLinks";
 import { sequenceToast, sequenceUndoable } from "./lib/operationStatus";
 import type { useAnnounce } from "./state/useAnnounce";
@@ -65,6 +66,7 @@ export function WorkspaceMain({
   onCherryPick: cherryPickCommit,
   onRevert: revertCommit,
   runPickAction,
+  onApplyWithoutCommit,
   onOpenCommitDialog: openCommitDialog,
   onEditHeadMessage,
   onOpenFolderHistory: openFolderHistory,
@@ -73,6 +75,8 @@ export function WorkspaceMain({
   onDiscardRequestChange: setDiscardRequest,
   conflictRequest,
   onConflictRequestHandled,
+  fileRequest,
+  onFileRequestHandled,
   initialCommitDraft,
   discardBlockedReason: discardDropBlockedReason,
   focusCommitMessage,
@@ -107,7 +111,15 @@ export function WorkspaceMain({
   onRevert: (commitId: string, mainline: number | null) => void;
   runPickAction: ReturnType<typeof useSequenceActions>["runPickAction"];
   // Opens the parent picker or the reset dialog of one commit (#507).
-  onOpenCommitDialog: (kind: "Cherry-pick" | "Revert" | "Reset", commitId: string, returnFocusTo?: HTMLElement | null) => void;
+  // `withoutCommitting`: a merge commit's pick or revert without committing (#1350).
+  onOpenCommitDialog: (
+    kind: "Cherry-pick" | "Revert" | "Reset",
+    commitId: string,
+    returnFocusTo?: HTMLElement | null,
+    withoutCommitting?: boolean,
+  ) => void;
+  // The commit menu's "without committing" items (#1350): ids oldest first.
+  onApplyWithoutCommit: (kind: SequenceKind, commitIdsOldestFirst: string[]) => void;
   // "Edit commit message…" on HEAD: amend mode with the message field focused.
   onEditHeadMessage: () => void;
   onOpenFolderHistory: (folder: string) => void;
@@ -117,6 +129,9 @@ export function WorkspaceMain({
   /** "Go to conflict" (#665): show the first conflicted file, then call the handler. */
   conflictRequest: boolean;
   onConflictRequestHandled: () => void;
+  /** "Show Changes in Browsitory" (#1353): make the working tree file current, then call the handler. */
+  fileRequest: WorkingFileRequest | null;
+  onFileRequestHandled: () => void;
   initialCommitDraft: CommitDraft | undefined;
   // Why discarding can't run now (`busyReason`, #521), else `null`.
   discardBlockedReason: string | null;
@@ -306,6 +321,7 @@ export function WorkspaceMain({
             }
             onCherryPick={cherryPickCommit}
             onRevert={revertCommit}
+            onApplyWithoutCommit={onApplyWithoutCommit}
             onCherryPickMany={(ids) =>
               void runPickAction(
                 () => appState.cherryPickMany(ids),
@@ -337,6 +353,7 @@ export function WorkspaceMain({
             onPushTag={(remoteName, tag) => void appState.pushTags(remoteName, [tag])}
             onDeleteTag={appState.deleteTag}
             onCreateTag={(commitId) => appState.openDialog({ kind: "createTag", commitId })}
+            onEditNote={(commitId) => appState.openDialog({ kind: "editNote", commitId })}
             onDeleteTagFromRemote={(tagName) => appState.openDialog({ kind: "deleteRemoteTag", tagName })}
             onCompareTag={compare.compareBranch}
             revealRequest={revealRequest}
@@ -364,6 +381,7 @@ export function WorkspaceMain({
         repoPath={repoPath}
         path={fileBlame.path}
         line={fileBlame.line}
+        commitId={fileBlame.commitId}
         onClose={onCloseFileBlame}
         onSelectRow={selectRowClosingCompare}
       />
@@ -401,11 +419,14 @@ export function WorkspaceMain({
         onDiscardRequestChange={setDiscardRequest}
         conflictRequest={conflictRequest}
         onConflictRequestHandled={onConflictRequestHandled}
+        fileRequest={fileRequest}
+        onFileRequestHandled={onFileRequestHandled}
         statusLoaded={appState.state.loaded}
         initialCommitDraft={initialCommitDraft}
         discardBlockedReason={discardDropBlockedReason}
         selectionBusyReason={appState.state.pending ? "Another action is in progress." : null}
-        mergeMessage={appState.state.mergeMessage}
+        // A message prepared by a pick without committing (#1350) pre-fills the box the same way.
+        mergeMessage={appState.state.mergeMessage ?? appState.state.preparedMessage}
         amendMode={appState.state.amendMode}
         headInfo={appState.state.headInfo}
         focusCommitMessage={focusCommitMessage}

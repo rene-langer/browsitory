@@ -11,6 +11,7 @@ import type {
   SequenceKind,
   SequenceOutcome,
   SequenceProgress,
+  StagedOutcome,
   TerminalRebase,
   StatusEntry,
   TerminalSequence,
@@ -152,6 +153,21 @@ export function sequenceToast(kind: SequenceKind, outcome: SequenceOutcome): str
   }
   const suffix = skipped > 0 ? `, skipped ${skipped} with no changes` : "";
   return `${pastTense(kind)} ${count(outcome.applied)}${suffix}`;
+}
+
+/**
+ * The toast of a cherry-pick or revert of `commitIds` without committing (#1350): nothing is
+ * committed, so it says where the change is and what is left to do. No cherry-pick or revert is
+ * in progress, so a conflict is reported here, with the commits that weren't applied.
+ */
+export function stagedToast(kind: SequenceKind, outcome: StagedOutcome, commitIds: string[]): string {
+  const short = (id: string) => id.slice(0, 7);
+  if (outcome.kind === "Conflicted") {
+    const rest = outcome.notApplied.length === 0 ? "" : ` Not applied: ${outcome.notApplied.map(short).join(", ")}.`;
+    return `${short(outcome.conflictedCommit)} conflicted. Resolve the conflicts, then commit.${rest}`;
+  }
+  const what = commitIds.length === 1 ? short(commitIds[0]) : `${commitIds.length} commits`;
+  return `Staged the ${kind === "CherryPick" ? "changes" : "reverse"} of ${what}. Commit them when ready.`;
 }
 
 /** A finished sequence that committed something is one undo step, so its toast offers Undo. */

@@ -56,6 +56,20 @@ you no longer need them.
 **Update recursively** to also update the submodules inside it; it shows once the repository
 has a submodule.
 
+Update follows the submodule's `update` setting (`submodule.⟨name⟩.update` in the repository's
+settings, else in `.gitmodules`), as `git submodule update` does: `none` skips the submodule
+(it is never cloned, also not by a clone with submodules), `checkout` (the default) checks out
+the commit the repository records. With `rebase` or `merge`, a submodule whose branch is behind
+that commit moves its branch forward to it and stays on the branch. A submodule already at the
+recorded commit is left alone, on its branch.
+
+??? note "Details"
+    Browsitory doesn't rebase or merge a submodule's own commits: with `rebase` or `merge`, a
+    branch with commits the recorded commit lacks (or, for `rebase`, merges it would flatten) is
+    refused with a message naming the setting; do it in the submodule. A command as the update
+    setting (`!⟨command⟩`) is refused and never run, from `.gitmodules` (where git refuses it
+    too) and from the repository's settings (where git would run it).
+
 To add a submodule, choose **+** in the section's header (or **Add submodule…** in the command
 palette). Enter the repository's URL and the folder to put it in, from the repository's root;
 the folder starts as the repository's name. Give a branch to check out that branch and record

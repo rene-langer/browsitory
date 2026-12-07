@@ -19,6 +19,13 @@ export type HostRequest =
    * HEAD, scrolled to and marking line `line` (1-based) when given (#1322).
    */
   | { kind: "showBlame"; repoPath: string; path: string; line?: number }
+  /** Opens `repoPath`'s tab and shows the history of folder `path` (relative, with "/", #1353). */
+  | { kind: "showFolderHistory"; repoPath: string; path: string }
+  /**
+   * Opens `repoPath`'s tab on the working tree with file `path` (relative, with "/") current in
+   * the staged or unstaged list (#1353); in the other one when it is only there.
+   */
+  | { kind: "showChanges"; repoPath: string; path: string; staged: boolean }
   /** Opens `repoPath`'s tab and selects commit `commitId` in the graph, as Go to does (#759). */
   | { kind: "showCommit"; repoPath: string; commitId: string }
   /** A global shortcut VSCode would otherwise take, pressed in the Browsitory panel. */
@@ -99,15 +106,30 @@ export async function repositoryRoots(targets: readonly string[], exists: PathEx
 }
 
 /**
- * The file system path a command was invoked on: an Explorer or editor `Uri`, or a Source Control
- * provider (the SCM title bar passes one, with its `rootUri`). Only `file:` resources count.
+ * The file system path a command was invoked on: an Explorer or editor `Uri`, a Source Control
+ * provider (the SCM title bar passes one, with its `rootUri`) or a change in it (a
+ * `SourceControlResourceState`, with its `resourceUri`, #1353). Only `file:` resources count.
  */
 export function commandTargetPath(argument: unknown): string | undefined {
   if (typeof argument !== "object" || argument === null) return undefined;
-  const candidate = "rootUri" in argument ? (argument as { rootUri?: unknown }).rootUri : argument;
+  const candidate =
+    "rootUri" in argument
+      ? (argument as { rootUri?: unknown }).rootUri
+      : "resourceUri" in argument
+        ? (argument as { resourceUri?: unknown }).resourceUri
+        : argument;
   if (typeof candidate !== "object" || candidate === null) return undefined;
   const uri = candidate as { scheme?: unknown; fsPath?: unknown };
   return uri.scheme === "file" && typeof uri.fsPath === "string" ? uri.fsPath : undefined;
+}
+
+/**
+ * Whether a Source Control change is in the staged group. The Git extension's changes carry
+ * their group as `resourceGroupType` (0 merge, 1 index, 2 working tree, 3 untracked); the API
+ * types don't declare it, so a change without it counts as unstaged.
+ */
+export function isStagedChange(argument: unknown): boolean {
+  return typeof argument === "object" && argument !== null && (argument as { resourceGroupType?: unknown }).resourceGroupType === 1;
 }
 
 /**

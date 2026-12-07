@@ -3,6 +3,7 @@ import type { CommitDraft } from "../components/CommitBox";
 import type { AmendOptions, Trailer } from "../ipc/RepoClient";
 import { recordCommitMessage } from "../lib/commitMessageHistory";
 import type { HookRetry } from "../lib/hookFailure";
+import type { CommitMode } from "../lib/commitOptions";
 import { coAuthorTrailers, parsePerson } from "../lib/people";
 import type { UseAppStateResult } from "./useAppState";
 
@@ -38,16 +39,26 @@ export function useCommitDraftActions(
   // pick, revert or squash message, taken unedited.
   const seededMessage = appState.state.headInfo.operationLeftover ? null : appState.state.mergeMessage;
   const squashMessage = appState.state.headInfo.squashMessage;
+  // The message a cherry-pick or revert without committing prepared is git's too (#1350).
+  const preparedMessage = appState.state.preparedMessage;
   const recordLanded = useCallback(
     (message: string) => {
-      if (message !== seededMessage && message !== squashMessage) recordCommitMessage(repoPath, message);
+      if (message !== seededMessage && message !== squashMessage && message !== preparedMessage) {
+        recordCommitMessage(repoPath, message);
+      }
     },
-    [repoPath, seededMessage, squashMessage],
+    [repoPath, seededMessage, squashMessage, preparedMessage],
   );
   const { commit: commitStaged, amendCommit, retryWithoutHooks } = appState;
   const commitAndClearDraft = useCallback(
-    async (message: string, noVerify: boolean, trailers: Trailer[], onCommitted?: (commitId: string) => void) => {
-      const ok = await commitStaged(message, noVerify, trailers, onCommitted);
+    async (
+      message: string,
+      noVerify: boolean,
+      trailers: Trailer[],
+      onCommitted?: (commitId: string) => void,
+      mode?: CommitMode,
+    ) => {
+      const ok = await commitStaged(message, noVerify, trailers, onCommitted, mode);
       if (ok) {
         clearCommittedDraft(message);
         recordLanded(message);
@@ -89,6 +100,7 @@ export function useCommitDraftActions(
       // While a merge/pick/squash message is seeded the box hides the chips and sends none.
       const seeded =
         (appState.state.mergeMessage !== null && !appState.state.headInfo.operationLeftover) ||
+        appState.state.preparedMessage !== null ||
         appState.state.headInfo.squashMessage !== null;
       const fromBox = current.trim() !== "";
       if (retry.kind === "amend") {
@@ -124,6 +136,7 @@ export function useCommitDraftActions(
       getCommitDraft,
       repoPath,
       appState.state.mergeMessage,
+      appState.state.preparedMessage,
       appState.state.headInfo.operationLeftover,
       appState.state.headInfo.squashMessage,
     ],

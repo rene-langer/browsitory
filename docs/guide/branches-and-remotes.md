@@ -31,17 +31,19 @@ The menus offer:
   [Rebase](rebase.md)), **Push to…**, **Isolate branch** (the graph then shows only that branch's
   own commits and merges, see
   [Which branches the graph shows](history.md#which-branches-the-graph-shows)), **Show all
-  branches** (while the graph leaves some branch out), and for the current branch **Set upstream…**, **Clear upstream…** and **Push to ⟨remote⟩**, and **Copy
-  branch name**. Delete goes at once when every commit of the branch is on another branch
+  branches** (while the graph leaves some branch out), and for the current branch **Set upstream…**, **Clear upstream…** and **Push to ⟨remote⟩**, **Copy
+  branch name**, and **Open branch on GitHub** (or the forge of the upstream's remote, see
+  [Opening a commit on GitHub](history.md)) when its upstream is on a forge. Delete goes at once when every commit of the branch is on another branch
   (local or remote-tracking) or a tag too; otherwise it asks first, saying how many commits would
   be on no branch ("feature has 1 commit on no other branch. Delete it anyway?", **Delete
   branch**). While it counts those commits, that branch's **Delete** is unavailable. The
   current branch's **Delete** is unavailable too and says "Switch to another branch first."
   **Undo** brings it back;
-- a remote branch: **Switch to** (to a local branch tracking it), **Set as upstream for current
+- a remote branch: **Switch to** (to a local branch made from it, tracking it unless
+  `branch.autoSetupMerge` says otherwise), **Set as upstream for current
   branch**, **Rebase current branch onto ⟨remote⟩/⟨branch⟩…**, **Isolate branch** (as for a
   local branch), **Show all branches** (as for a local branch), **Copy branch name** (as
-  `remote/branch`), or **Delete
+  `remote/branch`), **Open branch on GitHub** (when the remote is on a forge), or **Delete
   ⟨remote⟩/⟨branch⟩…**;
 - a remote: **Fetch**, **Push current branch to ⟨remote⟩**, **Edit remote…**, **Manage
   credentials…**, **Copy fetch URL** (and **Copy push URL** when pushes go to a different URL),
@@ -109,6 +111,14 @@ form, also in a narrow window. Escape closes the New branch and Add remote forms
 inside them, and the focus goes back to where it was. Creating a branch from a specific commit,
 or starting a rebase onto one, is available from that commit's row in the graph.
 
+A new branch gets its upstream as `git branch` and `git switch -c` give it: one made from a
+remote branch (such as `origin/main`) tracks it, one made from a local branch or a commit tracks
+nothing. Your `branch.autoSetupMerge` setting changes that as in git (`false`: never; `always`: a
+local branch is tracked too; `simple`: only a remote branch of the same name; `inherit`: the new
+branch gets the start branch's upstream), and with `branch.autoSetupRebase` (`always`, or
+`remote`/`local` for that kind of upstream) the new branch also gets `branch.⟨name⟩.rebase =
+true`, so **Pull** rebases it.
+
 ## Switching with local changes
 
 When your changes to a file (or an untracked file) would be overwritten by switching branches,
@@ -140,7 +150,23 @@ without recording a merge: HEAD does not move, the commit box is pre-filled with
 commits' messages, and the commit you make has a single parent; the choices above it don't apply
 then. **Undo** reverts a squash.
 
+Above the choices, **What this merge brings in** shows what you would get before you merge: how
+many commits come from the branch (or "Up to date, nothing to merge"), whether the current branch
+can fast-forward, how many files change with the lines added and removed (**Show files** lists
+them), and whether the merge will conflict ("No conflicts expected", or "2 files will conflict:"
+and their names). With **Squash** the files are marked "staged, not committed". The check never
+changes anything and never holds up **Merge**: it says "Checking…" while it runs.
+
 ??? note "Details"
+    The preview counts like git: the commits as `git rev-list --count HEAD..branch`, the files
+    as `git diff --numstat HEAD...branch` (changes since the two branches split). The conflicts
+    come from the same merge the dialog runs, done in memory: content, add/delete and rename
+    conflicts all count. A file whose `merge` attribute names a merge driver configured in git
+    (`merge.<name>.driver`) is named with its driver: Browsitory doesn't run driver commands, so
+    the merge leaves that file for you to resolve. When the merge would be refused before it
+    starts (for example because it would write a file under a filter driver), the preview says
+    why instead. On a large repository a part that takes too long shows "couldn't check in time".
+
     The dialog remembers your last choice per repository; until then it follows your git
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.
@@ -367,6 +393,11 @@ merges or rebases leaves that check to the merge or the rebase (which, like `git
 start while tracked files have changes). **Undo** of a pull keeps your local changes. With
 `merge.autoStash` (or `rebase.autoStash` for a pull that rebases) the pull stashes your tracked
 changes first and puts them back afterwards, as `git pull` does, so they no longer stop it.
+
+On a branch without commits yet that has an upstream (a new repository whose branch you set to
+track a remote branch, or one made with `git switch --orphan`), **Pull** creates the branch at the
+upstream's commit and checks its files out, as `git pull` does; a file in the way stops it,
+changing nothing. With a rebase configured, it refuses while changes are staged, as git does.
 
 ??? note "Details"
     Until you choose a strategy, Browsitory follows your git config like `git pull`:

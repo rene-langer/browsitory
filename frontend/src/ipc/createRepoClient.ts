@@ -39,6 +39,7 @@ import type {
   GitTools,
   MarkResolvedOutcome,
   MergeToolOutcome,
+  CommitOptions,
   CommitOutcome,
   CommitSignature,
   Blame,
@@ -56,6 +57,7 @@ import type {
   CommitLocation,
   CommitStatsEntry,
   CommitDetails,
+  EditableNote,
   GraphSelection,
   CompareRange,
   SearchCount,
@@ -64,6 +66,11 @@ import type {
   ForgeRepository,
   GraphCommit,
   MergeOptions,
+  MergePreview,
+  PullRequestBranch,
+  PullRequestCheckout,
+  PullRequestHead,
+  RemoteBranchRef,
   MergeOutcome,
   OpenRepoEntry,
   PullOutcome,
@@ -94,6 +101,8 @@ import type {
   WorktreeInfo,
   HeadInfo,
   PickOutcome,
+  SequenceKind,
+  StagedOutcome,
   SequenceAbort,
   ConfirmedAbort,
   RebaseAbort,
@@ -246,6 +255,9 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<CommitFiles>("get_commit_files", { repoPath, commitId }),
     getCommitDetails: (repoPath: string, commitId: string) =>
       call<CommitDetails>("get_commit_details", { repoPath, commitId }),
+    getNote: (repoPath: string, commitId: string) => call<EditableNote>("get_note", { repoPath, commitId }),
+    setNote: (repoPath: string, commitId: string, message: string | null) =>
+      call<void>("set_note", { repoPath, commitId, message }),
     getCommitStats: (repoPath: string, commitIds: string[], withFiles: boolean) =>
       call<CommitStatsEntry[]>("get_commit_stats", { repoPath, commitIds, withFiles }),
     getRangeFiles: (repoPath: string, fromId: string, toId: string) =>
@@ -300,14 +312,23 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
-    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = [], signOff = false) =>
+    commit: (
+      repoPath: string,
+      message: string,
+      noVerify: boolean,
+      trailers: Trailer[] = [],
+      signOff = false,
+      options: CommitOptions = {},
+    ) =>
       call<CommitOutcome>("commit", {
         repoPath,
         message,
         noVerify,
         trailers,
-        // Sent only when set (#1299), like `messageOnly`.
+        // Sent only when set (#1299, #1349), like `messageOnly`.
         ...(signOff ? { signOff: true } : {}),
+        ...(options.all === true ? { all: true } : {}),
+        ...(options.allowEmpty === true ? { allowEmpty: true } : {}),
       }),
     listBranches: (repoPath: string) => call<BranchInfo[]>("list_branches", { repoPath }),
     createBranch: (repoPath: string, name: string, startPoint: string, checkout: boolean) =>
@@ -451,6 +472,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     mergeBranch: (repoPath: string, branchName: string, options: MergeOptions) =>
       call<MergeOutcome>("start_merge", { repoPath, branchName, options }),
     getMergeOptions: (repoPath: string) => call<MergeOptions>("get_merge_options", { repoPath }),
+    getMergePreview: (repoPath: string, branchName: string) =>
+      call<MergePreview>("get_merge_preview", { repoPath, branchName }),
     setMergeOptions: (repoPath: string, options: MergeOptions) =>
       call<void>("set_merge_options", { repoPath, options }),
     getConflictHunks: (repoPath: string, path: string) =>
@@ -506,12 +529,25 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     undo: (repoPath: string) => call<UndoOutcome>("undo_last", { repoPath }),
     redo: (repoPath: string) => call<UndoOutcome>("redo_last", { repoPath }),
     clearUndoHistory: (repoPath: string) => call<void>("clear_undo_history", { repoPath }),
-    cherryPick: (repoPath: string, commitId: string, mainline?: number | null) =>
-      call<PickOutcome>("cherry_pick", { repoPath, commitId, mainline: mainline ?? null }),
+    // `recordOrigin` is sent only when set (#1350), like `signOff`.
+    cherryPick: (repoPath: string, commitId: string, mainline?: number | null, recordOrigin = false) =>
+      call<PickOutcome>("cherry_pick", {
+        repoPath,
+        commitId,
+        mainline: mainline ?? null,
+        ...(recordOrigin ? { recordOrigin: true } : {}),
+      }),
     revertCommit: (repoPath: string, commitId: string, mainline?: number | null) =>
       call<PickOutcome>("revert_commit", { repoPath, commitId, mainline: mainline ?? null }),
-    cherryPickMany: (repoPath: string, commitIds: string[]) =>
-      call<SequenceOutcome>("cherry_pick_many", { repoPath, commitIds }),
+    cherryPickMany: (repoPath: string, commitIds: string[], recordOrigin = false) =>
+      call<SequenceOutcome>("cherry_pick_many", { repoPath, commitIds, ...(recordOrigin ? { recordOrigin: true } : {}) }),
+    applyWithoutCommit: (
+      repoPath: string,
+      kind: SequenceKind,
+      commitIds: string[],
+      mainline: number | null,
+      recordOrigin: boolean,
+    ) => call<StagedOutcome>("apply_without_commit", { repoPath, kind, commitIds, mainline, recordOrigin }),
     revertMany: (repoPath: string, commitIds: string[]) => call<SequenceOutcome>("revert_many", { repoPath, commitIds }),
     continueSequence: (repoPath: string, noVerify?: boolean) =>
       call<SequenceOutcome>("continue_sequence", { repoPath, noVerify: noVerify ?? false }),
@@ -559,6 +595,24 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<PullRequestList>("list_pull_requests", { repoPath, remoteName, account }),
     createPullRequest: (repoPath: string, remoteName: string, account: string, pullRequest: CreatePullRequest) =>
       call<PullRequest>("create_pull_request", { repoPath, remoteName, account, pullRequest }),
+    fetchPullRequest: (repoPath: string, remoteName: string, pullRequest: PullRequestCheckout) =>
+      call<PullRequestHead>("fetch_pull_request", { repoPath, remoteName, pullRequest }),
+    setPullRequestBranch: (
+      repoPath: string,
+      number: number,
+      sourceBranch: string,
+      commitId: string,
+      upstream: RemoteBranchRef | null,
+      reset: boolean,
+    ) =>
+      call<PullRequestBranch>("set_pull_request_branch", {
+        repoPath,
+        number,
+        sourceBranch,
+        commitId,
+        upstream,
+        reset,
+      }),
     openExternalUrl: (url: string) =>
       call<void>("open_external_url", { url }),
     // In VSCode these are handled natively by the extension host (see `sidecarBridge.ts`'s

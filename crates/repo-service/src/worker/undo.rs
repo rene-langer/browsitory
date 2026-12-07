@@ -202,6 +202,9 @@ pub(super) fn relabel_rebase_start(
     }
 }
 
+/// The end of the label of a cherry-pick or revert without committing (#1350).
+pub(super) const WITHOUT_COMMITTING: &str = " without committing";
+
 pub(super) fn count_label(verb: &str, count: usize) -> String {
     format!(
         "{verb} {count} {}",
@@ -694,6 +697,15 @@ impl UndoRecorder {
             Err(UndoError::OperationInProgress) => return Ok(UndoOutcome::OperationInProgress),
             Err(error) => return Err(ErrorDto::from_error(error)),
         }
+        // A pick or revert without committing (#1350) left its message for the commit box in
+        // MERGE_MSG, which the snapshots don't hold: it goes with the change it described.
+        if direction == Direction::Undo && label.ends_with(WITHOUT_COMMITTING) {
+            if let Err(error) = std::fs::remove_file(repo.path().join("MERGE_MSG")) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("browsitory: undone, but MERGE_MSG could not be removed: {error}");
+                }
+            }
+        }
         let (from, to) = match direction {
             Direction::Undo => (&mut self.stacks.undo, &mut self.stacks.redo),
             Direction::Redo => (&mut self.stacks.redo, &mut self.stacks.undo),
@@ -794,7 +806,7 @@ fn changed_refs_only(
     (before, after)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Undo,
     Redo,
@@ -1226,6 +1238,7 @@ mod tests {
                 no_verify: false,
                 trailers: Vec::new(),
                 sign_off: false,
+                options: Default::default(),
                 operation_id: "commit-1".into(),
                 events: channel().0,
                 reply: tx
@@ -1346,6 +1359,7 @@ mod tests {
             no_verify: false,
             trailers: Vec::new(),
             sign_off: false,
+            options: Default::default(),
             operation_id: "commit-1".into(),
             events: channel().0,
             reply: tx,
@@ -1363,6 +1377,7 @@ mod tests {
                 operation_id: String::new().into(),
                 events: channel().0,
                 commit_ids: vec!["a".into(), "b".into(), "c".into()],
+                options: Default::default(),
                 reply: tx
             }),
             Some(("Cherry-pick 3 commits".into(), SnapshotScope::Full))

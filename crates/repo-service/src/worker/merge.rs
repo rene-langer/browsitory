@@ -2,7 +2,7 @@ use super::{Command, ReadHandle, WorkerHandle};
 use crate::wire::ErrorDto;
 use git_core::merge::{
     ConflictSegment, ConflictSide, FileConflictChoice, MarkResolvedOutcome, MergeOptions,
-    MergeOutcome,
+    MergeOutcome, MergePreview,
 };
 use std::sync::mpsc::Sender;
 /// A merge this worker started and that stopped without conflicts (`MergeOutcome::Merged`),
@@ -90,6 +90,22 @@ pub(super) fn start(
 }
 pub(super) fn defaults(repo: &git2::Repository, reply: Sender<Result<MergeOptions, ErrorDto>>) {
     let _ = reply.send(Ok(git_core::merge::merge_defaults(repo)));
+}
+
+/// How long the merge dialog's preview may spend on the incoming commits, the files and the
+/// conflicts (#1346); a part it couldn't start or finish in time is left unchecked.
+const MERGE_PREVIEW_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What merging `branch_name` into HEAD would do (#1346), read-only.
+pub(super) fn preview(
+    repo: &git2::Repository,
+    branch_name: String,
+    reply: Sender<Result<MergePreview, ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::merge::merge_preview(repo, &branch_name, MERGE_PREVIEW_BUDGET)
+            .map_err(ErrorDto::from_error),
+    );
 }
 pub(super) fn conflict_hunks(
     repo: &git2::Repository,
@@ -214,6 +230,13 @@ impl ReadHandle {
     /// The merge dialog's default options, from `merge.ff`.
     pub fn merge_defaults(&self) -> Result<MergeOptions, ErrorDto> {
         self.read(|tx| Command::GetMergeDefaults { reply: tx })
+    }
+    /// What merging `branch_name` into HEAD would do (#1346).
+    pub fn merge_preview(&self, branch_name: String) -> Result<MergePreview, ErrorDto> {
+        self.read(|tx| Command::GetMergePreview {
+            branch_name,
+            reply: tx,
+        })
     }
     #[allow(dead_code)]
     pub fn get_conflict_hunks(&self, path: String) -> Result<Vec<ConflictSegment>, ErrorDto> {

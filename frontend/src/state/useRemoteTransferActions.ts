@@ -5,7 +5,7 @@ import { recordFetch } from "../lib/autoFetch";
 import { writeFetchPrune } from "../lib/fetchPrune";
 import { upstreamPushBranch, upstreamPushRemote } from "../lib/pushTarget";
 import { failureError, type MutationRunner } from "./useMutationRunner";
-import type { HistoryFetch, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
+import type { HistoryFetch, PullRequestCheckout, PullRequestHead, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
 import type { AppState } from "./useAppState";
 import { withoutDialog } from "./workspaceDialog";
@@ -80,6 +80,11 @@ export interface RemoteTransferActions {
   pushCurrentBranch(remoteName: string, noVerify?: boolean): Promise<void>;
   pushTags(remoteName: string, names: string[], noVerify?: boolean): Promise<void>;
   pullCurrentUpstream(): Promise<void>;
+  /**
+   * Fetches a pull request's head commit (#1348), shown as a Fetch of `remoteName`. Resolves the
+   * head, or `null` when the fetch failed (the error banner says why) or was cancelled.
+   */
+  fetchPullRequest(remoteName: string, pullRequest: PullRequestCheckout): Promise<PullRequestHead | null>;
   clearPendingPull(): void;
   openAddRemoteDraft(): void;
   closeAddRemoteDraft(): void;
@@ -630,6 +635,32 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
       }));
     }
   }, [client, refresh, repoPath, setState]);
+  const fetchPullRequest = useCallback(
+    async (remoteName: string, pullRequest: PullRequestCheckout): Promise<PullRequestHead | null> => {
+      try {
+        // No operation id comes back: the fetch's own Starting event is adopted, as a pull's.
+        const subject: TransferSubject = { kind: "fetch", remoteName };
+        session.current = requestTransfer(transferRequest("Fetch", { subject }));
+        setState((prev) => ({ ...prev, pending: true, transferSubject: subject, error: null }));
+        const head = await client.fetchPullRequest(repoPath, remoteName, pullRequest);
+        recordFetch(repoPath);
+        setState((prev) => ({ ...prev, pending: false, transferSubject: null }));
+        return head;
+      } catch (err) {
+        session.current = onTransferRejected();
+        const cancelled = errorKind(err) === "Cancelled";
+        setState((prev) => ({
+          ...prev,
+          transfer: null,
+          transferSubject: null,
+          pending: false,
+          ...(cancelled ? {} : failureError(err, failedOperation.fetchPullRequest(pullRequest.number))),
+        }));
+        return null;
+      }
+    },
+    [client, repoPath, setState],
+  );
   const clearPendingPull = useCallback(() => {
     setState((prev) => ({ ...prev, pendingPull: null }));
   }, [setState]);
@@ -660,6 +691,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     pushCurrentBranch,
     pushTags,
     pullCurrentUpstream,
+    fetchPullRequest,
     clearPendingPull,
     openAddRemoteDraft,
     closeAddRemoteDraft,

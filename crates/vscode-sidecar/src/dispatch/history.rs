@@ -1,7 +1,7 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     to_trailers, CommitOutcomeDto, ConfirmedAbortDto, HeadInfoDto, PickOutcomeDto, ResetModeDto,
-    SequenceAbortDto, SequenceOutcomeDto, SignatureInputDto,
+    SequenceAbortDto, SequenceOutcomeDto, SignatureInputDto, StagedOutcomeDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -94,6 +94,9 @@ pub(super) struct PickParams {
     /// 1-based parent for a merge commit; absent or `null` otherwise.
     #[serde(default)]
     mainline: Option<u32>,
+    /// `cherry_pick` only: add `git cherry-pick -x`'s line (#1350).
+    #[serde(default)]
+    record_origin: bool,
 }
 
 /// A clean pick's `prepare-commit-msg`/`post-commit` are relayed as `hookProgress` with
@@ -104,9 +107,13 @@ pub(super) fn cherry_pick<W: std::io::Write + Send + 'static>(
     out: &Arc<Mutex<W>>,
 ) -> Result<Value, ErrorDto> {
     let events = hook_relay(&params.repo_path, out);
-    let outcome = worker_handle(repos, &params.repo_path)?.cherry_pick(
+    let options = git_core::pick::PickOptions {
+        record_origin: params.record_origin,
+    };
+    let outcome = worker_handle(repos, &params.repo_path)?.cherry_pick_with(
         params.commit_id,
         params.mainline,
+        options,
         events,
     )?;
     serde_json::to_value(PickOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)
@@ -132,6 +139,9 @@ pub(super) struct CommitIdsParams {
     repo_path: String,
     /// Oldest-first.
     commit_ids: Vec<String>,
+    /// `cherry_pick_many` only: as for `cherry_pick` (#1350).
+    #[serde(default)]
+    record_origin: bool,
 }
 
 pub(super) fn cherry_pick_many<W: std::io::Write + Send + 'static>(
@@ -140,9 +150,42 @@ pub(super) fn cherry_pick_many<W: std::io::Write + Send + 'static>(
     out: &Arc<Mutex<W>>,
 ) -> Result<Value, ErrorDto> {
     let events = hook_relay(&params.repo_path, out);
-    let outcome =
-        worker_handle(repos, &params.repo_path)?.cherry_pick_many(params.commit_ids, events)?;
+    let options = git_core::pick::PickOptions {
+        record_origin: params.record_origin,
+    };
+    let outcome = worker_handle(repos, &params.repo_path)?.cherry_pick_many_with(
+        params.commit_ids,
+        options,
+        events,
+    )?;
     serde_json::to_value(SequenceOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ApplyWithoutCommitParams {
+    repo_path: String,
+    kind: git_core::pick::SequenceKind,
+    /// Oldest-first.
+    commit_ids: Vec<String>,
+    #[serde(default)]
+    mainline: Option<u32>,
+    #[serde(default)]
+    record_origin: bool,
+}
+
+/// A cherry-pick or revert without committing (#1350).
+pub(super) fn apply_without_commit(
+    params: ApplyWithoutCommitParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let outcome = worker_handle(repos, &params.repo_path)?.apply_without_commit(
+        params.kind,
+        params.commit_ids,
+        params.mainline,
+        params.record_origin,
+    )?;
+    serde_json::to_value(StagedOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)
 }
 
 pub(super) fn revert_many<W: std::io::Write + Send + 'static>(

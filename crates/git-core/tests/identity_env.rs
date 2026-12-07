@@ -50,7 +50,12 @@ fn both(settings: &[(&str, &str)], env: &[(&str, &str)]) -> (Option<Idents>, Opt
     for (name, value) in env {
         std::env::set_var(name, value);
     }
-    let ours = git_core::commit::commit(&mut repo, "ours", HookOptions::default());
+    let ours = git_core::commit::commit_with_options(
+        &mut repo,
+        "ours",
+        common::allow_empty(),
+        HookOptions::default(),
+    );
     for name in VARIABLES {
         std::env::remove_var(name);
     }

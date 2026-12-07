@@ -14,7 +14,8 @@ import { InlineError, type InlineErrorAction } from "./components/primitives/Inl
 import { SplitView, type SplitViewLeftState, type SplitViewRequest } from "./components/primitives/SplitView";
 import { RepoToolbar } from "./components/RepoToolbar";
 import { RepoActivity } from "./components/RepoActivity";
-import type { GraphCommit, RepoClient, StatusEntry } from "./ipc/RepoClient";
+import type { GraphCommit, RepoClient, SequenceKind, StatusEntry } from "./ipc/RepoClient";
+import type { CommitMode } from "./lib/commitOptions";
 import { buildPaletteCommands, SWITCH_BRANCH_PICKER_ID, type AppCommands, type CommitCommands } from "./lib/commands";
 import { effectiveFetchPrune } from "./lib/fetchPrune";
 import { readRecentBranches, recordRecentBranch } from "./lib/recentBranches";
@@ -38,6 +39,7 @@ import {
   busyReason,
   operationBlockers,
   pickToast,
+  stagedToast,
   rebaseOntoName,
   rebasingBranch,
   sequenceToast,
@@ -79,15 +81,20 @@ import { useWorkspaceShortcuts } from "./state/useWorkspaceShortcuts";
 import { runShortcutCommand } from "./lib/shortcutCommands";
 import {
   onBlameRequest,
+  onChangesRequest,
   onCommitRequest,
+  onFolderHistoryRequest,
   onHistoryRequest,
   onUserCommandRequest,
   onWorkspaceRequest,
   takeBlameRequest,
+  takeChangesRequest,
   takeCommitRequest,
+  takeFolderHistoryRequest,
   takeHistoryRequest,
   takeUserCommandRequest,
 } from "./lib/workspaceRequests";
+import type { WorkingFileRequest } from "./components/UncommittedDiffPane";
 import { WorkspaceActionsContext, type WorkspaceActions } from "./state/useWorkspaceActions";
 import { WorkspaceDialogs, type CommitDialogRequest } from "./WorkspaceDialogs";
 import { WorkspaceMain } from "./WorkspaceMain";
@@ -95,6 +102,7 @@ import type { FileBlameRequest } from "./components/FileBlamePane";
 import { ConfirmDialog } from "./components/primitives/ConfirmDialog";
 import { UserCommandOutputDialog } from "./components/UserCommandOutputDialog";
 import { UserCommandsContext, type UserCommandsApi } from "./state/userCommandsContext";
+import { ForgeLinksContext, useForgeLinksValue } from "./state/forgeLinksContext";
 import { useUserCommandRunner } from "./state/useUserCommandRunner";
 import { useUserCommands } from "./state/useUserCommands";
 import { NO_SELECTION } from "./lib/userCommands";
@@ -273,6 +281,21 @@ export function RepoWorkspace({
     take();
     return onBlameRequest(take);
   }, [active, repoPath, closeCompare]);
+  // "Show Changes in Browsitory" from VSCode's Source Control (#1353): the working tree, with the
+  // file current in the list it was clicked in.
+  const [fileRequest, setFileRequest] = useState<WorkingFileRequest | null>(null);
+  const clearFileRequest = useCallback(() => setFileRequest(null), []);
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeChangesRequest(repoPath);
+      if (request === null) return;
+      selectRowClosingCompare("uncommitted");
+      setFileRequest({ path: request.path, staged: request.staged });
+    };
+    take();
+    return onChangesRequest(take);
+  }, [active, repoPath, selectRowClosingCompare]);
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
   const clearSearchFocusRequest = useCallback(() => setSearchFocusRequested(false), []);
   const closeFileHistory = fileHistory.close;
@@ -328,6 +351,17 @@ export function RepoWorkspace({
   );
   // "Folder history" (#447) is a `path:` search for the folder.
   const openFolderHistory = useCallback((folder: string) => searchHistory(folderSearchQuery(folder)), [searchHistory]);
+  // "Show Folder History in Browsitory" from VSCode's Explorer (#1353), taken as a file history
+  // request is.
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeFolderHistoryRequest(repoPath);
+      if (request !== null) openFolderHistory(request.path);
+    };
+    take();
+    return onFolderHistoryRequest(take);
+  }, [active, repoPath, openFolderHistory]);
   const { handleCommitDraftChange, commitAndClearDraft, amendAndRecord, retryWithCurrentMessage } = useCommitDraftActions(
     repoPath,
     getCommitDraft,
@@ -339,6 +373,9 @@ export function RepoWorkspace({
   const sidebarReveal = useSidebarReveal();
   const [focusCommitMessage, setFocusCommitMessage] = useState(false);
   const clearFocusCommitMessage = useCallback(() => setFocusCommitMessage(false), []);
+  // The palette's Commit all changes / Commit with no changes (#1349), for the commit box.
+  const [commitRequest, setCommitRequest] = useState<CommitMode | null>(null);
+  const clearCommitRequest = useCallback(() => setCommitRequest(null), []);
   // Discard confirmations live here (not in DiffPane) so the palette can open the same dialogs.
   const [discardRequest, setDiscardRequest] = useState<DiscardRequest | null>(null);
   // The operation strip's "Go to conflict" (#665): the working tree shows its first conflict.
@@ -361,6 +398,9 @@ export function RepoWorkspace({
   const diffSettings = useDiffSettingsContext();
   // The tab's diff views, for the palette's "Wrap lines" / "Show whole file" (#469).
   const currentDiff = useCurrentDiffRegistry();
+  // "Blame of current file" (#1340): the current diff's file, at the selected commit or, in the
+  // working tree, at HEAD. Not in a compare, whose two sides leave the commit open.
+  const blameFile = compare.compare === null ? (currentDiff.current?.path ?? currentFile) : null;
   // The tab's merge editor, for the palette's conflict moves and choices (#764).
   const mergeEditor = useMergeEditorRegistry();
   // The toolbar and the panes below it; its width, not the window's, decides the narrow layout.
@@ -481,6 +521,15 @@ export function RepoWorkspace({
   const announce = useAnnounce(appState, pushToast, undoToastAction);
   // The context menus' "Copy …" items (#614).
   const clipboard = useClipboardFeedback(pushToast);
+  // The forge page links of the commit, file, blame and branch menus (#1347).
+  const showLinkError = useCallback((message: string) => pushToast(message, { tone: "error" }), [pushToast]);
+  const forgeLinks = useForgeLinksValue({
+    remotes: appState.state.remotes,
+    upstreamRemote: appState.state.upstream?.remoteName ?? null,
+    openExternalUrl: appState.openExternalUrl,
+    copy: clipboard.copy,
+    onError: showLinkError,
+  });
   // The errors the banner's current one replaced, shown under it until it is dismissed (#663).
   const earlierErrors = useEarlierErrors(appState.state.error, appState.dismissError);
 
@@ -549,6 +598,14 @@ export function RepoWorkspace({
       (outcome) => pickToast("Revert", outcome, commitId),
       (outcome) => outcome.kind === "Committed",
     );
+  // Without committing (#1350): the change is staged and the commit box filled; a staged result
+  // is one undo step.
+  const applyWithoutCommit = (kind: SequenceKind, commitIds: string[], mainline: number | null = null) =>
+    void runPickAction(
+      () => appState.applyWithoutCommit(kind, commitIds, mainline),
+      (outcome) => stagedToast(kind, outcome, commitIds),
+      (outcome) => outcome.kind === "Staged",
+    );
   const currentBranchName = appState.state.branches.find((branch) => branch.isCurrent)?.name ?? "HEAD";
   const resetToCommit = announce(
     (...[commitId]) => `Reset ${currentBranchName} to ${commitId.slice(0, 7)}`,
@@ -567,12 +624,14 @@ export function RepoWorkspace({
     kind: "Cherry-pick" | "Revert" | "Reset",
     commitId: string,
     returnFocusTo?: HTMLElement | null,
+    withoutCommitting?: boolean,
   ) => {
     const isTarget = (candidate: GraphCommit) => candidate.id === commitId;
     const commit = appState.state.commits.find(isTarget) ?? listedCommits().find(isTarget);
     if (commit === undefined) return;
     setCommitDialog({
       kind,
+      ...(withoutCommitting === true ? { withoutCommitting } : {}),
       commit,
       returnFocusTo:
         returnFocusTo ??
@@ -598,8 +657,10 @@ export function RepoWorkspace({
   const commitCommands: CommitCommands = {
     onCherryPick: (commitId) => cherryPickCommit(commitId, null),
     onRevert: (commitId) => revertCommit(commitId, null),
-    onChooseParent: (action, commitId) => openCommitDialog(action, commitId),
+    onChooseParent: (action, commitId, withoutCommitting) => openCommitDialog(action, commitId, undefined, withoutCommitting),
+    onApplyWithoutCommit: (kind, commitId) => applyWithoutCommit(kind, [commitId]),
     onReset: (commitId) => openCommitDialog("Reset", commitId),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
   };
   // A fetch's toast offers Pull when it left the branch behind (#661). Checked when clicked, not
   // when the toast appeared: the repository may have become busy since, and then it says why.
@@ -689,6 +750,10 @@ export function RepoWorkspace({
         selectRowClosingCompare("uncommitted");
         setFocusCommitMessage(true);
       },
+      onCommitWith: (mode) => {
+        selectRowClosingCompare("uncommitted");
+        setCommitRequest(mode);
+      },
       app: appCommands,
       tabs: {
         onOpenRepoTab: (path) => void onOpenRepoTab(path),
@@ -717,16 +782,16 @@ export function RepoWorkspace({
           void announce("Switched branch", appState.switchBranch)(name);
         },
         remoteBranches,
-        // Like the Branches tree's remote Checkout: a local branch from the remote one, then
-        // its upstream (#726), from the full ref so a tag named `origin/x` can't win (#1331).
+        // Like the Branches tree's remote Checkout: a local branch from the remote one (#726),
+        // from the full ref so a tag named `origin/x` can't win (#1331). The backend sets its
+        // upstream with the create, as `branch.autoSetupMerge` says (#1359).
         onCheckoutRemoteBranch: (remoteName, branchName) =>
           void (async () => {
-            const failure = await announce(`Switched to ${branchName}, tracking ${remoteName}/${branchName}`, appState.createBranch, {
+            const failure = await announce(`Switched to ${branchName} from ${remoteName}/${branchName}`, appState.createBranch, {
               undoable: true,
             })(branchName, `refs/remotes/${remoteName}/${branchName}`, true);
             // The banner shows the failure (#1124).
             if (failure !== null) return;
-            await appState.setCurrentUpstream(remoteName, branchName);
             recordRecentBranch(repoPath, branchName);
           })(),
         // One step that creates and checks out (#656), so one Undo takes it back.
@@ -745,6 +810,13 @@ export function RepoWorkspace({
         currentFile,
         openCurrentFileHistory: () => {
           if (currentFile !== null) fileHistory.open(currentFile);
+        },
+        blameFile,
+        openCurrentFileBlame: () => {
+          if (blameFile === null) return;
+          const selected = appState.state.selectedRow;
+          const commitId = selected === "uncommitted" ? undefined : selected.commitId;
+          setFileBlame((current) => ({ id: (current?.id ?? 0) + 1, path: blameFile, commitId }));
         },
         requestDiscardCurrentFile: () => {
           if (currentFile === null) return;
@@ -807,6 +879,7 @@ export function RepoWorkspace({
         onGoForward: navigation.canGoForward ? navigation.goForward : undefined,
       },
       commit: { ...commitCommands, listedCommits: listedCommits() },
+      forgeLinks,
     });
 
   // What the diff pane's views and the commit dock can do (#491), read from
@@ -876,6 +949,8 @@ export function RepoWorkspace({
     splittingCommit: appState.state.splitting,
     onCommitDraftChange: handleCommitDraftChange,
     onCommitMessageFocused: clearFocusCommitMessage,
+    commitRequest,
+    onCommitRequestHandled: clearCommitRequest,
     onCommitMessageCleared: appState.clearCommitMessageHandled,
     commitHooks: {
       skip: appState.state.skipHooks,
@@ -889,6 +964,7 @@ export function RepoWorkspace({
     onOpenLineHistory: fileHistory.openLines,
     onOpenFolderHistory: openFolderHistory,
     onExportFolder: (commitId, folder) => openDialog({ kind: "exportArchive", commitId, label: null, folder }),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
     externalTools,
     onRestoreFileVersion: (commitId, path) =>
       announce(`Restored ${path} from ${commitId.slice(0, 7)}`, appState.restoreFileVersion, { undoable: true })(commitId, path),
@@ -958,6 +1034,7 @@ export function RepoWorkspace({
     <CopyToClipboardContext.Provider value={clipboard.copy}>
     <CommitDragContext.Provider value={commitDrag}>
     <UserCommandsContext.Provider value={userCommandsApi}>
+    <ForgeLinksContext.Provider value={forgeLinks}>
     <div
       ref={setWorkspaceElement}
       style={{ display: active ? "contents" : "none" }}
@@ -1123,6 +1200,7 @@ export function RepoWorkspace({
         onCommitDialogChange={setCommitDialog}
         onCherryPick={cherryPickCommit}
         onRevert={revertCommit}
+        onApplyWithoutCommit={applyWithoutCommit}
         onReset={resetToCommit}
         paletteOpen={paletteOpen}
         onPaletteOpenChange={setPaletteOpen}
@@ -1261,6 +1339,7 @@ export function RepoWorkspace({
             onCherryPick={cherryPickCommit}
             onRevert={revertCommit}
             runPickAction={runPickAction}
+            onApplyWithoutCommit={(kind, ids) => applyWithoutCommit(kind, ids)}
             onOpenCommitDialog={openCommitDialog}
             onEditHeadMessage={() => {
               // Reword… on HEAD (#981): the Reword dialog, which changes the message only.
@@ -1273,6 +1352,8 @@ export function RepoWorkspace({
             onDiscardRequestChange={setDiscardRequest}
             conflictRequest={conflictRequest}
             onConflictRequestHandled={() => setConflictRequest(false)}
+            fileRequest={fileRequest}
+            onFileRequestHandled={clearFileRequest}
             initialCommitDraft={getCommitDraft(repoPath)}
             discardBlockedReason={discardDropBlockedReason}
             focusCommitMessage={focusCommitMessage}
@@ -1281,6 +1362,7 @@ export function RepoWorkspace({
       />
       </div>
     </div>
+    </ForgeLinksContext.Provider>
     </UserCommandsContext.Provider>
     </CommitDragContext.Provider>
     </CopyToClipboardContext.Provider>

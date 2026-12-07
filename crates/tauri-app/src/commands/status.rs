@@ -580,7 +580,8 @@ pub async fn set_identity(
 }
 
 /// `trailers` (absent: none) and, with `sign_off`, the committer's `Signed-off-by` (#1299) are
-/// appended before the hooks run.
+/// appended before the hooks run. `all` stages every tracked change first (`git commit -a`),
+/// `allow_empty` commits HEAD's tree unchanged (`--allow-empty`, #1349); absent: false.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn commit(
@@ -589,19 +590,26 @@ pub async fn commit(
     no_verify: bool,
     trailers: Option<Vec<TrailerDto>>,
     sign_off: Option<bool>,
+    all: Option<bool>,
+    allow_empty: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<CommitOutcomeDto, ErrorDto> {
     let (event_tx, event_rx) = std::sync::mpsc::channel();
     emit_hook_events(app, repo_path.clone(), event_rx);
+    let options = git_core::commit::CommitOptions {
+        all: all.unwrap_or(false),
+        allow_empty: allow_empty.unwrap_or(false),
+    };
     Ok(CommitOutcomeDto::from(
         repo_worker(&state, &repo_path)?
             .call(move |w| {
-                w.commit_with_sign_off(
+                w.commit_with_options(
                     message,
                     no_verify,
                     to_trailers(trailers.unwrap_or_default()),
                     sign_off.unwrap_or(false),
+                    options,
                     event_tx,
                 )
             })

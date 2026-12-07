@@ -45,6 +45,8 @@ CommitStatsEntry/counted {"commitId":"1111111111111111111111111111111111111111",
 CommitStatsEntry/capped {"commitId":"2222222222222222222222222222222222222222","stats":null}
 CommitDetails/on-refs {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Bob","email":"bob@example.com","timestamp":1700000600},"branches":["main"],"remoteBranches":["origin/main"],"tags":["v1.0"],"complete":true,"notes":[{"notesRef":"refs/notes/commits","message":"Reviewed by CI: green"}],"describe":null,"describeComplete":true}
 CommitDetails/incomplete {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"branches":[],"remoteBranches":[],"tags":[],"complete":false,"notes":[],"describe":null,"describeComplete":true}
+EditableNote/note {"notesRef":"refs/notes/commits","message":"Deployed to prod"}
+EditableNote/none {"notesRef":"refs/notes/review","message":null}
 PatchContent/text {"base64":"ZGlmZiAtLWdpdCBhL2YgYi9mCg=="}
 PatchContent/latin-1 {"base64":"K+kK"}
 OpenRepoEntry/loose {"path":"/repos/app","workspaceId":null}
@@ -138,9 +140,13 @@ SubmoduleInfo/initialized {"path":"vendor/lib","url":"https://example.com/lib.gi
 SubmoduleInfo/unknown {"path":"vendor/other","url":null,"gitlinkId":null,"initialized":false,"headId":null,"workdir":null}
 ReflogEntry/with-summary {"reference":"HEAD","oldId":"7777777777777777777777777777777777777777","newId":"8888888888888888888888888888888888888888","committerName":"Ada Lovelace","committerEmail":"ada@example.com","timestamp":1700000100,"message":"commit: Add","summary":"Add"}
 ReflogEntry/no-summary {"reference":"HEAD","oldId":"7777777777777777777777777777777777777777","newId":"8888888888888888888888888888888888888888","committerName":"Ada Lovelace","committerEmail":"ada@example.com","timestamp":1700000100,"message":"commit: Add","summary":null}
-RemoteInfo/no-auth {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false}
-RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":"https://push.example.com/app.git","authMode":"HttpsToken","authUsername":"ada","prune":true}
-RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false}
+RemoteInfo/no-auth {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":null}
+RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":"https://push.example.com/app.git","authMode":"HttpsToken","authUsername":"ada","prune":true,"web":null}
+RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false,"web":null}
+RemoteInfo/web-GitHub {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"GitHub","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-GitLab {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"GitLab","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-Bitbucket {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"Bitbucket","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-Gitea {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"Gitea","url":"https://forge.example.com/acme/app"}}
 UpstreamInfo/known {"localBranch":"main","remoteName":"origin","remoteBranch":"main","ahead":1,"behind":3,"pushRemote":"origin","pushBranch":"main"}
 UpstreamInfo/unknown {"localBranch":"topic","remoteName":"origin","remoteBranch":"topic","ahead":null,"behind":null,"pushRemote":"origin","pushBranch":null}
 TagInfo/annotated {"name":"v1.0.0","targetId":"9999999999999999999999999999999999999999","commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","annotated":true,"message":"Release 1.0.0\n","taggerName":"Ada Lovelace","timestamp":1700000200,"creatorTimestamp":1700000200,"versionRank":1}
@@ -270,6 +276,8 @@ SequenceAbort/not-rewound {"rewound":false}
 PickOutcome/Committed {"kind":"Committed","commitId":"1414141414141414141414141414141414141414"}
 PickOutcome/Conflicted {"kind":"Conflicted","files":["a.txt","b.txt"]}
 PickOutcome/HookFailed {"kind":"HookFailed","hook":"prepare-commit-msg","output":"no ticket\n"}
+StagedOutcome/Staged {"kind":"Staged"}
+StagedOutcome/Conflicted {"kind":"Conflicted","files":["a.txt"],"conflictedCommit":"1515151515151515151515151515151515151515","notApplied":["1616161616161616161616161616161616161616"]}
 UndoState/both {"undo":"Commit","redo":"Discard"}
 UndoState/none {"undo":null,"redo":null}
 ChangeStamp/parts {"refs":"0123456789abcdef","workTree":"fedcba9876543210"}
@@ -319,6 +327,16 @@ MergeOutcome/Conflicted {"kind":"Conflicted","files":["a.txt"]}
 MergeOptions/Allow-squash-false {"fastForward":"Allow","squash":false}
 MergeOptions/Never-squash-true {"fastForward":"Never","squash":true}
 MergeOptions/Only-squash-false {"fastForward":"Only","squash":false}
+MergePreview/conflicting {"upToDate":false,"fastForward":false,"incoming":3,"files":[{"path":"src/a.rs","insertions":12,"deletions":4,"binary":false},{"path":"logo.png","insertions":0,"deletions":0,"binary":true}],"conflicts":[{"path":"src/a.rs","mergeDriver":null},{"path":"Cargo.lock","mergeDriver":"lockmerge"}],"refusal":null}
+MergePreview/unchecked-refused {"upToDate":false,"fastForward":true,"incoming":null,"files":null,"conflicts":null,"refusal":"'secret' uses the filter driver 'crypt'"}
+PullRequestHead/fork {"commitId":"1111111111111111111111111111111111111111","refName":"refs/remotes/origin/pr/42","upstream":null}
+PullRequestHead/same-repository {"commitId":"2222222222222222222222222222222222222222","refName":"refs/remotes/origin/pr/42","upstream":{"remoteName":"origin","remoteBranch":"topic"}}
+PullRequestBranch/Created {"name":"pr/42-topic","outcome":"Created"}
+PullRequestBranch/UpToDate {"name":"pr/42-topic","outcome":"UpToDate"}
+PullRequestBranch/FastForwarded {"name":"pr/42-topic","outcome":"FastForwarded"}
+PullRequestBranch/Reset {"name":"pr/42-topic","outcome":"Reset"}
+PullRequestBranch/Diverged {"name":"pr/42-topic","outcome":"Diverged"}
+PullRequestBranch/CheckedOut {"name":"pr/42-topic","outcome":"CheckedOut"}
 ConflictSegment/Clean {"kind":"Clean","content":"same\n"}
 ConflictSegment/Conflict {"kind":"Conflict","ours":"ours\n","base":"base\n","theirs":"theirs\n"}
 ConflictSegment/Conflict-no-base {"kind":"Conflict","ours":"ours\n","base":"","theirs":"theirs\n"}
@@ -329,8 +347,9 @@ RebaseStepResult/Advanced {"kind":"Advanced"}
 RebaseStepResult/Done {"kind":"Done"}
 ForgeRepository/GitHub {"provider":"GitHub","host":"example.com","owner":"ada","name":"app","remoteName":"origin"}
 ForgeRepository/Bitbucket {"provider":"Bitbucket","host":"example.com","owner":"ada","name":"app","remoteName":"origin"}
-PullRequest/plain {"id":"PR_1","number":42,"title":"Add the graph","url":"https://example.com/ada/app/pull/42","author":"ada","sourceBranch":"topic","targetBranch":"main","state":"open"}
-PullRequestList/truncated {"pullRequests":[{"id":"PR_1","number":42,"title":"Add the graph","url":"https://example.com/ada/app/pull/42","author":"ada","sourceBranch":"topic","targetBranch":"main","state":"open"}],"truncated":true}
+PullRequest/plain {"id":"PR_1","number":42,"title":"Add the graph","url":"https://example.com/ada/app/pull/42","author":"ada","sourceBranch":"topic","targetBranch":"main","state":"open","headRepository":null,"sameRepository":false}
+PullRequest/same-repository {"id":"PR_1","number":42,"title":"Add the graph","url":"https://example.com/ada/app/pull/42","author":"ada","sourceBranch":"topic","targetBranch":"main","state":"open","headRepository":"ada/app","sameRepository":true}
+PullRequestList/truncated {"pullRequests":[{"id":"PR_1","number":42,"title":"Add the graph","url":"https://example.com/ada/app/pull/42","author":"ada","sourceBranch":"topic","targetBranch":"main","state":"open","headRepository":null,"sameRepository":false}],"truncated":true}
 PullRequestList/empty {"pullRequests":[],"truncated":false}
 SignatureInput/plain {"name":"Ada Lovelace","email":"ada@example.com"}
 MergeToolOutcome/Resolved "Resolved"

@@ -389,6 +389,19 @@ pub struct RemoteInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub single_branch: bool,
+    /// The repository's page on its forge (#1347); `null` on another host.
+    pub web: Option<RemoteWebDto>,
+}
+
+/// See `git_core::web_link::WebRepository` (#1347).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "RemoteWeb"))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWebDto {
+    pub provider: git_core::web_link::WebProvider,
+    /// `https://<host>/<owner>/<name>`, without `.git` or credentials.
+    pub url: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -460,6 +473,10 @@ impl
             auth_username,
             prune: remote.prune,
             single_branch: remote.single_branch,
+            web: remote.web.map(|web| RemoteWebDto {
+                provider: web.provider,
+                url: web.url,
+            }),
         }
     }
 }
@@ -1317,6 +1334,25 @@ impl From<git_core::commit_details::Person> for CommitPersonDto {
 pub struct CommitNoteDto {
     pub notes_ref: String,
     pub message: String,
+}
+
+/// `getNote` (#1352): see `git_core::notes::EditableNote`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "EditableNote"))]
+#[serde(rename_all = "camelCase")]
+pub struct EditableNoteDto {
+    pub notes_ref: String,
+    pub message: Option<String>,
+}
+
+impl From<git_core::notes::EditableNote> for EditableNoteDto {
+    fn from(note: git_core::notes::EditableNote) -> Self {
+        EditableNoteDto {
+            notes_ref: note.notes_ref,
+            message: note.message,
+        }
+    }
 }
 
 /// `getCommitDetails` (#641): see `git_core::commit_details::CommitDetails`.
@@ -2211,6 +2247,41 @@ impl From<git_core::pick::PickOutcome> for PickOutcomeDto {
     }
 }
 
+/// What a cherry-pick or revert without committing left (#1350); HEAD never moves.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "StagedOutcome"))]
+#[serde(tag = "kind")]
+pub enum StagedOutcomeDto {
+    /// Every commit's change is staged.
+    Staged,
+    /// `conflictedCommit`'s change conflicted in `files`; `notApplied` came after it.
+    Conflicted {
+        files: Vec<String>,
+        #[serde(rename = "conflictedCommit")]
+        conflicted_commit: String,
+        #[serde(rename = "notApplied")]
+        not_applied: Vec<String>,
+    },
+}
+
+impl From<git_core::pick::StagedOutcome> for StagedOutcomeDto {
+    fn from(outcome: git_core::pick::StagedOutcome) -> Self {
+        match outcome {
+            git_core::pick::StagedOutcome::Staged => Self::Staged,
+            git_core::pick::StagedOutcome::Conflicted {
+                files,
+                conflicted_commit,
+                not_applied,
+            } => Self::Conflicted {
+                files,
+                conflicted_commit,
+                not_applied,
+            },
+        }
+    }
+}
+
 /// A repository's change stamp (#650) in its two parts (#685); see `git_core::change_stamp`.
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -3003,6 +3074,72 @@ impl From<git_core::merge::MergeOutcome> for MergeOutcomeDto {
     }
 }
 
+/// `getMergePreview` (#1346): see `git_core::merge::MergePreview`. A part left unchecked when
+/// the time limit ran out is `null`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreview"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewDto {
+    pub up_to_date: bool,
+    pub fast_forward: bool,
+    pub incoming: Option<usize>,
+    pub files: Option<Vec<MergePreviewFileDto>>,
+    pub conflicts: Option<Vec<MergePreviewConflictDto>>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreviewFile"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewFileDto {
+    pub path: String,
+    pub insertions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreviewConflict"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewConflictDto {
+    pub path: String,
+    pub merge_driver: Option<String>,
+}
+
+impl From<git_core::merge::MergePreview> for MergePreviewDto {
+    fn from(preview: git_core::merge::MergePreview) -> Self {
+        MergePreviewDto {
+            up_to_date: preview.up_to_date,
+            fast_forward: preview.fast_forward,
+            incoming: preview.incoming,
+            files: preview.files.map(|files| {
+                files
+                    .into_iter()
+                    .map(|file| MergePreviewFileDto {
+                        path: file.path,
+                        insertions: file.insertions,
+                        deletions: file.deletions,
+                        binary: file.binary,
+                    })
+                    .collect()
+            }),
+            conflicts: preview.conflicts.map(|conflicts| {
+                conflicts
+                    .into_iter()
+                    .map(|conflict| MergePreviewConflictDto {
+                        path: conflict.path,
+                        merge_driver: conflict.merge_driver,
+                    })
+                    .collect()
+            }),
+            refusal: preview.refusal,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "FastForwardMode"))]
@@ -3447,6 +3584,11 @@ pub struct PullRequestDto {
     pub source_branch: String,
     pub target_branch: String,
     pub state: String,
+    /// The repository the source branch lives in, `owner/name` (#1348); `null` when the
+    /// provider doesn't name it.
+    pub head_repository: Option<String>,
+    /// The source branch lives in the pull request's own repository, not a fork.
+    pub same_repository: bool,
 }
 
 impl From<crate::pull_requests::PullRequest> for PullRequestDto {
@@ -3460,6 +3602,110 @@ impl From<crate::pull_requests::PullRequest> for PullRequestDto {
             source_branch: pull_request.source_branch,
             target_branch: pull_request.target_branch,
             state: pull_request.state,
+            head_repository: pull_request.head_repository,
+            same_repository: pull_request.same_repository,
+        }
+    }
+}
+
+/// Check out pull request / Fetch only (#1348): the listed pull request to fetch.
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestCheckout"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCheckoutDto {
+    pub provider: ForgeProviderDto,
+    pub number: u64,
+    pub source_branch: String,
+    pub same_repository: bool,
+    pub head_repository: Option<String>,
+}
+
+impl From<PullRequestCheckoutDto> for crate::pull_requests::PullRequestCheckout {
+    fn from(dto: PullRequestCheckoutDto) -> Self {
+        Self {
+            provider: dto.provider.into(),
+            number: dto.number,
+            source_branch: dto.source_branch,
+            same_repository: dto.same_repository,
+            head_repository: dto.head_repository,
+        }
+    }
+}
+
+/// A remote branch: what a pull request's local branch tracks (#1348).
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "RemoteBranchRef"))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBranchRefDto {
+    pub remote_name: String,
+    pub remote_branch: String,
+}
+
+/// `fetchPullRequest` (#1348): see `git_core::remote::PullRequestHead`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestHead"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestHeadDto {
+    pub commit_id: String,
+    /// The local ref that names the commit now (`refs/remotes/origin/pr/12`).
+    pub ref_name: String,
+    pub upstream: Option<RemoteBranchRefDto>,
+}
+
+impl From<git_core::remote::PullRequestHead> for PullRequestHeadDto {
+    fn from(head: git_core::remote::PullRequestHead) -> Self {
+        Self {
+            commit_id: head.commit_id,
+            ref_name: head.ref_name,
+            upstream: head
+                .upstream
+                .map(|(remote_name, remote_branch)| RemoteBranchRefDto {
+                    remote_name,
+                    remote_branch,
+                }),
+        }
+    }
+}
+
+/// See `git_core::branch::PullRequestBranch` (#1348).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestBranchKind"))]
+pub enum PullRequestBranchKindDto {
+    Created,
+    UpToDate,
+    FastForwarded,
+    Reset,
+    Diverged,
+    CheckedOut,
+}
+
+/// `setPullRequestBranch` (#1348): the branch's name and what happened to it.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestBranch"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestBranchDto {
+    pub name: String,
+    pub outcome: PullRequestBranchKindDto,
+}
+
+impl From<crate::pull_requests::PullRequestBranchOutcome> for PullRequestBranchDto {
+    fn from(branch: crate::pull_requests::PullRequestBranchOutcome) -> Self {
+        use git_core::branch::PullRequestBranch;
+        Self {
+            name: branch.name,
+            outcome: match branch.outcome {
+                PullRequestBranch::Created => PullRequestBranchKindDto::Created,
+                PullRequestBranch::UpToDate => PullRequestBranchKindDto::UpToDate,
+                PullRequestBranch::FastForwarded => PullRequestBranchKindDto::FastForwarded,
+                PullRequestBranch::Reset => PullRequestBranchKindDto::Reset,
+                PullRequestBranch::Diverged => PullRequestBranchKindDto::Diverged,
+                PullRequestBranch::CheckedOut => PullRequestBranchKindDto::CheckedOut,
+            },
         }
     }
 }
@@ -4636,6 +4882,7 @@ mod ts_bindings {
             git_core::tree::TreeEntryKind,
             git_core::archive::ArchiveFormat,
             git_core::user_command::Variable,
+            git_core::web_link::WebProvider,
             ErrorKind,
             ErrorDto,
             crate::worker::HookSource,
@@ -4654,6 +4901,7 @@ mod ts_bindings {
             SubmoduleInfoDto,
             ReflogEntryDto,
             RemoteInfoDto,
+            RemoteWebDto,
             RemoteAuthModeDto,
             TagInfoDto,
             UpstreamInfoDto,
@@ -4688,6 +4936,7 @@ mod ts_bindings {
             CommitPersonDto,
             CommitNoteDto,
             CommitDetailsDto,
+            EditableNoteDto,
             DescribeDto,
             HeadInfoDto,
             TerminalRebaseDto,
@@ -4718,6 +4967,7 @@ mod ts_bindings {
             RerunDto,
             OperationLogChangeDto,
             PickOutcomeDto,
+            StagedOutcomeDto,
             UndoStateDto,
             ChangeStampDto,
             StatusWithStampDto,
@@ -4748,6 +4998,9 @@ mod ts_bindings {
             GitToolDto,
             GitToolsDto,
             MergeOutcomeDto,
+            MergePreviewDto,
+            MergePreviewFileDto,
+            MergePreviewConflictDto,
             FastForwardDto,
             MergeOptionsDto,
             StashOptionsDto,
@@ -4769,6 +5022,11 @@ mod ts_bindings {
             PullRequestDto,
             PullRequestListDto,
             CreatePullRequestDto,
+            PullRequestCheckoutDto,
+            RemoteBranchRefDto,
+            PullRequestHeadDto,
+            PullRequestBranchKindDto,
+            PullRequestBranchDto,
             DiffOptionsDto,
             GraphSelectionDto,
             GraphOrderDto,

@@ -42,6 +42,7 @@ mod hooks;
 mod journal;
 mod lifecycle;
 mod merge;
+mod notes;
 mod patch;
 mod policy;
 mod rebase;
@@ -184,6 +185,11 @@ pub(crate) enum Command {
     GetCommitDetails {
         commit_id: String,
         reply: Sender<Result<git_core::commit_details::CommitDetails, ErrorDto>>,
+    },
+    /// #1352: the commit's note in the notes ref Set note writes.
+    GetNote {
+        commit_id: String,
+        reply: Sender<Result<git_core::notes::EditableNote, ErrorDto>>,
     },
     GetBlame {
         commit_id: String,
@@ -392,6 +398,8 @@ pub(crate) enum Command {
         trailers: Vec<git_core::commit::Trailer>,
         /// Sign off (#1299): the committer's `Signed-off-by` after the trailers, as `git commit -s`.
         sign_off: bool,
+        /// Commit all tracked changes (`-a`) or with no changes (`--allow-empty`, #1349).
+        options: git_core::commit::CommitOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::commit::CommitOutcome, ErrorDto>>,
@@ -617,6 +625,12 @@ pub(crate) enum Command {
         name: String,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// #1352: writes (`Some`, empty removes) or removes (`None`) a commit's note.
+    SetNote {
+        commit_id: String,
+        message: Option<String>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     ListStashes {
         reply: Sender<Result<Vec<StashEntry>, ErrorDto>>,
     },
@@ -675,6 +689,10 @@ pub(crate) enum Command {
     },
     GetMergeDefaults {
         reply: Sender<Result<git_core::merge::MergeOptions, ErrorDto>>,
+    },
+    GetMergePreview {
+        branch_name: String,
+        reply: Sender<Result<git_core::merge::MergePreview, ErrorDto>>,
     },
     #[allow(dead_code)]
     GetConflictHunks {
@@ -854,6 +872,23 @@ pub(crate) enum Command {
         events: Sender<TransferEvent>,
         reply: Sender<Result<PullOutcome, ErrorDto>>,
     },
+    /// Fetches a pull request's head commit (#1348), reported as a Fetch.
+    FetchPullRequest {
+        remote_name: String,
+        checkout: crate::pull_requests::PullRequestCheckout,
+        operation_id: cancel::OperationId,
+        events: Sender<TransferEvent>,
+        reply: Sender<Result<git_core::remote::PullRequestHead, ErrorDto>>,
+    },
+    /// Makes or updates pull request `number`'s local branch at `commit_id` (#1348).
+    SetPullRequestBranch {
+        number: u64,
+        source_branch: String,
+        commit_id: String,
+        upstream: Option<(String, String)>,
+        reset: bool,
+        reply: Sender<Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto>>,
+    },
     GetHeadInfo {
         reply: Sender<Result<git_core::repo::HeadInfo, ErrorDto>>,
     },
@@ -876,6 +911,8 @@ pub(crate) enum Command {
     CherryPick {
         commit_id: String,
         mainline: Option<u32>,
+        /// Record the origin (`git cherry-pick -x`, #1350).
+        options: git_core::pick::PickOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::pick::PickOutcome, ErrorDto>>,
@@ -889,9 +926,20 @@ pub(crate) enum Command {
     },
     CherryPickMany {
         commit_ids: Vec<String>,
+        /// As for `CherryPick`; the stored sequence keeps it for Continue.
+        options: git_core::pick::PickOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::pick::SequenceOutcome, ErrorDto>>,
+    },
+    /// Cherry-pick or revert without committing (`-n`, #1350): `commit_ids` oldest first, their
+    /// combined change staged, HEAD unmoved, no sequence stored. No hook runs.
+    ApplyWithoutCommit {
+        kind: git_core::pick::SequenceKind,
+        commit_ids: Vec<String>,
+        mainline: Option<u32>,
+        record_origin: bool,
+        reply: Sender<Result<git_core::pick::StagedOutcome, ErrorDto>>,
     },
     RevertMany {
         commit_ids: Vec<String>,

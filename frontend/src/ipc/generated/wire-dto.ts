@@ -217,6 +217,8 @@ export type DiffSource = { "kind": "Unstaged" } | { "kind": "Staged", oldPath: s
 
 export type EditRest = "Commit" | "Discard";
 
+export type EditableNote = { notesRef: string, message: string | null, };
+
 export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed";
 
 export type ExternalToolSettings = { editor: string | null, terminal: string | null, };
@@ -419,6 +421,12 @@ export type MergeOptions = { fastForward: FastForwardMode, squash: boolean, };
 
 export type MergeOutcome = { "kind": "UpToDate" } | { "kind": "FastForwarded" } | { "kind": "Merged" } | { "kind": "Squashed" } | { "kind": "Conflicted", files: Array<string>, };
 
+export type MergePreview = { upToDate: boolean, fastForward: boolean, incoming: number | null, files: Array<MergePreviewFile> | null, conflicts: Array<MergePreviewConflict> | null, refusal: string | null, };
+
+export type MergePreviewConflict = { path: string, mergeDriver: string | null, };
+
+export type MergePreviewFile = { path: string, insertions: number, deletions: number, binary: boolean, };
+
 export type OpenRepoEntry = { path: string, workspaceId: string | null, };
 
 export type OpenRepoEntryInput = { path: string, workspaceId: string | null, };
@@ -497,7 +505,28 @@ export type ProgramRunStatus = "Succeeded" | "Failed" | "TimedOut" | "Cancelled"
 
 export type PullOutcome = { "kind": "UpToDate" } | { "kind": "FastForwarded", upstreamRef: string, } | { "kind": "Diverged", upstreamRef: string, } | { "kind": "NoFastForward", upstreamRef: string, };
 
-export type PullRequest = { id: string, number: number, title: string, url: string, author: string, sourceBranch: string, targetBranch: string, state: string, };
+export type PullRequest = { id: string, number: number, title: string, url: string, author: string, sourceBranch: string, targetBranch: string, state: string, 
+/**
+ * The repository the source branch lives in, `owner/name` (#1348); `null` when the
+ * provider doesn't name it.
+ */
+headRepository: string | null, 
+/**
+ * The source branch lives in the pull request's own repository, not a fork.
+ */
+sameRepository: boolean, };
+
+export type PullRequestBranch = { name: string, outcome: PullRequestBranchKind, };
+
+export type PullRequestBranchKind = "Created" | "UpToDate" | "FastForwarded" | "Reset" | "Diverged" | "CheckedOut";
+
+export type PullRequestCheckout = { provider: ForgeProvider, number: number, sourceBranch: string, sameRepository: boolean, headRepository: string | null, };
+
+export type PullRequestHead = { commitId: string, 
+/**
+ * The local ref that names the commit now (`refs/remotes/origin/pr/12`).
+ */
+refName: string, upstream: RemoteBranchRef | null, };
 
 export type PullRequestList = { pullRequests: Array<PullRequest>, truncated: boolean, };
 
@@ -535,6 +564,8 @@ export type ReflogEntry = { reference: string, oldId: string, newId: string, com
 
 export type RemoteAuthMode = "HttpsToken" | "SshAgent";
 
+export type RemoteBranchRef = { remoteName: string, remoteBranch: string, };
+
 export type RemoteFailure = { remoteName: string, error: TransferErrorKind, message: string, };
 
 export type RemoteInfo = { name: string, fetchUrl: string, pushUrl: string | null, authMode: RemoteAuthMode | null, authUsername: string | null, 
@@ -546,7 +577,17 @@ prune: boolean,
  * The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent
  * otherwise.
  */
-singleBranch?: boolean, };
+singleBranch?: boolean, 
+/**
+ * The repository's page on its forge (#1347); `null` on another host.
+ */
+web: RemoteWeb | null, };
+
+export type RemoteWeb = { provider: WebProvider, 
+/**
+ * `https://<host>/<owner>/<name>`, without `.git` or credentials.
+ */
+url: string, };
 
 export type RepoAlias = { repoPath: string, alias: string, };
 
@@ -581,6 +622,8 @@ export type SignatureInput = { name: string, email: string, };
 export type SignatureStatus = "unsigned" | "good" | "goodUntrusted" | "bad" | "unknownKey" | "expired" | "expiredKey" | "revokedKey" | "error";
 
 export type SshSettings = { program: string | null, };
+
+export type StagedOutcome = { "kind": "Staged" } | { "kind": "Conflicted", files: Array<string>, conflictedCommit: string, notApplied: Array<string>, };
 
 export type StashApplyOutcome = { "kind": "Applied" } | { "kind": "Conflicted", files: Array<string>, };
 
@@ -723,6 +766,8 @@ export type UserCommandTarget = "Commit" | "Branch" | "Tag" | "File" | "Reposito
 export type UserCommandVariable = "repo" | "commit" | "shortCommit" | "branch" | "ref" | "path" | "paths";
 
 export type UserCommands = { global: Array<UserCommand>, repository: Array<UserCommand>, };
+
+export type WebProvider = "GitHub" | "GitLab" | "Bitbucket" | "Gitea";
 
 export type WordWrap = "Auto" | "On" | "Off";
 

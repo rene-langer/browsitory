@@ -1,5 +1,5 @@
 import { stableMemo } from "../lib/stableMemo";
-import { UncommittedDiffPane } from "./UncommittedDiffPane";
+import { UncommittedDiffPane, type WorkingFileRequest } from "./UncommittedDiffPane";
 import { CommitDiffPane } from "./CommitDiffPane";
 import { StashDiffPane } from "./StashDiffPane";
 import { NO_HEAD_INFO, type CommitView, type DiscardRequest, type FileHistoryFocus } from "./diffPaneShared";
@@ -53,6 +53,8 @@ function DiffPaneContent({
   onDiscardRequestChange,
   conflictRequest = false,
   onConflictRequestHandled,
+  fileRequest = null,
+  onFileRequestHandled,
   statusLoaded = true,
   fileHistoryFocus,
   stashes = [],
@@ -96,6 +98,9 @@ function DiffPaneContent({
   /** "Go to conflict" (#665), passed through to `UncommittedDiffPane`. */
   conflictRequest?: boolean;
   onConflictRequestHandled?: () => void;
+  /** "Show Changes in Browsitory" (#1353), passed through to `UncommittedDiffPane`. */
+  fileRequest?: WorkingFileRequest | null;
+  onFileRequestHandled?: () => void;
   /** The first status read is in: an empty status is a clean tree, not one still loading. */
   statusLoaded?: boolean;
   // Passed straight through to `CommitBox` — see its `initialDraft`.
@@ -135,6 +140,8 @@ function DiffPaneContent({
         onDiscardRequestChange={onDiscardRequestChange}
         conflictRequest={conflictRequest}
         onConflictRequestHandled={onConflictRequestHandled}
+        fileRequest={fileRequest}
+        onFileRequestHandled={onFileRequestHandled}
         statusLoaded={statusLoaded}
         selectionBusyReason={selectionBusyReason}
         discardBlockedReason={discardBlockedReason}
@@ -161,6 +168,7 @@ function DiffPaneContent({
       restoreBlockedReason={restoreBlockedReason}
       issueForge={issueForge}
       tags={tags}
+      refreshGeneration={refreshGeneration}
     />
   );
 }

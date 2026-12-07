@@ -23,10 +23,11 @@ import { rebasePlannerTitle } from "./lib/rebasePlannerTitle";
 import { RemoteDialogs } from "./components/RemoteDialogs";
 import { ResetDialog } from "./components/ResetDialog";
 import { RewordDialog } from "./components/RewordDialog";
+import { NoteDialog } from "./components/NoteDialog";
 import { ShortcutSheet } from "./components/ShortcutSheet";
 import { StashDialog } from "./components/StashDialog";
 import { BranchFromStashDialog } from "./components/BranchFromStashDialog";
-import type { GraphCommit, RepoClient } from "./ipc/RepoClient";
+import type { GraphCommit, RepoClient, SequenceKind } from "./ipc/RepoClient";
 import type { PushToast } from "./state/useToasts";
 import type { Command } from "./lib/commands";
 import { retrySuccessLabel } from "./lib/hookFailure";
@@ -46,6 +47,8 @@ export interface CommitDialogRequest {
   kind: "Cherry-pick" | "Revert" | "Reset";
   commit: GraphCommit;
   returnFocusTo: HTMLElement | null;
+  /** A merge commit's pick or revert without committing (#1350). */
+  withoutCommitting?: boolean;
 }
 
 type SequenceActions = ReturnType<typeof useSequenceActions>;
@@ -77,6 +80,7 @@ export function WorkspaceDialogs({
   onCommitDialogChange: setCommitDialog,
   onCherryPick: cherryPickCommit,
   onRevert: revertCommit,
+  onApplyWithoutCommit,
   onReset: resetToCommit,
   paletteOpen,
   onPaletteOpenChange: setPaletteOpen,
@@ -109,6 +113,8 @@ export function WorkspaceDialogs({
   onCommitDialogChange: (request: CommitDialogRequest | null) => void;
   onCherryPick: (commitId: string, mainline: number | null) => void;
   onRevert: (commitId: string, mainline: number | null) => void;
+  // A pick or revert without committing (#1350), from the parent picker.
+  onApplyWithoutCommit: (kind: SequenceKind, commitIds: string[], mainline: number | null) => void;
   onReset: UseAppStateResult["resetToCommit"];
   paletteOpen: boolean;
   onPaletteOpenChange: (open: boolean) => void;
@@ -154,6 +160,7 @@ export function WorkspaceDialogs({
   const createTagCommit =
     createTagDialog === null ? undefined : appState.state.commits.find((commit) => commit.id === createTagDialog.commitId);
   const mergeDialogBranch = dialogOf(dialog, "merge")?.branchName ?? null;
+  const pullRequestDiverged = dialogOf(dialog, "pullRequestDiverged");
   const stashDialog = dialogOf(dialog, "stash");
   const applyPatchDialog = dialogOf(dialog, "applyPatch");
   const deleteRemoteBranchDialog = dialogOf(dialog, "deleteRemoteBranch");
@@ -187,6 +194,17 @@ export function WorkspaceDialogs({
   const loadRewordMessage = useCallback(
     () => (rewordCommitId === null ? Promise.resolve("") : client.getCommitMessage(repoPath, rewordCommitId)),
     [client, repoPath, rewordCommitId],
+  );
+  const noteDialog = dialogOf(dialog, "editNote");
+  const noteCommitId = dialog?.kind === "editNote" ? dialog.commitId : null;
+  const noteShortId =
+    noteCommitId === null
+      ? ""
+      : (appState.state.commits.find((commit) => commit.id === noteCommitId)?.shortId ?? noteCommitId.slice(0, 7));
+  const loadNote = useCallback(
+    () =>
+      noteCommitId === null ? Promise.resolve({ notesRef: "", message: null }) : client.getNote(repoPath, noteCommitId),
+    [client, repoPath, noteCommitId],
   );
   return (
     <>
@@ -268,11 +286,37 @@ export function WorkspaceDialogs({
           onCancel={() => setAbortRequest(null)}
         />
       )}
+      {active && pullRequestDiverged !== null && (
+        <ConfirmDialog
+          title={`${pullRequestDiverged.name} has diverged`}
+          message={
+            <p>
+              {pullRequestDiverged.name} has commits pull request #{pullRequestDiverged.number} doesn&apos;t have. Reset
+              moves it to the pull request (Undo brings it back); Keep it switches to it as it is.
+            </p>
+          }
+          confirmLabel={`Reset ${pullRequestDiverged.name} to the pull request`}
+          cancelLabel="Keep it"
+          tone="danger"
+          confirmReason={operationDisabledReason}
+          onConfirm={() => {
+            const { number, sourceBranch, head } = pullRequestDiverged;
+            closeDialog("pullRequestDiverged");
+            void appState.checkoutPullRequestBranch(number, sourceBranch, head, true);
+          }}
+          onCancel={() => {
+            const { name } = pullRequestDiverged;
+            closeDialog("pullRequestDiverged");
+            void appState.switchBranch(name);
+          }}
+        />
+      )}
       {active && mergeDialogBranch !== null && (
         <MergeDialog
           branchName={mergeDialogBranch}
           currentBranchName={currentBranchName}
           loadOptions={appState.getMergeOptions}
+          loadPreview={() => appState.getMergePreview(mergeDialogBranch)}
           blockedReason={operationDisabledReason}
           onMerge={(options) => {
             if (repositoryOperationDisabled) return;
@@ -335,7 +379,9 @@ export function WorkspaceDialogs({
             // Re-checked: the repository can become busy while the dialog is open (#514).
             if (repositoryOperationDisabled) return;
             setCommitDialog(null);
-            if (commitDialog.kind === "Cherry-pick") cherryPickCommit(commitDialog.commit.id, mainline);
+            const kind = commitDialog.kind === "Cherry-pick" ? "CherryPick" : "Revert";
+            if (commitDialog.withoutCommitting === true) onApplyWithoutCommit(kind, [commitDialog.commit.id], mainline);
+            else if (kind === "CherryPick") cherryPickCommit(commitDialog.commit.id, mainline);
             else revertCommit(commitDialog.commit.id, mainline);
           }}
           onCancel={() => setCommitDialog(null)}
@@ -522,6 +568,24 @@ export function WorkspaceDialogs({
             void announce(`Reworded ${rewordShortId}`, appState.rewordHead, { undoable: true })(commitId, message);
           }}
           onCancel={() => closeDialog("reword")}
+        />
+      )}
+      {active && noteDialog !== null && (
+        <NoteDialog
+          key={noteDialog.commitId}
+          shortId={noteShortId}
+          loadNote={loadNote}
+          disabled={repositoryOperationDisabled}
+          disabledReason={operationDisabledReason}
+          onSave={(message) => {
+            closeDialog("editNote");
+            void announce(`Saved the note on ${noteShortId}`, appState.setNote, { undoable: true })(noteDialog.commitId, message);
+          }}
+          onRemove={() => {
+            closeDialog("editNote");
+            void announce(`Removed the note on ${noteShortId}`, appState.setNote, { undoable: true })(noteDialog.commitId, null);
+          }}
+          onCancel={() => closeDialog("editNote")}
         />
       )}
       {active && deleteTagDialog !== null && (

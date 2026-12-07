@@ -81,6 +81,13 @@ export const failedOperation = {
     op(`Couldn't stash and switch to ${name}`, "Check the stash list for your changes, then switch again."),
   createBranch: (name: string) =>
     op(`Couldn't create branch ${name}`, "Check the name and the start point, then create it again."),
+  fetchPullRequest: (number: number) =>
+    op(`Couldn't fetch pull request #${number}`, "Check the remote and your connection, then try again."),
+  pullRequestBranch: (number: number) =>
+    op(
+      `Couldn't make the branch for pull request #${number}`,
+      "Check that no other Git program is using the repository, then check it out again.",
+    ),
   deleteBranch: (name: string) =>
     op(
       `Couldn't delete branch ${name}`,
@@ -105,6 +112,8 @@ export const failedOperation = {
   dropStash: (index: number) =>
     op(`Couldn't drop stash@{${index}}`, "Check that the stash still exists, then drop it again."),
   reset: (commitId: string) => op(`Couldn't reset to ${short(commitId)}`, unlocked("reset again")),
+  // A note (#1352): its refusals say why (no note to remove, core.notesRef outside refs/notes/).
+  setNote: (commitId: string) => op(`Couldn't change the note on ${short(commitId)}`, null),
   // Bisect (#1278): its refusals say what to do (reset first, commit or stash, …).
   bisectStart: (commitId: string) => op(`Couldn't start a bisect at ${short(commitId)}`, null),
   bisectMark: (commitId: string) => op(`Couldn't mark ${short(commitId)} in the bisect`, null),

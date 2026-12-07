@@ -649,6 +649,59 @@ describe("extension commands and integration points (#677, #678, #679)", () => {
     expect(harness.vscode.window.createWebviewPanel).not.toHaveBeenCalled();
   });
 
+  it("shows a folder's history from the Explorer, and opens the repository for its root folder (#1353)", async () => {
+    harness.existing.add("/work/lib/.git");
+    activate(harness.context);
+    await harness.runCommand("browsitory.showFolderHistory", { scheme: "file", fsPath: "/work/lib/src/parser" });
+    await harness.runCommand("browsitory.showFolderHistory", { scheme: "file", fsPath: "/work/lib" });
+    await harness.dispatch({ jsonrpc: "2.0", method: "hostReady" });
+
+    expect(hostRequests()).toEqual([
+      { kind: "showFolderHistory", repoPath: "/work/lib", path: "src/parser" },
+      { kind: "openRepositories", paths: ["/work/lib"] },
+    ]);
+  });
+
+  it("says so when a folder for its history isn't in a repository (#1353)", async () => {
+    activate(harness.context);
+    await harness.runCommand("browsitory.showFolderHistory", { scheme: "file", fsPath: "/tmp/plain/docs" });
+    expect(harness.vscode.window.showInformationMessage).toHaveBeenLastCalledWith("docs isn't in a Git repository.");
+    expect(harness.vscode.window.createWebviewPanel).not.toHaveBeenCalled();
+  });
+
+  // The Git extension's changes are `SourceControlResourceState`s with their group: 0 merge,
+  // 1 index (staged), 2 working tree, 3 untracked.
+  it("shows a Source Control change's history, blame and changes, for the first of several (#1353)", async () => {
+    harness.existing.add("/work/lib/.git");
+    const change = (fsPath: string, resourceGroupType: number) => ({ resourceUri: { scheme: "file", fsPath }, resourceGroupType });
+    activate(harness.context);
+    await harness.runCommand("browsitory.showFileHistory", change("/work/lib/src/a.ts", 2));
+    await harness.runCommand("browsitory.showBlame", change("/work/lib/src/a.ts", 1));
+    await harness.runCommand("browsitory.showChanges", change("/work/lib/src/a.ts", 1), change("/work/lib/b.txt", 2));
+    await harness.runCommand("browsitory.showChanges", change("/work/lib/b.txt", 2));
+    await harness.runCommand("browsitory.showChanges", change("/work/lib/new.txt", 3));
+    await harness.runCommand("browsitory.showChanges", change("/work/lib/c.txt", 0));
+    await harness.dispatch({ jsonrpc: "2.0", method: "hostReady" });
+
+    expect(hostRequests()).toEqual([
+      { kind: "showHistory", repoPath: "/work/lib", path: "src/a.ts" },
+      { kind: "showBlame", repoPath: "/work/lib", path: "src/a.ts" },
+      { kind: "showChanges", repoPath: "/work/lib", path: "src/a.ts", staged: true },
+      { kind: "showChanges", repoPath: "/work/lib", path: "b.txt", staged: false },
+      { kind: "showChanges", repoPath: "/work/lib", path: "new.txt", staged: false },
+      { kind: "showChanges", repoPath: "/work/lib", path: "c.txt", staged: false },
+    ]);
+  });
+
+  it("says so when a change isn't in a repository, and ignores a call without one (#1353)", async () => {
+    activate(harness.context);
+    await harness.runCommand("browsitory.showChanges");
+    expect(harness.vscode.window.showInformationMessage).not.toHaveBeenCalled();
+    await harness.runCommand("browsitory.showChanges", { resourceUri: { scheme: "file", fsPath: "/tmp/plain/notes.txt" }, resourceGroupType: 2 });
+    expect(harness.vscode.window.showInformationMessage).toHaveBeenLastCalledWith("notes.txt isn't in a Git repository.");
+    expect(harness.vscode.window.createWebviewPanel).not.toHaveBeenCalled();
+  });
+
   it("hands contributed shortcut keys to the webview and tracks its focus for their when clause", async () => {
     activate(harness.context);
     expect([...harness.commands.keys()].filter((name) => name.startsWith("browsitory.shortcut."))).toEqual([

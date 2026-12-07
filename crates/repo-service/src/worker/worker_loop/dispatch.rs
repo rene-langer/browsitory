@@ -8,8 +8,8 @@ use crate::credentials::CredentialStore;
 use crate::pull_requests::ForgeApi;
 use crate::worker::state_lock::StateGuard;
 use crate::worker::{
-    bisect, branch, fetch_all, forge, history, merge, patch, rebase, reflog, remote, stash, status,
-    submodule, tag, tools, tree, undo, worktree, Command,
+    bisect, branch, fetch_all, forge, history, merge, notes, patch, rebase, reflog, remote, stash,
+    status, submodule, tag, tools, tree, undo, worktree, Command,
 };
 
 impl<S, A> WorkerLoop<S, A>
@@ -48,6 +48,7 @@ where
             | Command::GetCommitSignature { .. }
             | Command::GetTagSignature { .. }
             | Command::GetCommitDetails { .. }
+            | Command::GetNote { .. }
             | Command::GetBlame { .. }
             | Command::GetFileHistory { .. }
             | Command::GetLineHistory { .. }
@@ -80,6 +81,7 @@ where
             | Command::ListStashes { .. }
             | Command::GetStashFiles { .. }
             | Command::GetMergeDefaults { .. }
+            | Command::GetMergePreview { .. }
             | Command::GetConflictHunks { .. }
             | Command::GetHeadInfo { .. }
             | Command::GetMergeMessage { .. }
@@ -229,6 +231,7 @@ where
                 no_verify,
                 trailers,
                 sign_off,
+                options,
                 operation_id,
                 events,
                 reply,
@@ -237,12 +240,13 @@ where
                     Some(merge) if merge.matches(&mut self.repo) => merge.hook_set(),
                     _ => git_core::commit::CommitHookSet::Commit,
                 };
-                let committed = status::commit(
+                let committed = status::commit_with_options(
                     &mut self.repo,
                     message,
                     no_verify,
                     trailers,
                     sign_off,
+                    options,
                     set,
                     remote::TransferOp::new(operation_id),
                     events,
@@ -423,6 +427,11 @@ where
                 reply,
             } => tag::create(&self.repo, name, message, target, reply),
             Command::DeleteTag { name, reply } => tag::delete(&self.repo, name, reply),
+            Command::SetNote {
+                commit_id,
+                message,
+                reply,
+            } => notes::set(&self.repo, commit_id, message, reply),
             Command::SaveStash { options, reply } => stash::save(&mut self.repo, options, reply),
             Command::StashLines {
                 path,
@@ -540,6 +549,7 @@ where
             Command::CherryPick {
                 commit_id,
                 mainline,
+                options,
                 operation_id,
                 events,
                 reply,
@@ -548,6 +558,7 @@ where
                 git_core::pick::SequenceKind::CherryPick,
                 commit_id,
                 mainline,
+                options,
                 remote::TransferOp::new(operation_id),
                 events,
                 reply,
@@ -563,22 +574,25 @@ where
                 git_core::pick::SequenceKind::Revert,
                 commit_id,
                 mainline,
+                git_core::pick::PickOptions::default(),
                 remote::TransferOp::new(operation_id),
                 events,
                 reply,
             ),
             Command::CherryPickMany {
                 commit_ids,
+                options,
                 operation_id,
                 events,
                 reply,
             } => {
                 let kind = git_core::pick::SequenceKind::CherryPick;
-                let result = history::pick_many(
+                let result = history::pick_many_with(
                     &self.repo,
                     &self.operations.sequence_store,
                     kind,
                     commit_ids,
+                    options,
                     remote::TransferOp::new(operation_id),
                     events,
                 );
@@ -603,6 +617,20 @@ where
                 undo::relabel_sequence(&mut self.undo_recorder, kind, &result);
                 let _ = reply.send(result);
             }
+            Command::ApplyWithoutCommit {
+                kind,
+                commit_ids,
+                mainline,
+                record_origin,
+                reply,
+            } => history::apply_without_commit(
+                &self.repo,
+                kind,
+                commit_ids,
+                mainline,
+                record_origin,
+                reply,
+            ),
             Command::ContinueSequence {
                 no_verify,
                 operation_id,
@@ -861,6 +889,40 @@ where
                     self.repo = repo;
                 }
             }
+            Command::FetchPullRequest {
+                remote_name,
+                checkout,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::fetch_pull_request(
+                    &mut host,
+                    credentials,
+                    remote_name,
+                    checkout,
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
+            Command::SetPullRequestBranch {
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            } => branch::set_pull_request_branch(
+                &self.repo,
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            ),
             Command::PullCurrentUpstream {
                 operation_id,
                 events,

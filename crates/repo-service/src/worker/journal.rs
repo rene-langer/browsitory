@@ -149,6 +149,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetCommitSignature { .. }
         | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
+        | Command::GetNote { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
@@ -181,6 +182,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }
@@ -432,6 +434,12 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             .flag("Annotated", message.is_some())
             .reply(),
         Command::DeleteTag { name, .. } => on("Delete tag", name).reply(),
+        Command::SetNote {
+            commit_id, message, ..
+        } => match message {
+            Some(_) => on("Set note", short(commit_id)).reply(),
+            None => on("Remove note", short(commit_id)).reply(),
+        },
         Command::SaveStash { options, .. } => {
             let start = entry("Stash changes")
                 .flag("Keep staged changes", options.keep_index)
@@ -525,6 +533,21 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             on("Cherry-pick", commits(commit_ids)).reply()
         }
         Command::RevertMany { commit_ids, .. } => on("Revert", commits(commit_ids)).reply(),
+        Command::ApplyWithoutCommit {
+            kind,
+            commit_ids,
+            record_origin,
+            ..
+        } => match kind {
+            git_core::pick::SequenceKind::CherryPick => {
+                on("Cherry-pick without committing", commits(commit_ids))
+                    .flag("Record origin", *record_origin)
+                    .reply()
+            }
+            git_core::pick::SequenceKind::Revert => {
+                on("Revert without committing", commits(commit_ids)).reply()
+            }
+        },
         Command::ContinueSequence { no_verify, .. } => entry("Continue cherry-pick or revert")
             .flag("Skip hooks", *no_verify)
             .reply(),
@@ -586,6 +609,25 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         .rerun(Rerun::FetchAll { prune: *p })
         .transfer(),
         Command::PullCurrentUpstream { .. } => entry("Pull").rerun(Rerun::Pull).reply(),
+        Command::FetchPullRequest {
+            remote_name,
+            checkout,
+            ..
+        } => on("Fetch pull request", format!("#{}", checkout.number))
+            .param("Remote", remote_name.clone())
+            .reply(),
+        Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            reset,
+            ..
+        } => on(
+            "Pull request branch",
+            git_core::branch::pull_request_branch_name(*number, source_branch),
+        )
+        .param("Pull request", format!("#{number}"))
+        .flag("Reset to the pull request", *reset)
+        .reply(),
         Command::PushCurrentBranch {
             remote_name,
             no_verify,
@@ -814,6 +856,22 @@ fn seen_ok(value: &dyn Any) -> Seen {
         value.downcast_ref::<git_core::branch::StashSwitchOutcome>()
     {
         return Seen::ended(Stopped, conflicts(files));
+    } else if let Some(branch) =
+        value.downcast_ref::<crate::pull_requests::PullRequestBranchOutcome>()
+    {
+        use git_core::branch::PullRequestBranch;
+        match branch.outcome {
+            PullRequestBranch::Diverged => {
+                return Seen::ended(
+                    Stopped,
+                    "The branch has diverged from the pull request.".into(),
+                )
+            }
+            PullRequestBranch::CheckedOut => {
+                return Seen::ended(Stopped, "The branch is checked out.".into())
+            }
+            _ => {}
+        }
     } else if let Some(outcome) = value.downcast_ref::<git_core::remote::PullOutcome>() {
         use git_core::remote::PullOutcome;
         match outcome {

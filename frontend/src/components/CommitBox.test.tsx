@@ -1448,3 +1448,125 @@ describe("Sign off (#1299)", () => {
     expect(commitMenuItems().some((name) => name.startsWith("Sign off"))).toBe(false);
   });
 });
+
+// #1349: with nothing staged the button commits every tracked change (Commit all), and the menu
+// makes a commit with no changes.
+describe("Commit all and Commit with no changes (#1349)", () => {
+  function renderBox(props: Partial<React.ComponentProps<typeof CommitBox>> = {}) {
+    const onCommit = vi.fn(async () => true);
+    const onCommitAndPush = vi.fn(async () => true);
+    const utils = render(
+      <CommitBox
+        onCommit={onCommit}
+        disabled={false}
+        stagedCount={0}
+        branchName="main"
+        commitAll
+        commitAndPush={{ onCommitAndPush, disabledReason: null }}
+        {...props}
+      />,
+    );
+    const type = (text: string) => fireEvent.change(screen.getByLabelText("Commit message"), { target: { value: text } });
+    return { ...utils, onCommit, onCommitAndPush, type };
+  }
+
+  it("reads Commit all, says what it does, and commits all tracked changes", async () => {
+    const { type, onCommit } = renderBox();
+    type("fix: everything");
+    const button = screen.getByRole("button", { name: "Commit all to main" });
+    expect(button).toHaveAttribute("title", "Stage every change to a tracked file and commit, as git commit -a");
+
+    fireEvent.click(button);
+
+    expect(onCommit).toHaveBeenCalledWith("fix: everything", [], "all");
+    await waitFor(() => expect(screen.getByLabelText("Commit message")).toHaveValue(""));
+  });
+
+  it("commits all with Ctrl+Enter too", () => {
+    const { type, onCommit } = renderBox();
+    type("fix: everything");
+
+    fireEvent.keyDown(screen.getByLabelText("Commit message"), { key: "Enter", ctrlKey: true });
+
+    expect(onCommit).toHaveBeenCalledWith("fix: everything", [], "all");
+  });
+
+  it("commits all and pushes from the menu", () => {
+    const { type, onCommitAndPush } = renderBox();
+    type("fix: everything");
+
+    chooseCommitMenuItem("Commit and push");
+
+    expect(onCommitAndPush).toHaveBeenCalledWith("fix: everything", [], "all");
+  });
+
+  it("stays an ordinary Commit without commitAll", () => {
+    const { type, onCommit } = renderBox({ commitAll: false, stagedCount: 2 });
+    type("feat: x");
+
+    fireEvent.click(screen.getByRole("button", { name: "Commit 2 files to main" }));
+
+    expect(onCommit).toHaveBeenCalledWith("feat: x", []);
+  });
+
+  it("makes a commit with no changes from the menu once a message is typed", () => {
+    const { type, onCommit } = renderBox({ commitAll: false, disabled: true });
+    fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
+    expect(screen.getByRole("menuitem", { name: "Commit with no changes (empty)" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
+    type("chore: trigger CI");
+
+    chooseCommitMenuItem("Commit with no changes (empty)");
+
+    expect(onCommit).toHaveBeenCalledWith("chore: trigger CI", [], "empty");
+  });
+
+  it("makes a commit with no changes and pushes it", () => {
+    const { type, onCommitAndPush } = renderBox({ commitAll: false, disabled: true });
+    type("chore: trigger CI");
+
+    chooseCommitMenuItem("Commit with no changes and push");
+
+    expect(onCommitAndPush).toHaveBeenCalledWith("chore: trigger CI", [], "empty");
+  });
+
+  it("doesn't offer a commit with no changes while something is staged", () => {
+    const { type } = renderBox({ commitAll: false, stagedCount: 1 });
+    type("feat: x");
+
+    fireEvent.click(screen.getByRole("button", { name: "More commit options" }));
+
+    expect(screen.getByRole("menuitem", { name: "Commit with no changes (empty)" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("runs the palette's request with the typed message, or asks for one", async () => {
+    const onCommit = vi.fn(async () => true);
+    const onCommitRequestHandled = vi.fn();
+    const box = (commitRequest: "all" | "empty" | null) => (
+      <CommitBox
+        onCommit={onCommit}
+        disabled
+        stagedCount={0}
+        commitRequest={commitRequest}
+        onCommitRequestHandled={onCommitRequestHandled}
+      />
+    );
+    const { rerender } = render(box("empty"));
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Commit message")).toHaveFocus();
+    expect(onCommitRequestHandled).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText("Commit message"), { target: { value: "chore: mark" } });
+    rerender(box(null));
+    rerender(box("empty"));
+
+    await waitFor(() => expect(onCommit).toHaveBeenCalledWith("chore: mark", [], "empty"));
+    expect(onCommitRequestHandled).toHaveBeenCalledTimes(2);
+  });
+});

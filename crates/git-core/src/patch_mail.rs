@@ -3,7 +3,10 @@
 //!
 //! Only what `git format-patch` and libgit2 write is understood: `From:`, `Date:` and `Subject:`
 //! headers (folded lines joined, RFC 2047 encoded words decoded), the `[PATCH …]` prefix
-//! dropped from the subject, and the message body up to the `---` line before the diff.
+//! dropped from the subject, and the message body up to the `---` line before the diff (git's
+//! `patchbreak`). In-body `From:`, `Subject:` and `Date:` lines at the start of the message, as
+//! `git format-patch --from` and `git send-email` write them, replace the mail's own and are left
+//! out of the message (`check_inbody_header`, #1362).
 //!
 //! It also writes those headers as `git format-patch` does (`pp_user_info`, `pp_email_subject`
 //! and `add_rfc2047` in git's `pretty.c`), for Export as patch (#1228): libgit2's mails carry
@@ -63,22 +66,32 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
         }
         headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
     }
+    if !headers.iter().any(|(name, _)| name == "from") {
+        return None;
+    }
+    let mut in_body = InBody::default();
+    let mut body: Vec<&str> = Vec::new();
+    for line in lines {
+        if in_body.reading && in_body.take(line) {
+            continue;
+        }
+        if patch_break(line) {
+            break;
+        }
+        body.push(line);
+    }
+    in_body.flush();
     let header = |name: &str| {
-        headers
+        in_body
+            .headers
             .iter()
+            .chain(&headers)
             .find(|(n, _)| n == name)
             .map(|(_, v)| decode_words(v))
     };
     let (author_name, author_email) = parse_address(&header("from")?)?;
     let subject = strip_prefix(&header("subject").unwrap_or_default());
     let time = header("date").and_then(|d| parse_date(&d));
-    let mut body: Vec<&str> = Vec::new();
-    for line in lines {
-        if line == "---" || line.starts_with("diff --git ") || line.starts_with("Index: ") {
-            break;
-        }
-        body.push(line);
-    }
     while body.last().is_some_and(|l| l.trim().is_empty()) {
         body.pop();
     }
@@ -92,6 +105,97 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
         subject,
         body: body.join("\n"),
     })
+}
+
+/// The in-body headers at the start of a mail's message, as git's `mailinfo` reads them
+/// (`handle_commit_msg`, `check_inbody_header`).
+struct InBody {
+    /// Still at the start of the message, where in-body headers may stand.
+    reading: bool,
+    /// Each read (lowercased name, value), at most one per name.
+    headers: Vec<(String, String)>,
+    /// The header being read, which a folded line may continue.
+    pending: Option<(String, String)>,
+}
+
+impl Default for InBody {
+    fn default() -> Self {
+        InBody {
+            reading: true,
+            headers: Vec::new(),
+            pending: None,
+        }
+    }
+}
+
+impl InBody {
+    /// Whether `line` belongs to the in-body headers (or is a blank line before them); the first
+    /// line that doesn't ends them.
+    fn take(&mut self, line: &str) -> bool {
+        if line.trim_end_matches('\r').is_empty() {
+            // A blank line after headers ends them; blank lines before any are skipped.
+            if self.pending.is_some() {
+                self.flush();
+                self.reading = false;
+            }
+            return true;
+        }
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, value)) = &mut self.pending {
+                value.push(' ');
+                value.push_str(line.trim());
+                return true;
+            }
+        }
+        self.flush();
+        // The line's end counts as the blank after `[PATCH]`, as git's newline does.
+        if line.starts_with("[PATCH]")
+            && (line.len() == 7 || line[7..].starts_with(|c: char| c.is_ascii_whitespace()))
+        {
+            self.headers.retain(|(name, _)| name != "subject");
+            self.headers.push(("subject".to_string(), line.to_string()));
+            return true;
+        }
+        for name in ["from", "subject", "date"] {
+            if self.seen(name) {
+                continue;
+            }
+            let Some(prefix) = line.get(..name.len()) else {
+                continue;
+            };
+            if prefix.eq_ignore_ascii_case(name) && line[name.len()..].starts_with(':') {
+                let value = line[name.len() + 1..].trim();
+                self.pending = Some((name.to_string(), value.to_string()));
+                return true;
+            }
+        }
+        self.reading = false;
+        false
+    }
+
+    /// Whether `name` was read; only asked once the pending header is flushed.
+    fn seen(&self, name: &str) -> bool {
+        self.headers.iter().any(|(n, _)| n == name)
+    }
+
+    fn flush(&mut self) {
+        self.headers.extend(self.pending.take());
+    }
+}
+
+/// Whether `line` ends the message and starts the patch (git's `patchbreak`): a `diff -` or
+/// `Index: ` line, `---` followed by blanks only, or `--- <file>`.
+fn patch_break(line: &str) -> bool {
+    if line.starts_with("diff -") || line.starts_with("Index: ") {
+        return true;
+    }
+    let Some(rest) = line.strip_prefix("---") else {
+        return false;
+    };
+    let file = rest
+        .strip_prefix(' ')
+        .is_some_and(|name| name.starts_with(|c: char| !c.is_ascii_whitespace()));
+    file || rest.chars().all(|c| c.is_ascii_whitespace())
 }
 
 /// `Name <email>`, `"Name" <email>` or a bare address. An empty name becomes the address, as a
@@ -533,6 +637,85 @@ mod tests {
         assert_eq!(parse_date("1 Jan 1970 01:00:00 -0130"), Some((9000, -90)));
         assert_eq!(parse_date("not a date"), None);
         assert_eq!(parse_date("Thu, 1 Jan 1970 25:00:00 +0000"), None);
+    }
+
+    #[test]
+    fn the_message_ends_where_git_s_patchbreak_ends_it() {
+        for (line, ends) in [
+            ("---", true),
+            ("---  ", true),
+            ("--- ", true),
+            ("--- a/f", true),
+            ("diff -u a/f b/f", true),
+            ("diff --git a/f b/f", true),
+            ("Index: f", true),
+            ("---x", false),
+            ("---  x", false),
+            ("diff", false),
+        ] {
+            let mail = format!("From: A <a@x>\nSubject: s\n\nkeep\n{line}\nafter\n");
+            let body = parse(mail.as_bytes()).unwrap().body;
+            let expected = match ends {
+                true => "keep".to_string(),
+                false => format!("keep\n{line}\nafter"),
+            };
+            assert_eq!(body, expected, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn in_body_headers_replace_the_mail_s_own() {
+        let mail = parse(
+            b"From: Sender <s@x>\n\
+              Subject: [PATCH] sent\n\
+              \n\
+              From: Real <r@x>\n\
+              Subject: [PATCH] real\n\tone\n\
+              \n\
+              text\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (mail.author_name.as_str(), mail.author_email.as_str()),
+            ("Real", "r@x")
+        );
+        assert_eq!(mail.subject, "real one");
+        assert_eq!(mail.body, "text");
+
+        // Without a blank line after them, the first other line starts the message.
+        let mail = parse(b"From: S <s@x>\nSubject: s\n\nfrom:R <r@x>\ntext\n").unwrap();
+        assert_eq!(mail.author_email, "r@x");
+        assert_eq!(mail.body, "text");
+
+        // A `[PATCH]` line is an in-body subject too.
+        let mail = parse(b"From: S <s@x>\nSubject: s\n\n[PATCH] other\n\ntext\n").unwrap();
+        assert_eq!(mail.subject, "other");
+        assert_eq!(mail.body, "text");
+    }
+
+    #[test]
+    fn each_in_body_header_is_read_once() {
+        let mail =
+            parse(b"From: S <s@x>\nSubject: s\n\nFrom: A <a@x>\nFrom: B <b@x>\n\ntext\n").unwrap();
+        assert_eq!(mail.author_email, "a@x");
+        assert_eq!(mail.body, "From: B <b@x>\n\ntext");
+    }
+
+    #[test]
+    fn a_patch_line_replaces_the_in_body_subject_and_keeps_the_author() {
+        let mail = parse(
+            b"From: S <s@x>\nSubject: s\n\n\
+              From: R <r@x>\n[PATCH]\n[PATCH] other\n\ntext\n",
+        )
+        .unwrap();
+        assert_eq!(mail.author_email, "r@x");
+        assert_eq!(mail.subject, "other");
+        assert_eq!(mail.body, "text");
+    }
+
+    #[test]
+    fn an_in_body_author_doesn_t_make_a_mail_of_a_text_without_one() {
+        assert_eq!(parse(b"Subject: s\n\nFrom: A <a@x>\n\ntext\n"), None);
     }
 
     #[test]

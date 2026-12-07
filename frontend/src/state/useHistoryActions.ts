@@ -11,6 +11,7 @@ import {
   type SequenceAbort,
   type SequenceKind,
   type SequenceOutcome,
+  type StagedOutcome,
 } from "../ipc/RepoClient";
 import type { AppState } from "./useAppState";
 import type { RunMutation, RunMutationWithOutcome } from "./useMutationRunner";
@@ -18,6 +19,7 @@ import { hookFailedMessage, type HookRetry } from "../lib/hookFailure";
 import { failedOperation, FailureWithNextStep, hookNextStep, type FailedOperation } from "../lib/operationErrors";
 import { failureError } from "./useMutationRunner";
 import { readSignOff } from "../lib/signOff";
+import { readRecordOrigin } from "../lib/commitOptions";
 
 const NO_AMEND_OPTIONS: AmendOptions = { author: null, trailers: [] };
 
@@ -32,6 +34,15 @@ export interface HistoryActions {
   cherryPickMany(commitIdsOldestFirst: string[]): Promise<SequenceOutcome | null>;
   revertMany(commitIdsOldestFirst: string[]): Promise<SequenceOutcome | null>;
   /**
+   * Cherry-picks or reverts the commits (oldest first) without committing (#1350): their change
+   * is staged and the commit box filled; `mainline` only for a single merge commit.
+   */
+  applyWithoutCommit(
+    kind: SequenceKind,
+    commitIdsOldestFirst: string[],
+    mainline: number | null,
+  ): Promise<StagedOutcome | null>;
+  /**
    * The step it commits runs the commit hooks unless `noVerify`. A failing hook opens the hook
    * dialog ("Continue without hooks") and resolves `null`, like a failed commit.
    */
@@ -39,6 +50,8 @@ export interface HistoryActions {
   /** `confirmed`: for a terminal sequence, what the user confirmed (see `RepoClient`). */
   abortSequence(confirmed?: ConfirmedAbort): Promise<SequenceAbort | null>;
   resetToCommit(commitId: string, mode: ResetMode): Promise<void>;
+  /** Writes the note on `commitId` (an empty one removes it), or removes it when `null` (#1352). */
+  setNote(commitId: string, message: string | null): Promise<void>;
   checkoutCommit(commitId: string): Promise<void>;
   /** Bisect (#1278): starts one with `bad` as the bad commit. */
   bisectStart(bad: string): Promise<void>;
@@ -155,7 +168,11 @@ export function useHistoryActions(
   const cherryPick = useCallback(
     (commitId: string, mainline?: number | null) =>
       runRepoChanging(
-        () => client.cherryPick(repoPath, commitId, mainline ?? null),
+        // The repository's "record origin" choice (#1350), read now: every way to pick honours it.
+        () =>
+          readRecordOrigin(repoPath)
+            ? client.cherryPick(repoPath, commitId, mainline ?? null, true)
+            : client.cherryPick(repoPath, commitId, mainline ?? null),
         { kind: "pick" },
         { kind: "CherryPick", commitIds: [commitId] },
       ),
@@ -173,7 +190,10 @@ export function useHistoryActions(
   const cherryPickMany = useCallback(
     (commitIds: string[]) =>
       runRepoChanging(
-        () => client.cherryPickMany(repoPath, commitIds),
+        () =>
+          readRecordOrigin(repoPath)
+            ? client.cherryPickMany(repoPath, commitIds, true)
+            : client.cherryPickMany(repoPath, commitIds),
         { kind: "continueSequence" },
         { kind: "CherryPick", commitIds: commitIds },
       ),
@@ -187,6 +207,22 @@ export function useHistoryActions(
         { kind: "Revert", commitIds: commitIds },
       ),
     [client, runRepoChanging, repoPath],
+  );
+  // No commit, so no hook and no paused operation: a refusal changed nothing (#1350).
+  const applyWithoutCommit = useCallback(
+    (kind: SequenceKind, commitIds: string[], mainline: number | null) =>
+      withOutcome(
+        () =>
+          client.applyWithoutCommit(
+            repoPath,
+            kind,
+            commitIds,
+            mainline,
+            kind === "CherryPick" && readRecordOrigin(repoPath),
+          ),
+        failedOperation.pick(kind, commitIds),
+      ),
+    [client, withOutcome, repoPath],
   );
   const continueSequence = useCallback(
     async (noVerify = false) => {
@@ -212,6 +248,11 @@ export function useHistoryActions(
   );
   const resetToCommit = useCallback(
     (commitId: string, mode: ResetMode) => runMutation(() => client.resetToCommit(repoPath, commitId, mode), failedOperation.reset(commitId)),
+    [client, runMutation, repoPath],
+  );
+  const setNote = useCallback(
+    (commitId: string, message: string | null) =>
+      runMutation(() => client.setNote(repoPath, commitId, message), failedOperation.setNote(commitId)),
     [client, runMutation, repoPath],
   );
   const checkoutCommit = useCallback(
@@ -297,9 +338,11 @@ export function useHistoryActions(
     revertCommit,
     cherryPickMany,
     revertMany,
+    applyWithoutCommit,
     continueSequence,
     abortSequence,
     resetToCommit,
+    setNote,
     checkoutCommit,
     bisectStart,
     bisectMark,

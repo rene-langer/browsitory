@@ -23,7 +23,8 @@ unicode-normalization = "0.1.26"
 url = "2.5"
 ts-rs = { version = "12", optional = true }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
+# Unix process and file calls; on Windows too, the local time zone of a date without one (#1337).
 libc = "0.2"
 
 [features]
