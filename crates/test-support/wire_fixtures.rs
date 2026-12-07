@@ -2654,6 +2654,8 @@ fn pull_request() -> repo_service::pull_requests::PullRequest {
         source_branch: "topic".to_string(),
         target_branch: "main".to_string(),
         state: "open".to_string(),
+        head_repository: None,
+        same_repository: false,
     }
 }
 

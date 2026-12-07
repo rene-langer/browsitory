@@ -27,6 +27,11 @@ pub struct PullRequest {
     pub source_branch: String,
     pub target_branch: String,
     pub state: String,
+    /// The repository the source branch lives in, as `owner/name` (#1348); `None` when the
+    /// provider doesn't name it (GitHub sends `null` once a fork is deleted).
+    pub head_repository: Option<String>,
+    /// The source branch lives in the pull request's own repository, not a fork (#1348).
+    pub same_repository: bool,
 }
 
 /// Displayed for `PullRequest::author` when a provider's response has no usable author (GitHub
@@ -605,6 +610,8 @@ impl From<GitHubPullRequest> for PullRequest {
             source_branch: pull_request.head.name,
             target_branch: pull_request.base.name,
             state: pull_request.state.to_lowercase(),
+            head_repository: None,
+            same_repository: false,
         }
     }
 }
@@ -668,6 +675,8 @@ impl From<BitbucketPullRequest> for PullRequest {
             source_branch: pull_request.source.branch.name,
             target_branch: pull_request.destination.branch.name,
             state: pull_request.state.to_lowercase(),
+            head_repository: None,
+            same_repository: false,
         }
     }
 }
@@ -896,6 +905,8 @@ mod tests {
                 source_branch: "feature/pr".to_string(),
                 target_branch: "main".to_string(),
                 state: "open".to_string(),
+                head_repository: None,
+                same_repository: false,
             }]
         );
         assert!(!result.truncated);
@@ -933,6 +944,8 @@ mod tests {
                 source_branch: "feature/pr".to_string(),
                 target_branch: "main".to_string(),
                 state: "open".to_string(),
+                head_repository: None,
+                same_repository: false,
             }]
         );
         assert!(!result.truncated);
