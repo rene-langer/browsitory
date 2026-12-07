@@ -6,6 +6,163 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-07
+
+0.25.0 adds a merge preview, checking out pull requests, links to commits, files and lines on
+the forge, git notes, Commit all and commits with no changes, cherry-pick with its origin line
+or without committing, find in the diff, tag sorting, and new ways in from VSCode's Explorer and
+Source Control view. Changes in behaviour to know about:
+
+- With nothing staged, Commit reads **Commit all** and commits every change to a tracked file,
+  as `git commit -a` does (Preferences → Commit message turns it off). A commit that would
+  change nothing is refused, as `git commit` refuses it.
+- A branch made from a remote branch now tracks it, following `branch.autoSetupMerge` and
+  `branch.autoSetupRebase`.
+- With `status.showUntrackedFiles=no` the changes list shows no untracked files, and Stage all
+  and Delete untracked leave them alone.
+- Submodule updates follow `submodule.<name>.update`: `none` submodules are skipped, and an
+  update command (`!…`) is refused, never run.
+- Commits honour `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE`, and identity and signing follow
+  `includeIf "hasconfig:remote.*.url:…"`.
+- A rebase runs the `pre-rebase` and `post-rewrite` hooks, an amend runs `post-rewrite`, and Add
+  worktree runs `post-checkout`.
+- Reset, merge, rebase and pull record `ORIG_HEAD` where git does.
+
+### Merge preview and pull request checkout
+
+- Added: the merge dialog shows what the merge brings in before you merge: the incoming commits,
+  whether it can fast-forward, the changed files with their line counts, and the files expected
+  to conflict (naming a merge driver Browsitory doesn't run), or why the merge would be refused.
+  It never holds up Merge (#1346).
+- Added: **Check out pull request** and **Fetch only** in each pull request's menu, and **Check
+  out pull request…** in the command palette: the pull request's commits are fetched (GitHub's
+  pull ref, a Bitbucket fork's URL without adding a remote) and its branch `pr/<n>-<source>` is
+  made or moved forward and checked out; a same-repository pull request's branch tracks its
+  source branch (#1348).
+- Fixed: Pull on a branch without commits failed with a raw libgit2 error. It now creates the
+  branch at the upstream's commit, as `git pull` does, and the toolbar offers Pull there (#1366).
+- Fixed: a fast-forward merge and pull wrote reflog messages unlike git's; they now write
+  `merge <branch>: Fast-forward` and `pull: Fast-forward` (#1367).
+
+### Forge links and git notes
+
+- Added: **Open on GitHub** (or GitLab, Bitbucket, Gitea, Forgejo/Codeberg) and **Copy link to
+  commit** in a commit's menu, the commit details and the command palette; **Open file on …** and
+  **Copy link to file** for a commit's file and in All files; **Open line on …** and **Copy link
+  to line** in Blame; **Open branch on …** for a branch on a forge remote. The page comes from the
+  remote URL (https, SSH and `url.<base>.insteadOf` forms), never with its credentials, and opens
+  in your browser (#1347).
+- Added: **Add or edit note…** writes a commit's git note as `git notes add -f` does, to
+  `core.notesRef` (`refs/notes/commits` when unset); **Remove note…** removes it, and the details'
+  **Edit** opens the same dialog. Notes from `notes.displayRef` refs stay read-only. Each change
+  is one Undo step (#1352).
+
+### Commit and cherry-pick options
+
+- Added: with nothing staged, Commit reads Commit all and stages every change to a tracked file
+  before it commits, as `git commit -a` does (untracked files stay out, and nothing stays staged
+  when the commit fails). Preferences → Commit message → Commit all when nothing is staged turns
+  it off. The staging and the commit are one Undo step (#1349).
+- Added: Commit with no changes (empty) in the Commit button's menu and the palette makes a
+  commit with HEAD's files, as `git commit --allow-empty` does, also with Commit and push
+  (#1349).
+- Changed: a commit that would change nothing is refused, as `git commit` refuses it, with
+  git's reason ("Nothing to commit, working tree clean."), unless it is a commit with no
+  changes or concludes a merge, cherry-pick or revert (#1349).
+- Added: Preferences → Commit message → Add "(cherry picked from commit …)", per repository:
+  cherry-picks then record their origin as `git cherry-pick -x` does, in the trailer block when
+  the message ends with one. A paused sequence keeps the choice for Continue (#1350).
+- Added: Cherry-pick without committing and Revert without committing in the commit menu, the
+  multi-selection's menu and the palette, as `git cherry-pick -n` / `git revert -n`: the
+  commits' combined change is staged and the commit box is filled with the message, HEAD stays
+  where it is and no cherry-pick or revert is left in progress. A conflict stops at that commit
+  and says which commits weren't applied. One Undo step (#1350).
+
+### Find in the diff, tag order
+
+- Added: Ctrl+F (⌘F) in the diff pane opens a find bar at its top: it finds text in a commit's,
+  stash's or compare's diff, the working tree's diff, a blame or a file shown at a commit, with
+  Match case, the count of matches, Enter / Shift+Enter and F3 / Shift+F3 to move between them
+  and Esc to close. It searches the whole loaded diff or blame, not only the lines on screen,
+  and says which collapsed diffs or files it left out. **Find in diff** in the command palette
+  opens it too; with the commit list focused, Ctrl+F still searches commits. In VSCode the
+  extension hands Ctrl+F (⌘F) to Browsitory while it has the focus (#1345).
+- Added: the Tags panel sorts by name, by version or by date, newest first, remembered for each
+  repository; **Go to tag…** uses the same order. Without a choice the tags follow the
+  repository's `tag.sort` (`refname`, `v:refname`, `version:refname`, `creatordate`,
+  `taggerdate`, also reversed with `-`) and `versionsort.suffix`, as `git tag` lists them (#1351).
+
+### Ways into Browsitory
+
+- Added: VSCode's Explorer offers **Show Folder History in Browsitory** on folders: the
+  repository's tab opens with that folder's history, as the desktop's Folder history does. On a
+  repository's top folder it opens the repository (#1353).
+- Added: a change in VSCode's Source Control view offers **Show Changes in Browsitory** (the
+  uncommitted changes with that file selected, in the staged or unstaged list it was clicked in),
+  **Show File History in Browsitory** and **Show Blame in Browsitory** (#1353).
+- Added: **Blame of current file** in the desktop app's command palette: the blame of the file
+  whose diff you clicked last, as of the selected commit, or as of HEAD in the uncommitted
+  changes (#1340).
+- Added: the Windows installers put a `browsitory.cmd` next to the app, so with the install
+  folder on your `PATH`, `browsitory <folder>` opens repositories from cmd and PowerShell. The
+  app's program keeps its name, `tauri-app.exe`, so updates and shortcuts are unaffected (#1339).
+
+### Git settings Browsitory now honours
+
+- Fixed: a new branch gets its upstream as `git branch` and `git switch -c` give it: one made from
+  a remote branch (Create branch from `origin/main`, the graph or the dialog) now tracks it, and
+  `branch.autoSetupMerge` (`false`, `always`, `simple`, `inherit`) and `branch.autoSetupRebase`
+  are followed, the latter writing `branch.<name>.rebase = true` so Pull rebases the branch.
+  **Switch to** on a remote branch no longer sets an upstream when `branch.autoSetupMerge=false`
+  (#1359).
+- Fixed: submodule Update, Update all and a clone with submodules follow
+  `submodule.<name>.update`: `none` submodules are skipped and never cloned, with `rebase` or
+  `merge` a submodule's branch is moved forward instead of being left detached (one with commits
+  of its own is refused with a message naming the setting), a submodule already at the recorded
+  commit keeps its branch, and an update command (`!…`) is refused, never run (#1356).
+- Fixed: commits, tags and signatures use the identity and signing settings that
+  `[includeIf "hasconfig:remote.*.url:…"]` in your git config picks by remote URL, which were
+  skipped (#1358).
+- Fixed: **Apply as commits** reads the in-body `From:`, `Subject:` and `Date:` lines that
+  `git format-patch --from` and `git send-email` put at the start of the message, as `git am`
+  does: the real author is recorded instead of the sender, and the lines stay out of the message.
+  The message also ends at the same lines as in `git am` (#1362).
+- Fixed: commits honour `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`, in every date format git
+  takes there (#1337).
+
+### Changes list: untracked files and file names
+
+- Fixed: A file whose name isn't valid UTF-8 (a Latin-1 `café.txt` on Linux), or an untracked folder
+  holding one, was left out of the changes list without notice, and **Remove worktree** deleted
+  such a worktree with those files in it where `git worktree remove` refuses. The changes list now
+  names them in a note as `git status` quotes them (`caf\351.txt`), without actions, and Remove
+  worktree refuses (#1354).
+- Fixed: With such a file in the work tree, every discard failed with "invalid utf-8 sequence",
+  and discarding a tracked file that had become a folder holding one deleted it for good. Stash
+  (with untracked files, or a selected folder) left such files behind without saying so. Discards
+  of other files now work with undo; a hard reset, a stash or **Stash and switch** that would
+  have to save or move such a file, and the folder discard, refuse and name it (#1363).
+- Fixed: `status.showUntrackedFiles` was ignored. With `no` (common for a dotfiles repository
+  whose work tree is the home folder) the changes list now shows no untracked files, as
+  `git status` doesn't, and says so; **Stage all** and **Delete untracked…** leave them alone.
+  Boolean values count as git reads them. **Remove worktree** still refuses a worktree holding
+  untracked files the setting hides, where `git worktree remove` would delete them (#1357).
+
+### ORIG_HEAD, merging into a new branch, rebase hooks
+
+- Fixed: a reset, a fast-forward merge, a rebase and a pull now record the commit HEAD was on in
+  `ORIG_HEAD`, where git does (also an up-to-date merge, a refused fast-forward-only merge and a
+  squash), so `git reset --hard ORIG_HEAD` no longer jumps to a stale commit from an earlier
+  terminal command (#1355).
+- Fixed: merging into a branch without commits yet (a new repository, `git switch --orphan`)
+  failed with a raw libgit2 error; it now moves the branch to the merged commit, as `git merge`
+  does, and refuses a merge commit or a squash there with git's words (#1361).
+- Added: a rebase runs the `pre-rebase` hook before it changes anything; a failing hook stops it
+  and the hook dialog offers **Rebase without hooks**. `post-rewrite` runs after a rebase
+  (`rebase`) and after an amend, a Reword of the latest commit or a fold into it (`amend`), with
+  git's list of rewritten commits, and Add worktree runs `post-checkout` in the new worktree
+  (#1360).
+
 ## [0.24.0] - 2026-12-06
 
 0.24.0 adds shallow and single-branch clones, the nearest tag in commit details, copying patches
