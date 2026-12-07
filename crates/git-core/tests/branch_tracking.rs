@@ -289,3 +289,82 @@ fn a_remote_branch_no_fetch_refspec_maps_is_not_tracked() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn a_remote_branch_only_a_push_refspec_maps_is_not_tracked_even_with_always() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // `pusher` maps `refs/remotes/pusher/*` in a push refspec only; `stray` in none.
+    let (_upstream_dir, upstream) = upstream();
+    let (_dir, repo) = clone_of_upstream(upstream.workdir().unwrap());
+    let dir = repo.workdir().unwrap().to_path_buf();
+    for (key, value) in [
+        ("remote.pusher.url", "https://example.com/pusher.git"),
+        ("remote.pusher.push", "refs/heads/*:refs/remotes/pusher/*"),
+        ("branch.autoSetupMerge", "always"),
+    ] {
+        let output = git(&dir, &["config", key, value]);
+        assert!(output.status.success(), "{output:?}");
+    }
+    let head = repo.head().unwrap().target().unwrap();
+    for (start, ours, theirs) in [
+        ("refs/remotes/pusher/x", "nb1", "nbg1"),
+        ("refs/remotes/stray/x", "nb2", "nbg2"),
+    ] {
+        repo.reference(start, head, false, "test").unwrap();
+        git_core::branch::create_branch_only(&repo, ours, start).unwrap();
+        let output = git(&dir, &["branch", theirs, start]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(branch_settings(&dir, ours), Vec::<String>::new(), "{start}");
+        assert_eq!(
+            branch_settings(&dir, theirs),
+            Vec::<String>::new(),
+            "{start}"
+        );
+    }
+}
+
+#[test]
+fn inherit_copies_every_merge_of_the_start_branch_unless_it_would_rebase() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_upstream_dir, upstream) = upstream();
+    let (_dir, repo) = clone_of_upstream(upstream.workdir().unwrap());
+    let dir = repo.workdir().unwrap().to_path_buf();
+    for args in [
+        vec!["config", "--add", "branch.main.merge", "refs/heads/feature"],
+        vec!["config", "branch.autoSetupMerge", "inherit"],
+    ] {
+        let output = git(&dir, &args);
+        assert!(output.status.success(), "{output:?}");
+    }
+    git_core::branch::create_branch_only(&repo, "nb", "main").unwrap();
+    let output = git(&dir, &["branch", "nbg", "main"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        branch_settings(&dir, "nb"),
+        lines(&[
+            "branch.nb.merge refs/heads/feature",
+            "branch.nb.merge refs/heads/main",
+            "branch.nb.remote origin",
+        ])
+    );
+    let without_name = |name: &str| {
+        branch_settings(&dir, name)
+            .iter()
+            .map(|line| line.replacen(&format!("branch.{name}."), "", 1))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(without_name("nb"), without_name("nbg"));
+
+    // Rebasing onto several branches: git refuses and writes nothing.
+    let output = git(&dir, &["config", "branch.autoSetupRebase", "always"]);
+    assert!(output.status.success(), "{output:?}");
+    git_core::branch::create_branch_only(&repo, "nr", "main").unwrap();
+    let output = git(&dir, &["branch", "nrg", "main"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(branch_settings(&dir, "nr"), Vec::<String>::new());
+    assert_eq!(branch_settings(&dir, "nrg"), Vec::<String>::new());
+}

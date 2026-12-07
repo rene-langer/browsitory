@@ -315,7 +315,8 @@ fn an_update_command_is_refused_and_never_run() {
     let before = state(&clone);
     let error = update_submodule(&open(&clone), "lib", false).unwrap_err();
     assert!(
-        error.to_string().contains("submodule.lib.update"),
+        error.to_string().contains("submodule.lib.update")
+            && error.to_string().contains("running a command"),
         "{error}"
     );
     assert!(update_all_submodules(&open(&clone), false).is_err());
@@ -336,10 +337,142 @@ fn an_update_command_is_refused_and_never_run() {
     );
     let error = update_submodule(&open(&clone), "lib", false).unwrap_err();
     assert!(
-        error.to_string().contains("submodule.lib.update"),
+        error.to_string().contains("submodule.lib.update")
+            && error.to_string().contains("running a command"),
         "{error}"
     );
     let output = git(&clone, &["submodule", "update"]);
     assert!(!output.status.success(), "{output:?}");
     assert!(!marker.exists());
+}
+
+/// Runs git in `dir` with fixed dates, so both clones make the same commits.
+fn dated(dir: &Path, args: &[&str]) {
+    let output = test_support::git_command(dir)
+        .env("GIT_AUTHOR_DATE", "1112911993 +0000")
+        .env("GIT_COMMITTER_DATE", "1112911993 +0000")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
+/// Puts the submodule on `work` at the recorded commit plus a merge of a side branch.
+fn work_branch_with_merge(clone: &Path, recorded: &str) {
+    let lib = clone.join("lib");
+    git_ok(&lib, &["switch", "-q", "-c", "work", recorded]);
+    git_ok(&lib, &["switch", "-q", "-c", "side"]);
+    std::fs::write(lib.join("side"), "side\n").unwrap();
+    git_ok(&lib, &["add", "side"]);
+    dated(&lib, &["commit", "-q", "-m", "side"]);
+    git_ok(&lib, &["switch", "-q", "work"]);
+    std::fs::write(lib.join("main"), "main\n").unwrap();
+    git_ok(&lib, &["add", "main"]);
+    dated(&lib, &["commit", "-q", "-m", "main"]);
+    dated(&lib, &["merge", "-q", "--no-edit", "side"]);
+}
+
+#[test]
+fn a_submodule_ahead_of_the_recorded_commit_is_left_alone() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(None);
+    for mode in ["rebase", "merge"] {
+        let (ours, git) = both(&fixture, &|clone| {
+            work_branch(clone, &fixture.c2, true);
+            set_mode(clone, mode);
+        });
+        assert_eq!(ours.0, "work", "{mode}");
+        assert_ne!(ours.1, fixture.c2, "{mode}");
+        assert_eq!(ours, git, "{mode}");
+        std::fs::remove_dir_all(fixture.dir.path().join("ours")).unwrap();
+        std::fs::remove_dir_all(fixture.dir.path().join("theirs")).unwrap();
+    }
+}
+
+#[test]
+fn a_merge_ahead_of_the_recorded_commit_is_kept_by_merge_and_refused_by_rebase() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(None);
+    let (ours, git) = both(&fixture, &|clone| {
+        work_branch_with_merge(clone, &fixture.c2);
+        set_mode(clone, "merge");
+    });
+    assert_eq!(ours.0, "work");
+    assert_eq!(ours, git);
+
+    // git's rebase would flatten the merge.
+    let clone = fixture.clone("rebase", true);
+    work_branch_with_merge(&clone, &fixture.c2);
+    set_mode(&clone, "rebase");
+    let before = state(&clone);
+    let error = update_submodule(&open(&clone), "lib", false).unwrap_err();
+    assert!(error.to_string().contains("rebase"), "{error}");
+    assert_eq!(state(&clone), before);
+}
+
+#[test]
+fn merge_ff_false_refuses_merge_but_not_rebase() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(None);
+    let clone = fixture.clone("merge", true);
+    work_branch(&clone, &fixture.c1, false);
+    git_ok(&clone.join("lib"), &["config", "merge.ff", "false"]);
+    set_mode(&clone, "merge");
+    let before = state(&clone);
+    let error = update_submodule(&open(&clone), "lib", false).unwrap_err();
+    assert!(error.to_string().contains("merge"), "{error}");
+    assert_eq!(state(&clone), before);
+
+    let (ours, git) = both(&fixture, &|clone| {
+        work_branch(clone, &fixture.c1, false);
+        git_ok(&clone.join("lib"), &["config", "merge.ff", "false"]);
+        set_mode(clone, "rebase");
+    });
+    assert_eq!(
+        ours,
+        ("work".to_string(), fixture.c2.clone(), "2\n".to_string())
+    );
+    assert_eq!(ours, git);
+}
+
+#[test]
+fn an_unknown_update_mode_is_refused_as_such() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture(None);
+    let clone = fixture.clone("ours", true);
+    set_mode(&clone, "sideways");
+    let error = update_submodule(&open(&clone), "lib", false).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("doesn't know"), "{message}");
+    assert!(
+        message.contains("submodule.lib.update = sideways"),
+        "{message}"
+    );
+    let output = git(&clone, &["submodule", "update"]);
+    assert!(!output.status.success(), "{output:?}");
+}
+
+#[test]
+fn an_emptied_work_tree_is_checked_out_again_whatever_the_mode() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // A clone whose checkout was refused has nothing but its `.git`; Update checks it out.
+    let fixture = fixture(None);
+    let clone = fixture.clone("ours", true);
+    std::fs::remove_file(clone.join("lib").join("a")).unwrap();
+    set_mode(&clone, "rebase");
+    update_submodule(&open(&clone), "lib", false).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(clone.join("lib").join("a")).unwrap(),
+        "2\n"
+    );
 }

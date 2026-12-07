@@ -152,3 +152,26 @@ fn the_message_ends_where_git_s_patchbreak_ends_it() {
     );
     assert_eq!(ours, git);
 }
+
+#[test]
+fn a_second_in_body_author_and_patch_lines_are_read_as_git_reads_them() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for start in [
+        "From: Real <real@example.com>\nFrom: Other <other@example.com>\n\ntext\n",
+        "From: Real <real@example.com>\n[PATCH]\n[PATCH] the subject\n\ntext\n",
+    ] {
+        let (dir, repo, gits) = mail_of_change("add x", &[]);
+        let mail = format!(
+            "From: Sender <sender@example.com>\n\
+             Date: Thu, 7 Apr 2005 22:13:13 +0200\n\
+             Subject: [PATCH] sent\n\
+             \n\
+             {start}---\n{}",
+            diff_of(&gits)
+        );
+        let (ours, git) = both(dir.path(), &repo, &mail);
+        assert_eq!(ours, git, "{start:?}");
+    }
+}

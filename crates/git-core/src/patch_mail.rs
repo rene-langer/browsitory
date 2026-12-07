@@ -694,6 +694,31 @@ mod tests {
     }
 
     #[test]
+    fn each_in_body_header_is_read_once() {
+        let mail =
+            parse(b"From: S <s@x>\nSubject: s\n\nFrom: A <a@x>\nFrom: B <b@x>\n\ntext\n").unwrap();
+        assert_eq!(mail.author_email, "a@x");
+        assert_eq!(mail.body, "From: B <b@x>\n\ntext");
+    }
+
+    #[test]
+    fn a_patch_line_replaces_the_in_body_subject_and_keeps_the_author() {
+        let mail = parse(
+            b"From: S <s@x>\nSubject: s\n\n\
+              From: R <r@x>\n[PATCH]\n[PATCH] other\n\ntext\n",
+        )
+        .unwrap();
+        assert_eq!(mail.author_email, "r@x");
+        assert_eq!(mail.subject, "other");
+        assert_eq!(mail.body, "text");
+    }
+
+    #[test]
+    fn an_in_body_author_doesn_t_make_a_mail_of_a_text_without_one() {
+        assert_eq!(parse(b"Subject: s\n\nFrom: A <a@x>\n\ntext\n"), None);
+    }
+
+    #[test]
     fn strips_the_patch_prefix() {
         assert_eq!(strip_prefix("[PATCH v2 1/2] [RFC] Do it"), "Do it");
         assert_eq!(strip_prefix("No prefix"), "No prefix");

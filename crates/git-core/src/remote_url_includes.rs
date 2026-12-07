@@ -275,6 +275,62 @@ mod tests {
     }
 
     #[test]
+    fn only_a_remote_s_url_counts_as_one() {
+        assert!(is_remote_url("remote.origin.url"));
+        assert!(is_remote_url("remote.a.b.url"));
+        for name in [
+            "remote.url",
+            "remote..url",
+            "other.origin.url",
+            "remote.origin.pushurl",
+        ] {
+            assert!(!is_remote_url(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_rebuilt_config_keeps_other_path_settings_and_includes_each_file_once() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let plain = dir.path().join("plain.inc");
+        std::fs::write(&plain, "[foo]\n\tbar = 1\n").unwrap();
+        let work = dir.path().join("work.inc");
+        std::fs::write(&work, "[user]\n\temail = work@example.com\n").unwrap();
+        let mut local = repo
+            .config()
+            .unwrap()
+            .open_level(ConfigLevel::Local)
+            .unwrap();
+        local
+            .set_str("remote.origin.url", "https://example.com/work/x.git")
+            .unwrap();
+        local.set_str("mergetool.x.path", "/opt/x").unwrap();
+        local
+            .set_str("include.path", plain.to_str().unwrap())
+            .unwrap();
+        local
+            .set_str(
+                "includeIf.hasconfig:remote.*.url:https://example.com/work/**.path",
+                work.to_str().unwrap(),
+            )
+            .unwrap();
+
+        let rebuilt = config(&repo).unwrap();
+        assert_eq!(
+            rebuilt.get_string("user.email").unwrap(),
+            "work@example.com"
+        );
+        assert_eq!(rebuilt.get_string("mergetool.x.path").unwrap(), "/opt/x");
+        let mut values = rebuilt.multivar("foo.bar", None).unwrap();
+        let mut count = 0;
+        while let Some(value) = values.next() {
+            value.unwrap();
+            count += 1;
+        }
+        assert_eq!(count, 1);
+    }
+
+    #[test]
     fn include_paths_resolve_as_in_git() {
         let origin = Path::new("/home/me/.gitconfig");
         assert_eq!(

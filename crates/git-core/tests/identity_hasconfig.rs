@@ -275,3 +275,45 @@ fn an_included_file_may_not_set_a_remote_url() {
         "{error}"
     );
 }
+
+#[test]
+fn an_include_that_includes_itself_stops_at_git_s_depth_limit() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let global = "[includeIf \"hasconfig:remote.*.url:https://example.com/work/**\"]\n\
+                  \tpath = {dir}/work.inc\n";
+    let (_dir, includes, repo) = repo_with(global, &[], "https://example.com/work/x.git");
+    let folder = includes.path().to_str().unwrap().replace('\\', "/");
+    std::fs::write(
+        includes.path().join("work.inc"),
+        format!(
+            "[user]\n\temail = work@example.com\n\
+             [includeIf \"hasconfig:remote.*.url:https://example.com/work/**\"]\n\
+             \tpath = {folder}/work.inc\n"
+        ),
+    )
+    .unwrap();
+    assert_eq!(git_config(&repo, "user.email"), None);
+    let Err(error) = git_core::identity::author(&repo) else {
+        panic!("an identity despite the include loop");
+    };
+    assert!(error.message().contains("maximum include depth"), "{error}");
+}
+
+#[test]
+fn an_included_file_git_can_t_read_is_refused() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let global = "[user]\n\temail = me@personal.example\n\
+                  [includeIf \"hasconfig:remote.*.url:https://example.com/work/**\"]\n\
+                  \tpath = {dir}/work.inc\n";
+    let (_dir, _includes, repo) = repo_with(
+        global,
+        &[("work.inc", "[user\n\temail = work@example.com\n")],
+        "https://example.com/work/x.git",
+    );
+    assert_eq!(git_config(&repo, "user.email"), None);
+    assert!(git_core::identity::author(&repo).is_err());
+}
