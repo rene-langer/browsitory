@@ -321,6 +321,8 @@ describe("PullRequestPanel", () => {
       sourceBranch: "feature/bb",
       targetBranch: "main",
       state: "open",
+      headRepository: "acme/widget",
+      sameRepository: true,
     };
     renderPanel({
       forgeRepositories: [githubRepo, bitbucketRepo],
