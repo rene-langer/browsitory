@@ -8,6 +8,7 @@
   "apply_commit_change",
   "apply_patch",
   "apply_stash",
+  "apply_without_commit",
   "background_fetch",
   "bisect_mark",
   "bisect_reset",

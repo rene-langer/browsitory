@@ -2,7 +2,7 @@ use super::{emit_hook_events, hook_event_channel, repo_worker, AppState};
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     to_trailers, CommitOutcomeDto, ConfirmedAbortDto, HeadInfoDto, PickOutcomeDto, ResetModeDto,
-    SequenceAbortDto, SequenceOutcomeDto, SignatureInputDto, TrailerDto,
+    SequenceAbortDto, SequenceOutcomeDto, SignatureInputDto, StagedOutcomeDto, TrailerDto,
 };
 use tauri::{AppHandle, State};
 
@@ -84,19 +84,42 @@ pub async fn get_commit_template(
 }
 
 /// A clean pick's `prepare-commit-msg`/`post-commit` are reported as `hook-progress` events
-/// with `source: "Pick"` (#183).
+/// with `source: "Pick"` (#183). `record_origin` adds `git cherry-pick -x`'s line (#1350).
 #[tauri::command]
 pub async fn cherry_pick(
     repo_path: String,
     commit_id: String,
     mainline: Option<u32>,
+    record_origin: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<PickOutcomeDto, ErrorDto> {
     let events = hook_event_channel(app, &repo_path);
+    let options = git_core::pick::PickOptions {
+        record_origin: record_origin.unwrap_or(false),
+    };
     Ok(PickOutcomeDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.cherry_pick(commit_id, mainline, events))
+            .call(move |w| w.cherry_pick_with(commit_id, mainline, options, events))
+            .await?,
+    ))
+}
+
+/// Cherry-picks (`kind` `CherryPick`) or reverts `commit_ids` (oldest first) without committing
+/// (#1350): their combined change staged, HEAD unmoved.
+#[tauri::command]
+pub async fn apply_without_commit(
+    repo_path: String,
+    kind: git_core::pick::SequenceKind,
+    commit_ids: Vec<String>,
+    mainline: Option<u32>,
+    record_origin: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<StagedOutcomeDto, ErrorDto> {
+    let record_origin = record_origin.unwrap_or(false);
+    Ok(StagedOutcomeDto::from(
+        repo_worker(&state, &repo_path)?
+            .call(move |w| w.apply_without_commit(kind, commit_ids, mainline, record_origin))
             .await?,
     ))
 }
@@ -118,17 +141,22 @@ pub async fn revert_commit(
 }
 
 /// `commit_ids` oldest-first; a conflict pauses the sequence until continue/abort.
+/// `record_origin` as for `cherry_pick`, kept for Continue.
 #[tauri::command]
 pub async fn cherry_pick_many(
     repo_path: String,
     commit_ids: Vec<String>,
+    record_origin: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<SequenceOutcomeDto, ErrorDto> {
     let events = hook_event_channel(app, &repo_path);
+    let options = git_core::pick::PickOptions {
+        record_origin: record_origin.unwrap_or(false),
+    };
     Ok(SequenceOutcomeDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.cherry_pick_many(commit_ids, events))
+            .call(move |w| w.cherry_pick_many_with(commit_ids, options, events))
             .await?,
     ))
 }

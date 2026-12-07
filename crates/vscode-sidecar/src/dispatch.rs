@@ -402,6 +402,7 @@ methods!(|params, repos, stdout, route| {
     "cherry_pick" => main cherry_pick(PickParams, repos, stdout),
     "revert_commit" => main revert_commit(PickParams, repos, stdout),
     "cherry_pick_many" => main cherry_pick_many(CommitIdsParams, repos, stdout),
+    "apply_without_commit" => main apply_without_commit(ApplyWithoutCommitParams, repos),
     "revert_many" => main revert_many(CommitIdsParams, repos, stdout),
     "continue_sequence" => main continue_sequence(ContinueSequenceParams, repos, stdout),
     "abort_sequence" => main abort_sequence(AbortSequenceParams, repos),
@@ -517,6 +518,12 @@ struct CommitMessageParams {
     /// The committer's `Signed-off-by` after the trailers (#1299); not with `message_only`.
     #[serde(default)]
     sign_off: bool,
+    /// `commit` only: stage every tracked change first, as `git commit -a` (#1349).
+    #[serde(default)]
+    all: bool,
+    /// `commit` only: commit HEAD's tree unchanged, as `git commit --allow-empty` (#1349).
+    #[serde(default)]
+    allow_empty: bool,
 }
 
 /// A hook event channel relayed as `hookProgress` notifications for `repo_path`.
