@@ -181,6 +181,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }

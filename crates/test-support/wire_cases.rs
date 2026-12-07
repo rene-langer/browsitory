@@ -334,6 +334,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         MergeOptionsDto::from,
     );
     s.add(
+        "MergePreview",
+        fixtures::merge_previews(),
+        repo_service::wire::MergePreviewDto::from,
+    );
+    s.add(
         "ConflictSegment",
         fixtures::conflict_segments(),
         ConflictSegmentDto::from,

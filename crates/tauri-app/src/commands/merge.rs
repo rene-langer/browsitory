@@ -2,7 +2,7 @@ use super::{hook_event_channel, repo_worker, AppState};
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto, MarkResolvedOutcomeDto,
-    MergeOptionsDto, MergeOutcomeDto,
+    MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
 };
 use std::path::Path;
 use tauri::{AppHandle, State};
@@ -39,6 +39,19 @@ pub async fn get_merge_options(
     Ok(MergeOptionsDto::from(
         repo_worker(&state, &repo_path)?
             .read(move |w| w.merge_defaults())
+            .await?,
+    ))
+}
+/// What merging `branch_name` (as for `start_merge`) into HEAD would do (#1346), read-only.
+#[tauri::command]
+pub async fn get_merge_preview(
+    repo_path: String,
+    branch_name: String,
+    state: State<'_, AppState>,
+) -> Result<MergePreviewDto, ErrorDto> {
+    Ok(MergePreviewDto::from(
+        repo_worker(&state, &repo_path)?
+            .read(move |w| w.merge_preview(branch_name))
             .await?,
     ))
 }

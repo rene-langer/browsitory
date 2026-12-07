@@ -2485,6 +2485,58 @@ pub fn merge_outcomes() -> Cases<git_core::merge::MergeOutcome> {
     cases
 }
 
+/// `getMergePreview` answers (#1346): a merge that conflicts (one file under a merge driver),
+/// and one whose costly parts ran out of time and that the app refuses.
+pub fn merge_previews() -> Cases<git_core::merge::MergePreview> {
+    use git_core::merge::{MergePreview, PreviewConflict, PreviewFile};
+    vec![
+        case(
+            "conflicting",
+            MergePreview {
+                up_to_date: false,
+                fast_forward: false,
+                incoming: Some(3),
+                files: Some(vec![
+                    PreviewFile {
+                        path: "src/a.rs".into(),
+                        insertions: 12,
+                        deletions: 4,
+                        binary: false,
+                    },
+                    PreviewFile {
+                        path: "logo.png".into(),
+                        insertions: 0,
+                        deletions: 0,
+                        binary: true,
+                    },
+                ]),
+                conflicts: Some(vec![
+                    PreviewConflict {
+                        path: "src/a.rs".into(),
+                        merge_driver: None,
+                    },
+                    PreviewConflict {
+                        path: "Cargo.lock".into(),
+                        merge_driver: Some("lockmerge".into()),
+                    },
+                ]),
+                refusal: None,
+            },
+        ),
+        case(
+            "unchecked-refused",
+            MergePreview {
+                up_to_date: false,
+                fast_forward: true,
+                incoming: None,
+                files: None,
+                conflicts: None,
+                refusal: Some("'secret' uses the filter driver 'crypt'".into()),
+            },
+        ),
+    ]
+}
+
 pub fn merge_options() -> Cases<git_core::merge::MergeOptions> {
     every!(FastForward { Allow, Never, Only })
         .into_iter()

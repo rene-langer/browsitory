@@ -3003,6 +3003,72 @@ impl From<git_core::merge::MergeOutcome> for MergeOutcomeDto {
     }
 }
 
+/// `getMergePreview` (#1346): see `git_core::merge::MergePreview`. A part left unchecked when
+/// the time limit ran out is `null`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreview"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewDto {
+    pub up_to_date: bool,
+    pub fast_forward: bool,
+    pub incoming: Option<usize>,
+    pub files: Option<Vec<MergePreviewFileDto>>,
+    pub conflicts: Option<Vec<MergePreviewConflictDto>>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreviewFile"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewFileDto {
+    pub path: String,
+    pub insertions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "MergePreviewConflict"))]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewConflictDto {
+    pub path: String,
+    pub merge_driver: Option<String>,
+}
+
+impl From<git_core::merge::MergePreview> for MergePreviewDto {
+    fn from(preview: git_core::merge::MergePreview) -> Self {
+        MergePreviewDto {
+            up_to_date: preview.up_to_date,
+            fast_forward: preview.fast_forward,
+            incoming: preview.incoming,
+            files: preview.files.map(|files| {
+                files
+                    .into_iter()
+                    .map(|file| MergePreviewFileDto {
+                        path: file.path,
+                        insertions: file.insertions,
+                        deletions: file.deletions,
+                        binary: file.binary,
+                    })
+                    .collect()
+            }),
+            conflicts: preview.conflicts.map(|conflicts| {
+                conflicts
+                    .into_iter()
+                    .map(|conflict| MergePreviewConflictDto {
+                        path: conflict.path,
+                        merge_driver: conflict.merge_driver,
+                    })
+                    .collect()
+            }),
+            refusal: preview.refusal,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "FastForwardMode"))]
@@ -4748,6 +4814,9 @@ mod ts_bindings {
             GitToolDto,
             GitToolsDto,
             MergeOutcomeDto,
+            MergePreviewDto,
+            MergePreviewFileDto,
+            MergePreviewConflictDto,
             FastForwardDto,
             MergeOptionsDto,
             StashOptionsDto,

@@ -273,6 +273,7 @@ export function WorkspaceDialogs({
           branchName={mergeDialogBranch}
           currentBranchName={currentBranchName}
           loadOptions={appState.getMergeOptions}
+          loadPreview={() => appState.getMergePreview(mergeDialogBranch)}
           blockedReason={operationDisabledReason}
           onMerge={(options) => {
             if (repositoryOperationDisabled) return;

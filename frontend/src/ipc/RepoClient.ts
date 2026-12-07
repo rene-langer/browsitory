@@ -1283,6 +1283,38 @@ export interface MergeOptions {
   squash: boolean;
 }
 
+/**
+ * What merging a branch into the current one would do (#1346), computed without writing
+ * anything. `incoming`, `files` and `conflicts` are `null` when the time limit ran out first.
+ */
+export interface MergePreview {
+  /** Nothing to merge: the branch is the current commit or one of its ancestors. */
+  upToDate: boolean;
+  /** The current branch can fast-forward to it (or has no commits yet). */
+  fastForward: boolean;
+  /** Commits on the branch not on the current one (`git rev-list --count HEAD..branch`). */
+  incoming: number | null;
+  /** Files the branch changes since the merge base (`git diff --numstat HEAD...branch`). */
+  files: MergePreviewFile[] | null;
+  /** Files the merge would stop with as conflicted. */
+  conflicts: MergePreviewConflict[] | null;
+  /** Why the merge would be refused before it starts, in its own words. */
+  refusal: string | null;
+}
+
+export interface MergePreviewFile {
+  path: string;
+  insertions: number;
+  deletions: number;
+  binary: boolean;
+}
+
+export interface MergePreviewConflict {
+  path: string;
+  /** The configured merge driver git would run on it, which Browsitory doesn't run (#1165). */
+  mergeDriver: string | null;
+}
+
 export interface StashOptions {
   /** `null` or blank → git's default "WIP on …" message. */
   message: string | null;
@@ -2146,6 +2178,8 @@ export interface RepoClient {
   mergeBranch(repoPath: string, branchName: string, options: MergeOptions): Promise<MergeOutcome>;
   /** The merge dialog's preselection: the choice remembered for this repo, else `merge.ff`. */
   getMergeOptions(repoPath: string): Promise<MergeOptions>;
+  /** What merging `branchName` (as for `mergeBranch`) into the current branch would do (#1346). */
+  getMergePreview(repoPath: string, branchName: string): Promise<MergePreview>;
   setMergeOptions(repoPath: string, options: MergeOptions): Promise<void>;
   getConflictHunks(repoPath: string, path: string): Promise<ConflictSegment[]>;
   resolveConflict(repoPath: string, path: string, resolvedContent: string): Promise<void>;

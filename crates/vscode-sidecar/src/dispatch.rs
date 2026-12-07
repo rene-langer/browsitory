@@ -426,6 +426,7 @@ methods!(|params, repos, stdout, route| {
     "get_blame" => read get_blame(GetBlameParams, repos),
     "start_merge" => main start_merge(StartMergeParams, repos, stdout),
     "get_merge_options" => read get_merge_options(RepoPathParams, repos),
+    "get_merge_preview" => read get_merge_preview(MergePreviewParams, repos),
     "set_merge_options" => free set_merge_options(SetMergeOptionsParams),
     "get_conflict_hunks" => read get_conflict_hunks(RepoFilePathParams, repos),
     "resolve_conflict" => main resolve_conflict(ResolveConflictParams, repos),

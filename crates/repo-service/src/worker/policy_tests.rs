@@ -709,6 +709,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(Full, Squash merge origin/topic) lock busy=Repository hold gate",
         ),
         (cmd!(GetMergeDefaults), "read"),
+        (
+            cmd!(GetMergePreview {
+                branch_name: s("topic")
+            }),
+            "read",
+        ),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
         (
             cmd!(ResolveConflict {

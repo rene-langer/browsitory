@@ -64,6 +64,7 @@ import type {
   ForgeRepository,
   GraphCommit,
   MergeOptions,
+  MergePreview,
   MergeOutcome,
   OpenRepoEntry,
   PullOutcome,
@@ -451,6 +452,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     mergeBranch: (repoPath: string, branchName: string, options: MergeOptions) =>
       call<MergeOutcome>("start_merge", { repoPath, branchName, options }),
     getMergeOptions: (repoPath: string) => call<MergeOptions>("get_merge_options", { repoPath }),
+    getMergePreview: (repoPath: string, branchName: string) =>
+      call<MergePreview>("get_merge_preview", { repoPath, branchName }),
     setMergeOptions: (repoPath: string, options: MergeOptions) =>
       call<void>("set_merge_options", { repoPath, options }),
     getConflictHunks: (repoPath: string, path: string) =>

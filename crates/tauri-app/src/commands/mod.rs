@@ -64,9 +64,9 @@ pub use history::{
     revert_commit, revert_many,
 };
 pub use merge::{
-    abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, mark_resolved,
-    resolve_add_delete_conflict, resolve_conflict, resolve_whole_file, set_merge_options,
-    start_merge,
+    abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, get_merge_preview,
+    mark_resolved, resolve_add_delete_conflict, resolve_conflict, resolve_whole_file,
+    set_merge_options, start_merge,
 };
 pub use oplog::list_operations;
 pub use patch::{

@@ -259,6 +259,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }
@@ -753,6 +754,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         DropStash,
         StartMerge,
         GetMergeDefaults,
+        GetMergePreview,
         GetConflictHunks,
         ResolveConflict,
         AbortMerge,

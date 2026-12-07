@@ -419,6 +419,12 @@ export type MergeOptions = { fastForward: FastForwardMode, squash: boolean, };
 
 export type MergeOutcome = { "kind": "UpToDate" } | { "kind": "FastForwarded" } | { "kind": "Merged" } | { "kind": "Squashed" } | { "kind": "Conflicted", files: Array<string>, };
 
+export type MergePreview = { upToDate: boolean, fastForward: boolean, incoming: number | null, files: Array<MergePreviewFile> | null, conflicts: Array<MergePreviewConflict> | null, refusal: string | null, };
+
+export type MergePreviewConflict = { path: string, mergeDriver: string | null, };
+
+export type MergePreviewFile = { path: string, insertions: number, deletions: number, binary: boolean, };
+
 export type OpenRepoEntry = { path: string, workspaceId: string | null, };
 
 export type OpenRepoEntryInput = { path: string, workspaceId: string | null, };

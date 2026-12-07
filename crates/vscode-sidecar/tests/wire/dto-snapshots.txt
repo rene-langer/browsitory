@@ -271,6 +271,8 @@ MergeOutcome/Conflicted {"files":["a.txt"],"kind":"Conflicted"}
 MergeOptions/Allow-squash-false {"fastForward":"Allow","squash":false}
 MergeOptions/Never-squash-true {"fastForward":"Never","squash":true}
 MergeOptions/Only-squash-false {"fastForward":"Only","squash":false}
+MergePreview/conflicting {"conflicts":[{"mergeDriver":null,"path":"src/a.rs"},{"mergeDriver":"lockmerge","path":"Cargo.lock"}],"fastForward":false,"files":[{"binary":false,"deletions":4,"insertions":12,"path":"src/a.rs"},{"binary":true,"deletions":0,"insertions":0,"path":"logo.png"}],"incoming":3,"refusal":null,"upToDate":false}
+MergePreview/unchecked-refused {"conflicts":null,"fastForward":true,"files":null,"incoming":null,"refusal":"'secret' uses the filter driver 'crypt'","upToDate":false}
 ConflictSegment/Clean {"content":"same\n","kind":"Clean"}
 ConflictSegment/Conflict {"base":"base\n","kind":"Conflict","ours":"ours\n","theirs":"theirs\n"}
 ConflictSegment/Conflict-no-base {"base":"","kind":"Conflict","ours":"ours\n","theirs":"theirs\n"}

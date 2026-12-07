@@ -80,6 +80,7 @@ where
             | Command::ListStashes { .. }
             | Command::GetStashFiles { .. }
             | Command::GetMergeDefaults { .. }
+            | Command::GetMergePreview { .. }
             | Command::GetConflictHunks { .. }
             | Command::GetHeadInfo { .. }
             | Command::GetMergeMessage { .. }

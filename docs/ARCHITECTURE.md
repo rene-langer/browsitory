@@ -1131,6 +1131,24 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   the checkout (also pull's rebase, fold, autostash and `rebase.updateRefs` runs), and
   `rebase_merges` before it builds the new history. A merge into an unborn branch writes none,
   as git. Undo snapshots ignore it (`change_stamp`). Compared with git in `tests/orig_head.rs`.
+- Fast-forward reflog messages (#1367) are git's: `merge <name>: Fast-forward` (the target as
+  given, `origin/x` for a remote-tracking ref) and `pull: Fast-forward` (git's `pull` with no
+  arguments); a merge or pull into an unborn branch writes "initial pull". Compared with git in
+  `tests/fast_forward_reflog.rs`.
+- Pull into an unborn branch (#1366, git's `pull_into_void`): `pull_after_fetch` checks out the
+  upstream's tree with the pull's safe checkout (`check_out_pulled_tree`, which names the files
+  in the way) and creates the branch with "initial pull"; no `ORIG_HEAD`, autostash or
+  `post-merge`. A pull that rebases refuses while the index has entries
+  (`RemoteError::UnbornWithStagedChanges`), as git. `current_upstream` reports a configured
+  upstream on an unborn branch with no counts, so the toolbar offers Pull there.
+- Merge preview (#1346, `merge::merge_preview`, `getMergePreview`): read-only. Up to date and
+  fast-forward come from `merge_analysis`; the incoming count (a revwalk), the files (merge base
+  to theirs, `find_similar`, per-file line stats) and the conflicts each start only while the
+  worker's 1 s budget (`MERGE_PREVIEW_BUDGET`) lasts, and the walk and the file loop also stop
+  when it runs out (`None`, "couldn't check in time"). libgit2's in-memory merge itself can't be
+  interrupted. The conflicts are the merge's own: `refuse_unsafe_merge` (and the other refusal
+  checks `start_merge` makes) run as for the real merge, the file/folder recording is applied to
+  the in-memory index, and a refusal is reported as its text (`refusal`) instead of conflicts.
 - `cleanup_state` does not remove `SQUASH_MSG` and neither does `clear_operation_files`;
   `merge::clear_squash_message` does, after a commit, an abort, a reset or an undo.
 - During a terminal `git rebase` or `git am` libgit2 reports `RebaseMerge`/`RebaseInteractive`/

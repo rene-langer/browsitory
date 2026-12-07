@@ -224,6 +224,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     dropStash: vi.fn(),
     branchFromStash: vi.fn(),
     getMergeOptions: vi.fn(),
+    getMergePreview: vi.fn(),
     mergeBranch: vi.fn(),
     mergePull: vi.fn(),
     resolveConflict: vi.fn(),

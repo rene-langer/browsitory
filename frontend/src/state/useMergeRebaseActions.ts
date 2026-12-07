@@ -9,6 +9,7 @@ import {
   type MarkResolvedOutcome,
   type MergeOptions,
   type MergeOutcome,
+  type MergePreview,
   type PullStrategy,
   type RebasePlanEntry,
   type RebaseStepResult,
@@ -34,6 +35,8 @@ import { withoutDialog } from "./workspaceDialog";
 export interface MergeRebaseActions {
   /** The dialog's preselection: remembered per repo, else from `merge.ff`. */
   getMergeOptions(): Promise<MergeOptions>;
+  /** What merging `branchName` into the current branch would do (#1346). */
+  getMergePreview(branchName: string): Promise<MergePreview>;
   /**
    * Remembers `options` for this repo, closes the merge dialog (`dialog` kind "merge") and merges
    * `branchName` with them, recording the outcome in `state.mergeOutcome` for the toast.
@@ -120,6 +123,10 @@ export function useMergeRebaseActions(
   setState: (updater: (prev: AppState) => AppState) => void,
 ): MergeRebaseActions {
   const getMergeOptions = useCallback(() => client.getMergeOptions(repoPath), [client, repoPath]);
+  const getMergePreview = useCallback(
+    (branchName: string) => client.getMergePreview(repoPath, branchName),
+    [client, repoPath],
+  );
   const runMerge = useCallback(
     (branchName: string, options: MergeOptions): Promise<void> =>
       runMutation(async () => {
@@ -371,6 +378,7 @@ export function useMergeRebaseActions(
 
   return {
     getMergeOptions,
+    getMergePreview,
     mergeBranch,
     mergePull,
     rebasePull,

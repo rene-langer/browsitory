@@ -676,6 +676,10 @@ pub(crate) enum Command {
     GetMergeDefaults {
         reply: Sender<Result<git_core::merge::MergeOptions, ErrorDto>>,
     },
+    GetMergePreview {
+        branch_name: String,
+        reply: Sender<Result<git_core::merge::MergePreview, ErrorDto>>,
+    },
     #[allow(dead_code)]
     GetConflictHunks {
         path: String,
