@@ -649,6 +649,51 @@ fn short_ref_name(target: &str) -> &str {
         .unwrap_or(target)
 }
 
+/// What merging a branch into HEAD would do, for the merge dialog (#1346). Computed without
+/// writing anything; a part left unchecked because the time budget ran out is `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergePreview {
+    /// Nothing to merge: `theirs` is HEAD or one of its ancestors.
+    pub up_to_date: bool,
+    /// HEAD is an ancestor of `theirs` (or has no commit yet).
+    pub fast_forward: bool,
+    /// The commits on `theirs` not on HEAD, as `git rev-list --count HEAD..theirs`.
+    pub incoming: Option<usize>,
+    /// The files `theirs` changes since the merge base, as `git diff --numstat HEAD...theirs`.
+    pub files: Option<Vec<PreviewFile>>,
+    /// The files the merge would stop with as conflicted.
+    pub conflicts: Option<Vec<PreviewConflict>>,
+    /// Why the merge would be refused before it starts, in the merge's own words.
+    pub refusal: Option<String>,
+}
+
+/// One file of [`MergePreview::files`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewFile {
+    pub path: String,
+    pub insertions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+}
+
+/// One file of [`MergePreview::conflicts`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewConflict {
+    pub path: String,
+    /// The configured merge driver (`merge.<name>.driver`) git would run on it, which Browsitory
+    /// doesn't run (#1165): the file stays conflicted for the user to resolve.
+    pub merge_driver: Option<String>,
+}
+
+/// [`MergePreview`] of merging `target` (as for [`start_merge`]) into HEAD.
+pub fn merge_preview(
+    _repo: &Repository,
+    _target: &str,
+    _budget: std::time::Duration,
+) -> Result<MergePreview, MergeError> {
+    Err(git2::Error::from_str("not implemented yet").into())
+}
+
 /// The dialog's first default: `merge.ff` from the repository's (layered) git config.
 pub fn merge_defaults(repo: &Repository) -> MergeOptions {
     let value = repo
