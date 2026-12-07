@@ -325,6 +325,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
                     working_tree_encoding: None,
                     intent_to_add: false,
                     merge_driver: None,
+                    non_utf8_path: false,
                 },
             )
         })
@@ -341,6 +342,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     cases.push(case(
@@ -355,6 +357,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file under a filter driver Browsitory can't run (#1087).
@@ -370,6 +373,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file with a working-tree-encoding Browsitory can't convert (#1156).
@@ -385,6 +389,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: some("UTF-16LE-BOM"),
             intent_to_add: false,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A file added with `git add -N` (#1173).
@@ -400,6 +405,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: true,
             merge_driver: None,
+            non_utf8_path: false,
         },
     ));
     // A conflicted file under a merge driver Browsitory doesn't run (#1165).
@@ -415,6 +421,23 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: some("ours"),
+            non_utf8_path: false,
+        },
+    ));
+    // A file whose name isn't UTF-8, named as git quotes it (#1354).
+    cases.push(case(
+        "non-utf8-path",
+        git_core::status::StatusEntry {
+            path: r"caf\351.txt".to_string(),
+            old_path: None,
+            staged: false,
+            kind: StatusKind::New,
+            untracked_folder: false,
+            external_filter: None,
+            working_tree_encoding: None,
+            intent_to_add: false,
+            merge_driver: None,
+            non_utf8_path: true,
         },
     ));
     cases
@@ -1915,6 +1938,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         external_filters: Vec::new(),
         working_tree_encodings: Vec::new(),
         shallow: false,
+        untracked_files_hidden: false,
     }
 }
 
@@ -1957,6 +1981,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 external_filters: Vec::new(),
                 working_tree_encodings: Vec::new(),
                 shallow: false,
+                untracked_files_hidden: false,
             },
         ),
         // A new repository (#983): HEAD names a branch with no commit yet.
@@ -1980,6 +2005,14 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
             "working-tree-encodings",
             git_core::repo::HeadInfo {
                 working_tree_encodings: strings(&["UTF-16LE-BOM", "UTF-32"]),
+                ..empty_head()
+            },
+        ),
+        // `status.showUntrackedFiles=no` (#1357).
+        case(
+            "untracked-files-hidden",
+            git_core::repo::HeadInfo {
+                untracked_files_hidden: true,
                 ..empty_head()
             },
         ),
@@ -2116,6 +2149,7 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                non_utf8_path: false,
             }],
             stamp: git_core::change_stamp::ChangeStamp {
                 refs: "0123456789abcdef".to_string(),

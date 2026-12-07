@@ -279,11 +279,27 @@ pub(crate) fn changes_in_the_way(
         .include_ignored(false);
     let mut paths = Vec::new();
     for entry in repo.statuses(Some(&mut options))?.iter() {
-        let Ok(path) = entry.path() else { continue };
         let missing_outside = entry.status() == git2::Status::WT_DELETED
             && skip_worktree.contains(entry.path_bytes());
-        if switched.contains(path) && !missing_outside {
-            paths.push(path.to_string());
+        let in_the_way = |path: &str| switched.contains(path) && !missing_outside;
+        match entry.path() {
+            Ok(path) => {
+                if in_the_way(path) {
+                    paths.push(path.to_string());
+                }
+            }
+            // `switched` holds the diff's paths as lossy text, so such a path compares the
+            // same way. Nothing can stash it by name (#1363): refused, not left out.
+            Err(_) => {
+                if in_the_way(&String::from_utf8_lossy(entry.path_bytes())) {
+                    return Err(git2::Error::from_str(&format!(
+                        "'{}' has a name that isn't valid UTF-8, and its local changes are in \
+                         the way of this checkout; Browsitory can't stash them. Rename it, or \
+                         use git on the command line.",
+                        crate::raw_path::quoted(entry.path_bytes())
+                    )));
+                }
+            }
         }
     }
     paths.sort();
