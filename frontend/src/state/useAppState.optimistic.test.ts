@@ -322,7 +322,7 @@ describe("useAppState", () => {
   });
 
   it("deleteTag removes the tag from state before the backend call resolves, restores it on failure", async () => {
-    const tagA: TagInfo = { name: "v1.0.0", targetId: "abc", commitId: "abc", annotated: false, message: null, taggerName: null, timestamp: null };
+    const tagA: TagInfo = { name: "v1.0.0", targetId: "abc", commitId: "abc", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 };
     const client = transferClient({
       listTags: async () => [tagA],
       deleteTag: async () => {
@@ -379,7 +379,7 @@ describe("the create dialogs' failures", () => {
   });
 
   it("createTag marks a taken name as shown in its dialog", async () => {
-    const tag: TagInfo = { name: "v1", targetId: "t", commitId: "c", annotated: false, message: null, taggerName: null, timestamp: null };
+    const tag: TagInfo = { name: "v1", targetId: "t", commitId: "c", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 };
     const client = transferClient({ listTags: async () => [tag] });
     const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
     await act(() => result.current.refresh());

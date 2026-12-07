@@ -1,8 +1,9 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestWorkspace } from "../lib/workspaceRequests";
 import { resetAllShortcuts, setShortcutChords } from "../lib/keymap";
 import { useWorkspaceShortcuts } from "./useWorkspaceShortcuts";
+import { FindScope } from "../components/FindScope";
 
 function setup() {
   const props = {
@@ -212,5 +213,39 @@ describe("useWorkspaceShortcuts behind an open dialog (#1117)", () => {
     (document.activeElement as HTMLElement).blur();
     press({ key: "z", code: "KeyZ", ctrlKey: true });
     expect(props.handleUndo).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useWorkspaceShortcuts and the find bar (#1345)", () => {
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+  });
+
+  it("opens the find bar of the pane holding the focus when VSCode hands Ctrl/Cmd+F over", () => {
+    setup();
+    render(
+      <FindScope>
+        <button type="button">in the pane</button>
+      </FindScope>,
+    );
+    screen.getByRole("button", { name: "in the pane" }).focus();
+    act(() => requestWorkspace({ kind: "shortcut", id: "find" }));
+    expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
+  });
+
+  it("opens nothing when the focus is outside such a pane", () => {
+    setup();
+    render(
+      <>
+        <button type="button">elsewhere</button>
+        <FindScope>
+          <span>pane</span>
+        </FindScope>
+      </>,
+    );
+    screen.getByRole("button", { name: "elsewhere" }).focus();
+    act(() => requestWorkspace({ kind: "shortcut", id: "find" }));
+    expect(screen.queryByRole("searchbox", { name: "Find" })).toBeNull();
   });
 });

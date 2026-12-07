@@ -59,6 +59,7 @@ pub mod stage;
 pub mod stash;
 pub mod status;
 pub mod submodule;
+mod tag_sort;
 pub mod tools;
 pub mod tree;
 pub mod undo;

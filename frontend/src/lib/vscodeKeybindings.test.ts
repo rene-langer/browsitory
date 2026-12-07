@@ -81,3 +81,11 @@ describe("reading VSCode's keys back (#900)", () => {
     expect(chordFromVscodeKey("", false)).toBeNull();
   });
 });
+
+describe("the VSCode keybinding of the find bar (#1345)", () => {
+  it("binds Ctrl/Cmd+F while the Browsitory panel has the focus, so VSCode's own find stays out", () => {
+    expect(vscodeShortcutKeybindings()).toContainEqual(
+      expect.objectContaining({ command: "browsitory.shortcut.find", key: "ctrl+f", mac: "cmd+f" }),
+    );
+  });
+});

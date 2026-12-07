@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import { History } from "lucide-react";
 import type { Blame, BlameCommit } from "../ipc/RepoClient";
 import { formatAbsoluteDate, formatShortDate } from "../lib/formatDate";
@@ -14,6 +14,8 @@ import { useDateFormat } from "../state/useDateFormat";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import styles from "./BlameView.module.css";
 import { useVirtualRows } from "./useVirtualRows";
+import { useFindDocument } from "./findDocument";
+import { withFindMarks } from "./findMarks";
 import { SHALLOW_END } from "../lib/shallowHistory";
 
 /** Why a file has no blame (#1158): it is over the size limit, or binary. */
@@ -48,6 +50,13 @@ function useBlameTokens(blame: Blame, lang: HighlightLanguage | null, enabled: b
     };
   }, [blame, lines, lang, enabled]);
   return enabled && tokens !== null && tokens.blame === blame ? tokens.tokens : null;
+}
+
+/** Where run `index` starts in its line. */
+function runOffset(runs: readonly { text: string }[], index: number): number {
+  let offset = 0;
+  for (let i = 0; i < index; i++) offset += runs[i].text.length;
+  return offset;
 }
 
 // The table's rows, from the element around it that carries the window's padding.
@@ -111,6 +120,9 @@ export function BlameView({
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const { start, end, padTop, padBottom, scrollToIndex } = useVirtualRows(list, lines.length, ROW_SELECTOR);
   const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
+  // The find bar searches every line (#1345); the current match's line scrolls into the window.
+  const findLines = useMemo(() => lines.map((line) => line.content), [lines]);
+  const findAt = useFindDocument({ lines: findLines, element: list, reveal: scrollToIndex });
   useEffect(() => {
     if (highlightLine !== undefined && highlightLine >= 1 && highlightLine <= lines.length) scrollToIndex(highlightLine - 1);
     // Once per blame shown: scrolling away afterwards stays.
@@ -144,6 +156,7 @@ export function BlameView({
             const lineTokens = tokens?.[index];
             const current = highlightLine === lineNumber;
             const target = blameBefore(commit, line.origLine);
+            const lineFind = findAt(index);
             const rowClass = runStart && index > 0 ? `${styles.row} ${styles.runStart}` : styles.row;
             return (
               <tr
@@ -199,10 +212,10 @@ export function BlameView({
                 <td className={styles.lineNumber}>{lineNumber}</td>
                 <td className={styles.code} data-blame-code="">
                   {lineTokens === undefined
-                    ? line.content
-                    : markRuns(line.content, lineTokens, undefined).map((run, i) => (
+                    ? withFindMarks(line.content, 0, lineFind)
+                    : markRuns(line.content, lineTokens, undefined).map((run, i, runs) => (
                         <span key={i} style={run.color === undefined ? undefined : { color: run.color }}>
-                          {run.text}
+                          {withFindMarks(run.text, runOffset(runs, i), lineFind)}
                         </span>
                       ))}
                 </td>

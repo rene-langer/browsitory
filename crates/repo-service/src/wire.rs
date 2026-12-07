@@ -405,6 +405,8 @@ pub struct TagInfoDto {
     pub message: Option<String>,
     pub tagger_name: Option<String>,
     pub timestamp: Option<i64>,
+    pub creator_timestamp: Option<i64>,
+    pub version_rank: u32,
 }
 
 impl From<git_core::remote::TagInfo> for TagInfoDto {
@@ -417,6 +419,8 @@ impl From<git_core::remote::TagInfo> for TagInfoDto {
             message: tag.message,
             tagger_name: tag.tagger_name,
             timestamp: tag.timestamp,
+            creator_timestamp: tag.creator_timestamp,
+            version_rank: tag.version_rank,
         }
     }
 }

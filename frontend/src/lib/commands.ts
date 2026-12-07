@@ -12,7 +12,7 @@ import { SUBMODULE_SECTION_ACTIONS } from "./actions/submoduleActions";
 import { busyReason, operationBlockers, stashBlockReason, type OperationBlockers } from "./operationStatus";
 import { stageAllPaths, stageModifiedPaths, untrackedPaths } from "./stagePaths";
 import type { BlockChoice } from "./conflictMerge";
-import { mergeEditorShortcut, mergeEditorShortcutLabel, type MergeEditorShortcutId, type ShortcutId } from "./keybindings";
+import { mergeEditorShortcut, mergeEditorShortcutLabel, shortcutLabel, type MergeEditorShortcutId, type ShortcutId } from "./keybindings";
 import type { AppState, UseAppStateResult } from "../state/useAppState";
 import type { OpenRepo } from "../state/useOpenRepos";
 import { matchItem } from "./fuzzyMatch";
@@ -23,6 +23,8 @@ import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
 import { branchesAt, remoteBranchesAt } from "./graphSelection";
 import { defaultPushRemote } from "./pushTarget";
+import { readTagOrder, sortTags } from "./tagSort";
+import { hasFindScope, openFind } from "../components/findDocument";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -1352,6 +1354,16 @@ function submoduleCommands({ appState, state, blocked, tabs, panelVisible }: Fam
 /** The diff settings, the current diff's toggles, and the current file and selection. */
 function diffCommands({ appState, state, diff, tools }: FamilyContext): Command[] {
   const { commands, add } = family("Diff");
+  // The find bar of the diff, blame or file view (#1345), while a pane with one is on screen.
+  if (hasFindScope()) {
+    add({
+      id: "find-in-diff",
+      label: "Find in diff",
+      keywords: ["find", "search", "text", "diff", "blame", "file"],
+      keys: shortcutLabel("find"),
+      run: () => void openFind(),
+    });
+  }
   // Read-only external tools, so offered while an operation runs.
   if (tools !== undefined && diff?.currentFile != null) {
     add({
@@ -1717,7 +1729,7 @@ function goToPickers(appState: UseAppStateResult, goTo: GoToCommands): Command[]
   }
 
   if (state.tags.length > 0) {
-    const tagItems = state.tags.map((tag) => ({
+    const tagItems = sortTags(state.tags, readTagOrder(state.repoPath)).map((tag) => ({
       id: `tag:${tag.name}`,
       label: tag.name,
       keywords: [tag.name],

@@ -77,6 +77,9 @@
   --color-success-bg: #e8f5e4;
   --color-success-text: #2a6e1b;
   --color-warning-bg: #fbf1d9;
+  /* The find bar's matches (#1345); the current one also has the focus ring as an outline. */
+  --color-find-match-bg: #f7e08a;
+  --color-find-current-bg: #f2b44f;
   --color-warning-text: #7d5100;
   --color-info-bg: #e6eff8;
   --color-info-text: #2f5f8f;
@@ -207,6 +210,8 @@
     --color-success-bg: #233325;
     --color-success-text: #9fd38a;
     --color-warning-bg: #3a3122;
+    --color-find-match-bg: #5c4c14;
+    --color-find-current-bg: #8a5a12;
     --color-warning-text: #f2c66d;
     --color-info-bg: #22303e;
     --color-info-text: #8cc0ea;
@@ -259,6 +264,8 @@
   --color-success-bg: #233325;
   --color-success-text: #9fd38a;
   --color-warning-bg: #3a3122;
+  --color-find-match-bg: #5c4c14;
+  --color-find-current-bg: #8a5a12;
   --color-warning-text: #f2c66d;
   --color-info-bg: #22303e;
   --color-info-text: #8cc0ea;
@@ -300,5 +307,7 @@
     --color-accent-fg: LinkText;
     --color-input-border: CanvasText;
     --color-border: GrayText;
+    --color-find-match-bg: Mark;
+    --color-find-current-bg: Highlight;
   }
 }
