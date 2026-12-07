@@ -69,11 +69,10 @@ pub fn web_repository(remote_url: &str) -> Option<WebRepository> {
 
 fn provider(host: &str) -> Option<WebProvider> {
     match host {
-        "github.com" => Some(WebProvider::GitHub),
-        "gitlab.com" => Some(WebProvider::GitLab),
         "bitbucket.org" => Some(WebProvider::Bitbucket),
         "codeberg.org" | "gitea.com" => Some(WebProvider::Gitea),
-        // Bitbucket Data Center's URLs differ from Bitbucket Cloud's, so it has none.
+        // `github.com` and `gitlab.com` by their first label too. Bitbucket Data Center's URLs
+        // differ from Bitbucket Cloud's, so it has none.
         _ => match host.split('.').next() {
             Some("github") => Some(WebProvider::GitHub),
             Some("gitlab") => Some(WebProvider::GitLab),
