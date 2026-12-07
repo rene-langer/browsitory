@@ -38,6 +38,12 @@ export interface StatusEntry {
    * for you to resolve. Absent on every other entry.
    */
   mergeDriver?: string;
+  /**
+   * `true` on an entry whose file name isn't valid UTF-8 (#1354): `path` is git's quoting of it
+   * (`caf\351.txt`), a name to show, so Browsitory offers no action on it. Absent on every other
+   * entry.
+   */
+  nonUtf8Path?: boolean;
 }
 
 export type DiffLineOrigin = "Add" | "Remove" | "Context";
@@ -450,6 +456,11 @@ export interface HeadInfo {
   workingTreeEncodings?: string[];
   /** The repository is shallow (#1319): some of its history isn't downloaded. Absent otherwise. */
   shallow?: boolean;
+  /**
+   * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files, as
+   * `git status` doesn't. Absent otherwise.
+   */
+  untrackedFilesHidden?: boolean;
 }
 /**
  * A terminal rebase (`kind: "Rebase"`) or `git am` (`"Am"`). `branch` is the rebased branch's short

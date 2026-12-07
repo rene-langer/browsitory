@@ -58,6 +58,19 @@ folder**, **Ignore folder** and **Delete folder…** instead of a diff; `s`, its
 **Stage all** and **Delete untracked…** act on all its files. While the folder is collapsed, a
 change inside it doesn't refresh the list; listing its files, or **Refresh**, reads them again.
 
+When the repository sets `status.showUntrackedFiles` to `no` (common for a dotfiles repository
+whose work tree is your home folder), **Changes** lists no untracked files, as `git status`
+doesn't, and a note above the list says so. **Stage all** and **Delete untracked…** then leave
+untracked files alone. `normal` and `all` list them as described above.
+
+A file whose name isn't valid UTF-8 (possible on Linux, such as a Latin-1 `café.txt` from an old
+archive) gets no row: a note above the list names it as `git status` does (`caf\351.txt`) and
+says to use git on the command line for it. Browsitory can't stage, discard or delete it, and
+**Stage all**, **Discard all…** and **Delete untracked…** leave it alone. A command that would
+have to save such a file for undo, stash it or move it out of the way (a hard reset, a stash
+with untracked files, **Stash and switch**, discarding a folder that holds it) refuses and names
+it instead of leaving it behind or deleting it.
+
 When **Changes** holds both changes to tracked files and untracked (new) files, **Stage
 modified** sits next to **Stage all**: it stages the tracked files' changes (edits, deletions,
 type changes) and leaves the untracked files where they are, like `git add -u`. **Stage all**

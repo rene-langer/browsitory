@@ -111,7 +111,7 @@ pub(crate) fn scan(
     if let Some(scanned) = refreshing_scan(repo) {
         return Ok(scanned);
     }
-    let statuses = repo.statuses(Some(&mut crate::status::status_options()))?;
+    let statuses = repo.statuses(Some(&mut crate::status::status_options(repo)))?;
     Ok((statuses, repo.index()?))
 }
 
@@ -148,7 +148,7 @@ fn refreshing_scan(repo: &git2::Repository) -> Option<(git2::Statuses<'_>, git2:
     if unsafe { git_index_set_caps(scratch.raw().cast(), CAPABILITIES_FROM_OWNER) } < 0 {
         return None;
     }
-    let mut options = crate::status::status_options();
+    let mut options = crate::status::status_options(repo);
     options.update_index(true);
     let statuses = repo.statuses(Some(&mut options)).ok()?;
     drop(restore);

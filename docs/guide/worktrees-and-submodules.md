@@ -43,6 +43,10 @@ remove` refuses too. The message names the submodules; run `git worktree remove 
 you no longer need them.
 
 ??? note "Details"
+    Untracked files count as uncommitted changes even when `status.showUntrackedFiles` is `no`,
+    and so do files whose names aren't valid UTF-8. `git worktree remove` follows that setting
+    and would delete the untracked files; Browsitory refuses instead.
+
     Browsitory also refuses when a submodule was deinitialized but its repository is still
     stored, and when the worktree's folder is gone but its submodule repositories are still in
     `.git/worktrees/⟨name⟩/modules` (`git worktree remove` deletes them there). **Prune
