@@ -217,7 +217,7 @@ export type DiffSource = { "kind": "Unstaged" } | { "kind": "Staged", oldPath: s
 
 export type EditRest = "Commit" | "Discard";
 
-export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential";
+export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed";
 
 export type ExternalToolSettings = { editor: string | null, terminal: string | null, };
 
@@ -373,7 +373,12 @@ workingTreeEncodings?: Array<string>,
 /**
  * The repository is shallow (#1319): some history isn't downloaded. Absent otherwise.
  */
-shallow?: boolean, };
+shallow?: boolean, 
+/**
+ * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
+ * otherwise.
+ */
+untrackedFilesHidden?: boolean, };
 
 export type HistoryEditKind = "Reword" | "Squash" | "Fixup" | "MoveUp" | "MoveDown" | "Drop" | "Edit" | "Split";
 
@@ -622,7 +627,12 @@ intentToAdd?: boolean,
  * The custom merge driver Browsitory doesn't run, on a conflicted file whose `merge`
  * attribute names one (#1165); absent otherwise.
  */
-mergeDriver?: string, };
+mergeDriver?: string, 
+/**
+ * Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
+ * (git's quoting of the bytes); no command can act on it.
+ */
+nonUtf8Path?: boolean, };
 
 export type StatusKind = "New" | "Modified" | "Deleted" | "Renamed" | "TypeChange" | "Conflicted";
 

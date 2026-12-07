@@ -34,8 +34,8 @@ pub fn decode(bytes: &[u8], repo: &Repository) -> Result<RebaseState, String> {
 }
 
 /// 2 adds `foldBase` (#883), `None` when missing; 3 adds `splitParts` (#884), 0 when missing;
-/// 4 adds `updateRefs` (#1333), none when missing.
-const FORMAT_VERSION: u32 = 4;
+/// 4 adds `updateRefs` (#1333), none when missing; 5 adds `rewritten` (#1360), none when missing.
+const FORMAT_VERSION: u32 = 5;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -56,6 +56,9 @@ struct StoredRebase {
     split_parts: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     update_refs: Vec<StoredUpdateRef>,
+    /// `[old, new]` per rewritten commit, for `post-rewrite`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rewritten: Vec<[String; 2]>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,6 +144,11 @@ impl From<&RebaseState> for StoredRebase {
                     step: update.step,
                     after: update.after.map(|oid| oid.to_string()),
                 })
+                .collect(),
+            rewritten: state
+                .rewritten
+                .iter()
+                .map(|(old, new)| [old.to_string(), new.to_string()])
                 .collect(),
         }
     }
@@ -232,6 +240,11 @@ fn to_state(stored: StoredRebase, repo: &Repository) -> Result<RebaseState, Stri
                     name: update.name,
                 })
             })
+            .collect::<Result<_, String>>()?,
+        rewritten: stored
+            .rewritten
+            .iter()
+            .map(|[old, new]| Ok((commit(old)?, commit(new)?)))
             .collect::<Result<_, String>>()?,
     })
 }

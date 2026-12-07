@@ -533,10 +533,10 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<void>("resolve_add_delete_conflict", { repoPath, path, choice }),
     commitsSince: (repoPath: string, onto: string) =>
       call<RebasePlanCommit[]>("commits_since", { repoPath, onto }),
-    startRebase: (repoPath: string, onto: string, plan: RebasePlanEntry[], edit?: HistoryEditTarget | null) =>
-      call<RebaseStepResult>("start_rebase", { repoPath, onto, plan, edit: edit ?? null }),
-    pullRebase: (repoPath: string, upstreamRef: string, keepMerges: boolean) =>
-      call<RebaseStepResult>("pull_rebase", { repoPath, upstreamRef, keepMerges }),
+    startRebase: (repoPath: string, onto: string, plan: RebasePlanEntry[], edit?: HistoryEditTarget | null, noVerify?: boolean) =>
+      call<RebaseStepResult>("start_rebase", { repoPath, onto, plan, edit: edit ?? null, ...(noVerify ? { noVerify } : {}) }),
+    pullRebase: (repoPath: string, upstreamRef: string, keepMerges: boolean, noVerify?: boolean) =>
+      call<RebaseStepResult>("pull_rebase", { repoPath, upstreamRef, keepMerges, ...(noVerify ? { noVerify } : {}) }),
     rebaseContinue: (repoPath: string, message?: string, rest?: EditRest) =>
       call<RebaseStepResult>("rebase_continue", {
         repoPath,
@@ -546,8 +546,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     rebaseCommitPart: (repoPath: string, message: string) =>
       call<string>("rebase_commit_part", { repoPath, message }),
     getEditRest: (repoPath: string) => call<string[]>("get_edit_rest", { repoPath }),
-    foldStagedInto: (repoPath: string, commitId: string) =>
-      call<RebaseStepResult>("fold_staged_into", { repoPath, commitId }),
+    foldStagedInto: (repoPath: string, commitId: string, noVerify?: boolean) =>
+      call<RebaseStepResult>("fold_staged_into", { repoPath, commitId, ...(noVerify ? { noVerify } : {}) }),
     abortRebase: (repoPath: string) => call<RebaseAbort>("abort_rebase", { repoPath }),
     detectForgeRepository: (repoPath: string) =>
       call<ForgeRepository[]>("detect_forge_repository", { repoPath }),

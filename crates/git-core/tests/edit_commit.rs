@@ -325,6 +325,7 @@ fn a_paused_edit_rebuilt_after_a_restart_continues_with_the_new_message() {
         fold_base: state.fold_base,
         split_parts: state.split_parts,
         update_refs: state.update_refs.clone(),
+        rewritten: state.rewritten.clone(),
     };
     drop(repo);
     let repo = git2::Repository::open(dir.path()).unwrap();

@@ -201,8 +201,9 @@ export function WorkspaceDialogs({
               dismissError();
               runContinueSequence(true);
             }
-            // A push's toast comes from the transfer it starts (`transferToast`), like any push's.
-            else if (retry.kind === "push") {
+            // A push's toast comes from the transfer it starts (`transferToast`), like any push's;
+            // a rebase's from its own outcome (`historyEditOutcome`, #1360).
+            else if (retry.kind === "push" || retry.kind === "rebase") {
               dismissError();
               void retryWithCurrentMessage(retry);
             }

@@ -1,6 +1,6 @@
 // What a failed git hook leaves behind for the UI: the hook's output, and the exact request to
 // replay with `noVerify: true` ("Commit without hooks" / "Push without hooks" / "Continue without
-// hooks").
+// hooks" / "Rebase without hooks").
 
 /** A push the UI started, recorded so a `pre-push` failure can be retried as-is. */
 export type PushRequest =
@@ -11,7 +11,15 @@ export type PushRequest =
   | { operation: "DeleteRemoteBranch"; remoteName: string; branchName: string }
   | { operation: "DeleteRemoteTag"; remoteName: string; tagName: string; deleteLocal: boolean };
 
-import type { AmendOptions, Trailer } from "../ipc/RepoClient";
+import type { AmendOptions, RebasePlanEntry, Trailer } from "../ipc/RepoClient";
+import type { HistoryEditRequest } from "./historyEdits";
+
+/** A rebase the UI started, recorded so a `pre-rebase` refusal can be retried as-is (#1360). */
+export type RebaseRequest =
+  | { kind: "start"; onto: string; plan: RebasePlanEntry[] }
+  | { kind: "historyEdit"; commitId: string; onto: string; edit: HistoryEditRequest }
+  | { kind: "pull"; upstreamRef: string; keepMerges: boolean }
+  | { kind: "fold"; commitId: string };
 
 export type HookRetry =
   | { kind: "commit"; message: string; trailers: Trailer[] }
@@ -19,6 +27,8 @@ export type HookRetry =
   /** The Reword dialog on HEAD (#981): its message only, retried as it was sent. */
   | { kind: "reword"; commitId: string; message: string }
   | { kind: "push"; push: PushRequest }
+  /** A rebase `pre-rebase` refused (#1360). */
+  | { kind: "rebase"; request: RebaseRequest }
   /** A paused cherry-pick/revert sequence's Continue (the step it commits runs the hooks). */
   | { kind: "continueSequence" }
   /**
@@ -41,7 +51,7 @@ export interface HookFailure {
 }
 
 /** What `--no-verify` skips; mirrors `git_core::hooks::SKIPPABLE_HOOKS`. */
-export const SKIPPABLE_HOOKS: ReadonlySet<string> = new Set(["pre-commit", "pre-merge-commit", "commit-msg", "pre-push"]);
+export const SKIPPABLE_HOOKS: ReadonlySet<string> = new Set(["pre-commit", "pre-merge-commit", "commit-msg", "pre-push", "pre-rebase"]);
 
 export function hookFailedMessage(hook: string): string {
   return `The ${hook} hook failed.`;
@@ -63,6 +73,7 @@ export function retryLabel(failure: HookFailure): string | null {
   if (failure.retry.kind === "amend") return "Amend without hooks";
   if (failure.retry.kind === "reword") return "Reword without hooks";
   if (failure.retry.kind === "continueSequence") return "Continue without hooks";
+  if (failure.retry.kind === "rebase") return "Rebase without hooks";
   return "Push without hooks";
 }
 

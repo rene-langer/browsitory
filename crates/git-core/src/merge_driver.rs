@@ -170,7 +170,7 @@ pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {
     };
     for entry in entries
         .iter_mut()
-        .filter(|entry| entry.kind == StatusKind::Conflicted)
+        .filter(|entry| entry.kind == StatusKind::Conflicted && !entry.non_utf8_path)
     {
         entry.merge_driver = driver_for(repo, &names, &entry.path);
     }

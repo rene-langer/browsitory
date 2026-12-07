@@ -8,9 +8,11 @@ Browsitory runs your repository's client-side git hooks the way git does:
 | `pre-merge-commit`, `prepare-commit-msg`, `commit-msg` | commit a merge that had no conflicts (instead of `pre-commit`; no `post-commit`; the message hooks get `.git/MERGE_MSG`, as with `git merge`) |
 | `prepare-commit-msg`, `post-commit` | cherry-pick or revert: for each commit Browsitory creates from a step that applied without conflicts |
 | `pre-push` | push a branch, force push, push tags, **Push to…**, delete a remote branch or a tag on a remote |
-| `post-checkout` | switch branches or check out a commit |
+| `post-checkout` | switch branches, check out a commit, or add a worktree (it runs in the new worktree) |
 | `post-merge` | after a merge commit, a fast-forward or a squash, or a pull with a fast-forward |
 | `applypatch-msg`, `pre-applypatch`, `post-applypatch` | apply a patch file with **Apply as commits** (see [Patches](patches.md#apply-a-patch-file)) |
+| `pre-rebase`, `post-rewrite` | rebase: **Rebase current branch onto here…** (the planner), the commit menu's one-click edits, **Fold staged changes into this commit**, and pull with rebase (`post-rewrite` once the rebase is done, also after Continue) |
+| `post-rewrite` | amend, **Reword…** on the latest commit, or fold staged changes into it |
 
 Hooks come from `core.hooksPath` (a relative path is relative to the repository root) or
 `.git/hooks`. As in git, this includes a `core.hooksPath` set in the repository's own config;
@@ -23,14 +25,15 @@ through the hook scripts they install. Files a `pre-commit` hook stages (formatt
 lint-staged) are part of the commit. `pre-push` runs after Browsitory has contacted the remote
 and before anything is sent, so it sees the remote's current commits, as in git.
 
-A failing `pre-commit`, `pre-merge-commit`, `commit-msg` or `pre-push` stops the commit or push. A dialog shows the
-hook's output; **Commit without hooks**, **Amend without hooks** or **Push without hooks**
-retries with those hooks skipped (`--no-verify`). A failing `prepare-commit-msg` cannot be
+A failing `pre-commit`, `pre-merge-commit`, `commit-msg`, `pre-push` or `pre-rebase` stops the commit, push or
+rebase before anything changes. A dialog shows the hook's output; **Commit without hooks**,
+**Amend without hooks**, **Push without hooks** or **Rebase without hooks** retries with those
+hooks skipped (`--no-verify`). A failing `prepare-commit-msg` cannot be
 skipped, so its dialog only has **Close**. Close the dialog and **Show hook output…** in the
 error banner brings it back. Your commit message stays in the box until a commit succeeds.
 A failing `applypatch-msg` or `pre-applypatch` stops **Apply as commits** and takes the whole
 patch file back; its dialog only has **Close**. Failures of `post-commit`, `post-checkout`,
-`post-merge` and `post-applypatch` are ignored, as in git.
+`post-merge`, `post-rewrite` and `post-applypatch` are ignored, as in git.
 
 To skip hooks up front, tick **Skip hooks** under the commit message (shown only when a
 `pre-commit` or `commit-msg` hook, or while a merge waits to be committed a `pre-merge-commit`
@@ -63,7 +66,21 @@ or on `PATH`). Without it, a `pre-commit`, `commit-msg` or `pre-push` hook fails
 saying so (use the "without hooks" retry to go ahead), and other hooks are skipped. Cancel and
 the time limit stop the hook and the programs it started.
 
-Rebase, undo/redo, stash, worktree creation and clone run no hooks.
+Undo/redo, stash and clone run no hooks, as in git. A merge into a branch without commits yet
+runs none either, as `git merge` does.
+
+`pre-rebase` gets the commit the branch is rebased onto (for pull with rebase, the upstream's
+commit id, as from `git pull --rebase`). `post-rewrite` gets `rebase` or `amend` and, on its
+input, a line `<old id> <new id>` for each rewritten commit: commits squashed or fixed up
+together all map to the commit they became, and dropped commits and commits that became empty
+aren't listed. While a rebase's hooks run, the strip at the top of the repository shows them
+with **Cancel**; cancelling `pre-rebase` stops the rebase before it starts.
+
+??? note "Details"
+    git's own rebase also runs `post-rewrite amend` for each intermediate commit it amends while
+    squashing or rewording, and `post-commit` for each commit and `post-checkout` when it
+    starts. Browsitory builds those commits in one go and runs none of these during a rebase;
+    the `post-rewrite rebase` at the end lists the same commits as git's.
 Finishing a paused merge, cherry-pick or revert with Commit runs the commit hooks. The commit
 that concludes a merge Browsitory staged without conflicts runs what `git merge` runs:
 `pre-merge-commit` instead of `pre-commit`, `.git/MERGE_MSG` for `prepare-commit-msg` and

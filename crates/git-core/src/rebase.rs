@@ -110,6 +110,13 @@ pub enum RebaseError {
     /// Stashing the local changes for `rebase.autoStash`, or putting them back, failed (#1332).
     #[error(transparent)]
     Stash(#[from] crate::stash::StashError),
+    /// The `pre-rebase` hook failed or couldn't start (#1360): nothing changed. `output` is
+    /// what the user sees.
+    #[error("The {hook} hook refused the rebase.")]
+    HookFailed { hook: String, output: String },
+    /// The `pre-rebase` hook was cancelled; nothing changed.
+    #[error("{0}")]
+    Hook(#[from] crate::hooks::HookError),
 }
 
 /// The refusal copy for [`RebaseError::RestLeft`]: the first path, and how many others there are.
@@ -337,6 +344,9 @@ pub struct RebaseState {
     pub split_parts: usize,
     /// The branches `rebase.updateRefs` moves when the rebase finishes (#1333).
     pub update_refs: Vec<UpdateRef>,
+    /// Each rewritten commit and the commit it became, in the order the steps landed, for
+    /// `post-rewrite rebase` when the rebase finishes (#1360).
+    pub rewritten: Vec<(Oid, Oid)>,
 }
 
 /// A local branch at one of the rebased commits (a stacked branch) that the rebase moves to the
@@ -420,11 +430,13 @@ pub fn start_rebase(
     start_rebase_with(repo, onto, plan, HookOptions::default())
 }
 
-/// `start_rebase` with a cancel check and a reporter for the signing program (#151). A rebase
-/// runs no hooks, like `git rebase` without `post-rewrite`: of `hooks`, only `cancel` and
-/// `reporter` are used. While a step's commit is signed the reporter sees the `"signing"`
-/// pseudo-hook, as for a commit; a cancel stops the signer (`RebaseError::Sign(Cancelled)`),
-/// and the rebase is rolled back as after any other failed step.
+/// `start_rebase` with a cancel check and a reporter for the hooks and the signing program
+/// (#151). A rebase runs git's `pre-rebase <onto>` before it changes anything, which refuses
+/// it when it fails (`RebaseError::HookFailed`; `hooks.no_verify` skips it, as
+/// `git rebase --no-verify`), and `post-rewrite rebase` once it is done (#1360); no commit
+/// hooks. While a step's commit is signed the reporter sees the `"signing"` pseudo-hook, as for
+/// a commit; a cancel stops the signer (`RebaseError::Sign(Cancelled)`), and the rebase is
+/// rolled back as after any other failed step.
 ///
 /// With `rebase.autoStash` the tracked local changes are stashed first and put back when the
 /// rebase is over (done here, refused or rolled back; else on its Continue or Abort), as
@@ -435,22 +447,35 @@ pub fn start_rebase_with(
     plan: Vec<RebasePlanEntry>,
     hooks: HookOptions<'_>,
 ) -> Result<(RebaseState, RebaseStepResult), RebaseError> {
+    start_rebase_from(repo, onto, plan, hooks, onto)
+}
+
+/// `start_rebase_with`, `pre-rebase` getting `upstream` (`git pull --rebase` passes the
+/// upstream's id where `git rebase <onto>` passes `<onto>` as typed).
+pub(crate) fn start_rebase_from(
+    repo: &Repository,
+    onto: &str,
+    plan: Vec<RebasePlanEntry>,
+    hooks: HookOptions<'_>,
+    upstream: &str,
+) -> Result<(RebaseState, RebaseStepResult), RebaseError> {
     let file = crate::autostash::rebase_file(repo);
     let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Rebase)
         && crate::autostash::create(repo, &file)?.is_some();
-    let started = start_clean_rebase(repo, onto, plan, hooks);
+    let started = start_clean_rebase(repo, onto, plan, hooks, upstream);
     if stashed && !matches!(started, Ok((_, ref step)) if *step != RebaseStepResult::Done) {
         crate::autostash::apply(repo, &file)?;
     }
     started
 }
 
-/// `start_rebase_with` once any autostash is made.
+/// `start_rebase_from` once any autostash is made.
 fn start_clean_rebase(
     repo: &Repository,
     onto: &str,
     plan: Vec<RebasePlanEntry>,
     mut hooks: HookOptions<'_>,
+    upstream: &str,
 ) -> Result<(RebaseState, RebaseStepResult), RebaseError> {
     crate::valueless_setting::refuse_for_merge::<RebaseError>(repo)?;
     // Any operation in progress first, named (#265): a terminal rebase or `git am` (#263), a
@@ -492,6 +517,7 @@ fn start_clean_rebase(
     if !changes.is_empty() {
         return Err(RebaseError::LocalChanges { paths: changes });
     }
+    run_pre_rebase(repo, upstream, &mut hooks)?;
 
     let onto_commit = repo.revparse_single(onto)?.peel_to_commit()?;
     let head_ref = repo.head()?;
@@ -516,6 +542,8 @@ fn start_clean_rebase(
         repo,
         &[crate::worktree_guard::Incoming::Checkout(&onto_tree)],
     )?;
+    // The branch tip, as `git rebase` writes it when it starts (#1355).
+    crate::orig_head::record(repo)?;
     // A checkout that stops part-way (a file another program holds open, a read-only file) is
     // rolled back, so the rebase can be started again (#321).
     // A sparse checkout's files outside the cone stay out (#1185).
@@ -555,6 +583,7 @@ fn start_clean_rebase(
         fold_base: None,
         split_parts: 0,
         update_refs,
+        rewritten: Vec::new(),
     };
 
     // Everything past the detach above must roll back on failure: an `Err` escaping here would
@@ -573,6 +602,42 @@ fn start_clean_rebase(
             let _ = restore_original_branch(repo, &state.original_branch_ref, state.original_tip);
             Err(err)
         }
+    }
+}
+
+/// `pre-rebase <upstream>`, as `git rebase` runs it before it changes anything (#1360): a hook
+/// that fails, or can't start, refuses the rebase with its output (`HookFailed`), a cancelled
+/// one with `Hook(Cancelled)`. `hooks.no_verify` skips it, as `git rebase --no-verify`.
+pub(crate) fn run_pre_rebase(
+    repo: &Repository,
+    upstream: &str,
+    hooks: &mut HookOptions<'_>,
+) -> Result<(), RebaseError> {
+    if hooks.no_verify {
+        return Ok(());
+    }
+    let invocation = crate::hooks::HookInvocation {
+        name: "pre-rebase",
+        args: &[upstream],
+        stdin: None,
+        env: &[],
+    };
+    let outcome = match crate::hooks::run_reported(repo, &invocation, hooks) {
+        Ok(outcome) => outcome,
+        Err(error @ crate::hooks::HookError::Spawn { .. }) => {
+            return Err(RebaseError::HookFailed {
+                hook: invocation.name.to_string(),
+                output: crate::hooks::spawn_failure_output(&error),
+            })
+        }
+        Err(error) => return Err(error.into()),
+    };
+    match crate::hooks::failure_output(&outcome, hooks.timeout) {
+        Some(output) => Err(RebaseError::HookFailed {
+            hook: invocation.name.to_string(),
+            output,
+        }),
+        None => Ok(()),
     }
 }
 
@@ -767,7 +832,7 @@ fn continue_resumed(
             advance(repo, state, hooks)
         }),
         Resume::Reapply => advance(repo, state, hooks),
-        Resume::Finish => finish(repo, state),
+        Resume::Finish => finish(repo, state, hooks),
         Resume::Adopt => adopt_step(repo, state, hooks).and_then(|()| {
             state.cursor += 1;
             advance(repo, state, hooks)
@@ -801,7 +866,9 @@ fn land_or_close_split(
     hooks: &mut HookOptions<'_>,
 ) -> Result<(), RebaseError> {
     if adds_nothing(repo, state)? {
-        return after_landed(repo, state, hooks);
+        // A split whose parts took every change rewrote the commit into them.
+        let landed = state.split_parts > 0;
+        return after_landed(repo, state, hooks, landed);
     }
     land_current_step(repo, state, message, hooks)
 }
@@ -1117,7 +1184,7 @@ fn adopt_step(
         }
     }
     state.expected_head = repo.head()?.peel_to_commit()?.id();
-    after_landed(repo, state, hooks)
+    after_landed(repo, state, hooks, true)
 }
 
 /// HEAD detached at `expected_head`, where the rebase left it.
@@ -1156,7 +1223,7 @@ fn advance(
 ) -> Result<RebaseStepResult, RebaseError> {
     loop {
         if state.cursor >= state.plan.len() {
-            return finish(repo, state);
+            return finish(repo, state, hooks);
         }
 
         let entry = state.plan[state.cursor].clone();
@@ -1371,16 +1438,18 @@ fn land_current_step(
     // cancelled), and a retried Continue must see the HEAD this step just landed, not a stale
     // one that would read as `HeadMoved`.
     state.expected_head = repo.head()?.peel_to_commit()?.id();
-    after_landed(repo, state, hooks)
+    after_landed(repo, state, hooks, true)
 }
 
-/// What follows a landed step (committed here, or by hand and adopted): if the entry ends a
-/// squash/fixup group, collapse the group; then re-baseline `expected_head` and forget git's
+/// What follows a landed step (committed here, or by hand and adopted; `landed` is false for
+/// one that added nothing and was left out): if the entry ends a squash/fixup group, collapse
+/// the group; then record what was rewritten, re-baseline `expected_head` and forget git's
 /// paused pick.
 fn after_landed(
     repo: &Repository,
     state: &mut RebaseState,
     hooks: &mut HookOptions<'_>,
+    landed: bool,
 ) -> Result<(), RebaseError> {
     let committer = crate::identity::committer(repo)?;
     if ends_a_group(&state.plan, state.cursor) {
@@ -1448,8 +1517,20 @@ fn after_landed(
             let final_commit = repo.find_commit(final_oid)?;
             let action = action_name(&state.plan[state.cursor].action);
             repo.reference("HEAD", final_oid, true, &step_reflog(action, &final_commit))?;
+            // Every commit of the group became this one, as git lists them.
+            for entry in &state.plan[leader_index..=state.cursor] {
+                if entry.action != RebaseAction::Drop {
+                    state
+                        .rewritten
+                        .push((Oid::from_str(&entry.commit_id)?, final_oid));
+                }
+            }
         }
         state.group_start_parent = None;
+    } else if landed && !starts_a_group(&state.plan, state.cursor) {
+        let head = repo.head()?.peel_to_commit()?.id();
+        let original = Oid::from_str(&state.plan[state.cursor].commit_id)?;
+        state.rewritten.push((original, head));
     }
 
     // This function is the only place (besides `start_rebase`'s initial detach) that moves HEAD
@@ -1483,7 +1564,11 @@ fn conflicted_paths(repo: &Repository) -> Result<Vec<String>, RebaseError> {
 /// where the rebase found it (compare-and-swap): a branch moved during the pause (another
 /// worktree, `git branch -f`) would otherwise lose those commits. On an error the caller keeps
 /// the state with `cursor == plan.len()`, and Continue retries.
-fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, RebaseError> {
+fn finish(
+    repo: &Repository,
+    state: &RebaseState,
+    hooks: &mut HookOptions<'_>,
+) -> Result<RebaseStepResult, RebaseError> {
     let branch = short_branch(&state.original_branch_ref);
     let current = match repo.find_reference(&state.original_branch_ref) {
         Ok(reference) => reference.target(),
@@ -1519,6 +1604,8 @@ fn finish(repo: &Repository, state: &RebaseState) -> Result<RebaseStepResult, Re
     // though the rebase (from this module's own state machine's point of view) is done. Only
     // the pick's own files: a terminal bisect goes on (#249).
     crate::commit::clear_operation_files(repo)?;
+    // Before the autostash comes back, as in git (#1360).
+    crate::hooks::run_post_rewrite(repo, "rebase", &state.rewritten, hooks);
     Ok(RebaseStepResult::Done)
 }
 

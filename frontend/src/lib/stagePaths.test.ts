@@ -59,3 +59,22 @@ describe("stage paths with a working-tree-encoding (#1156)", () => {
     expect(stageModifiedPaths(status)).toEqual(["a.txt"]);
   });
 });
+
+// The command palette's Stage all, Stage modified and Delete untracked read the whole status.
+describe("stage paths with names that aren't UTF-8 (#1354)", () => {
+  const status = [
+    entry("a.txt", "Modified"),
+    entry("new.txt", "New"),
+    entry("caf\\351.txt", "Modified", { nonUtf8Path: true }),
+    entry("d/caf\\351.txt", "New", { nonUtf8Path: true }),
+  ];
+
+  it("Stage all and Stage modified leave them out", () => {
+    expect(stageAllPaths(status)).toEqual(["a.txt", "new.txt"]);
+    expect(stageModifiedPaths(status)).toEqual(["a.txt"]);
+  });
+
+  it("Delete untracked leaves them out", () => {
+    expect(untrackedPaths(status)).toEqual(["new.txt"]);
+  });
+});

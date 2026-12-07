@@ -38,6 +38,12 @@ export interface StatusEntry {
    * for you to resolve. Absent on every other entry.
    */
   mergeDriver?: string;
+  /**
+   * `true` on an entry whose file name isn't valid UTF-8 (#1354): `path` is git's quoting of it
+   * (`caf\351.txt`), a name to show, so Browsitory offers no action on it. Absent on every other
+   * entry.
+   */
+  nonUtf8Path?: boolean;
 }
 
 export type DiffLineOrigin = "Add" | "Remove" | "Context";
@@ -450,6 +456,11 @@ export interface HeadInfo {
   workingTreeEncodings?: string[];
   /** The repository is shallow (#1319): some of its history isn't downloaded. Absent otherwise. */
   shallow?: boolean;
+  /**
+   * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files, as
+   * `git status` doesn't. Absent otherwise.
+   */
+  untrackedFilesHidden?: boolean;
 }
 /**
  * A terminal rebase (`kind: "Rebase"`) or `git am` (`"Am"`). `branch` is the rebased branch's short
@@ -746,7 +757,12 @@ export type ErrorKind =
   /** A fast-forward-only merge refused because the branches have diverged (#1033). */
   | "NotFastForward"
   /** A submodule's server asked for a credential that wasn't saved or typed (#1287). */
-  | "MissingCredential";
+  | "MissingCredential"
+  /**
+   * The `pre-rebase` hook refused a rebase (#1360): the message is the hook's output, and the
+   * request can be sent again with `noVerify`.
+   */
+  | "HookFailed";
 
 /** A rejected request as the backend sends it (`repo_service::wire::ErrorDto`). */
 export interface RepoErrorPayload {
@@ -799,6 +815,7 @@ const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
   "LockHeld",
   "NotFastForward",
   "MissingCredential",
+  "HookFailed",
 ]);
 
 /**
@@ -2239,19 +2256,24 @@ export interface RepoClient {
   /** Takes one side's whole file for any conflict shape (`git checkout --ours/--theirs` + add). */
   resolveWholeFile(repoPath: string, path: string, side: ConflictSide): Promise<void>;
   commitsSince(repoPath: string, onto: string): Promise<RebasePlanCommit[]>;
-  /** `edit` names a one-click history edit's Undo entry (#473); omitted for a planned rebase. */
+  /**
+   * `edit` names a one-click history edit's Undo entry (#473); omitted for a planned rebase. A
+   * refusing `pre-rebase` hook rejects with kind `HookFailed` (#1360); `noVerify` skips it.
+   */
   startRebase(
     repoPath: string,
     onto: string,
     plan: RebasePlanEntry[],
     edit?: HistoryEditTarget | null,
+    noVerify?: boolean,
   ): Promise<RebaseStepResult>;
   /**
    * "Pull with rebase" onto `upstreamRef` (#1326): the rebase `git pull --rebase` runs (both sides
    * of a local merge replayed, the merge dropped), pausing on a conflict like `startRebase`; with
    * `keepMerges` (`pull.rebase=merges`) one that keeps the merges, which refuses a conflict.
+   * `pre-rebase` as for `startRebase`.
    */
-  pullRebase(repoPath: string, upstreamRef: string, keepMerges: boolean): Promise<RebaseStepResult>;
+  pullRebase(repoPath: string, upstreamRef: string, keepMerges: boolean, noVerify?: boolean): Promise<RebaseStepResult>;
   /**
    * `message` replaces the message of the step Continue commits (an edit stop's, #882). At an
    * edit stop, changes not staged reject with kind `RestLeft` unless `rest` says what to do with
@@ -2268,8 +2290,9 @@ export interface RepoClient {
   /**
    * Folds the staged changes into `commitId`, a commit of the current branch (#883): the latest
    * commit is amended, an older one gets them through a rebase that pauses on a conflict.
+   * `pre-rebase` as for `startRebase`.
    */
-  foldStagedInto(repoPath: string, commitId: string): Promise<RebaseStepResult>;
+  foldStagedInto(repoPath: string, commitId: string, noVerify?: boolean): Promise<RebaseStepResult>;
   abortRebase(repoPath: string): Promise<RebaseAbort>;
   detectForgeRepository(repoPath: string): Promise<ForgeRepository[]>;
   saveForgeToken(repoPath: string, provider: ForgeProvider, account: string, token: string): Promise<void>;

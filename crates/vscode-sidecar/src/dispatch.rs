@@ -353,7 +353,7 @@ methods!(|params, repos, stdout, route| {
     "delete_branches" => main delete_branches(DeleteBranchesParams, repos),
     "rename_branch" => main rename_branch(RenameBranchParams, repos),
     "list_worktrees" => read list_worktrees(RepoPathParams, repos),
-    "create_worktree" => main create_worktree(CreateWorktreeParams, repos),
+    "create_worktree" => main create_worktree(CreateWorktreeParams, repos, stdout),
     "remove_worktree" => main remove_worktree(WorktreeNameParams, repos),
     "prune_worktrees" => main prune_worktrees(RepoPathParams, repos),
     "list_submodules" => read list_submodules(RepoPathParams, repos),

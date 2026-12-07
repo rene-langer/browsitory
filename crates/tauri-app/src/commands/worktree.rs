@@ -1,9 +1,9 @@
 use repo_service::wire::ErrorDto;
 use std::path::PathBuf;
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use super::{repo_worker, AppState};
+use super::{hook_event_channel, repo_worker, AppState};
 use repo_service::wire::WorktreeInfoDto;
 
 #[tauri::command]
@@ -19,6 +19,8 @@ pub async fn list_worktrees(
         .collect())
 }
 
+/// The new worktree's `post-checkout` is reported as `hook-progress` events with
+/// `source: "Checkout"` (#1360).
 #[tauri::command]
 pub async fn create_worktree(
     repo_path: String,
@@ -26,10 +28,14 @@ pub async fn create_worktree(
     path: String,
     branch: String,
     start_point: Option<String>,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorDto> {
+    let events = hook_event_channel(app, &repo_path);
     repo_worker(&state, &repo_path)?
-        .call(move |w| w.create_worktree(name, PathBuf::from(path), branch, start_point))
+        .call(move |w| {
+            w.create_worktree_reporting(name, PathBuf::from(path), branch, start_point, events)
+        })
         .await
 }
 

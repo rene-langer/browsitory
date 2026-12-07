@@ -116,6 +116,11 @@ pub struct StatusEntryDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub merge_driver: Option<String>,
+    /// Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
+    /// (git's quoting of the bytes); no command can act on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub non_utf8_path: Option<bool>,
 }
 
 impl From<git_core::status::StatusEntry> for StatusEntryDto {
@@ -130,6 +135,7 @@ impl From<git_core::status::StatusEntry> for StatusEntryDto {
             working_tree_encoding: entry.working_tree_encoding,
             intent_to_add: entry.intent_to_add.then_some(true),
             merge_driver: entry.merge_driver,
+            non_utf8_path: entry.non_utf8_path.then_some(true),
         }
     }
 }
@@ -1421,6 +1427,11 @@ pub struct HeadInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub shallow: bool,
+    /// `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub untracked_files_hidden: bool,
 }
 
 /// `{ "kind": "Rebase" | "Am", "branch", "onto", "currentStep", "totalSteps" }`: `branch` and
@@ -1597,6 +1608,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             external_filters: info.external_filters,
             working_tree_encodings: info.working_tree_encodings,
             shallow: info.shallow,
+            untracked_files_hidden: info.untracked_files_hidden,
         }
     }
 }
@@ -4400,6 +4412,9 @@ pub enum ErrorKind {
     /// A submodule's server asked for a credential that wasn't saved or typed (#1287): the Add
     /// submodule dialog asks for a token.
     MissingCredential,
+    /// The `pre-rebase` hook refused a rebase (#1360); the message is the hook's output
+    /// ([`ErrorDto::from_rebase_error`]), and the request can be sent again with `noVerify`.
+    HookFailed,
 }
 
 impl ErrorKind {
@@ -4517,6 +4532,17 @@ impl ErrorDto {
     /// `error`'s text, with the kind [`ErrorKind::of_error`] gives it.
     pub fn from_error<E: std::error::Error + 'static>(error: E) -> Self {
         Self::new(ErrorKind::of_error(&error), error.to_string())
+    }
+
+    /// [`Self::from_error`], except that a refusing `pre-rebase` hook sends its output, which
+    /// the hook dialog shows ([`ErrorKind::HookFailed`], #1360).
+    pub fn from_rebase_error(error: git_core::rebase::RebaseError) -> Self {
+        match error {
+            git_core::rebase::RebaseError::HookFailed { output, .. } => {
+                Self::new(ErrorKind::HookFailed, output)
+            }
+            error => Self::from_error(error),
+        }
     }
 }
 

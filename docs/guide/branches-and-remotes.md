@@ -145,6 +145,11 @@ then. **Undo** reverts a squash.
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.
 
+    On a branch without commits yet (a new repository, or one made with
+    `git switch --orphan`), a merge moves the branch to the other branch's commit and checks its
+    files out, as `git merge` does; a file in the way refuses it, changing nothing. **Always
+    create a merge commit** and **Squash** are refused there, as git refuses them.
+
     With `merge.autoStash = true`, a merge stashes your tracked changes first, as `git merge`
     does, and puts them back (unstaged) when it is over: right away after a fast-forward or a
     squash, else once the merge's commit lands or the merge is aborted (also from a terminal,
