@@ -11,8 +11,8 @@ pub(super) fn get(
     commit_id: String,
     reply: Sender<Result<EditableNote, ErrorDto>>,
 ) {
-    let _ = (repo, commit_id);
-    let _ = reply.send(Err(ErrorDto::new(crate::wire::ErrorKind::Other, "not implemented")));
+    let result = git_core::notes::read_note(repo, &commit_id).map_err(ErrorDto::from_error);
+    let _ = reply.send(result);
 }
 
 pub(super) fn set(
@@ -21,8 +21,11 @@ pub(super) fn set(
     message: Option<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = (repo, commit_id, message);
-    let _ = reply.send(Err(ErrorDto::new(crate::wire::ErrorKind::Other, "not implemented")));
+    let result = match message {
+        Some(message) => git_core::notes::set_note(repo, &commit_id, &message),
+        None => git_core::notes::remove_note(repo, &commit_id),
+    };
+    let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
 
 impl WorkerHandle {
