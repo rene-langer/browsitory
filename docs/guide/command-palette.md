@@ -38,7 +38,7 @@ The palette has almost every action in Browsitory, grouped like this:
   **Fewer context lines**, **Show syntax highlighting** or **Hide syntax highlighting**, and for
   the current diff **Wrap lines** or **Stop wrapping lines** and **Show whole file** or **Show
   changes only**; see [Diff options](history.md#diff-options)), file history of the current
-  file, stage, unstage or discard the selected files, discard the current file or all unstaged
+  file, **Blame of current file** (see [History and diffs](history.md)), stage, unstage or discard the selected files, discard the current file or all unstaged
   changes, in the merge editor **Previous conflict**, **Next conflict** and
   a choice for the current conflict (see [Conflicts](conflicts.md)), open the current file in
   your editor or diff tool, **Find in diff** (see [Find in the

@@ -15,18 +15,23 @@ export interface FileBlameRequest {
   id: number;
   path: string;
   line?: number;
+  /** The commit to blame the file at (#1340); HEAD without one. */
+  commitId?: string;
 }
 
 /**
- * A file's blame at HEAD in place of the diff pane (#1322), as "Show Blame in Browsitory" from
- * VSCode's editor and Explorer asks: scrolled to and marking `line` (the editor's cursor line),
- * with "Blame before this change" (`BlameHistory`). Closes with its button or Escape.
+ * A file's blame at HEAD, or at `commitId`, in place of the diff pane (#1322): as "Show Blame in
+ * Browsitory" from VSCode's editor and Explorer asks, scrolled to and marking `line` (the
+ * editor's cursor line), or as the palette's "Blame of current file" asks, at the selected
+ * commit (#1340). With "Blame before this change" (`BlameHistory`). Closes with its button or
+ * Escape.
  */
 export function FileBlamePane({
   client,
   repoPath,
   path,
   line,
+  commitId,
   onClose,
   onSelectRow,
 }: {
@@ -36,6 +41,8 @@ export function FileBlamePane({
   path: string;
   /** 1-based; none marks no line. */
   line?: number;
+  /** None blames HEAD. */
+  commitId?: string;
   onClose: () => void;
   onSelectRow: (row: SelectedRow) => void;
 }) {
@@ -54,7 +61,7 @@ export function FileBlamePane({
 
   useEffect(() => {
     let ignore = false;
-    client.getBlame(repoPath, "HEAD", path).then(
+    client.getBlame(repoPath, commitId ?? "HEAD", path).then(
       (next) => {
         if (!ignore) setBlame(next);
       },
@@ -65,7 +72,7 @@ export function FileBlamePane({
     return () => {
       ignore = true;
     };
-  }, [client, repoPath, path, attempt]);
+  }, [client, repoPath, path, commitId, attempt]);
 
   const retry = () => {
     setError(null);
@@ -100,7 +107,7 @@ export function FileBlamePane({
     <div ref={containerRef} onKeyDown={onKeyDown}>
       <section className={compareStyles.header} aria-label="Blame">
         <div className={compareStyles.titleRow}>
-          <h2 className={compareStyles.title}>{`Blame of ${path}`}</h2>
+          <h2 className={compareStyles.title}>{commitId === undefined ? `Blame of ${path}` : `Blame of ${path} at ${commitId.slice(0, 7)}`}</h2>
           <button type="button" aria-label="Close blame" title="Close (Escape)" onClick={close}>
             <X size={14} aria-hidden="true" />
           </button>

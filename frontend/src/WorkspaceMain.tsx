@@ -371,6 +371,7 @@ export function WorkspaceMain({
         repoPath={repoPath}
         path={fileBlame.path}
         line={fileBlame.line}
+        commitId={fileBlame.commitId}
         onClose={onCloseFileBlame}
         onSelectRow={selectRowClosingCompare}
       />

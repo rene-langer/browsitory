@@ -393,6 +393,9 @@ export function RepoWorkspace({
   const diffSettings = useDiffSettingsContext();
   // The tab's diff views, for the palette's "Wrap lines" / "Show whole file" (#469).
   const currentDiff = useCurrentDiffRegistry();
+  // "Blame of current file" (#1340): the current diff's file, at the selected commit or, in the
+  // working tree, at HEAD. Not in a compare, whose two sides leave the commit open.
+  const blameFile = compare.compare === null ? (currentDiff.current?.path ?? currentFile) : null;
   // The tab's merge editor, for the palette's conflict moves and choices (#764).
   const mergeEditor = useMergeEditorRegistry();
   // The toolbar and the panes below it; its width, not the window's, decides the narrow layout.
@@ -787,6 +790,13 @@ export function RepoWorkspace({
         currentFile,
         openCurrentFileHistory: () => {
           if (currentFile !== null) fileHistory.open(currentFile);
+        },
+        blameFile,
+        openCurrentFileBlame: () => {
+          if (blameFile === null) return;
+          const selected = appState.state.selectedRow;
+          const commitId = selected === "uncommitted" ? undefined : selected.commitId;
+          setFileBlame((current) => ({ id: (current?.id ?? 0) + 1, path: blameFile, commitId }));
         },
         requestDiscardCurrentFile: () => {
           if (currentFile === null) return;

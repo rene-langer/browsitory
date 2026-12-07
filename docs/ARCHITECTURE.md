@@ -103,7 +103,9 @@ on each `transportStatus` notification (#1130); until it answers, the checks pol
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
 webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
-`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), show a folder's
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare; the desktop
+palette's "Blame of current file", #1340, opens it too, for the current diff's file at the
+selected commit, or at HEAD in the working tree, and not in a compare), show a folder's
 history (#1353, the Explorer's folders: the desktop's `path:` search; a repository's root folder
 sends `openRepositories`) or a working tree file (#1353, Source Control's changes:
 `UncommittedDiffPane`'s `fileRequest` makes it current in the group it was clicked in, read from
