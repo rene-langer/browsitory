@@ -18,7 +18,7 @@ use git_core::undo::SnapshotScope::{self, Full, FullUncapped, RefsAndIndex};
 use super::undo::{
     amend_label, count_label, fit, fold_staged_label, merge_label, quoted, reset_label,
     reword_label, several, short, start_rebase_label, with_path, DiscardPlan, HeldReplies,
-    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY,
+    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY, WITHOUT_COMMITTING,
 };
 use super::Command;
 
@@ -607,6 +607,21 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::RevertMany { commit_ids, .. } => {
             P::recorded(count_label("Revert", commit_ids.len()), Full).gated(Refused)
         }
+        // Stages the change and writes the work tree (#1350): the whole work tree's entry, as a
+        // pick's, so Undo puts back the files it changed.
+        Command::ApplyWithoutCommit {
+            kind, commit_ids, ..
+        } => {
+            let verb = match kind {
+                git_core::pick::SequenceKind::CherryPick => "Cherry-pick",
+                git_core::pick::SequenceKind::Revert => "Revert",
+            };
+            let what = match commit_ids.as_slice() {
+                [id] => format!("{verb} {}", short(id)),
+                ids => count_label(verb, ids.len()),
+            };
+            P::recorded(fit(format!("{what}{WITHOUT_COMMITTING}")), Full).gated(Refused)
+        }
         Command::ContinueSequence { .. } => P::continuing(),
         Command::AbortSequence { .. } => P::aborting(),
 
@@ -823,6 +838,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         RevertCommit,
         CherryPickMany,
         RevertMany,
+        ApplyWithoutCommit,
         ContinueSequence,
         AbortSequence,
         ResetToCommit,

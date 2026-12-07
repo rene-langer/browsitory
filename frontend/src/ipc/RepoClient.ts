@@ -614,6 +614,18 @@ export type PickOutcome =
   | { kind: "Committed"; commitId: string }
   | { kind: "Conflicted"; files: string[] }
   | { kind: "HookFailed"; hook: string; output: string };
+/**
+ * A cherry-pick or revert without committing (#1350): `Conflicted` stopped at
+ * `conflictedCommit`, whose conflicts are in `files`; the commits in `notApplied` came after it.
+ */
+export type StagedOutcome =
+  | { kind: "Staged" }
+  | { kind: "Conflicted"; files: string[]; conflictedCommit: string; notApplied: string[] };
+/** What `commit` takes besides the message (#1349): `git commit -a` and `--allow-empty`. */
+export interface CommitOptions {
+  all?: boolean;
+  allowEmpty?: boolean;
+}
 /** A commit/amend result: a failing gate hook resolves `HookFailed` with the hook's output. */
 export type CommitOutcome =
   | { kind: "Committed"; commitId: string }
@@ -2064,9 +2076,19 @@ export interface RepoClient {
    * Commits the index, running the commit hooks unless `noVerify` (which skips `pre-commit` and
    * `commit-msg`). A failing gate hook resolves `HookFailed`; only real failures reject. Hook
    * progress arrives on `subscribeHookProgress`. `signOff` adds the committer's `Signed-off-by`
-   * after the trailers, as `git commit -s` (#1299).
+   * after the trailers, as `git commit -s` (#1299). `options` (#1349): `all` stages every change
+   * to a tracked file first, as `git commit -a` (nothing stays staged when the commit fails);
+   * `allowEmpty` commits HEAD's tree unchanged. Without `allowEmpty` an unchanged tree is
+   * refused, as `git commit` refuses it.
    */
-  commit(repoPath: string, message: string, noVerify: boolean, trailers?: Trailer[], signOff?: boolean): Promise<CommitOutcome>;
+  commit(
+    repoPath: string,
+    message: string,
+    noVerify: boolean,
+    trailers?: Trailer[],
+    signOff?: boolean,
+    options?: CommitOptions,
+  ): Promise<CommitOutcome>;
   listBranches(repoPath: string): Promise<BranchInfo[]>;
   /** Creates `name` at `startPoint`; with `checkout` it switches to it too (#656). */
   createBranch(repoPath: string, name: string, startPoint: string, checkout: boolean): Promise<void>;
@@ -2327,14 +2349,31 @@ export interface RepoClient {
    * that keep its snapshots of uncommitted, untracked and discarded files (#1123).
    */
   clearUndoHistory(repoPath: string): Promise<void>;
-  /** `mainline` (1-based parent) is required for a merge commit and refused for any other. */
-  cherryPick(repoPath: string, commitId: string, mainline?: number | null): Promise<PickOutcome>;
+  /**
+   * `mainline` (1-based parent) is required for a merge commit and refused for any other.
+   * `recordOrigin` adds `(cherry picked from commit <id>)`, as `git cherry-pick -x` (#1350).
+   */
+  cherryPick(repoPath: string, commitId: string, mainline?: number | null, recordOrigin?: boolean): Promise<PickOutcome>;
   revertCommit(repoPath: string, commitId: string, mainline?: number | null): Promise<PickOutcome>;
   /**
    * Picks several commits as one sequence. Ids are oldest-first; cherry-pick applies them in that
    * order. A conflict pauses it (see `HeadInfo.sequence`) until `continueSequence`/`abortSequence`.
+   * `recordOrigin` as for `cherryPick`, kept for Continue.
    */
-  cherryPickMany(repoPath: string, commitIdsOldestFirst: string[]): Promise<SequenceOutcome>;
+  cherryPickMany(repoPath: string, commitIdsOldestFirst: string[], recordOrigin?: boolean): Promise<SequenceOutcome>;
+  /**
+   * Cherry-picks (`kind` `CherryPick`, oldest first) or reverts (newest first) the commits without
+   * committing, as `git cherry-pick -n` / `git revert -n` (#1350): their combined change is
+   * staged, `getMergeMessage` holds the last one's message, HEAD stays, no operation is left in
+   * progress. One undo step. `mainline` only for a single merge commit.
+   */
+  applyWithoutCommit(
+    repoPath: string,
+    kind: SequenceKind,
+    commitIdsOldestFirst: string[],
+    mainline: number | null,
+    recordOrigin: boolean,
+  ): Promise<StagedOutcome>;
   /** Like `cherryPickMany`, but reverts, newest-first (as `git revert A..B`). */
   revertMany(repoPath: string, commitIdsOldestFirst: string[]): Promise<SequenceOutcome>;
   /**

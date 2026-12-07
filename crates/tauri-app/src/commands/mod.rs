@@ -60,9 +60,9 @@ pub use forge::{
 };
 pub use graph::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 pub use history::{
-    abort_sequence, amend_commit, checkout_commit, cherry_pick, cherry_pick_many,
-    continue_sequence, get_commit_template, get_head_info, list_recent_authors, reset_to_commit,
-    revert_commit, revert_many,
+    abort_sequence, amend_commit, apply_without_commit, checkout_commit, cherry_pick,
+    cherry_pick_many, continue_sequence, get_commit_template, get_head_info, list_recent_authors,
+    reset_to_commit, revert_commit, revert_many,
 };
 pub use merge::{
     abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, get_merge_preview,

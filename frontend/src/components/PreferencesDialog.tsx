@@ -62,6 +62,13 @@ import {
 import { readPreferencesGroup, writePreferencesGroup, type PreferencesGroupId } from "../lib/preferencesGroup";
 import { USER_GUIDE_URL } from "../lib/links";
 import { repoNameOf } from "../lib/repoName";
+import {
+  readCommitAllWhenNothingStaged,
+  readRecordOrigin,
+  subscribeCommitOptions,
+  writeCommitAllWhenNothingStaged,
+  writeRecordOrigin,
+} from "../lib/commitOptions";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import styles from "./PreferencesDialog.module.css";
 import { Field, type FieldControlProps } from "./primitives/Field";
@@ -307,8 +314,13 @@ function parseColumns(text: string): number[] | null {
 }
 
 /** "Commit message": the summary length counter's limit, the body rulers and spell checking (#1259). */
-export function CommitMessageSection() {
+export function CommitMessageSection({ repoPath = null }: { repoPath?: string | null }) {
   const { settings, update, error, dismissError } = useCommitMessageSettingsContext();
+  // Per machine (`lib/commitOptions`): Commit all app-wide (#1349), record origin per repository (#1350).
+  const commitAll = useSyncExternalStore(subscribeCommitOptions, readCommitAllWhenNothingStaged);
+  const recordOrigin = useSyncExternalStore(subscribeCommitOptions, () =>
+    repoPath === null ? false : readRecordOrigin(repoPath),
+  );
   return (
     <PreferencesSection title="Commit message">
       <ColumnField
@@ -347,6 +359,32 @@ export function CommitMessageSection() {
         Underlines misspelled words with your system's dictionaries, where the window offers a spell checker: not in
         the Linux desktop app, nor in VS Code, which turns spell checking off.
       </p>
+      <label className={styles.checkbox}>
+        <input
+          type="checkbox"
+          checked={commitAll}
+          onChange={(event) => writeCommitAllWhenNothingStaged(event.target.checked)}
+        />
+        Commit all when nothing is staged
+      </label>
+      <p className={styles.hint}>
+        Commit then stages every change to a tracked file first, as git commit -a does. Untracked files stay out.
+      </p>
+      {repoPath !== null && (
+        <>
+          <label className={styles.checkbox}>
+            <input
+              type="checkbox"
+              checked={recordOrigin}
+              onChange={(event) => writeRecordOrigin(repoPath, event.target.checked)}
+            />
+            Add &quot;(cherry picked from commit …)&quot; in {repoNameOf(repoPath)}
+          </label>
+          <p className={styles.hint}>
+            Cherry-picks in this repository record the commit they came from, as git cherry-pick -x does.
+          </p>
+        </>
+      )}
       {error !== null && (
         <p role="alert" className={styles.problem}>
           {error}{" "}

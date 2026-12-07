@@ -13,6 +13,7 @@ export type PushRequest =
 
 import type { AmendOptions, RebasePlanEntry, Trailer } from "../ipc/RepoClient";
 import type { HistoryEditRequest } from "./historyEdits";
+import type { CommitMode } from "./commitOptions";
 
 /** A rebase the UI started, recorded so a `pre-rebase` refusal can be retried as-is (#1360). */
 export type RebaseRequest =
@@ -22,7 +23,8 @@ export type RebaseRequest =
   | { kind: "fold"; commitId: string };
 
 export type HookRetry =
-  | { kind: "commit"; message: string; trailers: Trailer[] }
+  /** `mode`: Commit all or a commit with no changes (#1349), absent for an ordinary commit. */
+  | { kind: "commit"; message: string; trailers: Trailer[]; mode?: CommitMode }
   | { kind: "amend"; message: string; options: AmendOptions }
   /** The Reword dialog on HEAD (#981): its message only, retried as it was sent. */
   | { kind: "reword"; commitId: string; message: string }

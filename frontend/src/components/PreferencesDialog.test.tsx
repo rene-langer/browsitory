@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMIT_MESSAGE_COLUMNS, type RepoClient } from "../ipc/RepoClient";
 import { CommitMessageSettingsProvider } from "../state/CommitMessageSettingsProvider";
 import { __resetAutoFetchForTests, readAutoFetchOverride } from "../lib/autoFetch";
+import { readCommitAllWhenNothingStaged, readRecordOrigin } from "../lib/commitOptions";
 import { FetchSettingsProvider } from "../state/FetchSettingsProvider";
 import {
   CommitMessageSection,
@@ -309,6 +310,37 @@ describe("Commit message preferences", () => {
       expect(setCommitMessageSettings).toHaveBeenLastCalledWith({ summaryLimit: 60, bodyRulers: [200], showRuler: false, spellCheck: true }),
     );
     expect(ruler).toHaveValue("200");
+  });
+
+  // #1349 (app-wide) and #1350 (this repository), per machine.
+  it("switches Commit all when nothing is staged, and recording the origin of this repository's picks", async () => {
+    render(
+      <CommitMessageSettingsProvider
+        client={fakeRepoClient({
+          getCommitMessageSettings: async () => ({ summaryLimit: 50, bodyRulers: [72], showRuler: true, spellCheck: true }),
+        })}
+      >
+        <PreferencesDialog
+          onClose={vi.fn()}
+          groups={[{ id: "commit-message", label: "Commit message", content: <CommitMessageSection repoPath="/repo" /> }]}
+        />
+      </CommitMessageSettingsProvider>,
+    );
+    const group = await screen.findByRole("group", { name: "Commit message" });
+    const commitAll = within(group).getByRole("checkbox", { name: "Commit all when nothing is staged" });
+    const origin = within(group).getByRole("checkbox", { name: 'Add "(cherry picked from commit …)" in repo' });
+    expect(commitAll).toBeChecked();
+    expect(origin).not.toBeChecked();
+
+    fireEvent.click(commitAll);
+    fireEvent.click(origin);
+
+    expect(commitAll).not.toBeChecked();
+    expect(origin).toBeChecked();
+    expect(readCommitAllWhenNothingStaged()).toBe(false);
+    expect(readRecordOrigin("/repo")).toBe(true);
+    expect(readRecordOrigin("/other")).toBe(false);
+    localStorage.clear();
   });
 
   it("puts back the saved value for an empty or unchanged field", async () => {

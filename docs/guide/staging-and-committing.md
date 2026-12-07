@@ -235,6 +235,34 @@ Certificate of Origin). A check mark shows it is on; it stays on for this reposi
 computer until you turn it off, and applies to **Commit**, **Commit and push**, amending and the
 command palette alike.
 
+**Commit all.** With nothing staged and changes to tracked files, the button reads **Commit
+all** and commits every change to a tracked file, as `git commit -a` does: modified and deleted
+files are staged and committed in one step (one Undo step too). Untracked files stay out; stage
+them first. **Ctrl+Enter** and **Commit and push** do the same, and **Commit all changes** in
+the command palette commits with the message you typed (or puts the cursor in the empty box).
+To keep **Commit** disabled until you stage something, turn off **Commit all when nothing is
+staged** under **Preferences → Commit message**.
+
+**Commit with no changes (empty)** in the menu of the arrow makes a commit whose files are the
+last commit's, as `git commit --allow-empty` does: to start a draft pull request, mark a point
+in history or trigger a CI run. It needs a message and nothing staged; **Commit with no changes
+and push** pushes it too, and the palette's **Commit with no changes** does the same as the menu.
+Without it, a commit that would change nothing is refused with git's reason, for example
+"Nothing to commit, working tree clean."
+
+??? note "Details"
+    Commit all stages what `git add -u` stages: changes and deletions of tracked files, and the
+    content of a file added with intent to add. When the commit fails (a hook, a refusal) or is
+    cancelled, nothing stays staged, as `git commit -a` keeps its staging only once the commit
+    exists. A changed file whose name isn't UTF-8, or one under a filter Browsitory can't run,
+    stops Commit all with its reason; stage the others yourself.
+
+    The commit hooks run for a commit with no changes as for any commit. A `pre-commit` hook
+    that stages a file makes an otherwise empty commit an ordinary one, since git checks for
+    changes after `pre-commit` (and before the message hooks). On a branch without commits, a
+    commit with no changes is its first commit, with no files. Concluding a merge, cherry-pick
+    or revert is never refused for having no changes.
+
 The message you are writing, with its co-authors, is kept per repository on this computer
 until you commit or clear it: it comes back after a tab switch, closing and reopening the tab,
 quitting the app, closing the VSCode panel or reloading the window.

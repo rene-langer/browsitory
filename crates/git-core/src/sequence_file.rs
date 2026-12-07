@@ -38,10 +38,11 @@ pub fn decode(bytes: &[u8], repo: &Repository) -> Result<SequenceState, String> 
     Ok(state)
 }
 
-/// 2 added `stoppedOnConflict` and `originalRef`. A version 1 file still loads: it counts as an
-/// error stop (Continue then needs HEAD unmoved) with an unknown original ref (Abort never
-/// rewinds), the cautious reading of what it doesn't say.
-const FORMAT_VERSION: u32 = 2;
+/// 2 added `stoppedOnConflict` and `originalRef`, 3 `recordOrigin` (#1350; absent: off). A
+/// version 1 file still loads: it counts as an error stop (Continue then needs HEAD unmoved)
+/// with an unknown original ref (Abort never rewinds), the cautious reading of what it doesn't
+/// say.
+const FORMAT_VERSION: u32 = 3;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -65,6 +66,8 @@ struct StoredSequence {
     /// Full ref name, `null` for a detached HEAD; absent in version 1 (unknown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     original_ref: Option<StoredRef>,
+    #[serde(default)]
+    record_origin: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -93,6 +96,7 @@ impl From<&SequenceState> for StoredSequence {
                 OriginalRef::Detached => Some(StoredRef::Detached),
                 OriginalRef::Unknown => None,
             },
+            record_origin: state.record_origin,
         }
     }
 }
@@ -115,6 +119,7 @@ impl From<StoredSequence> for SequenceState {
                 Some(StoredRef::Detached) => OriginalRef::Detached,
                 None => OriginalRef::Unknown,
             },
+            record_origin: stored.record_origin,
         }
     }
 }

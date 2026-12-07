@@ -2194,7 +2194,7 @@ certificate.
   `sequence_file` codec, like `RebaseStore`) persists it as
   `<gitdir>/browsitory/sequence.json` (per worktree, versioned, temp file + `sync_all` + rename,
   like `undo.json`), written only when a sequence stops and deleted when it completes or is
-  aborted. On load it must parse, have a known version (2; a version 1 file loads as an error
+  aborted. On load it must parse, have a known version (3; 2 has no `recordOrigin`, and a version 1 file loads as an error
   stop with an unknown original ref), and name commits that exist in the repository; anything
   else is logged once and treated as absent, never fatal. The format and these checks are
   `git_core::sequence_file` (`encode`/`decode`), so the other worktrees load the file exactly
@@ -2811,6 +2811,30 @@ of a detached start, then git's `bisect_clean_state`).
   per repository in `localStorage` (`lib/signOff.ts`) and the commit and amend actions read it
   when they send, so every way to commit (the box, Commit and push, the palette, a retry
   without hooks) honours it; the client sends `signOff` only when set.
+- Commit all and commit with no changes (#1349): `Command::Commit` carries
+  `git_core::commit::CommitOptions { all, allow_empty }` (`commit_configured`). Without
+  `allow_empty`, a commit whose tree is HEAD's (the empty tree on an unborn branch) is refused
+  after `pre-commit` and before the message hooks, as `git commit` does, with git's reason
+  (`NothingToCommit`); concluding a merge, cherry-pick or revert is exempt. `all` stages the
+  tracked changes (`stage::stage_tracked`, `git add -u`) inside the same command, so staging and
+  commit are one undo step, and writes the index file back (`stage::IndexSnapshot`) when the
+  commit fails, as `git commit -a` keeps its temporary index only on success. After any commit
+  that concludes nothing, a leftover `MERGE_MSG` is removed, as git does. The frontend computes
+  Commit all from the status (unstaged tracked changes, nothing staged) and a per-machine
+  preference (`lib/commitOptions.ts`); the client sends `all`/`allowEmpty` only when set.
+- Cherry-pick options (#1350): `PickOptions { record_origin }` on `CherryPick` and
+  `CherryPickMany` (`cherry_pick_with`, `cherry_pick_many_with`) adds git's `-x` line
+  (`commit::append_origin`, trailer block found as for the sign-off) to the committed message,
+  to the `MERGE_MSG` of a paused pick (which also takes git's `# Conflicts:` heading) and, via
+  `SequenceState::record_origin` (`sequence.json` version 3, `recordOrigin`), to Continue's
+  commits. Browsitory's sequences don't write git's `.git/sequencer`, so there is no
+  `opts/record-origin` to keep. `ApplyWithoutCommit` (`pick::apply_without_commit`) is `-n`: the
+  commits' changes are merged in memory, each onto the tree of the ones before, then written by
+  a safe checkout of the combined (or the conflicting step's) index after the pick's checks and
+  libgit2's own local-change check (its checkout skips a changed file when conflicts are
+  allowed). It leaves no `CHERRY_PICK_HEAD`/`REVERT_HEAD`, only `MERGE_MSG`; the frontend keeps a
+  `MERGE_MSG` without a paused operation as `preparedMessage`, which fills the commit box but
+  blocks nothing, and Undo of the entry ("… without committing") removes it.
 
 ## Worktree writes and symlinks
 

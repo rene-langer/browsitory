@@ -228,6 +228,8 @@ SequenceAbort/not-rewound {"rewound":false}
 PickOutcome/Committed {"commitId":"1414141414141414141414141414141414141414","kind":"Committed"}
 PickOutcome/Conflicted {"files":["a.txt","b.txt"],"kind":"Conflicted"}
 PickOutcome/HookFailed {"hook":"prepare-commit-msg","kind":"HookFailed","output":"no ticket\n"}
+StagedOutcome/Staged {"kind":"Staged"}
+StagedOutcome/Conflicted {"conflictedCommit":"1515151515151515151515151515151515151515","files":["a.txt"],"kind":"Conflicted","notApplied":["1616161616161616161616161616161616161616"]}
 UndoState/both {"redo":"Discard","undo":"Commit"}
 UndoState/none {"redo":null,"undo":null}
 ChangeStamp/parts {"refs":"0123456789abcdef","workTree":"fedcba9876543210"}

@@ -398,6 +398,8 @@ pub(crate) enum Command {
         trailers: Vec<git_core::commit::Trailer>,
         /// Sign off (#1299): the committer's `Signed-off-by` after the trailers, as `git commit -s`.
         sign_off: bool,
+        /// Commit all tracked changes (`-a`) or with no changes (`--allow-empty`, #1349).
+        options: git_core::commit::CommitOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::commit::CommitOutcome, ErrorDto>>,
@@ -909,6 +911,8 @@ pub(crate) enum Command {
     CherryPick {
         commit_id: String,
         mainline: Option<u32>,
+        /// Record the origin (`git cherry-pick -x`, #1350).
+        options: git_core::pick::PickOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::pick::PickOutcome, ErrorDto>>,
@@ -922,9 +926,20 @@ pub(crate) enum Command {
     },
     CherryPickMany {
         commit_ids: Vec<String>,
+        /// As for `CherryPick`; the stored sequence keeps it for Continue.
+        options: git_core::pick::PickOptions,
         operation_id: cancel::OperationId,
         events: Sender<HookEvent>,
         reply: Sender<Result<git_core::pick::SequenceOutcome, ErrorDto>>,
+    },
+    /// Cherry-pick or revert without committing (`-n`, #1350): `commit_ids` oldest first, their
+    /// combined change staged, HEAD unmoved, no sequence stored. No hook runs.
+    ApplyWithoutCommit {
+        kind: git_core::pick::SequenceKind,
+        commit_ids: Vec<String>,
+        mainline: Option<u32>,
+        record_origin: bool,
+        reply: Sender<Result<git_core::pick::StagedOutcome, ErrorDto>>,
     },
     RevertMany {
         commit_ids: Vec<String>,

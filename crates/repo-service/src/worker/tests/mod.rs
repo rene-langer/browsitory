@@ -21,6 +21,7 @@ mod branch;
 mod branch_cleanup;
 mod cancel;
 mod commit;
+mod commit_pick_options;
 mod forge;
 mod git_defaults;
 mod history;

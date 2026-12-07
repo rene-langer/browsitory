@@ -77,6 +77,8 @@ const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   onCommitDraftChange: true,
   onCommitMessageFocused: true,
   onCommitMessageCleared: true,
+  commitRequest: true,
+  onCommitRequestHandled: true,
   commitHooks: true,
   onOpenFileHistory: true,
   onOpenLineHistory: true,

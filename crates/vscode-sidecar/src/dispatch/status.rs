@@ -569,11 +569,16 @@ pub(super) fn commit(
 ) -> Result<Value, ErrorDto> {
     let (event_tx, event_rx) = mpsc::channel();
     spawn_hook_relay(params.repo_path.clone(), event_rx, Arc::clone(stdout));
-    let outcome = worker_handle(repos, &params.repo_path)?.commit_with_sign_off(
+    let options = git_core::commit::CommitOptions {
+        all: params.all,
+        allow_empty: params.allow_empty,
+    };
+    let outcome = worker_handle(repos, &params.repo_path)?.commit_with_options(
         params.message,
         params.no_verify,
         to_trailers(params.trailers),
         params.sign_off,
+        options,
         event_tx,
     )?;
     serde_json::to_value(CommitOutcomeDto::from(outcome)).map_err(ErrorDto::from_error)

@@ -99,6 +99,27 @@ pub(super) fn pick_many(
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
 ) -> Result<SequenceOutcome, ErrorDto> {
+    pick_many_with(
+        repo,
+        sequence_store,
+        kind,
+        commit_ids,
+        Default::default(),
+        op,
+        events,
+    )
+}
+
+/// [`pick_many`] with `options` (#1350).
+pub(super) fn pick_many_with(
+    repo: &git2::Repository,
+    sequence_store: &SequenceStore,
+    kind: SequenceKind,
+    commit_ids: Vec<String>,
+    options: git_core::pick::PickOptions,
+    op: super::remote::TransferOp,
+    events: Sender<super::HookEvent>,
+) -> Result<SequenceOutcome, ErrorDto> {
     let cancel = op.cancel_check();
     let mut reporter = pick_reporter(&op, events);
     let hooks = git_core::hooks::HookOptions {
@@ -107,7 +128,9 @@ pub(super) fn pick_many(
         ..Default::default()
     };
     let run = match kind {
-        SequenceKind::CherryPick => git_core::pick::cherry_pick_many(repo, &commit_ids, hooks),
+        SequenceKind::CherryPick => {
+            git_core::pick::cherry_pick_many_with(repo, &commit_ids, options, hooks)
+        }
         SequenceKind::Revert => git_core::pick::revert_many(repo, &commit_ids, hooks),
     };
     op.clear();
@@ -271,11 +294,13 @@ pub const RECENT_AUTHORS_LIMIT: usize = git_core::commit::RECENT_AUTHORS_WALK_LI
 
 /// A single cherry-pick (`kind` `CherryPick`) or revert, its hooks reported and cancellable on
 /// `op` (#183).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pick_one(
     repo: &git2::Repository,
     kind: SequenceKind,
     commit_id: String,
     mainline: Option<u32>,
+    options: git_core::pick::PickOptions,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
     reply: Sender<Result<PickOutcome, ErrorDto>>,
@@ -288,12 +313,28 @@ pub(super) fn pick_one(
         ..Default::default()
     };
     let result = match kind {
-        SequenceKind::CherryPick => git_core::pick::cherry_pick(repo, &commit_id, mainline, hooks),
+        SequenceKind::CherryPick => {
+            git_core::pick::cherry_pick_with(repo, &commit_id, mainline, options, hooks)
+        }
         SequenceKind::Revert => git_core::pick::revert(repo, &commit_id, mainline, hooks),
     };
     op.clear();
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
+/// Cherry-picks or reverts `commit_ids` (oldest first) without committing (#1350).
+pub(super) fn apply_without_commit(
+    repo: &git2::Repository,
+    kind: SequenceKind,
+    commit_ids: Vec<String>,
+    mainline: Option<u32>,
+    record_origin: bool,
+    reply: Sender<Result<git_core::pick::StagedOutcome, ErrorDto>>,
+) {
+    let result =
+        git_core::pick::apply_without_commit(repo, kind, &commit_ids, mainline, record_origin);
+    let _ = reply.send(result.map_err(ErrorDto::from_error));
+}
+
 pub(super) fn reset(
     repo: &git2::Repository,
     commit_id: String,
@@ -386,9 +427,20 @@ impl WorkerHandle {
         mainline: Option<u32>,
         events: Sender<super::HookEvent>,
     ) -> Result<PickOutcome, ErrorDto> {
+        self.cherry_pick_with(commit_id, mainline, Default::default(), events)
+    }
+    /// [`Self::cherry_pick`] with `options` (#1350).
+    pub fn cherry_pick_with(
+        &self,
+        commit_id: String,
+        mainline: Option<u32>,
+        options: git_core::pick::PickOptions,
+        events: Sender<super::HookEvent>,
+    ) -> Result<PickOutcome, ErrorDto> {
         self.request(|reply| Command::CherryPick {
             commit_id,
             mainline,
+            options,
             operation_id: self.cancelled.allocate("pick"),
             events,
             reply,
@@ -417,10 +469,38 @@ impl WorkerHandle {
         commit_ids: Vec<String>,
         events: Sender<super::HookEvent>,
     ) -> Result<SequenceOutcome, ErrorDto> {
+        self.cherry_pick_many_with(commit_ids, Default::default(), events)
+    }
+    /// [`Self::cherry_pick_many`] with `options` (#1350), kept with a stopped sequence.
+    pub fn cherry_pick_many_with(
+        &self,
+        commit_ids: Vec<String>,
+        options: git_core::pick::PickOptions,
+        events: Sender<super::HookEvent>,
+    ) -> Result<SequenceOutcome, ErrorDto> {
         self.request(|reply| Command::CherryPickMany {
             commit_ids,
+            options,
             operation_id: self.cancelled.allocate("pick"),
             events,
+            reply,
+        })
+    }
+    /// Cherry-picks (`kind` `CherryPick`, oldest first) or reverts (newest first) `commit_ids`
+    /// without committing, as `git cherry-pick -n` / `git revert -n` (#1350): the combined
+    /// change is staged, `MERGE_MSG` pre-fills the commit box, HEAD stays. One undo step.
+    pub fn apply_without_commit(
+        &self,
+        kind: SequenceKind,
+        commit_ids: Vec<String>,
+        mainline: Option<u32>,
+        record_origin: bool,
+    ) -> Result<git_core::pick::StagedOutcome, ErrorDto> {
+        self.request(|reply| Command::ApplyWithoutCommit {
+            kind,
+            commit_ids,
+            mainline,
+            record_origin,
             reply,
         })
     }

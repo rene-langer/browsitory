@@ -1,4 +1,5 @@
-import { MAX_CONTEXT_LINES, type DiffSettings, type GraphCommit, type PullStrategy, type UserCommand, type UserCommandContext } from "../ipc/RepoClient";
+import { MAX_CONTEXT_LINES, type DiffSettings, type GraphCommit, type PullStrategy, type SequenceKind, type UserCommand, type UserCommandContext } from "../ipc/RepoClient";
+import type { CommitMode } from "./commitOptions";
 import { FETCH_MORE_COMMITS } from "./shallowHistory";
 import { userCommandPaletteCommands, type RunUserCommand } from "./userCommands";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "./historyEdits";
@@ -265,8 +266,10 @@ export interface CommitCommands {
   listedCommits?: readonly GraphCommit[];
   onCherryPick(commitId: string): void;
   onRevert(commitId: string): void;
-  /** A merge commit's pick or revert: opens the parent picker. */
-  onChooseParent(action: "Cherry-pick" | "Revert", commitId: string): void;
+  /** A merge commit's pick or revert: opens the parent picker; `withoutCommitting` as below. */
+  onChooseParent(action: "Cherry-pick" | "Revert", commitId: string, withoutCommitting?: boolean): void;
+  /** The commit menu's "… without committing" (#1350); without it the palette leaves them out. */
+  onApplyWithoutCommit?(kind: SequenceKind, commitId: string): void;
   /** Opens the reset mode dialog. */
   onReset(commitId: string): void;
   /** Opens the note dialog (#1352); without it the palette has no note command. */
@@ -284,6 +287,11 @@ export interface CommandContext {
   onShowOperationLog?: () => void;
   /** Shows the working tree and focuses the commit message (#646). */
   onFocusCommitMessage?: () => void;
+  /**
+   * Shows the working tree and asks the commit box to commit in `mode` with its message, or to
+   * ask for one (#1349): "Commit all changes", "Commit with no changes".
+   */
+  onCommitWith?: (mode: CommitMode) => void;
   app?: AppCommands;
   tabs?: TabCommands;
   sidebar?: SidebarCommands;
@@ -505,10 +513,12 @@ function appCommands({
   onShowShortcuts,
   onShowOperationLog,
   onFocusCommitMessage,
+  onCommitWith,
   app,
   search,
   appState,
   state,
+  blocked,
 }: FamilyContext): Command[] {
   const { commands, add } = family("General");
   if (onShowShortcuts !== undefined) {
@@ -595,6 +605,29 @@ function appCommands({
       },
       "Go to",
     );
+  }
+  // The commit box's Commit all and Commit with no changes (#1349), under the same rule as the
+  // box: a tracked change for the first, nothing staged for the second.
+  if (onCommitWith !== undefined && !blocked) {
+    const tracked = state.status.some(
+      (entry) => !entry.staged && entry.kind !== "Conflicted" && (entry.kind !== "New" || entry.intentToAdd === true),
+    );
+    if (tracked) {
+      add({
+        id: "commit-all",
+        label: "Commit all changes",
+        keywords: ["commit", "all", "-a", "stage", "tracked", "everything"],
+        run: () => onCommitWith("all"),
+      });
+    }
+    if (!state.status.some((entry) => entry.staged)) {
+      add({
+        id: "commit-empty",
+        label: "Commit with no changes",
+        keywords: ["commit", "empty", "allow-empty", "no changes", "trigger", "ci", "marker"],
+        run: () => onCommitWith("empty"),
+      });
+    }
   }
   // The graph's "Collapse merges" toggle (#617); a view setting, so never blocked.
   add({
@@ -769,6 +802,19 @@ function historyCommands({ appState, state, blockers, blocked, commit, forgeLink
       offer("revert-selected", actions.revert, ["revert", "undo", "commit"], () =>
         actions.revert.needsParent ? commit.onChooseParent("Revert", commitId) : commit.onRevert(commitId),
       );
+      // Their change staged instead of committed (#1350).
+      const onApply = commit.onApplyWithoutCommit;
+      if (onApply !== undefined) {
+        const keywords = ["without committing", "no commit", "stage", "-n", "commit"];
+        offer("cherry-pick-selected-without-committing", actions.cherryPickWithoutCommit, ["cherry", "pick", ...keywords], () =>
+          actions.cherryPickWithoutCommit.needsParent
+            ? commit.onChooseParent("Cherry-pick", commitId, true)
+            : onApply("CherryPick", commitId),
+        );
+        offer("revert-selected-without-committing", actions.revertWithoutCommit, ["revert", "undo", ...keywords], () =>
+          actions.revertWithoutCommit.needsParent ? commit.onChooseParent("Revert", commitId, true) : onApply("Revert", commitId),
+        );
+      }
     }
     offer("checkout-selected", actions.checkout, ["checkout", "detach", "commit"], () =>
       void appState.checkoutCommit(commitId),

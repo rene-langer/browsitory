@@ -69,6 +69,7 @@ mod tests {
             expected_head: ids[2].clone(),
             stopped_on_conflict: true,
             original_ref: OriginalRef::Branch("refs/heads/main".into()),
+            record_origin: false,
         }
     }
 
@@ -119,7 +120,7 @@ mod tests {
             r#"{"version":1}"#.to_string(),
             r#"{"version":1,"kind":"Rebase","commits":[],"next":0,"skipped":[],"originalHead":"","expectedHead":""}"#.to_string(),
             format!(
-                r#"{{"version":3,"kind":"CherryPick","commits":["{0}"],"next":0,"skipped":[],"originalHead":"{0}","expectedHead":"{0}"}}"#,
+                r#"{{"version":4,"kind":"CherryPick","commits":["{0}"],"next":0,"skipped":[],"originalHead":"{0}","expectedHead":"{0}"}}"#,
                 ids[0]
             ),
         ] {
@@ -215,7 +216,8 @@ mod tests {
         store.save(&state(&ids)).unwrap();
         let json: serde_json::Value =
             serde_json::from_slice(&fs::read(file(&repo)).unwrap()).unwrap();
-        assert_eq!(json["version"], 2);
+        assert_eq!(json["version"], 3);
+        assert_eq!(json["recordOrigin"], false);
         assert_eq!(json["stoppedOnConflict"], true);
         assert_eq!(
             json["originalRef"],

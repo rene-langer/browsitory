@@ -139,6 +139,7 @@ SequenceOutcome/Stopped key-order
 SequenceProgress/CherryPick key-order
 SequenceProgress/Revert key-order
 SignatureInput/plain key-order
+StagedOutcome/Conflicted key-order
 StashApplyOutcome/Conflicted key-order
 StashEntry/no-branch key-order
 StashEntry/plain key-order

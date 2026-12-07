@@ -14,7 +14,8 @@ import { InlineError, type InlineErrorAction } from "./components/primitives/Inl
 import { SplitView, type SplitViewLeftState, type SplitViewRequest } from "./components/primitives/SplitView";
 import { RepoToolbar } from "./components/RepoToolbar";
 import { RepoActivity } from "./components/RepoActivity";
-import type { GraphCommit, RepoClient, StatusEntry } from "./ipc/RepoClient";
+import type { GraphCommit, RepoClient, SequenceKind, StatusEntry } from "./ipc/RepoClient";
+import type { CommitMode } from "./lib/commitOptions";
 import { buildPaletteCommands, SWITCH_BRANCH_PICKER_ID, type AppCommands, type CommitCommands } from "./lib/commands";
 import { effectiveFetchPrune } from "./lib/fetchPrune";
 import { readRecentBranches, recordRecentBranch } from "./lib/recentBranches";
@@ -38,6 +39,7 @@ import {
   busyReason,
   operationBlockers,
   pickToast,
+  stagedToast,
   rebaseOntoName,
   rebasingBranch,
   sequenceToast,
@@ -371,6 +373,9 @@ export function RepoWorkspace({
   const sidebarReveal = useSidebarReveal();
   const [focusCommitMessage, setFocusCommitMessage] = useState(false);
   const clearFocusCommitMessage = useCallback(() => setFocusCommitMessage(false), []);
+  // The palette's Commit all changes / Commit with no changes (#1349), for the commit box.
+  const [commitRequest, setCommitRequest] = useState<CommitMode | null>(null);
+  const clearCommitRequest = useCallback(() => setCommitRequest(null), []);
   // Discard confirmations live here (not in DiffPane) so the palette can open the same dialogs.
   const [discardRequest, setDiscardRequest] = useState<DiscardRequest | null>(null);
   // The operation strip's "Go to conflict" (#665): the working tree shows its first conflict.
@@ -593,6 +598,14 @@ export function RepoWorkspace({
       (outcome) => pickToast("Revert", outcome, commitId),
       (outcome) => outcome.kind === "Committed",
     );
+  // Without committing (#1350): the change is staged and the commit box filled; a staged result
+  // is one undo step.
+  const applyWithoutCommit = (kind: SequenceKind, commitIds: string[], mainline: number | null = null) =>
+    void runPickAction(
+      () => appState.applyWithoutCommit(kind, commitIds, mainline),
+      (outcome) => stagedToast(kind, outcome, commitIds),
+      (outcome) => outcome.kind === "Staged",
+    );
   const currentBranchName = appState.state.branches.find((branch) => branch.isCurrent)?.name ?? "HEAD";
   const resetToCommit = announce(
     (...[commitId]) => `Reset ${currentBranchName} to ${commitId.slice(0, 7)}`,
@@ -611,12 +624,14 @@ export function RepoWorkspace({
     kind: "Cherry-pick" | "Revert" | "Reset",
     commitId: string,
     returnFocusTo?: HTMLElement | null,
+    withoutCommitting?: boolean,
   ) => {
     const isTarget = (candidate: GraphCommit) => candidate.id === commitId;
     const commit = appState.state.commits.find(isTarget) ?? listedCommits().find(isTarget);
     if (commit === undefined) return;
     setCommitDialog({
       kind,
+      ...(withoutCommitting === true ? { withoutCommitting } : {}),
       commit,
       returnFocusTo:
         returnFocusTo ??
@@ -642,7 +657,8 @@ export function RepoWorkspace({
   const commitCommands: CommitCommands = {
     onCherryPick: (commitId) => cherryPickCommit(commitId, null),
     onRevert: (commitId) => revertCommit(commitId, null),
-    onChooseParent: (action, commitId) => openCommitDialog(action, commitId),
+    onChooseParent: (action, commitId, withoutCommitting) => openCommitDialog(action, commitId, undefined, withoutCommitting),
+    onApplyWithoutCommit: (kind, commitId) => applyWithoutCommit(kind, [commitId]),
     onReset: (commitId) => openCommitDialog("Reset", commitId),
     onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
   };
@@ -733,6 +749,10 @@ export function RepoWorkspace({
       onFocusCommitMessage: () => {
         selectRowClosingCompare("uncommitted");
         setFocusCommitMessage(true);
+      },
+      onCommitWith: (mode) => {
+        selectRowClosingCompare("uncommitted");
+        setCommitRequest(mode);
       },
       app: appCommands,
       tabs: {
@@ -929,6 +949,8 @@ export function RepoWorkspace({
     splittingCommit: appState.state.splitting,
     onCommitDraftChange: handleCommitDraftChange,
     onCommitMessageFocused: clearFocusCommitMessage,
+    commitRequest,
+    onCommitRequestHandled: clearCommitRequest,
     onCommitMessageCleared: appState.clearCommitMessageHandled,
     commitHooks: {
       skip: appState.state.skipHooks,
@@ -1178,6 +1200,7 @@ export function RepoWorkspace({
         onCommitDialogChange={setCommitDialog}
         onCherryPick={cherryPickCommit}
         onRevert={revertCommit}
+        onApplyWithoutCommit={applyWithoutCommit}
         onReset={resetToCommit}
         paletteOpen={paletteOpen}
         onPaletteOpenChange={setPaletteOpen}
@@ -1316,6 +1339,7 @@ export function RepoWorkspace({
             onCherryPick={cherryPickCommit}
             onRevert={revertCommit}
             runPickAction={runPickAction}
+            onApplyWithoutCommit={(kind, ids) => applyWithoutCommit(kind, ids)}
             onOpenCommitDialog={openCommitDialog}
             onEditHeadMessage={() => {
               // Reword… on HEAD (#981): the Reword dialog, which changes the message only.

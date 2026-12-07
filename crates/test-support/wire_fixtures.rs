@@ -2165,6 +2165,28 @@ pub fn pick_outcomes() -> Cases<git_core::pick::PickOutcome> {
     cases
 }
 
+/// A cherry-pick or revert without committing (#1350).
+pub fn staged_outcomes() -> Cases<git_core::pick::StagedOutcome> {
+    use git_core::pick::StagedOutcome;
+    let cases = vec![
+        case("Staged", StagedOutcome::Staged),
+        case(
+            "Conflicted",
+            StagedOutcome::Conflicted {
+                files: strings(&["a.txt"]),
+                conflicted_commit: "1515151515151515151515151515151515151515".to_string(),
+                not_applied: strings(&["1616161616161616161616161616161616161616"]),
+            },
+        ),
+    ];
+    assert_every_variant!(
+        cases.iter().map(|(_, outcome)| outcome),
+        StagedOutcome::Staged,
+        StagedOutcome::Conflicted { .. },
+    );
+    cases
+}
+
 pub fn change_stamps() -> Cases<git_core::change_stamp::ChangeStamp> {
     vec![case(
         "parts",

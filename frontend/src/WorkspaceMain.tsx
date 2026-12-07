@@ -21,7 +21,7 @@ import { SkeletonRows } from "./components/primitives/SkeletonRows";
 import { SplitView } from "./components/primitives/SplitView";
 import { StackedSplitView } from "./components/primitives/StackedSplitView";
 import { useDetailsPosition } from "./lib/layoutPreferences";
-import type { RepoClient } from "./ipc/RepoClient";
+import type { RepoClient, SequenceKind } from "./ipc/RepoClient";
 import { issueForgeRepository } from "./lib/messageLinks";
 import { sequenceToast, sequenceUndoable } from "./lib/operationStatus";
 import type { useAnnounce } from "./state/useAnnounce";
@@ -66,6 +66,7 @@ export function WorkspaceMain({
   onCherryPick: cherryPickCommit,
   onRevert: revertCommit,
   runPickAction,
+  onApplyWithoutCommit,
   onOpenCommitDialog: openCommitDialog,
   onEditHeadMessage,
   onOpenFolderHistory: openFolderHistory,
@@ -110,7 +111,15 @@ export function WorkspaceMain({
   onRevert: (commitId: string, mainline: number | null) => void;
   runPickAction: ReturnType<typeof useSequenceActions>["runPickAction"];
   // Opens the parent picker or the reset dialog of one commit (#507).
-  onOpenCommitDialog: (kind: "Cherry-pick" | "Revert" | "Reset", commitId: string, returnFocusTo?: HTMLElement | null) => void;
+  // `withoutCommitting`: a merge commit's pick or revert without committing (#1350).
+  onOpenCommitDialog: (
+    kind: "Cherry-pick" | "Revert" | "Reset",
+    commitId: string,
+    returnFocusTo?: HTMLElement | null,
+    withoutCommitting?: boolean,
+  ) => void;
+  // The commit menu's "without committing" items (#1350): ids oldest first.
+  onApplyWithoutCommit: (kind: SequenceKind, commitIdsOldestFirst: string[]) => void;
   // "Edit commit message…" on HEAD: amend mode with the message field focused.
   onEditHeadMessage: () => void;
   onOpenFolderHistory: (folder: string) => void;
@@ -312,6 +321,7 @@ export function WorkspaceMain({
             }
             onCherryPick={cherryPickCommit}
             onRevert={revertCommit}
+            onApplyWithoutCommit={onApplyWithoutCommit}
             onCherryPickMany={(ids) =>
               void runPickAction(
                 () => appState.cherryPickMany(ids),
@@ -415,7 +425,8 @@ export function WorkspaceMain({
         initialCommitDraft={initialCommitDraft}
         discardBlockedReason={discardDropBlockedReason}
         selectionBusyReason={appState.state.pending ? "Another action is in progress." : null}
-        mergeMessage={appState.state.mergeMessage}
+        // A message prepared by a pick without committing (#1350) pre-fills the box the same way.
+        mergeMessage={appState.state.mergeMessage ?? appState.state.preparedMessage}
         amendMode={appState.state.amendMode}
         headInfo={appState.state.headInfo}
         focusCommitMessage={focusCommitMessage}

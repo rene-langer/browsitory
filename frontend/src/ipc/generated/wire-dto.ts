@@ -623,6 +623,8 @@ export type SignatureStatus = "unsigned" | "good" | "goodUntrusted" | "bad" | "u
 
 export type SshSettings = { program: string | null, };
 
+export type StagedOutcome = { "kind": "Staged" } | { "kind": "Conflicted", files: Array<string>, conflictedCommit: string, notApplied: Array<string>, };
+
 export type StashApplyOutcome = { "kind": "Applied" } | { "kind": "Conflicted", files: Array<string>, };
 
 export type StashEntry = { index: number, message: string, commitId: string, 

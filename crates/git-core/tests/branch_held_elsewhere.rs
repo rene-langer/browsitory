@@ -742,6 +742,7 @@ fn stored_sequence(
         expected_head: f.commits[3].to_string(),
         stopped_on_conflict: true,
         original_ref,
+        record_origin: false,
     }
 }
 

@@ -759,6 +759,21 @@ describe("CommitGraph", () => {
     expect(labels.slice(-3)).toEqual(["Cherry-pick 3 commits", "Revert 3 commits", "Drop 3 commits…"]);
   });
 
+  // #1350: the multi-selection's menu applies the commits without committing, as one change.
+  it("offers Cherry-pick and Revert N commits without committing in the menu, oldest first", () => {
+    const onApplyWithoutCommit = vi.fn();
+    renderChain({ onCherryPickMany: vi.fn(), onRevertMany: vi.fn(), onApplyWithoutCommit });
+
+    fireEvent.click(row("D"));
+    fireEvent.click(row("B"), { ctrlKey: true });
+    fireEvent.contextMenu(row("B"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cherry-pick 2 commits without committing" }));
+    expect(onApplyWithoutCommit).toHaveBeenCalledWith("CherryPick", ["B", "D"]);
+    fireEvent.contextMenu(row("B"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Revert 2 commits without committing" }));
+    expect(onApplyWithoutCommit).toHaveBeenCalledWith("Revert", ["B", "D"]);
+  });
+
   it("keeps multi-commit pick and revert next to Compare these commits", () => {
     const onCherryPickMany = vi.fn();
     renderChain({ onCherryPickMany, onRevertMany: vi.fn(), onCompareCommits: vi.fn() });
@@ -1439,6 +1454,24 @@ describe("CommitGraph — history actions", () => {
     // The reset dialog is RepoWorkspace's (#514); focus returns to this list (#146).
     expect(onRequestReset).toHaveBeenCalledWith("B", screen.getByRole("listbox", { name: "Commit history" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // #1350.
+  it("offers cherry-pick and revert without committing on a single commit", () => {
+    const onApplyWithoutCommit = vi.fn();
+    const { openMenu, onChooseParent } = setup({ onApplyWithoutCommit });
+    openMenu("B");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cherry-pick onto main without committing" }));
+    expect(onApplyWithoutCommit).toHaveBeenCalledWith("CherryPick", ["B"]);
+    openMenu("B");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Revert without committing" }));
+    expect(onApplyWithoutCommit).toHaveBeenCalledWith("Revert", ["B"]);
+    // A merge commit asks for its parent first.
+    const list = screen.getByRole("listbox", { name: "Commit history" });
+    openMenu("M");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Revert without committing…" }));
+    expect(onChooseParent).toHaveBeenCalledWith("Revert", "M", list, true);
+    expect(onApplyWithoutCommit).toHaveBeenCalledTimes(2);
   });
 
   it("disables cherry-pick on HEAD and rewords HEAD in the amend box", () => {
