@@ -1918,6 +1918,58 @@ fn reflog_lists_and_restores_through_the_sidecar() {
     assert_eq!(restored["result"], serde_json::Value::Null);
 }
 
+/// #1352, #1347: a note set, read and removed, and a remote's forge page, over the sidecar.
+#[test]
+fn notes_and_a_remotes_page_round_trip_through_the_sidecar() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "file.txt", "v1");
+    commit_all(&repo, "initial commit");
+    repo.remote("origin", "ssh://git@gitlab.com/group/sub/app.git")
+        .unwrap();
+    let id = repo.head().unwrap().target().unwrap().to_string();
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let set = sidecar.call(
+        2,
+        "set_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id, "message": "Deployed\n"}),
+    );
+    assert_eq!(set["result"], serde_json::Value::Null, "{set}");
+    let note = sidecar.call(
+        3,
+        "get_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id}),
+    );
+    assert_eq!(
+        note["result"],
+        serde_json::json!({"notesRef": "refs/notes/commits", "message": "Deployed"})
+    );
+    let removed = sidecar.call(
+        4,
+        "set_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id, "message": null}),
+    );
+    assert_eq!(removed["result"], serde_json::Value::Null, "{removed}");
+    let none = sidecar.call(
+        5,
+        "get_note",
+        serde_json::json!({"repoPath": repo_path, "commitId": id}),
+    );
+    assert_eq!(none["result"]["message"], serde_json::Value::Null);
+
+    let remotes = sidecar.call(
+        6,
+        "list_remotes",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    assert_eq!(
+        remotes["result"][0]["web"],
+        serde_json::json!({"provider": "GitLab", "url": "https://gitlab.com/group/sub/app"})
+    );
+}
+
 #[test]
 fn remote_lifecycle_round_trips_through_the_sidecar() {
     let (dir, repo) = init_repo();
