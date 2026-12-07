@@ -74,7 +74,8 @@ export function useCommitDraftActions(
         retry.kind === "continueSequence" ||
         retry.kind === "pick" ||
         retry.kind === "applyPatch" ||
-        retry.kind === "reword"
+        retry.kind === "reword" ||
+        retry.kind === "rebase"
       ) {
         return retryWithoutHooks(retry);
       }

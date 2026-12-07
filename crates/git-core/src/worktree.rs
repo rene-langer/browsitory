@@ -410,6 +410,11 @@ fn begin_worktree_with(
 }
 
 impl BegunWorktree {
+    /// The new worktree's folder.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Checks the new worktree's files out, as libgit2's worktree add does: a safe checkout of
     /// HEAD into the empty folder, which writes the index too. A failure removes what the add
     /// made, as a failed add does.

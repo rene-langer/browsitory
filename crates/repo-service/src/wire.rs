@@ -4412,6 +4412,9 @@ pub enum ErrorKind {
     /// A submodule's server asked for a credential that wasn't saved or typed (#1287): the Add
     /// submodule dialog asks for a token.
     MissingCredential,
+    /// The `pre-rebase` hook refused a rebase (#1360); the message is the hook's output
+    /// ([`ErrorDto::from_rebase_error`]), and the request can be sent again with `noVerify`.
+    HookFailed,
 }
 
 impl ErrorKind {
@@ -4529,6 +4532,17 @@ impl ErrorDto {
     /// `error`'s text, with the kind [`ErrorKind::of_error`] gives it.
     pub fn from_error<E: std::error::Error + 'static>(error: E) -> Self {
         Self::new(ErrorKind::of_error(&error), error.to_string())
+    }
+
+    /// [`Self::from_error`], except that a refusing `pre-rebase` hook sends its output, which
+    /// the hook dialog shows ([`ErrorKind::HookFailed`], #1360).
+    pub fn from_rebase_error(error: git_core::rebase::RebaseError) -> Self {
+        match error {
+            git_core::rebase::RebaseError::HookFailed { output, .. } => {
+                Self::new(ErrorKind::HookFailed, output)
+            }
+            error => Self::from_error(error),
+        }
     }
 }
 

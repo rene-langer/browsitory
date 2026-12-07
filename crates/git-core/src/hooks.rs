@@ -26,8 +26,14 @@ pub const OUTPUT_LIMIT: usize = 64 * 1024;
 /// While a merge is staged `repo::head_info` also lists `pre-merge-commit`, which the commit
 /// concluding a clean merge runs instead of `pre-commit` (`commit::CommitHookSet`).
 pub const SKIPPABLE_COMMIT_HOOKS: [&str; 2] = ["pre-commit", "commit-msg"];
-/// What `--no-verify` skips (on a commit, a clean merge's commit, or a push).
-pub const SKIPPABLE_HOOKS: [&str; 4] = ["pre-commit", "pre-merge-commit", "commit-msg", "pre-push"];
+/// What `--no-verify` skips (on a commit, a clean merge's commit, a push, or a rebase).
+pub const SKIPPABLE_HOOKS: [&str; 5] = [
+    "pre-commit",
+    "pre-merge-commit",
+    "commit-msg",
+    "pre-push",
+    "pre-rebase",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookRun {
@@ -267,6 +273,34 @@ pub fn run_reported(
         }
     }
     result
+}
+
+/// `post-rewrite <how>` (`amend` or `rebase`) with git's input: an `<old> <new>` line per
+/// rewritten commit (#1360). Not run when nothing was rewritten, as in git. Its failure changes
+/// nothing; the reporter logs it.
+pub fn run_post_rewrite(
+    repo: &Repository,
+    how: &str,
+    rewritten: &[(git2::Oid, git2::Oid)],
+    options: &mut HookOptions<'_>,
+) {
+    if rewritten.is_empty() {
+        return;
+    }
+    let input: String = rewritten
+        .iter()
+        .map(|(old, new)| format!("{old} {new}\n"))
+        .collect();
+    let _ = run_reported(
+        repo,
+        &HookInvocation {
+            name: "post-rewrite",
+            args: &[how],
+            stdin: Some(input.as_bytes()),
+            env: &[],
+        },
+        options,
+    );
 }
 
 fn describe(timeout: Duration) -> String {

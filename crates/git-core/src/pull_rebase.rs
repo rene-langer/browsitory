@@ -16,6 +16,23 @@ use crate::hooks::HookOptions;
 use crate::rebase::{RebaseAction, RebaseError, RebasePlanEntry, RebaseStepResult};
 use git2::{Oid, Repository};
 
+/// `git pull --rebase` onto `upstream` (a ref): the rebase of [`pull_rebase_plan`]'s commits,
+/// started as `rebase::start_rebase_with` starts one, except that `pre-rebase` gets the
+/// upstream's commit id, as `git pull` passes it (#1360).
+pub fn start_pull_rebase(
+    repo: &Repository,
+    upstream: &str,
+    hooks: HookOptions<'_>,
+) -> Result<(crate::rebase::RebaseState, RebaseStepResult), RebaseError> {
+    let plan = pull_rebase_plan(repo, upstream)?;
+    let id = repo
+        .revparse_single(upstream)?
+        .peel_to_commit()?
+        .id()
+        .to_string();
+    crate::rebase::start_rebase_from(repo, upstream, plan, hooks, &id)
+}
+
 /// The commits `git pull --rebase` replays onto `onto`, oldest first, every one a pick: those
 /// reachable from HEAD and not from `onto`, merges left out, in git's order.
 pub fn pull_rebase_plan(
@@ -89,9 +106,10 @@ fn replay_order(repo: &Repository, head: Oid, onto: Oid) -> Result<Vec<Oid>, git
 /// and the work tree is checked out from it. Refuses, changing nothing: a step that conflicts
 /// (it can't pause like a pick; merge instead, or run `git pull`), a merge of a commit `onto`
 /// already has or of more than two parents, and what `start_rebase` refuses (local changes, an
-/// operation in progress, a detached HEAD; with `rebase.autoStash` the local changes are
-/// stashed and put back after). Commits are signed as a rebase signs them; of `hooks`, only
-/// `cancel` and `reporter` are used.
+/// operation in progress, a detached HEAD, a failing `pre-rebase`; with `rebase.autoStash` the
+/// local changes are stashed and put back after). Commits are signed as a rebase signs them.
+/// Runs `pre-rebase <upstream id>` (unless `hooks.no_verify`) and `post-rewrite rebase`, as
+/// `git pull --rebase=merges` does (#1360).
 pub fn rebase_merges(
     repo: &Repository,
     onto: &str,
@@ -140,6 +158,9 @@ fn rebase_merges_clean(
     if original_tip == onto_id {
         return Ok(RebaseStepResult::Done);
     }
+    crate::rebase::run_pre_rebase(repo, &onto_id.to_string(), &mut hooks)?;
+    // The branch tip, as `git rebase` writes it when it starts (#1355).
+    crate::orig_head::record(repo)?;
 
     let order = replay_order(repo, original_tip, onto_id)?;
     let replayed: HashSet<Oid> = order.iter().copied().collect();
@@ -147,6 +168,8 @@ fn rebase_merges_clean(
     let committer = repo.signature()?;
     // Each replayed commit's new id (for one left out: what stands in its place).
     let mut new_ids: HashMap<Oid, Oid> = HashMap::new();
+    // The commits that became empty and were left out: `post-rewrite` doesn't list them.
+    let mut left_out: HashSet<Oid> = HashSet::new();
     for id in &order {
         let commit = repo.find_commit(*id)?;
         let parents: Vec<Oid> = commit
@@ -207,6 +230,7 @@ fn rebase_merges_clean(
                 .is_some_and(|parent| parent.tree_id() == commit.tree_id());
             if tree.id() == base.tree_id() && !started_empty {
                 new_ids.insert(*id, base.id());
+                left_out.insert(*id);
                 continue;
             }
             (tree, vec![base])
@@ -244,7 +268,47 @@ fn rebase_merges_clean(
         git2::ErrorCode::Modified => RebaseError::BranchMoved { branch },
         _ => error.into(),
     })?;
+    let rewritten: Vec<(Oid, Oid)> = todo_order(repo, &order, &replayed, original_tip)?
+        .into_iter()
+        .filter(|id| !dropped.contains(id) && !left_out.contains(id))
+        .map(|id| (id, new_ids[&id]))
+        .collect();
+    crate::hooks::run_post_rewrite(repo, "rebase", &rewritten, &mut hooks);
     Ok(RebaseStepResult::Done)
+}
+
+/// The commits of `order` in the order `git rebase --rebase-merges` replays them
+/// (`make_script_with_merges`): for each merged side branch, oldest merge first, its
+/// first-parent line not listed yet, oldest first; then HEAD's own first-parent line.
+fn todo_order(
+    repo: &Repository,
+    order: &[Oid],
+    replayed: &HashSet<Oid>,
+    tip: Oid,
+) -> Result<Vec<Oid>, git2::Error> {
+    let mut tips = Vec::new();
+    for id in order {
+        // A tip listed twice, or outside the replayed commits, lists nothing (below).
+        tips.extend(repo.find_commit(*id)?.parent_ids().skip(1));
+    }
+    tips.push(tip);
+    let mut shown: HashSet<Oid> = HashSet::new();
+    let mut listed = Vec::with_capacity(order.len());
+    for branch_tip in tips {
+        let mut line = Vec::new();
+        let mut current = Some(branch_tip);
+        while let Some(id) = current {
+            if !replayed.contains(&id) || shown.contains(&id) {
+                break;
+            }
+            shown.insert(id);
+            line.push(id);
+            current = repo.find_commit(id)?.parent_ids().next();
+        }
+        line.reverse();
+        listed.extend(line);
+    }
+    Ok(listed)
 }
 
 /// The non-merge commits of `order` whose change `onto` already has (`git rebase` leaves them

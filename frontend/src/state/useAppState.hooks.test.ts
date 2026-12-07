@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { RepoClient } from "../ipc/RepoClient";
+import { RepoError, type RepoClient, type RepoErrorKind } from "../ipc/RepoClient";
 import type { CommitOutcome, HookProgress, PickOutcome, SequenceOutcome, TransferProgress } from "../ipc/RepoClient";
 import { retryLabel } from "../lib/hookFailure";
 import { useAppState } from "./useAppState";
@@ -419,6 +419,93 @@ describe("git hooks", () => {
       }),
     );
     expect(deleteRemoteBranch).toHaveBeenLastCalledWith(TEST_REPO_PATH, "origin", "old", true);
+  });
+
+  describe("a refusing pre-rebase (#1360)", () => {
+    const refused = () => new RepoError("HookFailed" as RepoErrorKind, "Don't rebase published work.\n");
+    const plan = [{ commitId: "c1", action: { kind: "Pick" as const }, combinedMessage: null }];
+
+    it("opens the hook dialog and retries the rebase without hooks", async () => {
+      const startRebase = vi
+        .fn<RepoClient["startRebase"]>()
+        .mockRejectedValueOnce(refused())
+        .mockResolvedValueOnce({ kind: "Done" });
+      const { result } = renderHook(() => useAppState(transferClient({ startRebase }), TEST_REPO_PATH));
+
+      await act(() => result.current.startRebase("main", plan));
+
+      expect(startRebase).toHaveBeenCalledWith(TEST_REPO_PATH, "main", plan);
+      expect(result.current.state.error).toBe("Couldn't rebase onto main: The pre-rebase hook refused the rebase.");
+      const failure = result.current.state.hookFailure;
+      expect(failure).toEqual({
+        hook: "pre-rebase",
+        output: "Don't rebase published work.\n",
+        retry: { kind: "rebase", request: { kind: "start", onto: "main", plan } },
+        dialogOpen: true,
+      });
+      expect(failure && retryLabel(failure)).toBe("Rebase without hooks");
+
+      await act(async () => void (await result.current.retryWithoutHooks(failure!.retry)));
+
+      expect(startRebase).toHaveBeenLastCalledWith(TEST_REPO_PATH, "main", plan, undefined, true);
+      expect(result.current.state.hookFailure).toBeNull();
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("retries a pull with rebase without hooks", async () => {
+      const pullRebase = vi
+        .fn<RepoClient["pullRebase"]>()
+        .mockRejectedValueOnce(refused())
+        .mockResolvedValueOnce({ kind: "Done" });
+      const { result } = renderHook(() => useAppState(transferClient({ pullRebase }), TEST_REPO_PATH));
+
+      await act(() => result.current.rebasePull("refs/remotes/origin/main", true));
+      const retry = result.current.state.hookFailure?.retry;
+      expect(retry).toEqual({ kind: "rebase", request: { kind: "pull", upstreamRef: "refs/remotes/origin/main", keepMerges: true } });
+      await act(async () => void (await result.current.retryWithoutHooks(retry!)));
+
+      expect(pullRebase).toHaveBeenLastCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", true, true);
+      expect(result.current.state.historyEditOutcome).toEqual({ message: "Rebased onto origin/main" });
+    });
+
+    it("retries a one-click history edit without hooks", async () => {
+      const span = ["c", "d"].map((id) => ({ id, shortId: `${id}123456`, summary: id, authorName: "A", timestamp: 1, merge: false }));
+      const startRebase = vi
+        .fn<RepoClient["startRebase"]>()
+        .mockRejectedValueOnce(refused())
+        .mockResolvedValueOnce({ kind: "Done" });
+      const { result } = renderHook(() =>
+        useAppState(transferClient({ commitsSince: async () => span, startRebase }), TEST_REPO_PATH),
+      );
+
+      await act(async () => void (await result.current.editHistory("c", "p", { kind: "Drop" })));
+      const retry = result.current.state.hookFailure?.retry;
+      expect(retry).toEqual({ kind: "rebase", request: { kind: "historyEdit", commitId: "c", onto: "p", edit: { kind: "Drop" } } });
+      await act(async () => void (await result.current.retryWithoutHooks(retry!)));
+
+      const plan = [
+        { commitId: "c", action: { kind: "Drop" }, combinedMessage: null },
+        { commitId: "d", action: { kind: "Pick" }, combinedMessage: null },
+      ];
+      expect(startRebase).toHaveBeenLastCalledWith(TEST_REPO_PATH, "p", plan, { kind: "Drop", commitId: "c" }, true);
+      expect(result.current.state.historyEditOutcome).toEqual({ message: "Dropped c123456" });
+    });
+
+    it("retries Fold staged changes without hooks", async () => {
+      const foldStagedInto = vi
+        .fn<RepoClient["foldStagedInto"]>()
+        .mockRejectedValueOnce(refused())
+        .mockResolvedValueOnce({ kind: "Done" });
+      const { result } = renderHook(() => useAppState(transferClient({ foldStagedInto }), TEST_REPO_PATH));
+
+      await act(async () => void (await result.current.foldStaged("c1234567890")));
+      const retry = result.current.state.hookFailure?.retry;
+      expect(retry).toEqual({ kind: "rebase", request: { kind: "fold", commitId: "c1234567890" } });
+      await act(async () => void (await result.current.retryWithoutHooks(retry!)));
+
+      expect(foldStagedInto).toHaveBeenLastCalledWith(TEST_REPO_PATH, "c1234567890", true);
+      expect(result.current.state.historyEditOutcome).toEqual({ message: "Folded staged changes into c123456" });
+    });
   });
 
   it("dismissing the error forgets the hook failure; closing the dialog keeps it", async () => {
