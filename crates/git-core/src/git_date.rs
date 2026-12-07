@@ -68,7 +68,7 @@ fn parse_at(date: &[u8], now: i64, local: &dyn Fn(i64) -> Option<i32>) -> Option
     while at < date.len() && date[at] != b'\n' && date[at] != 0 {
         let rest = &date[at..];
         let c = rest[0];
-        let time_follows = c == b'T' && byte(rest, 1).is_ascii_digit() && tm.hour == -1;
+        let time_follows = compact_time(rest, &tm);
         let used = if c.is_ascii_alphabetic() {
             match_alpha(rest, &mut tm, &mut offset)
         } else if c.is_ascii_digit() {
@@ -255,7 +255,7 @@ fn match_alpha(date: &[u8], tm: &mut Tm, offset: &mut i32) -> usize {
         tm.hour %= 12;
         return 2;
     }
-    if date[0] == b'T' && byte(date, 1).is_ascii_digit() && tm.hour == -1 {
+    if compact_time(date, tm) {
         tm.min = 0;
         tm.sec = 0;
         return 1;
@@ -264,6 +264,17 @@ fn match_alpha(date: &[u8], tm: &mut Tm, offset: &mut i32) -> usize {
         .iter()
         .take_while(|b| b.is_ascii_alphabetic())
         .count()
+}
+
+/// Whether `date` starts with the `T` of a compact ISO 8601 time (`HH`, `HHMM` or `HHMMSS`
+/// after it) while no time is known; git reads other digits after a `T` as a word's.
+fn compact_time(date: &[u8], tm: &Tm) -> bool {
+    let digits = date
+        .iter()
+        .skip(1)
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    date[0] == b'T' && matches!(digits, 2 | 4 | 6) && tm.hour == -1
 }
 
 /// A number: seconds since the epoch, a time, a date, a year, a zone or a day/month.
