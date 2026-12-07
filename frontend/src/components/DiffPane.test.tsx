@@ -18,6 +18,7 @@ import { chooseCommitMenuItem, commitMenuItems } from "../test/commitMenu";
 import { chooseViewOption } from "../test/viewMenu";
 import { FILE_EXPAND_LIMIT, FILE_SECTION_STEP } from "../lib/largeDiff";
 import { blameOf, NO_BLAME } from "../test/blame";
+import { writeCommitAllWhenNothingStaged } from "../lib/commitOptions";
 
 const TEST_REPO_PATH = "/repo";
 
@@ -934,6 +935,30 @@ describe("DiffPane", () => {
       renderUncommitted(fakeClient({}), [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }]);
       expect(screen.getByText("Stage changes to commit.")).toBeInTheDocument();
       expect(screen.queryByText("Nothing to commit.")).toBeNull();
+    });
+
+    // #1349: with nothing staged, a change to a tracked file is committed by Commit all; an
+    // untracked file alone still needs staging, as `git commit -a` leaves it out.
+    it("commits all tracked changes when nothing is staged, unless that is turned off", () => {
+      const onCommit = vi.fn(async () => true);
+      const tracked = renderUncommitted(fakeClient({}), [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }], {
+        onCommit,
+      });
+      fireEvent.change(screen.getByPlaceholderText("Commit message"), { target: { value: "fix" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit all" }));
+      expect(onCommit).toHaveBeenCalledWith("fix", [], "all");
+      expect(screen.queryByText("Stage changes to commit.")).toBeNull();
+      tracked.unmount();
+
+      const untracked = renderUncommitted(fakeClient({}), [{ path: "n.txt", oldPath: null, staged: false, kind: "New" }]);
+      expect(screen.getByText("Stage changes to commit.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Commit all" })).toBeNull();
+      untracked.unmount();
+
+      writeCommitAllWhenNothingStaged(false);
+      renderUncommitted(fakeClient({}), [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }]);
+      expect(screen.queryByRole("button", { name: "Commit all" })).toBeNull();
+      expect(screen.getByText("Stage changes to commit.")).toBeInTheDocument();
     });
 
     it("offers amend and an empty message box after a leftover cherry-pick (#240, #232)", () => {

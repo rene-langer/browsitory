@@ -487,6 +487,46 @@ describe("tauriRepoClient transfer progress subscription", () => {
     });
   });
 
+  // Commit all and a commit with no changes (#1349): sent only when set.
+  it("sends all and allowEmpty only when they are set", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Committed", commitId: "c" });
+    await tauriRepoClient.commit("/r", "m", false, [], false, { all: true });
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [], all: true });
+    await tauriRepoClient.commit("/r", "m", false, [], true, { allowEmpty: true });
+    expect(invoke).toHaveBeenLastCalledWith("commit", {
+      repoPath: "/r",
+      message: "m",
+      noVerify: false,
+      trailers: [],
+      signOff: true,
+      allowEmpty: true,
+    });
+    await tauriRepoClient.commit("/r", "m", false, [], false, {});
+    expect(invoke).toHaveBeenLastCalledWith("commit", { repoPath: "/r", message: "m", noVerify: false, trailers: [] });
+  });
+
+  // Record origin and apply without committing (#1350).
+  it("sends recordOrigin only when set, and invokes apply_without_commit", async () => {
+    vi.mocked(invoke).mockResolvedValue({ kind: "Committed", commitId: "c" });
+    await tauriRepoClient.cherryPick("/r", "a", null, true);
+    expect(invoke).toHaveBeenLastCalledWith("cherry_pick", { repoPath: "/r", commitId: "a", mainline: null, recordOrigin: true });
+    await tauriRepoClient.cherryPick("/r", "a", 1);
+    expect(invoke).toHaveBeenLastCalledWith("cherry_pick", { repoPath: "/r", commitId: "a", mainline: 1 });
+    await tauriRepoClient.cherryPickMany("/r", ["a", "b"], true);
+    expect(invoke).toHaveBeenLastCalledWith("cherry_pick_many", { repoPath: "/r", commitIds: ["a", "b"], recordOrigin: true });
+    vi.mocked(invoke).mockResolvedValue({ kind: "Staged" });
+    await expect(tauriRepoClient.applyWithoutCommit("/r", "Revert", ["a", "b"], null, false)).resolves.toEqual({
+      kind: "Staged",
+    });
+    expect(invoke).toHaveBeenLastCalledWith("apply_without_commit", {
+      repoPath: "/r",
+      kind: "Revert",
+      commitIds: ["a", "b"],
+      mainline: null,
+      recordOrigin: false,
+    });
+  });
+
   // Branch from stash (#1300).
   it("invokes branch_from_stash with the name, index and the stash's commit", async () => {
     vi.mocked(invoke).mockResolvedValue({ kind: "Applied" });

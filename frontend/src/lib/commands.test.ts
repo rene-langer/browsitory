@@ -28,7 +28,7 @@ import { stashBlockers } from "./actions/stashActions";
 import { operationBlockers } from "./operationStatus";
 import type { OpenRepo } from "../state/useOpenRepos";
 import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
-import type { RootFileName } from "../ipc/RepoClient";
+import type { RootFileName, StatusEntry } from "../ipc/RepoClient";
 import { rootFileItems } from "./rootFiles";
 import { describedByText } from "../test/describedBy";
 import { globalShortcut } from "./keybindings";
@@ -3511,5 +3511,97 @@ describe("Find in diff (#1345)", () => {
     act(() => find!.run());
     expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
     unmount();
+  });
+});
+
+describe("Commit all and Commit with no changes (#1349)", () => {
+  const modified = { path: "a.txt", oldPath: null, staged: false, kind: "Modified" as const };
+  const untracked = { path: "n.txt", oldPath: null, staged: false, kind: "New" as const };
+  const staged = { path: "s.txt", oldPath: null, staged: true, kind: "Modified" as const };
+
+  it("asks the commit box to commit every tracked change, or to make a commit with no changes", () => {
+    const onCommitWith = vi.fn();
+    const commands = commandsFor(makeAppState({ status: [modified, untracked] }), { onCommitWith });
+    const all = commands.find((c) => c.id === "commit-all")!;
+    const empty = commands.find((c) => c.id === "commit-empty")!;
+    expect(all.label).toBe("Commit all changes");
+    expect(empty.label).toBe("Commit with no changes");
+
+    all.run();
+    expect(onCommitWith).toHaveBeenLastCalledWith("all");
+    empty.run();
+    expect(onCommitWith).toHaveBeenLastCalledWith("empty");
+  });
+
+  it("offers Commit all only with a tracked change, and an empty commit only with nothing staged", () => {
+    const onCommitWith = vi.fn();
+    const ids = (status: StatusEntry[]) => commandsFor(makeAppState({ status }), { onCommitWith }).map((c) => c.id);
+    expect(ids([untracked])).not.toContain("commit-all");
+    expect(ids([untracked])).toContain("commit-empty");
+    expect(ids([staged, modified])).toContain("commit-all");
+    expect(ids([staged])).not.toContain("commit-empty");
+  });
+
+  it("isn't offered while the repository is busy", () => {
+    const onCommitWith = vi.fn();
+    const ids = commandsFor(makeAppState({ status: [modified], pending: true }), { onCommitWith }).map((c) => c.id);
+    expect(ids).not.toContain("commit-all");
+    expect(ids).not.toContain("commit-empty");
+  });
+});
+
+describe("Cherry-pick and Revert without committing (#1350)", () => {
+  const graphCommit = (id: string, parentIds: string[]) => ({
+    id,
+    shortId: id,
+    summary: `commit ${id}`,
+    authorName: "Test",
+    authorEmail: "test@example.com",
+    timestamp: 0,
+    parentIds,
+    branchRefs: [],
+    remoteBranchRefs: [],
+  });
+  const headInfo = { ...makeAppState().state.headInfo, headId: "c1" };
+  const commitCommands = () => ({
+    onCherryPick: vi.fn(),
+    onRevert: vi.fn(),
+    onChooseParent: vi.fn(),
+    onReset: vi.fn(),
+    onApplyWithoutCommit: vi.fn(),
+  });
+
+  it("runs the commit menu's own actions for the selected commit", () => {
+    const appState = makeAppState({
+      selectedRow: { commitId: "c2" },
+      commits: [graphCommit("c1", ["c2"]), graphCommit("c2", ["c3"])],
+      headInfo,
+    });
+    const commit = commitCommands();
+    const commands = commandsFor(appState, { commit });
+    const pick = commands.find((c) => c.id === "cherry-pick-selected-without-committing")!;
+    const revert = commands.find((c) => c.id === "revert-selected-without-committing")!;
+    expect(pick.label).toBe("Cherry-pick c2 without committing");
+    expect(revert.label).toBe("Revert c2 without committing");
+
+    pick.run();
+    expect(commit.onApplyWithoutCommit).toHaveBeenLastCalledWith("CherryPick", "c2");
+    revert.run();
+    expect(commit.onApplyWithoutCommit).toHaveBeenLastCalledWith("Revert", "c2");
+  });
+
+  it("asks for a merge commit's parent first", () => {
+    const appState = makeAppState({
+      selectedRow: { commitId: "m1" },
+      commits: [graphCommit("c1", ["m1"]), graphCommit("m1", ["c2", "c3"])],
+      headInfo,
+    });
+    const commit = commitCommands();
+    const commands = commandsFor(appState, { commit });
+
+    commands.find((c) => c.id === "revert-selected-without-committing")!.run();
+
+    expect(commit.onChooseParent).toHaveBeenLastCalledWith("Revert", "m1", true);
+    expect(commit.onApplyWithoutCommit).not.toHaveBeenCalled();
   });
 });
