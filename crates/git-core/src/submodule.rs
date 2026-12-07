@@ -4,6 +4,7 @@ use git2::{ObjectType, Oid, Repository, Tree};
 use thiserror::Error;
 use url::Url;
 
+use crate::submodule_update_mode::{Step, UpdateMode};
 use crate::worktree_guard::{CasePolicy, GuardSource};
 
 #[cfg(test)]
@@ -172,6 +173,16 @@ pub enum SubmoduleError {
     /// Sync, Initialize all or Update all: the submodules that failed; the others were done.
     #[error("{0}")]
     Failures(#[source] SubmoduleFailures),
+    /// Update: `submodule.<name>.update` runs a command, which Browsitory never runs (#1356).
+    #[error("Submodule '{name}' is set to update by running a command (submodule.{name}.update = !{command}). Browsitory doesn't run commands from git settings; update it with git submodule update in a terminal if you trust the command.")]
+    UpdateCommand { name: String, command: String },
+    /// Update: `submodule.<name>.update` holds a value git doesn't know either.
+    #[error("Submodule '{name}' has an update mode git doesn't know: submodule.{name}.update = {value}.")]
+    UnknownUpdateMode { name: String, value: String },
+    /// Update: with `submodule.<name>.update` = `rebase` or `merge`, the submodule's branch has
+    /// commits of its own (or merges a rebase would flatten): more than a fast-forward.
+    #[error("Submodule '{name}' is set to update by {mode} (submodule.{name}.update), and its branch has commits of its own. Browsitory doesn't {mode} it; do that in the submodule itself, or update it with git submodule update.")]
+    UpdateNeedsBranchWork { name: String, mode: &'static str },
 }
 
 /// A credential provider's failure (#1287) by its kind; any other error is libgit2's.
@@ -247,7 +258,7 @@ pub struct SubmoduleInfo {
 
 pub fn list_submodules(repo: &Repository) -> Result<Vec<SubmoduleInfo>, SubmoduleError> {
     let config = repo.config()?;
-    repo.submodules()?
+    load_submodules(repo)?
         .into_iter()
         .map(|submodule| {
             let name = submodule.name()?;
@@ -569,7 +580,7 @@ fn sync_in(
     recursive: bool,
     failures: &mut Vec<SubmoduleFailure>,
 ) -> Result<(), SubmoduleError> {
-    for mut submodule in repo.submodules()? {
+    for mut submodule in load_submodules(repo)? {
         let path = nested_path(prefix, &submodule);
         let result = sync_one(repo, &mut submodule).and_then(|()| match recursive {
             true => match open_checked_out(repo, &submodule)? {
@@ -655,7 +666,7 @@ fn init_in(
     recursive: bool,
     failures: &mut Vec<SubmoduleFailure>,
 ) -> Result<(), SubmoduleError> {
-    for mut submodule in repo.submodules()? {
+    for mut submodule in load_submodules(repo)? {
         let path = nested_path(prefix, &submodule);
         let result = init_one(repo, &mut submodule).and_then(|()| match recursive {
             true => match open_checked_out(repo, &submodule)? {
@@ -811,6 +822,10 @@ pub(crate) fn update_submodule_with(
     mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let mut submodule = find_submodule(repo, path)?;
+    let mode = crate::submodule_update_mode::update_mode(repo, submodule.name()?)?;
+    if mode == UpdateMode::None {
+        return Ok(());
+    }
 
     // Validated unconditionally, not just on the recursive path: `submodule.update` below fetches
     // straight from this configured URL via libgit2's own native update when the submodule isn't
@@ -836,7 +851,13 @@ pub(crate) fn update_submodule_with(
         ensure_recursive_update_is_safe(repo, &submodule, reborrow(&mut credentials))?;
     }
 
-    guarded_update(repo, &mut submodule, policy, reborrow(&mut credentials))?;
+    guarded_update(
+        repo,
+        &mut submodule,
+        mode,
+        policy,
+        reborrow(&mut credentials),
+    )?;
 
     if recursive {
         update_nested_submodules(&submodule.open()?, policy, credentials)?;
@@ -852,9 +873,13 @@ pub(crate) fn update_submodule_with(
 /// before. A fresh one is cloned without a checkout (libgit2 sets its HEAD to the target), then
 /// checked, then checked out (`checkout_head`, safe, recreating the missing files). A refused fresh
 /// submodule stays cloned with an empty work tree.
+///
+/// As in git, a checked-out submodule whose HEAD is the target is left alone, and with `mode`
+/// `rebase` or `merge` its branch is fast-forwarded (or refused, see `submodule_update_mode`).
 fn guarded_update(
     repo: &Repository,
     submodule: &mut git2::Submodule<'_>,
+    mode: UpdateMode,
     policy: CasePolicy,
     mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
@@ -887,12 +912,32 @@ fn guarded_update(
         // An empty work tree (a clone whose checkout was refused) has nothing checked out, even
         // though its HEAD may already be the target.
         let empty = workdir_is_empty(&sub);
+        if !empty && sub.head().ok().and_then(|head| head.target()) == Some(target) {
+            return Ok(());
+        }
         let head = match empty {
             true => None,
             false => sub.head().and_then(|head| head.peel_to_tree()).ok(),
         };
+        let step = match mode {
+            UpdateMode::Rebase | UpdateMode::Merge if !empty => Some(
+                crate::submodule_update_mode::step(&sub, &name, mode, target)?,
+            ),
+            _ => None,
+        };
+        if step == Some(Step::Nothing) {
+            return Ok(());
+        }
         check_submodule_tree(&sub, &tree, head.as_ref(), policy)?;
-        if empty {
+        if step == Some(Step::FastForward) {
+            // libgit2's default (safe) checkout, then the branch moves, as git's fast-forward.
+            let mut checkout = git2::build::CheckoutBuilder::new();
+            let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
+            sub.checkout_tree(commit.as_object(), Some(&mut checkout))
+                .map_err(held())?;
+            filters.check()?;
+            crate::submodule_update_mode::move_head(&sub, target, mode)?;
+        } else if empty {
             // A clone whose checkout was refused (or never ran): its index already lists every
             // file, so libgit2's safe checkout would take the missing files for deletions.
             let mut checkout = git2::build::CheckoutBuilder::new();
@@ -993,7 +1038,7 @@ fn find_submodule<'repo>(
     path: &str,
 ) -> Result<git2::Submodule<'repo>, SubmoduleError> {
     validate_path(path)?;
-    repo.submodules()?
+    load_submodules(repo)?
         .into_iter()
         .find(|submodule| submodule.path().to_str() == Some(path))
         .ok_or(SubmoduleError::NotFound)
@@ -1004,11 +1049,21 @@ fn update_nested_submodules(
     policy: CasePolicy,
     mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
-    for mut submodule in repo.submodules()? {
+    for mut submodule in load_submodules(repo)? {
+        let mode = crate::submodule_update_mode::update_mode(repo, submodule.name()?)?;
+        if mode == UpdateMode::None {
+            continue;
+        }
         if let Some(workdir) = repo.workdir() {
             crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
         }
-        guarded_update(repo, &mut submodule, policy, reborrow(&mut credentials))?;
+        guarded_update(
+            repo,
+            &mut submodule,
+            mode,
+            policy,
+            reborrow(&mut credentials),
+        )?;
         update_nested_submodules(&submodule.open()?, policy, reborrow(&mut credentials))?;
     }
     Ok(())
@@ -1052,7 +1107,7 @@ fn ensure_nested_submodules_initialized_at(
     mut credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     let config = repo.config()?;
-    let submodules = repo.submodules()?;
+    let submodules = load_submodules(repo)?;
 
     for (path, nested_target_id) in target_gitlinks(repo, target_id)? {
         let full_path = prefix.join(&path);
@@ -1493,4 +1548,12 @@ mod case_tests {
         assert_eq!(sub.head().unwrap().target(), Some(src.clean2));
         assert!(crate::status::status(&sub).unwrap().is_empty());
     }
+}
+
+/// `repo`'s submodules. libgit2 can't load any when one's `update` in `.gitmodules` is a
+/// command; that is then said with the setting's name (#1356).
+fn load_submodules(repo: &Repository) -> Result<Vec<git2::Submodule<'_>>, SubmoduleError> {
+    repo.submodules().map_err(|error| {
+        crate::submodule_update_mode::command_in_gitmodules(repo).unwrap_or_else(|| error.into())
+    })
 }
