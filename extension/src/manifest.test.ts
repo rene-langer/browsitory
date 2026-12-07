@@ -61,7 +61,13 @@ describe("extension/package.json's integration points (#759)", () => {
     const withHistory = Object.keys(menus).filter((name) =>
       menus[name]!.some((entry) => entry.command === "browsitory.showFileHistory"),
     );
-    expect(withHistory.sort()).toEqual(["commandPalette", "editor/context", "editor/title/context", "explorer/context"]);
+    expect(withHistory.sort()).toEqual([
+      "commandPalette",
+      "editor/context",
+      "editor/title/context",
+      "explorer/context",
+      "scm/resourceState/context",
+    ]);
     for (const name of withHistory) {
       const history = menus[name]!.find((entry) => entry.command === "browsitory.showFileHistory")!;
       const blame = menus[name]!.find((entry) => entry.command === "browsitory.showBlame");
