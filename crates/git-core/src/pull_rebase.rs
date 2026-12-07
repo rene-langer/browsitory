@@ -288,11 +288,8 @@ fn todo_order(
 ) -> Result<Vec<Oid>, git2::Error> {
     let mut tips = Vec::new();
     for id in order {
-        for parent in repo.find_commit(*id)?.parent_ids().skip(1) {
-            if replayed.contains(&parent) && !tips.contains(&parent) {
-                tips.push(parent);
-            }
-        }
+        // A tip listed twice, or outside the replayed commits, lists nothing (below).
+        tips.extend(repo.find_commit(*id)?.parent_ids().skip(1));
     }
     tips.push(tip);
     let mut shown: HashSet<Oid> = HashSet::new();

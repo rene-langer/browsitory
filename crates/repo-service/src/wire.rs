@@ -4438,12 +4438,8 @@ impl ErrorKind {
             Some(Self::LocalChanges)
         } else if let Some(CommitError::MissingIdentity) = error.downcast_ref::<CommitError>() {
             Some(Self::MissingIdentity)
-        } else if let Some(error) = error.downcast_ref::<RebaseError>() {
-            match error {
-                RebaseError::RestLeft { .. } => Some(Self::RestLeft),
-                RebaseError::HookFailed { .. } => Some(Self::HookFailed),
-                _ => None,
-            }
+        } else if let Some(RebaseError::RestLeft { .. }) = error.downcast_ref::<RebaseError>() {
+            Some(Self::RestLeft)
         } else if let Some(git_core::diff::DiffError::TooLarge { .. }) =
             error.downcast_ref::<git_core::diff::DiffError>()
         {

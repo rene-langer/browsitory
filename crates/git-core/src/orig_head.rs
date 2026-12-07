@@ -17,11 +17,11 @@ pub(crate) fn record(repo: &Repository) -> Result<(), git2::Error> {
             repo.reference("ORIG_HEAD", commit.id(), true, MESSAGE)?;
             Ok(())
         }
+        // An `ORIG_HEAD` that can't be read is no reason to fail the reset.
         Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {
             match repo.find_reference("ORIG_HEAD") {
                 Ok(mut reference) => reference.delete(),
-                Err(error) if error.code() == git2::ErrorCode::NotFound => Ok(()),
-                Err(error) => Err(error),
+                Err(_) => Ok(()),
             }
         }
         Err(error) => Err(error),
