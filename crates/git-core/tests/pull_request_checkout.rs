@@ -353,6 +353,21 @@ fn the_branch_name_is_pr_number_and_source_branch() {
     }
 }
 
+/// Dashes and dots at the ends of what is left are trimmed, both of them.
+#[test]
+fn the_branch_name_trims_dashes_and_dots_at_its_ends() {
+    assert_eq!(pull_request_branch_name(1, "-x-"), "pr/1-x");
+    assert_eq!(pull_request_branch_name(1, ".x."), "pr/1-x");
+}
+
+/// A source branch with nothing usable left gives `pr/<number>` alone, not a trailing dash.
+#[test]
+fn a_source_branch_with_nothing_usable_gives_pr_and_the_number() {
+    assert_eq!(pull_request_branch_name(2, "---"), "pr/2");
+    assert_eq!(pull_request_branch_name(2, ""), "pr/2");
+    assert_eq!(pull_request_branch_name(2, ".."), "pr/2");
+}
+
 /// `main` at a, `pr` at a, `ahead` at a, b, `other` at a, c; HEAD on `main`.
 fn branches() -> (tempfile::TempDir, Repository, String, String, String) {
     let (dir, repo) = common::init_repo();
