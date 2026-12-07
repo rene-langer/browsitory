@@ -220,6 +220,78 @@ describe("App", () => {
     await waitFor(() => expect(within(staged).getByRole("option", { name: /c\.txt/ })).toHaveAttribute("aria-selected", "true"));
   });
 
+  it("blames the current file from the palette: at the selected commit in a commit, at HEAD in the working tree (#1340)", async () => {
+    let emit: (request: HostRequest) => void = () => {};
+    const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    const graphCommit = (id: string, summary: string, parentIds: string[]) => ({
+      id,
+      shortId: id.slice(0, 7),
+      summary,
+      authorName: "A",
+      authorEmail: "a@example.com",
+      timestamp: 0,
+      parentIds,
+      branchRefs: [],
+      remoteBranchRefs: [],
+    });
+    const getBlame = vi.fn(async () =>
+      blameOf([{ content: "blamed line", commitId: "base222", shortId: "base222", authorName: "A", timestamp: 1 }]),
+    );
+    const client = fakeClient({
+      listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
+      openRepo: async (path: string) => path,
+      persistOpenRepos: async () => {},
+      getCommitGraph: async () => graphPage([graphCommit("head111", "Tip of main", ["base222"]), graphCommit("base222", "Base", [])]),
+      getHeadInfo: async () => ({
+        headId: "head111",
+        detachedAt: null,
+        headPushed: false,
+        operation: null,
+        operationLeftover: false,
+        squashMessage: null,
+        commitHooks: [],
+        sequence: null,
+        rebase: null,
+        bisect: null,
+        terminalSequence: null,
+        terminalRebase: null,
+      }),
+      listBranches: async () => [],
+      listStashes: async () => [],
+      getStatus: async () => [{ path: "src/work.ts", oldPath: null, staged: false, kind: "Modified" }],
+      getCommitFiles: async () => commitFiles("src/old.ts"),
+      getBlame,
+      subscribeHostRequests,
+    });
+    render(<App client={client} />);
+    await waitFor(() => expect(subscribeHostRequests).toHaveBeenCalledOnce());
+    const runPaletteCommand = async (label: string) => {
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.change(await screen.findByRole("combobox", { name: "Command palette" }), { target: { value: label } });
+      fireEvent.click(await screen.findByRole("option", { name: label }));
+    };
+
+    act(() => emit({ kind: "showCommit", repoPath: "/repos/a", commitId: "base222" }));
+    const history = () => screen.getByRole("listbox", { name: "Commit history" });
+    await waitFor(() => expect(within(history()).getByRole("option", { name: /Base/, selected: true })).toBeInTheDocument());
+    await screen.findByText("src/old.ts");
+    await runPaletteCommand("Blame of current file");
+
+    await waitFor(() => expect(getBlame).toHaveBeenCalledWith("/repos/a", "base222", "src/old.ts"));
+    expect(await screen.findByText("Blame of src/old.ts at base222")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close blame" }));
+    fireEvent.click(within(history()).getByRole("option", { name: /Uncommitted changes/ }));
+    await screen.findByRole("listbox", { name: "Unstaged changes" });
+    await runPaletteCommand("Blame of current file");
+
+    await waitFor(() => expect(getBlame).toHaveBeenCalledWith("/repos/a", "HEAD", "src/work.ts"));
+    expect(await screen.findByText("Blame of src/work.ts")).toBeInTheDocument();
+  });
+
   it("selects a commit in the graph when the VSCode extension asks, loading history for one not loaded yet (#759)", async () => {
     let emit: (request: HostRequest) => void = () => {};
     const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
