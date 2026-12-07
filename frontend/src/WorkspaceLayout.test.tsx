@@ -381,7 +381,8 @@ describe("the current-branch switcher (#638)", () => {
     expect(setCurrentUpstream).not.toHaveBeenCalled();
   });
 
-  it("lists a remote-only branch and checks it out as a tracking branch (#726)", async () => {
+  // The backend sets the upstream with the create, as branch.autoSetupMerge says (#1359).
+  it("lists a remote-only branch and checks it out in one create, with no separate Set upstream (#726)", async () => {
     const createBranch = vi.fn(async () => {});
     const setCurrentUpstream = vi.fn(async () => {});
     await renderApp(
@@ -395,7 +396,9 @@ describe("the current-branch switcher (#638)", () => {
     expect(screen.queryByRole("option", { name: "origin/feature" })).toBeNull();
     fireEvent.click(await screen.findByRole("option", { name: "origin/spike" }));
     await waitFor(() => expect(createBranch).toHaveBeenCalledWith("/repos/a", "spike", "refs/remotes/origin/spike", true));
-    await waitFor(() => expect(setCurrentUpstream).toHaveBeenCalledWith("/repos/a", "origin", "spike"));
+    const notifications = screen.getByRole("status", { name: "Notifications" });
+    expect(await within(notifications).findByText("Switched to spike from origin/spike")).toBeInTheDocument();
+    expect(setCurrentUpstream).not.toHaveBeenCalled();
   });
 });
 
