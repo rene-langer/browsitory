@@ -40,10 +40,11 @@ the others, put it there yourself:
   ~/.local/bin/browsitory`.
 - **macOS:** add `alias browsitory=/Applications/Browsitory.app/Contents/MacOS/tauri-app` to
   your `~/.zshrc` (the app's program inside `Browsitory.app` is called `tauri-app`).
-- **Windows:** the program is `tauri-app.exe` in the folder Browsitory is installed in
-  (`%LOCALAPPDATA%\Browsitory` for the `.exe` installer, `C:\Program Files\Browsitory` for the
-  `.msi`). In PowerShell, add `Set-Alias browsitory "$env:LOCALAPPDATA\Browsitory\tauri-app.exe"`
-  to your profile (`notepad $PROFILE`).
+- **Windows:** the folder Browsitory is installed in (`%LOCALAPPDATA%\Browsitory` for the `.exe`
+  installer, `C:\Program Files\Browsitory` for the `.msi`) holds a `browsitory.cmd` command
+  next to the app's program, `tauri-app.exe`. Add that folder to your `PATH` (search the Start
+  menu for "Edit environment variables for your account", select **Path**, **Edit…**, **New**),
+  and `browsitory <folder>` works in a new Command Prompt or PowerShell window.
 
 **Updates.** The desktop app checks for new versions by itself and offers to restart when one
 is ready (see [The main window](main-window.md)). To check only when you ask, clear **Check for

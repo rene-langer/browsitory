@@ -4245,7 +4245,14 @@ AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's 
 with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
 Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
 so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
-`/usr/bin/tauri-app`; on macOS and Windows the guide has an alias.
+`/usr/bin/tauri-app`. The Windows installers carry `windows/browsitory.cmd` (#1339), a resource
+listed in `tauri.windows.conf.json`, which Tauri merges into `tauri.conf.json` on Windows, so it
+lands next to `tauri-app.exe`; it runs `start "" "%~dp0tauri-app.exe" %*`, and the guide has the
+install folder put on `PATH`. On macOS the guide has an alias. The desktop entry's
+`StartupWMClass={{exec}}` is the binary's name, which the window reports (Wayland app_id
+`tauri-app`, X11 `WM_CLASS` `tauri-app`/`Tauri-app`), so docks match the window to the entry.
+Setting `mainBinaryName` would rename the binary everywhere instead, but the Windows updaters
+would then leave the old `tauri-app.exe` and shortcuts to it behind (an owner decision, #1339).
 
 ## Archive export
 
