@@ -18,6 +18,9 @@ export interface CommitActions {
   createTag: CommitAction;
   cherryPick: PickAction;
   revert: PickAction;
+  /** The commit's change staged, not committed (`git cherry-pick -n` / `git revert -n`, #1350). */
+  cherryPickWithoutCommit: PickAction;
+  revertWithoutCommit: PickAction;
   checkout: CommitAction;
   reset: CommitAction;
   /** Opens the rebase planner onto the commit (#991). */
@@ -75,6 +78,18 @@ export function commitActions(context: CommitActionContext, commit: GraphCommit)
     },
     revert: {
       ...action(`Revert (new commit on ${target})${ellipsis}`, `Revert ${short} (new commit on ${target})${ellipsis}`),
+      needsParent,
+    },
+    cherryPickWithoutCommit: {
+      ...action(
+        `Cherry-pick onto ${target} without committing${ellipsis}`,
+        `Cherry-pick ${short} onto ${target} without committing${ellipsis}`,
+        isHead ? HEAD_PICK : undefined,
+      ),
+      needsParent,
+    },
+    revertWithoutCommit: {
+      ...action(`Revert without committing${ellipsis}`, `Revert ${short} without committing${ellipsis}`),
       needsParent,
     },
     checkout: action("Switch to (detached)", `Switch to ${short} (detached)`),

@@ -589,7 +589,7 @@ function AppContent({
               },
               { id: "graph", label: "Graph", content: <GraphSection /> },
               { id: "diff", label: "Diff", content: <DiffSection /> },
-              { id: "commit-message", label: "Commit message", content: <CommitMessageSection /> },
+              { id: "commit-message", label: "Commit message", content: <CommitMessageSection repoPath={openRepos.activePath} /> },
               { id: "fetch", label: "Fetch", content: <FetchSection repoPath={openRepos.activePath} /> },
               {
                 id: "keyboard",

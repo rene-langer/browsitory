@@ -16,6 +16,7 @@ import type {
 } from "../components/diffPaneShared";
 import type { SelectedRow } from "./useAppState";
 import type { StashLinesRequest } from "./workspaceDialog";
+import type { CommitMode } from "../lib/commitOptions";
 import type { ExternalToolsApi } from "./useExternalTools";
 
 type HunkAction = (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void | Promise<void>;
@@ -83,7 +84,8 @@ export interface WorkspaceActions {
 
   // The commit dock. `onCommit`/`onAmendCommit` resolve `true` once committed/amended;
   // CommitBox keeps the message otherwise.
-  onCommit: (message: string, trailers: Trailer[]) => Promise<boolean>;
+  // `mode`: Commit all or a commit with no changes (#1349); absent: what is staged.
+  onCommit: (message: string, trailers: Trailer[], mode?: CommitMode) => Promise<boolean>;
   onAmendCommit: (message: string, options: AmendOptions) => Promise<boolean>;
   onSetAmendMode: (on: boolean) => void;
   // Where a commit lands and "Commit and push" (#651): `branch` names the current branch in the
@@ -91,7 +93,7 @@ export interface WorkspaceActions {
   // `commitAndPushReason` says why it can't run (null when it can).
   commitFlow?: {
     branch: string | null;
-    onCommitAndPush: (message: string, trailers: Trailer[]) => Promise<boolean>;
+    onCommitAndPush: (message: string, trailers: Trailer[], mode?: CommitMode) => Promise<boolean>;
     commitAndPushReason: string | null;
     // A commit or amend refused for lack of a git identity (#689): the dialog that sets it, then
     // commits again (`retrying`; an amend is retried by hand).
@@ -118,6 +120,10 @@ export interface WorkspaceActions {
   onCommitDraftChange?: (draft: CommitDraft) => void;
   onCommitMessageFocused?: () => void;
   onCommitMessageCleared?: () => void;
+  // The palette's "Commit all changes" / "Commit with no changes" (#1349): a one-shot request the
+  // commit box runs with its message, or answers by asking for one.
+  commitRequest?: CommitMode | null;
+  onCommitRequestHandled?: () => void;
   // CommitBox's "Skip hooks" toggle and running-hook status (installed hooks come from
   // `headInfo.commitHooks`); omitted, neither shows.
   commitHooks?: CommitHooksControls;

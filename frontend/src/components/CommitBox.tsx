@@ -10,6 +10,7 @@ import {
 import type { MessageHistoryEntry } from "../lib/commitMessageHistory";
 import { commitLabel } from "../lib/commitLabel";
 import { coAuthorTrailers, formatPerson, parsePerson, sameEmail } from "../lib/people";
+import type { CommitMode } from "../lib/commitOptions";
 import { CoAuthorPicker } from "./CoAuthorPicker";
 import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
 import { Field } from "./primitives/Field";
@@ -75,13 +76,28 @@ export function CommitBox({
   branchName,
   commitAndPush,
   signOff,
+  commitAll = false,
+  commitRequest = null,
+  onCommitRequestHandled,
 }: {
   /**
    * Resolves `true` once the commit landed. The message (and the co-author chips) are cleared
    * only then (and only if not edited meanwhile), so a failed commit — e.g. a failing pre-commit
-   * hook — keeps them. `trailers` are the chips as `Co-authored-by` trailers.
+   * hook — keeps them. `trailers` are the chips as `Co-authored-by` trailers. `mode` (#1349):
+   * Commit all or Commit with no changes; absent for a commit of what is staged.
    */
-  onCommit: (message: string, trailers: Trailer[]) => Promise<boolean>;
+  onCommit: (message: string, trailers: Trailer[], mode?: CommitMode) => Promise<boolean>;
+  /**
+   * The button commits every change to a tracked file (`git commit -a`, #1349): nothing is
+   * staged and the owner's preference allows it. `disabled` doesn't hold it back.
+   */
+  commitAll?: boolean;
+  /**
+   * The palette's one-shot request to commit in `mode` (#1349): run with the typed message, or
+   * answered by focusing the empty field; `onCommitRequestHandled` then lets the owner reset it.
+   */
+  commitRequest?: CommitMode | null;
+  onCommitRequestHandled?: () => void;
   /**
    * "Recent messages": earlier messages to fill the box with, read each time the menu opens;
    * omit to hide the menu. Filling replaces the text, which Ctrl/Cmd+Z in the field or "Restore
@@ -147,7 +163,7 @@ export function CommitBox({
    * landed (the push runs on after). `disabledReason` disables the item and says why.
    */
   commitAndPush?: {
-    onCommitAndPush: (message: string, trailers: Trailer[]) => Promise<boolean>;
+    onCommitAndPush: (message: string, trailers: Trailer[], mode?: CommitMode) => Promise<boolean>;
     disabledReason: string | null;
   };
   /**
@@ -288,7 +304,12 @@ export function CommitBox({
     initialMessage === undefined && template !== null && message.trim() === template.trim();
   const noMessage = message.trim() === "" || (!amendOn && unchangedTemplate);
 
-  const commitIfReady = (submit: (message: string, trailers: Trailer[]) => Promise<boolean> = onCommit) => {
+  // The button's own mode: Commit all while it applies (#1349).
+  const buttonMode: CommitMode | undefined = commitAll ? "all" : undefined;
+  const commitIfReady = (
+    submit: (message: string, trailers: Trailer[], mode?: CommitMode) => Promise<boolean> = onCommit,
+    mode: CommitMode | undefined = buttonMode,
+  ) => {
     const submittedCoAuthors = coAuthors;
     const trailers = showCoAuthors ? coAuthorTrailers(submittedCoAuthors) : [];
     if (amendOn) {
@@ -310,12 +331,13 @@ export function CommitBox({
       void amend.onAmend(message, { author, trailers }).finally(() => setSubmitting(false));
       return;
     }
-    if (disabled || submitting || noMessage) {
+    // Commit all and Commit with no changes don't need anything staged.
+    if ((disabled && mode === undefined) || submitting || noMessage) {
       return;
     }
     const submitted = message;
     setSubmitting(true);
-    void submit(submitted, trailers)
+    void (mode === undefined ? submit(submitted, trailers) : submit(submitted, trailers, mode))
       .then((ok) => {
         if (!ok) return;
         // Only clear what was committed: text typed (or chips changed) while the commit (and its
@@ -326,6 +348,20 @@ export function CommitBox({
       })
       .finally(() => setSubmitting(false));
   };
+
+  // The palette's request (#1349) runs with the box as it is when it arrives.
+  const runRequest = useRef<(mode: CommitMode) => void>(() => {});
+  useEffect(() => {
+    runRequest.current = (mode) => {
+      if (noMessage || amendOn) textareaRef.current?.focus();
+      else commitIfReady(onCommit, mode);
+    };
+  });
+  useEffect(() => {
+    if (commitRequest === null) return;
+    runRequest.current(commitRequest);
+    onCommitRequestHandled?.();
+  }, [commitRequest, onCommitRequestHandled]);
 
   // Code points of the first line, as most tools count a summary.
   const summaryLength = [...message.split(/\r?\n/, 1)[0]].length;
@@ -438,8 +474,8 @@ export function CommitBox({
   };
 
   const emptyMessage = noMessage;
-  const buttonDisabled = submitting || emptyMessage || (!amendOn && disabled);
-  const showDisabledReason = !amendOn && disabled && disabledReason !== undefined;
+  const buttonDisabled = submitting || emptyMessage || (!amendOn && disabled && !commitAll);
+  const showDisabledReason = !amendOn && disabled && !commitAll && disabledReason !== undefined;
   // Without a message Commit is disabled too: say so, unless a stronger reason is shown (#651).
   const showEmptyHint = !amendOn && emptyMessage && !showDisabledReason;
   const describedBy = showDisabledReason ? disabledReasonId : showEmptyHint ? messageHintId : undefined;
@@ -459,6 +495,35 @@ export function CommitBox({
             onSelect: () => signOff.onToggle(!signOff.on),
           },
         ];
+  // Commit with no changes (#1349): offered where the owner says what is staged, enabled with a
+  // message and nothing staged, as `git commit --allow-empty` records HEAD's files unchanged.
+  const emptyCommitReason =
+    stagedCount !== undefined && stagedCount > 0
+      ? "Unstage your changes first: a commit with no changes takes none."
+      : emptyMessage
+        ? "Write a commit message first."
+        : null;
+  const emptyCommitItems: ContextMenuItem[] =
+    stagedCount === undefined
+      ? []
+      : [
+          {
+            label: "Commit with no changes (empty)",
+            disabled: emptyCommitReason !== null,
+            title: emptyCommitReason ?? "Commit with the same files as the last commit, as git commit --allow-empty",
+            onSelect: () => commitIfReady(onCommit, "empty"),
+          },
+          ...(commitAndPush === undefined
+            ? []
+            : [
+                {
+                  label: "Commit with no changes and push",
+                  disabled: emptyCommitReason !== null || commitAndPush.disabledReason !== null,
+                  title: emptyCommitReason ?? commitAndPush.disabledReason ?? undefined,
+                  onSelect: () => commitIfReady(commitAndPush.onCommitAndPush, "empty"),
+                },
+              ]),
+        ];
   const menuItems: ContextMenuItem[] = amendOn
     ? [...coAuthorItem, ...signOffItem]
     : [
@@ -472,11 +537,17 @@ export function CommitBox({
                 onSelect: () => commitIfReady(commitAndPush.onCommitAndPush),
               },
             ]),
+        ...emptyCommitItems,
         ...(amend?.available === true ? [{ label: "Amend last commit", onSelect: () => amend.onToggle(true) }] : []),
         ...coAuthorItem,
         ...signOffItem,
       ];
-  const buttonLabel = amendOn ? "Amend" : commitLabel(stagedCount, branchName);
+  const buttonLabel = amendOn
+    ? "Amend"
+    : commitAll
+      ? `Commit all${branchName == null ? "" : ` to ${branchName}`}`
+      : commitLabel(stagedCount, branchName);
+  const buttonTitle = commitAll && !amendOn ? "Stage every change to a tracked file and commit, as git commit -a" : buttonLabel;
 
   return (
     <div
@@ -622,7 +693,7 @@ export function CommitBox({
               onClick={() => commitIfReady()}
               disabled={buttonDisabled}
               menuDisabled={submitting}
-              title={buttonLabel}
+              title={buttonTitle}
               menuTitle={amendOn ? "More amend options" : "More commit options"}
               className={styles.commitButton}
               chevronClassName={styles.commitButton}

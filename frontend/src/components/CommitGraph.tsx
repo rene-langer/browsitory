@@ -29,7 +29,7 @@ import {
   type RebaseSelectionResult,
 } from "../lib/rebaseSelection";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "../lib/historyEdits";
-import { commitActions } from "../lib/actions/commitActions";
+import { commitActions, type PickAction } from "../lib/actions/commitActions";
 import { NO_BRANCH } from "../lib/actions/action";
 import type { VisitKind } from "../lib/navigationHistory";
 import type { SelectedRow } from "../state/useAppState";
@@ -54,7 +54,7 @@ import { useActiveRow } from "./useActiveRow";
 import { useVirtualRows } from "./useVirtualRows";
 import { tagMenuItems } from "./tagMenuItems";
 import { branchesAt, type BranchesAtCommit } from "../lib/graphSelection";
-import type { UserCommand } from "../ipc/RepoClient";
+import type { SequenceKind, UserCommand } from "../ipc/RepoClient";
 import { NO_SELECTION, userCommandMenuItems, type RunUserCommand } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
 import { useForgeLinks } from "../state/forgeLinksContext";
@@ -91,6 +91,7 @@ function CommitGraphContent({
   onRevert,
   onCherryPickMany,
   onRevertMany,
+  onApplyWithoutCommit,
   onCheckoutCommit,
   onBisectStart,
   onBisectMark,
@@ -177,6 +178,8 @@ function CommitGraphContent({
   /** Multi-selection "Cherry-pick N commits" / "Revert N commits"; ids oldest-first. */
   onCherryPickMany?: (commitIdsOldestFirst: string[]) => void;
   onRevertMany?: (commitIdsOldestFirst: string[]) => void;
+  /** "Cherry-pick … without committing" / "Revert … without committing" (#1350); ids oldest-first. */
+  onApplyWithoutCommit?: (kind: SequenceKind, commitIdsOldestFirst: string[]) => void;
   onCheckoutCommit: (commitId: string) => void;
   /**
    * Bisect (#1278): "Start bisect here (bad)" without a bisect; while one runs, the marks (in
@@ -190,7 +193,13 @@ function CommitGraphContent({
    * is rendered by `RepoWorkspace`, the one instance the command palette opens too (#514);
    * `returnFocusTo` is this list (#146).
    */
-  onChooseParent: (action: "Cherry-pick" | "Revert", commitId: string, returnFocusTo: HTMLElement | null) => void;
+  onChooseParent: (
+    action: "Cherry-pick" | "Revert",
+    commitId: string,
+    returnFocusTo: HTMLElement | null,
+    /** Applied without committing (#1350); absent for a commit. */
+    withoutCommitting?: boolean,
+  ) => void;
   /** "Reset <branch> to here…": opens the reset dialog (see `onChooseParent`). */
   onRequestReset: (commitId: string, returnFocusTo: HTMLElement | null) => void;
   /** HEAD's Reword…: opens the amend box with its message. */
@@ -478,6 +487,22 @@ function CommitGraphContent({
           () => (actions.revert.needsParent ? onChooseParent("Revert", commitId, listElement) : onRevert(commitId, null)),
           "apply",
         ),
+      );
+      // Their change staged instead of committed (#1350).
+      if (onApplyWithoutCommit !== undefined) {
+        const withoutCommit = (action: "Cherry-pick" | "Revert", pick: PickAction, kind: SequenceKind) =>
+          menuItem(
+            pick,
+            () =>
+              pick.needsParent ? onChooseParent(action, commitId, listElement, true) : onApplyWithoutCommit(kind, [commitId]),
+            "apply",
+          );
+        items.push(
+          withoutCommit("Cherry-pick", actions.cherryPickWithoutCommit, "CherryPick"),
+          withoutCommit("Revert", actions.revertWithoutCommit, "Revert"),
+        );
+      }
+      items.push(
         menuItem(actions.checkout, () => onCheckoutCommit(commitId), "head"),
         // Reset can discard work (Hard), so it is marked like Drop (#988).
         { ...menuItem(actions.reset, () => onRequestReset(commitId, listElement), "head"), destructive: true },
@@ -1098,6 +1123,25 @@ function CommitGraphContent({
     }
     return items;
   })();
+  // The same commits as one change staged instead of committed (#1350): in the menu, after the
+  // picks; the selection toolbar keeps its shorter list.
+  const noCommitItems: ContextMenuItem[] = (() => {
+    if (!multiSelected || onApplyWithoutCommit === undefined) return [];
+    const count = effectiveSelection.ids.size;
+    const selected = selectedOldestFirst();
+    const idsOldestFirst = selected.map((commit) => commit.id);
+    const hasMerge = selected.some((commit) => commit.parentIds.length > 1);
+    return (["CherryPick", "Revert"] as const).map((kind) => {
+      const verb = kind === "CherryPick" ? "Cherry-pick" : "Revert";
+      return {
+        label: `${verb} ${count} commits without committing`,
+        onSelect: () => onApplyWithoutCommit(kind, idsOldestFirst),
+        disabled: operationsBlocked || hasMerge,
+        title: hasMerge ? `${verb} merge commits one at a time.` : undefined,
+        group: "apply",
+      };
+    });
+  })();
   // Read-only too: a mailbox of the selected commits, oldest first.
   const selectedIdsOldestFirst = () => selectedOldestFirst().map((commit) => commit.id);
   const savePatchItem: ContextMenuItem | null =
@@ -1125,6 +1169,9 @@ function CommitGraphContent({
     ...(copyPatchItem === null ? [] : [copyPatchItem]),
     ...rebaseItems.filter((item) => item.group === "drop"),
   ];
+  const multiSelectMenuItems: ContextMenuItem[] = multiSelectItems.flatMap((item) =>
+    item === pickItems[pickItems.length - 1] ? [item, ...noCommitItems] : [item],
+  );
 
   // `null` means "show every remote badge" — skip building the membership set entirely in that
   // case rather than deriving one from `commits` just to have every `.includes()` check pass.
@@ -1318,7 +1365,7 @@ function CommitGraphContent({
           const stash = stashRows.get(contextMenu.commitId);
           if (stash !== undefined) return stashItems(stash);
           return multiSelected && effectiveSelection.ids.has(contextMenu.commitId)
-            ? multiSelectItems
+            ? multiSelectMenuItems
             : singleCommitItems(contextMenu.commitId);
         })()}
       />

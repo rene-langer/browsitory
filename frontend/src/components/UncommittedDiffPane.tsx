@@ -454,6 +454,11 @@ export function UncommittedDiffPane({
   }, []);
   const allStagedCount = status.filter((entry) => entry.staged).length;
   const allUnstagedCount = status.length - allStagedCount;
+  // What Commit all would stage (#1349): unstaged changes to tracked files, an intent-to-add file
+  // among them, as `git commit -a` takes them.
+  const trackedUnstagedCount = status.filter(
+    (entry) => !entry.staged && entry.kind !== "Conflicted" && (entry.kind !== "New" || entry.intentToAdd === true),
+  ).length;
   const stagedCount = allStagedCount;
   const conflictCount = status.filter((entry) => entry.kind === "Conflicted").length;
   // Both bulk actions skip conflicts (see `lib/stagePaths`). "Stage modified" (#621) also skips
@@ -1216,6 +1221,7 @@ export function UncommittedDiffPane({
       rebaseProgress={rebaseProgress}
       stagedCount={stagedCount}
       unstagedCount={allUnstagedCount}
+      trackedUnstagedCount={trackedUnstagedCount}
       conflictCount={conflictCount}
       initialCommitDraft={initialCommitDraft}
       focusCommitMessage={focusCommitMessage}

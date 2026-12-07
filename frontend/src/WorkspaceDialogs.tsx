@@ -27,7 +27,7 @@ import { NoteDialog } from "./components/NoteDialog";
 import { ShortcutSheet } from "./components/ShortcutSheet";
 import { StashDialog } from "./components/StashDialog";
 import { BranchFromStashDialog } from "./components/BranchFromStashDialog";
-import type { GraphCommit, RepoClient } from "./ipc/RepoClient";
+import type { GraphCommit, RepoClient, SequenceKind } from "./ipc/RepoClient";
 import type { PushToast } from "./state/useToasts";
 import type { Command } from "./lib/commands";
 import { retrySuccessLabel } from "./lib/hookFailure";
@@ -47,6 +47,8 @@ export interface CommitDialogRequest {
   kind: "Cherry-pick" | "Revert" | "Reset";
   commit: GraphCommit;
   returnFocusTo: HTMLElement | null;
+  /** A merge commit's pick or revert without committing (#1350). */
+  withoutCommitting?: boolean;
 }
 
 type SequenceActions = ReturnType<typeof useSequenceActions>;
@@ -78,6 +80,7 @@ export function WorkspaceDialogs({
   onCommitDialogChange: setCommitDialog,
   onCherryPick: cherryPickCommit,
   onRevert: revertCommit,
+  onApplyWithoutCommit,
   onReset: resetToCommit,
   paletteOpen,
   onPaletteOpenChange: setPaletteOpen,
@@ -110,6 +113,8 @@ export function WorkspaceDialogs({
   onCommitDialogChange: (request: CommitDialogRequest | null) => void;
   onCherryPick: (commitId: string, mainline: number | null) => void;
   onRevert: (commitId: string, mainline: number | null) => void;
+  // A pick or revert without committing (#1350), from the parent picker.
+  onApplyWithoutCommit: (kind: SequenceKind, commitIds: string[], mainline: number | null) => void;
   onReset: UseAppStateResult["resetToCommit"];
   paletteOpen: boolean;
   onPaletteOpenChange: (open: boolean) => void;
@@ -347,7 +352,9 @@ export function WorkspaceDialogs({
             // Re-checked: the repository can become busy while the dialog is open (#514).
             if (repositoryOperationDisabled) return;
             setCommitDialog(null);
-            if (commitDialog.kind === "Cherry-pick") cherryPickCommit(commitDialog.commit.id, mainline);
+            const kind = commitDialog.kind === "Cherry-pick" ? "CherryPick" : "Revert";
+            if (commitDialog.withoutCommitting === true) onApplyWithoutCommit(kind, [commitDialog.commit.id], mainline);
+            else if (kind === "CherryPick") cherryPickCommit(commitDialog.commit.id, mainline);
             else revertCommit(commitDialog.commit.id, mainline);
           }}
           onCancel={() => setCommitDialog(null)}

@@ -39,6 +39,7 @@ import type {
   GitTools,
   MarkResolvedOutcome,
   MergeToolOutcome,
+  CommitOptions,
   CommitOutcome,
   CommitSignature,
   Blame,
@@ -306,14 +307,23 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
-    commit: (repoPath: string, message: string, noVerify: boolean, trailers: Trailer[] = [], signOff = false) =>
+    commit: (
+      repoPath: string,
+      message: string,
+      noVerify: boolean,
+      trailers: Trailer[] = [],
+      signOff = false,
+      options: CommitOptions = {},
+    ) =>
       call<CommitOutcome>("commit", {
         repoPath,
         message,
         noVerify,
         trailers,
-        // Sent only when set (#1299), like `messageOnly`.
+        // Sent only when set (#1299, #1349), like `messageOnly`.
         ...(signOff ? { signOff: true } : {}),
+        ...(options.all === true ? { all: true } : {}),
+        ...(options.allowEmpty === true ? { allowEmpty: true } : {}),
       }),
     listBranches: (repoPath: string) => call<BranchInfo[]>("list_branches", { repoPath }),
     createBranch: (repoPath: string, name: string, startPoint: string, checkout: boolean) =>
@@ -512,21 +522,25 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     undo: (repoPath: string) => call<UndoOutcome>("undo_last", { repoPath }),
     redo: (repoPath: string) => call<UndoOutcome>("redo_last", { repoPath }),
     clearUndoHistory: (repoPath: string) => call<void>("clear_undo_history", { repoPath }),
-    cherryPick: (repoPath: string, commitId: string, mainline?: number | null) =>
-      call<PickOutcome>("cherry_pick", { repoPath, commitId, mainline: mainline ?? null }),
+    // `recordOrigin` is sent only when set (#1350), like `signOff`.
+    cherryPick: (repoPath: string, commitId: string, mainline?: number | null, recordOrigin = false) =>
+      call<PickOutcome>("cherry_pick", {
+        repoPath,
+        commitId,
+        mainline: mainline ?? null,
+        ...(recordOrigin ? { recordOrigin: true } : {}),
+      }),
     revertCommit: (repoPath: string, commitId: string, mainline?: number | null) =>
       call<PickOutcome>("revert_commit", { repoPath, commitId, mainline: mainline ?? null }),
-    cherryPickMany: (repoPath: string, commitIds: string[]) =>
-      call<SequenceOutcome>("cherry_pick_many", { repoPath, commitIds }),
-    applyWithoutCommit: async (
-      _repoPath: string,
-      _kind: SequenceKind,
-      _commitIds: string[],
-      _mainline: number | null,
-      _recordOrigin: boolean,
-    ): Promise<StagedOutcome> => {
-      throw new Error("not implemented yet");
-    },
+    cherryPickMany: (repoPath: string, commitIds: string[], recordOrigin = false) =>
+      call<SequenceOutcome>("cherry_pick_many", { repoPath, commitIds, ...(recordOrigin ? { recordOrigin: true } : {}) }),
+    applyWithoutCommit: (
+      repoPath: string,
+      kind: SequenceKind,
+      commitIds: string[],
+      mainline: number | null,
+      recordOrigin: boolean,
+    ) => call<StagedOutcome>("apply_without_commit", { repoPath, kind, commitIds, mainline, recordOrigin }),
     revertMany: (repoPath: string, commitIds: string[]) => call<SequenceOutcome>("revert_many", { repoPath, commitIds }),
     continueSequence: (repoPath: string, noVerify?: boolean) =>
       call<SequenceOutcome>("continue_sequence", { repoPath, noVerify: noVerify ?? false }),
