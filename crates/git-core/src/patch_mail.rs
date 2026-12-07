@@ -3,7 +3,10 @@
 //!
 //! Only what `git format-patch` and libgit2 write is understood: `From:`, `Date:` and `Subject:`
 //! headers (folded lines joined, RFC 2047 encoded words decoded), the `[PATCH …]` prefix
-//! dropped from the subject, and the message body up to the `---` line before the diff.
+//! dropped from the subject, and the message body up to the `---` line before the diff (git's
+//! `patchbreak`). In-body `From:`, `Subject:` and `Date:` lines at the start of the message, as
+//! `git format-patch --from` and `git send-email` write them, replace the mail's own and are left
+//! out of the message (`check_inbody_header`, #1362).
 //!
 //! It also writes those headers as `git format-patch` does (`pp_user_info`, `pp_email_subject`
 //! and `add_rfc2047` in git's `pretty.c`), for Export as patch (#1228): libgit2's mails carry
@@ -63,22 +66,32 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
         }
         headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
     }
+    if !headers.iter().any(|(name, _)| name == "from") {
+        return None;
+    }
+    let mut in_body = InBody::default();
+    let mut body: Vec<&str> = Vec::new();
+    for line in lines {
+        if in_body.reading && in_body.take(line) {
+            continue;
+        }
+        if patch_break(line) {
+            break;
+        }
+        body.push(line);
+    }
+    in_body.flush();
     let header = |name: &str| {
-        headers
+        in_body
+            .headers
             .iter()
+            .chain(&headers)
             .find(|(n, _)| n == name)
             .map(|(_, v)| decode_words(v))
     };
     let (author_name, author_email) = parse_address(&header("from")?)?;
     let subject = strip_prefix(&header("subject").unwrap_or_default());
     let time = header("date").and_then(|d| parse_date(&d));
-    let mut body: Vec<&str> = Vec::new();
-    for line in lines {
-        if line == "---" || line.starts_with("diff --git ") || line.starts_with("Index: ") {
-            break;
-        }
-        body.push(line);
-    }
     while body.last().is_some_and(|l| l.trim().is_empty()) {
         body.pop();
     }
@@ -92,6 +105,97 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
         subject,
         body: body.join("\n"),
     })
+}
+
+/// The in-body headers at the start of a mail's message, as git's `mailinfo` reads them
+/// (`handle_commit_msg`, `check_inbody_header`).
+struct InBody {
+    /// Still at the start of the message, where in-body headers may stand.
+    reading: bool,
+    /// Each read (lowercased name, value), at most one per name.
+    headers: Vec<(String, String)>,
+    /// The header being read, which a folded line may continue.
+    pending: Option<(String, String)>,
+}
+
+impl Default for InBody {
+    fn default() -> Self {
+        InBody {
+            reading: true,
+            headers: Vec::new(),
+            pending: None,
+        }
+    }
+}
+
+impl InBody {
+    /// Whether `line` belongs to the in-body headers (or is a blank line before them); the first
+    /// line that doesn't ends them.
+    fn take(&mut self, line: &str) -> bool {
+        if line.trim_end_matches('\r').is_empty() {
+            // A blank line after headers ends them; blank lines before any are skipped.
+            if self.pending.is_some() {
+                self.flush();
+                self.reading = false;
+            }
+            return true;
+        }
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, value)) = &mut self.pending {
+                value.push(' ');
+                value.push_str(line.trim());
+                return true;
+            }
+        }
+        self.flush();
+        // The line's end counts as the blank after `[PATCH]`, as git's newline does.
+        if line.starts_with("[PATCH]")
+            && (line.len() == 7 || line[7..].starts_with(|c: char| c.is_ascii_whitespace()))
+        {
+            self.headers.retain(|(name, _)| name != "subject");
+            self.headers.push(("subject".to_string(), line.to_string()));
+            return true;
+        }
+        for name in ["from", "subject", "date"] {
+            if self.seen(name) {
+                continue;
+            }
+            let Some(prefix) = line.get(..name.len()) else {
+                continue;
+            };
+            if prefix.eq_ignore_ascii_case(name) && line[name.len()..].starts_with(':') {
+                let value = line[name.len() + 1..].trim();
+                self.pending = Some((name.to_string(), value.to_string()));
+                return true;
+            }
+        }
+        self.reading = false;
+        false
+    }
+
+    fn seen(&self, name: &str) -> bool {
+        self.headers.iter().any(|(n, _)| n == name)
+            || self.pending.as_ref().is_some_and(|(n, _)| n == name)
+    }
+
+    fn flush(&mut self) {
+        self.headers.extend(self.pending.take());
+    }
+}
+
+/// Whether `line` ends the message and starts the patch (git's `patchbreak`): a `diff -` or
+/// `Index: ` line, `---` followed by blanks only, or `--- <file>`.
+fn patch_break(line: &str) -> bool {
+    if line.starts_with("diff -") || line.starts_with("Index: ") {
+        return true;
+    }
+    let Some(rest) = line.strip_prefix("---") else {
+        return false;
+    };
+    let file = rest
+        .strip_prefix(' ')
+        .is_some_and(|name| name.starts_with(|c: char| !c.is_ascii_whitespace()));
+    file || rest.chars().all(|c| c.is_ascii_whitespace())
 }
 
 /// `Name <email>`, `"Name" <email>` or a bare address. An empty name becomes the address, as a
