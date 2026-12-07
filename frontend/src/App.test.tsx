@@ -2076,6 +2076,24 @@ describe("App", () => {
       return { dialog, merge };
     }
 
+    // #1346
+    it("previews the branch the merge dialog would merge", async () => {
+      const getMergePreview = vi.fn(async () => ({
+        upToDate: false,
+        fastForward: true,
+        incoming: 2,
+        files: [{ path: "a.txt", insertions: 1, deletions: 0, binary: false }],
+        conflicts: [],
+        refusal: null,
+      }));
+      render(<App client={mergeClient({ getMergePreview })} />);
+
+      const { dialog } = await mergeFromMenu();
+
+      expect(await within(dialog).findByText("2 commits from feature, can fast-forward")).toBeInTheDocument();
+      expect(getMergePreview).toHaveBeenCalledWith("/repos/a", "feature");
+    });
+
     it("opens the merge dialog from the branch menu and merges with the chosen options", async () => {
       const mergeBranch = vi.fn(async () => ({ kind: "Merged" as const }));
       const setMergeOptions = vi.fn(async () => {});
