@@ -32,6 +32,7 @@ pub mod merge;
 mod merge_driver;
 mod message_text;
 mod network;
+pub mod notes;
 mod orig_head;
 pub mod os_error;
 mod outside_cone;
