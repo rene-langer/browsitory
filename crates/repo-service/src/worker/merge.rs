@@ -62,13 +62,15 @@ pub(super) fn start(
     events: Sender<super::HookEvent>,
     reply: Sender<Result<MergeOutcome, ErrorDto>>,
 ) -> Result<MergeOutcome, ErrorDto> {
+    // git's merge into an unborn branch runs no hooks (#1361).
+    let unborn = matches!(repo.head(), Err(error) if error.code() == git2::ErrorCode::UnbornBranch);
     let result =
         git_core::merge::start_merge(repo, &branch_name, options).map_err(ErrorDto::from_error);
     // git runs post-merge after a merge that completed (or a squash, with "1"); not after a
     // conflicted or no-op one. A clean non-fast-forward merge (`Merged`) is only staged here:
     // its post-merge runs after the commit that concludes it (`status::commit`).
     let squash = match result {
-        Ok(MergeOutcome::FastForwarded) => Some("0"),
+        Ok(MergeOutcome::FastForwarded) if !unborn => Some("0"),
         Ok(MergeOutcome::Squashed) => Some("1"),
         _ => None,
     };

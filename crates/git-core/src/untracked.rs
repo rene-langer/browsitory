@@ -5,8 +5,9 @@
 //! file checks, not a listing of every file in it.
 
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::status::UNTRACKED_FOLDER_THRESHOLD;
 
@@ -14,56 +15,82 @@ use crate::status::UNTRACKED_FOLDER_THRESHOLD;
 pub(crate) enum Folder {
     /// Its files as `git status --untracked-files=all` lists them (sorted), a nested repository
     /// as one `sub/` entry.
-    Files(Vec<String>),
+    Files(Vec<Found>),
     /// More files than the walk's limit.
     Large,
 }
 
+/// A file (or nested repository) a walk found.
+#[derive(Debug, Clone)]
+pub(crate) struct Found {
+    /// The path to list (see `raw_path::display`).
+    pub path: String,
+    /// Its path relative to the work tree, as the file system names it.
+    pub relative: PathBuf,
+    /// The name isn't UTF-8: `path` only shows it (#1354).
+    pub non_utf8: bool,
+}
+
+impl Found {
+    fn new(relative: OsString) -> Self {
+        let (path, non_utf8) = crate::raw_path::os_display(&relative);
+        Self {
+            path,
+            relative: PathBuf::from(relative),
+            non_utf8,
+        }
+    }
+}
+
 /// Walks the untracked folder `folder` (`dir/`, relative to `workdir`): its non-ignored files,
 /// and each nested repository as one `sub/` entry. With `limit`, stops at the first file past it.
+/// Names that aren't UTF-8 are walked and listed too (#1354), so nothing in the folder is left
+/// unseen.
 pub(crate) fn walk(
     repo: &git2::Repository,
     workdir: &Path,
     folder: &str,
     limit: Option<usize>,
 ) -> Folder {
-    let ignored = |path: &str| repo.status_should_ignore(Path::new(path)).unwrap_or(false);
+    let ignored = |path: &OsStr| repo.status_should_ignore(Path::new(path)).unwrap_or(false);
     let mut files = Vec::new();
-    let mut stack = vec![folder.to_string()];
+    // Each folder with its trailing `/`: paths are joined by hand, with `/` on every system, as
+    // git names them.
+    let mut stack = vec![OsString::from(folder)];
     while let Some(dir) = stack.pop() {
         let Ok(read) = fs::read_dir(workdir.join(&dir)) else {
             continue;
         };
         for entry in read.flatten() {
-            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-                continue;
-            };
+            let name = entry.file_name();
             if name == ".git" {
                 continue;
             }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            let path = format!("{dir}{name}");
+            let mut path = dir.clone();
+            path.push(&name);
             if kind.is_dir() {
-                let folder = format!("{path}/");
-                if ignored(&folder) {
+                let repository = workdir.join(&path).join(".git").exists();
+                path.push("/");
+                if ignored(&path) {
                     continue;
                 }
-                if is_repository(workdir, &path) {
-                    files.push(folder);
+                if repository {
+                    files.push(Found::new(path));
                 } else {
-                    stack.push(folder);
+                    stack.push(path);
                 }
             } else if !ignored(&path) {
-                files.push(path);
+                files.push(Found::new(path));
             }
             if limit.is_some_and(|limit| files.len() > limit) {
                 return Folder::Large;
             }
         }
     }
-    files.sort();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
     Folder::Files(files)
 }
 
@@ -81,7 +108,7 @@ pub(crate) struct Expansion {
     /// Folder entries kept as one entry.
     pub large: HashSet<String>,
     /// The files of the small folders.
-    pub files: Vec<String>,
+    pub files: Vec<Found>,
 }
 
 /// Sorts out the untracked folder entries of `statuses` (see [`Expansion`]).

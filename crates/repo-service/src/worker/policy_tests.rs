@@ -495,7 +495,9 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 name: s("wt"),
                 path: "wt".into(),
                 branch: s("topic"),
-                start_point: None
+                start_point: None,
+                operation_id: op(),
+                events: channel().0
             }),
             "lock busy=Repository gate=branch topic",
         ),
@@ -807,6 +809,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 onto: s(ONTO),
                 plan: vec![],
                 edit: None,
+                no_verify: false,
                 operation_id: op(),
                 events: channel().0
             }),
@@ -820,6 +823,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                     kind: super::HistoryEditKind::Squash,
                     commit_id: s("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"),
                 }),
+                no_verify: false,
                 operation_id: op(),
                 events: channel().0
             }),
@@ -829,6 +833,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(PullRebase {
                 upstream_ref: s("refs/remotes/origin/main"),
                 keep_merges: true,
+                no_verify: false,
                 operation_id: op(),
                 events: channel().0
             }),
@@ -837,6 +842,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (
             cmd!(FoldStaged {
                 commit_id: s("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"),
+                no_verify: false,
                 operation_id: op(),
                 events: channel().0
             }),
@@ -1307,6 +1313,8 @@ fn a_stored_operation_refuses_by_gate_and_scope() {
             path: "wt".into(),
             branch: branch.into(),
             start_point: None,
+            operation_id: "switch-1".into(),
+            events: channel().0,
             reply,
         }
     };

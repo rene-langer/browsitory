@@ -371,7 +371,8 @@ pub(crate) fn annotate(repo: &Repository, entries: &mut Vec<StatusEntry>) {
     let index = repo.index().ok();
     entries.retain_mut(|entry| {
         // A deletion or an untracked folder has no regular file at its path: `is_file` below.
-        if entry.staged {
+        // A path that isn't UTF-8 is only shown, never looked up (#1354).
+        if entry.staged || entry.non_utf8_path {
             return true;
         }
         let Ok(Some(refusal)) = drivers.refusal(Path::new(&entry.path)) else {

@@ -41,6 +41,7 @@ import { ChevronDown, ChevronRight, Minus, Plus } from "lucide-react";
 import { GoToNotice } from "./GoToNotice";
 import { externalFiltersNotice, isLeftOut, leftOut, leftOutNotice } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
+import { hasNonUtf8Path, nonUtf8Notice } from "../lib/nonUtf8Paths";
 import { stableMemo } from "../lib/stableMemo";
 
 // The change lists' keys (#449): arrows/j/k move (on to the other group past either end, #639),
@@ -155,12 +156,17 @@ const STACK_PAGE = 100;
  */
 const StackedFileViewer = stableMemo(UncommittedFileViewer, "StackedFileViewer");
 
+/** The note while `status.showUntrackedFiles=no` keeps untracked files out of the status (#1357). */
+const UNTRACKED_HIDDEN_NOTE =
+  "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
+  "Stage all and Delete untracked… leave them alone.";
+
 export function UncommittedDiffPane({
   repoPath,
   client,
   commits,
   branchCommits,
-  status,
+  status: allStatus,
   mergeMessage,
   amendMode = false,
   headInfo = NO_HEAD_INFO,
@@ -307,6 +313,13 @@ export function UncommittedDiffPane({
 
   // The path filter and the flat | tree layout (#729). The filter is a case-insensitive part of
   // the path; while it hides files, the bulk actions act on the shown ones only and say so.
+  // Files whose names aren't UTF-8 (#1354) get no row, so no action can reach their quoted names:
+  // a notice names them.
+  const status = useMemo(() => allStatus.filter((entry) => !hasNonUtf8Path(entry)), [allStatus]);
+  const unlistedNotice = nonUtf8Notice(allStatus);
+  // Dismissed until the files it names change.
+  const [dismissedUnlisted, setDismissedUnlisted] = useState<string | null>(null);
+  const [untrackedNoteDismissed, setUntrackedNoteDismissed] = useState(false);
   const layout = useFileListLayout();
   // The current file's diff only, or every shown file's diff stacked (#793).
   const stackedView = useDiffLayout() === "stacked";
@@ -1223,7 +1236,23 @@ export function UncommittedDiffPane({
           />
         </div>
       )}
-      {status.length === 0 && statusLoaded && (
+      {headInfo.untrackedFilesHidden === true && !untrackedNoteDismissed && (
+        <div className={styles.filterNotice}>
+          <GoToNotice
+            notice={{ message: UNTRACKED_HIDDEN_NOTE, action: null }}
+            onDismiss={() => setUntrackedNoteDismissed(true)}
+          />
+        </div>
+      )}
+      {unlistedNotice !== null && unlistedNotice !== dismissedUnlisted && (
+        <div className={styles.filterNotice}>
+          <GoToNotice
+            notice={{ message: unlistedNotice, action: null }}
+            onDismiss={() => setDismissedUnlisted(unlistedNotice)}
+          />
+        </div>
+      )}
+      {allStatus.length === 0 && statusLoaded && (
         // Nothing to list (#665): say the tree is clean, or how a new repository gets its first
         // commit, instead of an empty pane.
         <div className={styles.emptyState} role="status">

@@ -410,6 +410,11 @@ fn begin_worktree_with(
 }
 
 impl BegunWorktree {
+    /// The new worktree's folder.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Checks the new worktree's files out, as libgit2's worktree add does: a safe checkout of
     /// HEAD into the empty folder, which writes the index too. A failure removes what the add
     /// made, as a failed add does.
@@ -928,7 +933,7 @@ fn remove_entry(
         if !names.is_empty() {
             return Err(WorktreeError::HasSubmodules { names });
         }
-        if !crate::status::status(&linked_repo)
+        if !crate::status::status_with_untracked(&linked_repo)
             .map_err(|_| WorktreeError::Git)?
             .is_empty()
         {
