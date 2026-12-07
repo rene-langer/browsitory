@@ -118,7 +118,14 @@ fn work_branch(clone: &Path, start: &str, ahead: bool) {
     if ahead {
         std::fs::write(lib.join("b"), "local\n").unwrap();
         git_ok(&lib, &["add", "b"]);
-        git_ok(&lib, &["commit", "-q", "-m", "local"]);
+        // Dated, so both clones make the same commit and their states compare equal.
+        let output = test_support::git_command(&lib)
+            .env("GIT_AUTHOR_DATE", "1112911993 +0000")
+            .env("GIT_COMMITTER_DATE", "1112911993 +0000")
+            .args(["commit", "-q", "-m", "local"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
     }
 }
 
