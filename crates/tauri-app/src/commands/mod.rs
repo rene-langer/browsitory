@@ -55,8 +55,8 @@ pub use compare::{
     get_working_tree_compare_files,
 };
 pub use forge::{
-    create_pull_request, detect_forge_repository, forget_forge_token, list_pull_requests,
-    save_forge_token,
+    create_pull_request, detect_forge_repository, fetch_pull_request, forget_forge_token,
+    list_pull_requests, save_forge_token, set_pull_request_branch,
 };
 pub use graph::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 pub use history::{
@@ -65,9 +65,9 @@ pub use history::{
     reset_to_commit, revert_commit, revert_many,
 };
 pub use merge::{
-    abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, mark_resolved,
-    resolve_add_delete_conflict, resolve_conflict, resolve_whole_file, set_merge_options,
-    start_merge,
+    abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, get_merge_preview,
+    mark_resolved, resolve_add_delete_conflict, resolve_conflict, resolve_whole_file,
+    set_merge_options, start_merge,
 };
 pub use notes::{get_note, set_note};
 pub use oplog::list_operations;

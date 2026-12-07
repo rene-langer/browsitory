@@ -182,6 +182,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }
@@ -608,6 +609,25 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         .rerun(Rerun::FetchAll { prune: *p })
         .transfer(),
         Command::PullCurrentUpstream { .. } => entry("Pull").rerun(Rerun::Pull).reply(),
+        Command::FetchPullRequest {
+            remote_name,
+            checkout,
+            ..
+        } => on("Fetch pull request", format!("#{}", checkout.number))
+            .param("Remote", remote_name.clone())
+            .reply(),
+        Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            reset,
+            ..
+        } => on(
+            "Pull request branch",
+            git_core::branch::pull_request_branch_name(*number, source_branch),
+        )
+        .param("Pull request", format!("#{number}"))
+        .flag("Reset to the pull request", *reset)
+        .reply(),
         Command::PushCurrentBranch {
             remote_name,
             no_verify,
@@ -836,6 +856,22 @@ fn seen_ok(value: &dyn Any) -> Seen {
         value.downcast_ref::<git_core::branch::StashSwitchOutcome>()
     {
         return Seen::ended(Stopped, conflicts(files));
+    } else if let Some(branch) =
+        value.downcast_ref::<crate::pull_requests::PullRequestBranchOutcome>()
+    {
+        use git_core::branch::PullRequestBranch;
+        match branch.outcome {
+            PullRequestBranch::Diverged => {
+                return Seen::ended(
+                    Stopped,
+                    "The branch has diverged from the pull request.".into(),
+                )
+            }
+            PullRequestBranch::CheckedOut => {
+                return Seen::ended(Stopped, "The branch is checked out.".into())
+            }
+            _ => {}
+        }
     } else if let Some(outcome) = value.downcast_ref::<git_core::remote::PullOutcome>() {
         use git_core::remote::PullOutcome;
         match outcome {

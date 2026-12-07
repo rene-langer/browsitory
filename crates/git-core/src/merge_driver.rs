@@ -162,6 +162,11 @@ fn driver_for(repo: &Repository, names: &BTreeSet<Vec<u8>>, path: &str) -> Optio
     }
 }
 
+/// The configured driver a merge of `path` would use, if any ([`driver_for`]).
+pub(crate) fn configured_driver(repo: &Repository, path: &str) -> Option<String> {
+    driver_for(repo, &configured_names(repo).ok()?, path)
+}
+
 /// Names the configured driver of every conflicted entry that has one
 /// (`StatusEntry::merge_driver`).
 pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {

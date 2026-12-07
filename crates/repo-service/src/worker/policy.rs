@@ -260,6 +260,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ListStashes { .. }
         | Command::GetStashFiles { .. }
         | Command::GetMergeDefaults { .. }
+        | Command::GetMergePreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::GetMergeMessage { .. }
         | Command::PrepareDiffTool { .. }
@@ -330,6 +331,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::SetCurrentUpstream { .. }
         | Command::ClearCurrentUpstream { .. }
         | Command::FetchRemote { .. }
+        | Command::FetchPullRequest { .. }
         | Command::FetchAllRemotes { .. }
         | Command::ForcePushCurrentBranch { .. }
         | Command::PushCurrentBranch { .. }
@@ -455,6 +457,18 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::SwitchBranch { name, .. } => {
             P::recorded(fit(format!("Switch to {name}")), Full).gated(Refused)
         }
+        Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            ..
+        } => P::recorded(
+            fit(format!(
+                "Branch {} for pull request #{number}",
+                git_core::branch::pull_request_branch_name(*number, source_branch)
+            )),
+            RefsAndIndex,
+        )
+        .gated(Refused),
         // One step (#653): Undo goes back to the old branch with the changes in the work tree.
         // The stash entry the switch left (when not re-applied) stays in the stash list: the
         // undo stack doesn't cover stashes. A re-apply that conflicts isn't recorded at all
@@ -783,6 +797,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         DropStash,
         StartMerge,
         GetMergeDefaults,
+        GetMergePreview,
         GetConflictHunks,
         ResolveConflict,
         AbortMerge,
@@ -814,6 +829,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetEditRest,
         AbortRebase,
         FetchRemote,
+        FetchPullRequest,
+        SetPullRequestBranch,
         PullCurrentUpstream,
         GetHeadInfo,
         AmendCommit,

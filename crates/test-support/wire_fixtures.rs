@@ -2547,6 +2547,58 @@ pub fn merge_outcomes() -> Cases<git_core::merge::MergeOutcome> {
     cases
 }
 
+/// `getMergePreview` answers (#1346): a merge that conflicts (one file under a merge driver),
+/// and one whose costly parts ran out of time and that the app refuses.
+pub fn merge_previews() -> Cases<git_core::merge::MergePreview> {
+    use git_core::merge::{MergePreview, PreviewConflict, PreviewFile};
+    vec![
+        case(
+            "conflicting",
+            MergePreview {
+                up_to_date: false,
+                fast_forward: false,
+                incoming: Some(3),
+                files: Some(vec![
+                    PreviewFile {
+                        path: "src/a.rs".into(),
+                        insertions: 12,
+                        deletions: 4,
+                        binary: false,
+                    },
+                    PreviewFile {
+                        path: "logo.png".into(),
+                        insertions: 0,
+                        deletions: 0,
+                        binary: true,
+                    },
+                ]),
+                conflicts: Some(vec![
+                    PreviewConflict {
+                        path: "src/a.rs".into(),
+                        merge_driver: None,
+                    },
+                    PreviewConflict {
+                        path: "Cargo.lock".into(),
+                        merge_driver: Some("lockmerge".into()),
+                    },
+                ]),
+                refusal: None,
+            },
+        ),
+        case(
+            "unchecked-refused",
+            MergePreview {
+                up_to_date: false,
+                fast_forward: true,
+                incoming: None,
+                files: None,
+                conflicts: None,
+                refusal: Some("'secret' uses the filter driver 'crypt'".into()),
+            },
+        ),
+    ]
+}
+
 pub fn merge_options() -> Cases<git_core::merge::MergeOptions> {
     every!(FastForward { Allow, Never, Only })
         .into_iter()
@@ -2664,11 +2716,80 @@ fn pull_request() -> repo_service::pull_requests::PullRequest {
         source_branch: "topic".to_string(),
         target_branch: "main".to_string(),
         state: "open".to_string(),
+        head_repository: None,
+        same_repository: false,
     }
 }
 
 pub fn pull_requests() -> Cases<repo_service::pull_requests::PullRequest> {
-    vec![case("plain", pull_request())]
+    vec![
+        case("plain", pull_request()),
+        case(
+            "same-repository",
+            repo_service::pull_requests::PullRequest {
+                head_repository: Some("ada/app".to_string()),
+                same_repository: true,
+                ..pull_request()
+            },
+        ),
+    ]
+}
+
+/// `fetchPullRequest` answers (#1348): a fork's pull ref, and a branch with its upstream.
+pub fn pull_request_heads() -> Cases<git_core::remote::PullRequestHead> {
+    use git_core::remote::PullRequestHead;
+    vec![
+        case(
+            "fork",
+            PullRequestHead {
+                commit_id: "1111111111111111111111111111111111111111".to_string(),
+                ref_name: "refs/remotes/origin/pr/42".to_string(),
+                upstream: None,
+            },
+        ),
+        case(
+            "same-repository",
+            PullRequestHead {
+                commit_id: "2222222222222222222222222222222222222222".to_string(),
+                ref_name: "refs/remotes/origin/pr/42".to_string(),
+                upstream: Some(("origin".to_string(), "topic".to_string())),
+            },
+        ),
+    ]
+}
+
+/// `setPullRequestBranch` answers (#1348): every outcome.
+pub fn pull_request_branches() -> Cases<repo_service::pull_requests::PullRequestBranchOutcome> {
+    use git_core::branch::PullRequestBranch;
+    let cases: Vec<_> = [
+        PullRequestBranch::Created,
+        PullRequestBranch::UpToDate,
+        PullRequestBranch::FastForwarded,
+        PullRequestBranch::Reset,
+        PullRequestBranch::Diverged,
+        PullRequestBranch::CheckedOut,
+    ]
+    .into_iter()
+    .map(|outcome| {
+        case(
+            format!("{outcome:?}"),
+            repo_service::pull_requests::PullRequestBranchOutcome {
+                name: "pr/42-topic".to_string(),
+                outcome,
+            },
+        )
+    })
+    .collect();
+    assert_every_variant!(
+        cases.iter().map(|(_, branch)| &branch.outcome),
+        PullRequestBranch::Created,
+        PullRequestBranch::UpToDate,
+        PullRequestBranch::FastForwarded,
+        PullRequestBranch::Reset,
+        PullRequestBranch::Diverged,
+        PullRequestBranch::CheckedOut,
+    );
+    cases
 }
 
 pub fn pull_request_lists() -> Cases<repo_service::pull_requests::PullRequestList> {

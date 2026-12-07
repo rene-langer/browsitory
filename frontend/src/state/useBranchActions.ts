@@ -12,6 +12,8 @@ import {
   type BranchCleanup,
   type BranchTipTime,
   errorKind,
+  type PullRequestBranch,
+  type PullRequestHead,
   type RepoClient,
   type StashSwitchOutcome,
   type UndoOutcome,
@@ -35,6 +37,18 @@ export interface BranchActions {
   // A switch refused by local changes in the way also sets `switchConflict` (#653), so the
   // Stash and switch dialog opens over the error.
   switchBranch(name: string): Promise<void>;
+  /**
+   * Check out pull request's second step (#1348): makes or updates the pull request's branch at
+   * `head` (one undo step), then switches to it as `switchBranch` does. Resolves what happened,
+   * or `null` when it failed. A diverged branch is left for the caller to ask about (`reset`
+   * moves it); a checked-out one stays where it is, and the error banner says so.
+   */
+  checkoutPullRequestBranch(
+    number: number,
+    sourceBranch: string,
+    head: PullRequestHead,
+    reset: boolean,
+  ): Promise<PullRequestBranch | null>;
   /**
    * "Stash and switch" (#653): stashes every local change, switches to `name` and, with
    * `reapply`, pops the changes there. Resolves its outcome (also in `stashSwitchOutcome` for the
@@ -231,6 +245,37 @@ export function useBranchActions(
       }, failedOperation.switchBranch(name)),
     [client, runMutation, repoPath, setState],
   );
+  const checkoutPullRequestBranch = useCallback(
+    async (
+      number: number,
+      sourceBranch: string,
+      head: PullRequestHead,
+      reset: boolean,
+    ): Promise<PullRequestBranch | null> => {
+      let branch: PullRequestBranch | null = null;
+      await runMutation(async () => {
+        branch = await client.setPullRequestBranch(
+          repoPath,
+          number,
+          sourceBranch,
+          head.commitId,
+          head.upstream,
+          reset,
+        );
+      }, failedOperation.pullRequestBranch(number));
+      // Assigned in the callback above, which TypeScript's narrowing doesn't follow.
+      const made = branch as PullRequestBranch | null;
+      if (made === null) return null;
+      if (made.outcome === "CheckedOut") {
+        const message = `${made.name} is checked out, so it stays where it is. Merge ${head.refName} into it to update it.`;
+        setState((prev) => ({ ...prev, error: message, errorHint: null }));
+      } else if (made.outcome !== "Diverged") {
+        await switchBranch(made.name);
+      }
+      return made;
+    },
+    [client, repoPath, runMutation, setState, switchBranch],
+  );
   const stashAndSwitch = useCallback(
     async (name: string, reapply: boolean): Promise<StashSwitchOutcome | null> => {
       let result: StashSwitchOutcome | null = null;
@@ -410,6 +455,7 @@ export function useBranchActions(
 
   return {
     createBranch,
+    checkoutPullRequestBranch,
     switchBranch,
     stashAndSwitch,
     closeSwitchConflict,

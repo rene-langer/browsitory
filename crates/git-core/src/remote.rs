@@ -914,6 +914,20 @@ pub enum RemoteError {
     DirtyWorktree { paths: Vec<String> },
     #[error("cannot pull while HEAD is detached")]
     DetachedHead,
+    /// A pull that rebases into a branch without commits while the index holds staged changes
+    /// (#1366), refused as git refuses it; nothing changed.
+    #[error(
+        "Updating an unborn branch with changes added to the index isn't possible when the pull \
+         rebases. Unstage them, then try again."
+    )]
+    UnbornWithStagedChanges,
+    /// A pull request fetch (#1348) whose remote doesn't advertise `{0}`; nothing was written.
+    #[error("the remote has no {0}; the pull request may be closed or its branch deleted")]
+    MissingRemoteRef(String),
+    /// A pull request's source branch name (from the provider) that isn't a valid branch name
+    /// (#1348); nothing was fetched.
+    #[error("the pull request's branch name '{0}' isn't a valid branch name")]
+    InvalidBranchName(String),
     #[error("untracked or ignored files would be overwritten by the pull")]
     CheckoutConflict,
     /// Windows: a fast-forward pull stopped at a file another program holds open; what its
@@ -1038,6 +1052,7 @@ pub fn fetch_remote(
     fetch_with(
         repo,
         remote_name,
+        None,
         prune,
         0,
         TransferOperation::Fetch,
@@ -1063,6 +1078,7 @@ pub fn fetch_remote_as(
     fetch_with(
         repo,
         remote_name,
+        None,
         prune,
         0,
         operation,
@@ -1123,6 +1139,7 @@ pub fn fetch_all_as<'c>(
             fetch_with(
                 repo,
                 &name,
+                None,
                 prune,
                 0,
                 operation,
@@ -1169,6 +1186,7 @@ pub fn fetch_history(
     fetch_with(
         repo,
         remote_name,
+        None,
         None,
         depth,
         TransferOperation::Fetch,
@@ -1276,6 +1294,7 @@ fn fetches_single_branch(remote: &git2::Remote<'_>) -> Result<bool, git2::Error>
 fn fetch_with(
     repo: &Repository,
     remote_name: &str,
+    only: Option<&ExplicitFetch>,
     prune: Option<bool>,
     depth: i32,
     operation: TransferOperation,
@@ -1284,8 +1303,14 @@ fn fetch_with(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
-    let mut remote = repo.find_remote(remote_name)?;
-    let refspecs = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
+    let mut remote = match only.and_then(|only| only.url.as_deref()) {
+        Some(url) => repo.remote_anonymous(url)?,
+        None => repo.find_remote(remote_name)?,
+    };
+    let refspecs = match only {
+        Some(only) => only.refspecs.clone(),
+        None => fetch_refspecs(&repo.config()?, &remote, remote_name)?,
+    };
     if let Ok(url) = remote.url() {
         crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some(remote_name), url)?;
     }
@@ -1315,6 +1340,22 @@ fn fetch_with(
         .map_err(|error| connect_error(cancel, error, local))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
+    }
+    if only.is_some() {
+        let advertised: Vec<String> = connection
+            .list()?
+            .iter()
+            .map(|head| head.name().to_string())
+            .collect();
+        for refspec in &refspecs {
+            let source = refspec
+                .trim_start_matches('+')
+                .split_once(':')
+                .map_or(refspec.as_str(), |(source, _)| source);
+            if !advertised.iter().any(|name| name == source) {
+                return Err(RemoteError::MissingRemoteRef(source.to_string()));
+            }
+        }
     }
 
     let mut callbacks = RemoteCallbacks::new();
@@ -1400,6 +1441,7 @@ fn fetch_with(
         )
         .map_err(|error| cancellation_or(cancel, error))?;
     let prune = match prune {
+        _ if only.is_some() => false,
         Some(prune) => prune,
         None => effective_prune(&repo.config()?, remote_name)?,
     };
@@ -1900,6 +1942,123 @@ pub fn delete_remote_tag(
     )
 }
 
+/// Where a pull request's commits are fetched from (#1348).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullRequestSource {
+    /// GitHub: the remote's `refs/pull/<number>/head`, as `gh pr checkout` fetches it, into
+    /// `refs/remotes/<remote>/pr/<number>`. `branch` is the source branch when it lives in the
+    /// same repository: it is fetched too and becomes the upstream.
+    PullRef { number: u64, branch: Option<String> },
+    /// The source branch of the remote's own repository (Bitbucket, which has no pull refs),
+    /// into its remote-tracking ref; it becomes the upstream.
+    Branch { number: u64, branch: String },
+    /// The source branch of a fork at `url` (Bitbucket), fetched without adding a remote, with
+    /// the remote's settings, into `refs/remotes/pr/<number>`.
+    Fork {
+        number: u64,
+        url: String,
+        branch: String,
+    },
+}
+
+/// What [`fetch_pull_request`] fetched: the pull request's head commit, the local ref that now
+/// names it, and the remote branch a local branch for it should track (`(remote, branch)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestHead {
+    pub commit_id: String,
+    pub ref_name: String,
+    pub upstream: Option<(String, String)>,
+}
+
+/// Fetches a pull request's head commit from `remote_name` (or a fork, see
+/// [`PullRequestSource`]), reported as a Fetch. `cancel` behaves as for [`fetch_remote`].
+pub fn fetch_pull_request(
+    repo: &Repository,
+    remote_name: &str,
+    source: &PullRequestSource,
+    operation_id: String,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<PullRequestHead, RemoteError> {
+    // A branch name from the provider's answer only ever reaches a refspec as a valid name.
+    let branch_name = |branch: &str| -> Result<String, RemoteError> {
+        if git2::Branch::name_is_valid(branch)? {
+            Ok(branch.to_string())
+        } else {
+            Err(RemoteError::InvalidBranchName(branch.to_string()))
+        }
+    };
+    let tracking = |branch: &str| -> Result<String, RemoteError> {
+        Ok(tracking_ref_name(repo, remote_name, branch)?
+            .unwrap_or_else(|| format!("refs/remotes/{remote_name}/{branch}")))
+    };
+    repo.find_remote(remote_name)?;
+    let (refspecs, ref_name, upstream, url) = match source {
+        PullRequestSource::PullRef { number, branch } => {
+            let ref_name = format!("refs/remotes/{remote_name}/pr/{number}");
+            let mut refspecs = vec![format!("+refs/pull/{number}/head:{ref_name}")];
+            let upstream = match branch {
+                Some(branch) => {
+                    let branch = branch_name(branch)?;
+                    refspecs.push(format!("+refs/heads/{branch}:{}", tracking(&branch)?));
+                    Some((remote_name.to_string(), branch))
+                }
+                None => None,
+            };
+            (refspecs, ref_name, upstream, None)
+        }
+        PullRequestSource::Branch { branch, .. } => {
+            let branch = branch_name(branch)?;
+            let ref_name = tracking(&branch)?;
+            let refspecs = vec![format!("+refs/heads/{branch}:{ref_name}")];
+            (
+                refspecs,
+                ref_name,
+                Some((remote_name.to_string(), branch)),
+                None,
+            )
+        }
+        PullRequestSource::Fork {
+            number,
+            url,
+            branch,
+        } => {
+            let branch = branch_name(branch)?;
+            let ref_name = format!("refs/remotes/pr/{number}");
+            let refspecs = vec![format!("+refs/heads/{branch}:{ref_name}")];
+            (refspecs, ref_name, None, Some(url.clone()))
+        }
+    };
+    let only = ExplicitFetch { refspecs, url };
+    fetch_with(
+        repo,
+        remote_name,
+        Some(&only),
+        None,
+        0,
+        TransferOperation::Fetch,
+        &operation_id,
+        credentials,
+        reporter,
+        cancel,
+    )?;
+    let commit_id = repo.find_reference(&ref_name)?.peel_to_commit()?.id();
+    Ok(PullRequestHead {
+        commit_id: commit_id.to_string(),
+        ref_name,
+        upstream,
+    })
+}
+
+/// A fetch of these refspecs only (each `+<remote ref>:<local ref>`, no wildcards), from
+/// `url` when given (a fork, #1348) with the named remote's settings, else from the remote.
+/// Every remote ref must exist: a missing one fails the fetch before anything is written.
+struct ExplicitFetch {
+    refspecs: Vec<String>,
+    url: Option<String>,
+}
+
 /// The local ref `remote_name`'s fetch refspecs map `refs/heads/<branch>` to, if any.
 fn tracking_ref_name(
     repo: &Repository,
@@ -1979,16 +2138,19 @@ pub fn pull_after_fetch(
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
-    let local_branch = current_local_branch_name(repo)?;
     let upstream_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
     let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
-    let upstream_oid = upstream_commit.id();
-    let local_oid = repo.head()?.peel_to_commit()?.id();
-
     let rebases = matches!(
         pull_defaults(repo),
         Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
     );
+    if let Some(branch_ref) = unborn_branch_ref(repo)? {
+        return pull_into_unborn(repo, &branch_ref, &upstream_commit, upstream_ref, rebases);
+    }
+    let local_branch = current_local_branch_name(repo)?;
+    let upstream_oid = upstream_commit.id();
+    let local_oid = repo.head()?.peel_to_commit()?.id();
+
     if local_oid == upstream_oid || repo.graph_descendant_of(local_oid, upstream_oid)? {
         // `git pull` merges (`--ff-only` when it rebases and could fast-forward), and the merge
         // writes `ORIG_HEAD` even with nothing to merge; a rebase of a branch ahead writes none.
@@ -2019,6 +2181,47 @@ pub fn pull_after_fetch(
     pulled
 }
 
+/// The full name of the branch HEAD names while it has no commit yet, else `None`.
+fn unborn_branch_ref(repo: &Repository) -> Result<Option<String>, RemoteError> {
+    match repo.head() {
+        Err(error) if error.code() == ErrorCode::UnbornBranch => {}
+        _ => return Ok(None),
+    }
+    let head = repo.find_reference("HEAD")?;
+    Ok(head.symbolic_target()?.map(str::to_string))
+}
+
+/// `git pull` on a branch without commits (#1366), git's `pull_into_void`: the upstream's tree
+/// is checked out (safe: a file in the way, untracked or staged, refuses it and nothing changes;
+/// other staged files stay), then the branch is created at `upstream_commit` with git's reflog
+/// message "initial pull". No autostash and no `ORIG_HEAD`, as git makes neither without a HEAD
+/// commit. When the pull rebases, git refuses while anything is staged.
+fn pull_into_unborn(
+    repo: &Repository,
+    branch_ref: &str,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_ref: String,
+    rebases: bool,
+) -> Result<PullOutcome, RemoteError> {
+    if rebases && !repo.index()?.is_empty() {
+        return Err(RemoteError::UnbornWithStagedChanges);
+    }
+    let upstream_tree = upstream_commit.tree()?;
+    // The guards of a fast-forward, against an empty HEAD.
+    crate::worktree_guard::refuse_linked_folders::<RemoteError>(
+        repo,
+        &[crate::worktree_guard::Incoming::Checkout(&upstream_tree)],
+    )?;
+    crate::worktree_guard::refuse_case_pair_brought_in::<RemoteError>(
+        repo,
+        &crate::worktree_guard::GuardSource::Tree(&upstream_tree),
+        None,
+    )?;
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
+    repo.reference(branch_ref, upstream_commit.id(), false, "initial pull")?;
+    Ok(PullOutcome::FastForwarded { upstream_ref })
+}
+
 /// Fast-forwards `local_branch` (checked out) to `upstream_commit`, keeping local changes the
 /// checkout doesn't overwrite.
 fn fast_forward_pull(
@@ -2044,11 +2247,23 @@ fn fast_forward_pull(
         Some(&repo.head()?.peel_to_tree()?),
     )?;
     let local_ref = format!("refs/heads/{local_branch}");
-    // The safe checkout refuses what it would overwrite, as `git pull` does, and keeps every
-    // other local change (#1152). A sparse checkout's files outside the cone stay out (#1191).
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
+    repo.reference(&local_ref, upstream_oid, true, "pull: Fast-forward")?;
+
+    Ok(PullOutcome::FastForwarded { upstream_ref })
+}
+
+/// The checkout of a pull's fast-forward: the safe checkout refuses what it would overwrite, as
+/// `git pull` does, and keeps every other local change (#1152). A sparse checkout's files
+/// outside the cone stay out (#1191).
+fn check_out_pulled_tree(
+    repo: &Repository,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_tree: &git2::Tree<'_>,
+) -> Result<(), RemoteError> {
     let checked_out = crate::outside_cone::around(
         repo,
-        crate::outside_cone::Outcome::Tree(&upstream_tree),
+        crate::outside_cone::Outcome::Tree(upstream_tree),
         || {
             let mut checkout = CheckoutBuilder::new();
             checkout.safe();
@@ -2075,15 +2290,12 @@ fn fast_forward_pull(
     );
     if let Err(RemoteError::CheckoutConflict) = checked_out {
         // Named once the checkout is undone; an ignored file in the way names nothing.
-        let paths = crate::branch::changes_in_the_way(repo, &upstream_tree)?;
+        let paths = crate::branch::changes_in_the_way(repo, upstream_tree)?;
         if !paths.is_empty() {
             return Err(RemoteError::DirtyWorktree { paths });
         }
     }
-    checked_out?;
-    repo.reference(&local_ref, upstream_oid, true, "fast-forward pull")?;
-
-    Ok(PullOutcome::FastForwarded { upstream_ref })
+    checked_out
 }
 
 /// Whether `git pull` would make a merge commit on `branch` where it could fast-forward
@@ -2329,19 +2541,29 @@ pub fn current_upstream_cached(
     // status query polled on every `refresh()`. A detached HEAD (normal mid-rebase or mid-merge)
     // just has no upstream to report, not an error. Nor has a branch with no commit yet (a new
     // repository, #983): `repo.head()` fails with UnbornBranch there.
-    let unborn =
-        matches!(repo.head(), Err(ref error) if error.code() == git2::ErrorCode::UnbornBranch);
-    if unborn || repo.head_detached()? {
+    let unborn = unborn_branch_ref(repo)?;
+    if unborn.is_none() && repo.head_detached()? {
         return Ok(None);
     }
-    let local_branch = current_local_branch_name(repo)?;
+    let local_branch = match &unborn {
+        // Pull creates it (#1366); there is nothing of its own to count from.
+        Some(branch_ref) => match branch_ref.strip_prefix("refs/heads/") {
+            Some(name) => name.to_string(),
+            None => return Ok(None),
+        },
+        None => current_local_branch_name(repo)?,
+    };
     let config = repo.config()?;
     let Some((remote_name, remote_branch)) = configured_upstream(&config, &local_branch)? else {
         return Ok(None);
     };
 
-    cache.begin(repo);
-    let (ahead, behind) = ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch);
+    let (ahead, behind) = if unborn.is_some() {
+        (None, None)
+    } else {
+        cache.begin(repo);
+        ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch)
+    };
     let push_remote =
         configured_push_remote(&config, &local_branch)?.unwrap_or_else(|| remote_name.clone());
     let push_branch = upstream_push_branch(

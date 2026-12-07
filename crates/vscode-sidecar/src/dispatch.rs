@@ -431,6 +431,7 @@ methods!(|params, repos, stdout, route| {
     "get_blame" => read get_blame(GetBlameParams, repos),
     "start_merge" => main start_merge(StartMergeParams, repos, stdout),
     "get_merge_options" => read get_merge_options(RepoPathParams, repos),
+    "get_merge_preview" => read get_merge_preview(MergePreviewParams, repos),
     "set_merge_options" => free set_merge_options(SetMergeOptionsParams),
     "get_conflict_hunks" => read get_conflict_hunks(RepoFilePathParams, repos),
     "resolve_conflict" => main resolve_conflict(ResolveConflictParams, repos),
@@ -452,6 +453,8 @@ methods!(|params, repos, stdout, route| {
     "forget_forge_token" => main forget_forge_token(ForgetForgeTokenParams, repos),
     "list_pull_requests" => main list_pull_requests(ListPullRequestsParams, repos),
     "create_pull_request" => main create_pull_request(CreatePullRequestParams, repos),
+    "fetch_pull_request" => main fetch_pull_request(FetchPullRequestParams, repos, stdout),
+    "set_pull_request_branch" => main set_pull_request_branch(SetPullRequestBranchParams, repos),
 });
 
 /// Locks `repos` only long enough to clone out a `WorkerHandle` (a cheap channel `Sender`

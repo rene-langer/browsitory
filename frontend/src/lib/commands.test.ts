@@ -227,6 +227,9 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     dropStash: vi.fn(),
     branchFromStash: vi.fn(),
     getMergeOptions: vi.fn(),
+    getMergePreview: vi.fn(),
+    fetchPullRequest: vi.fn(),
+    checkoutPullRequestBranch: vi.fn(),
     mergeBranch: vi.fn(),
     mergePull: vi.fn(),
     resolveConflict: vi.fn(),
@@ -3605,5 +3608,89 @@ describe("Cherry-pick and Revert without committing (#1350)", () => {
 
     expect(commit.onChooseParent).toHaveBeenLastCalledWith("Revert", "m1", true);
     expect(commit.onApplyWithoutCommit).not.toHaveBeenCalled();
+  });
+});
+
+// #1348
+describe("Check out pull request…", () => {
+  const repository = { provider: "GitHub" as const, host: "github.com", owner: "acme", name: "widget", remoteName: "origin" };
+  const pullRequest = {
+    id: "101",
+    number: 7,
+    title: "Add login",
+    url: "https://github.com/acme/widget/pull/7",
+    author: "rene",
+    sourceBranch: "login",
+    targetBranch: "main",
+    state: "open",
+    headRepository: "ada/widget",
+    sameRepository: false,
+  };
+  const head = { commitId: "c".repeat(40), refName: "refs/remotes/origin/pr/7", upstream: null };
+
+  function picker(overrides: Partial<UseAppStateResult> = {}) {
+    const appState = {
+      ...makeAppState({
+        forgeRepositories: [repository],
+        pullRequests: { origin: { pullRequests: [pullRequest], truncated: false } },
+      }),
+      ...overrides,
+    };
+    const command = commandsFor(appState).find((c) => c.id === "checkout-pull-request");
+    return { appState, command };
+  }
+
+  it("is offered once pull requests are listed, and picks one by number or title", () => {
+    expect(commandsFor(makeAppState()).some((c) => c.id === "checkout-pull-request")).toBe(false);
+    const { command } = picker();
+    expect(command?.label).toBe("Check out pull request…");
+    expect(command?.group).toBe("Remotes");
+    expect(command!.picker!.items("7").map((item) => item.label)).toEqual(["#7 Add login"]);
+    expect(command!.picker!.items("login").map((item) => item.label)).toEqual(["#7 Add login"]);
+  });
+
+  it("fetches the chosen pull request and checks out its branch", async () => {
+    const fetchPullRequest = vi.fn().mockResolvedValue(head);
+    const checkoutPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-login", outcome: "Created" });
+    const { command } = picker({ fetchPullRequest, checkoutPullRequestBranch });
+
+    command!.picker!.items("")[0].run();
+
+    await vi.waitFor(() => expect(checkoutPullRequestBranch).toHaveBeenCalledWith(7, "login", head, false));
+    expect(fetchPullRequest).toHaveBeenCalledWith("origin", {
+      provider: "GitHub",
+      number: 7,
+      sourceBranch: "login",
+      sameRepository: false,
+      headRepository: "ada/widget",
+    });
+  });
+
+  it("asks about a branch that diverged from the pull request", async () => {
+    const openDialog = vi.fn();
+    const fetchPullRequest = vi.fn().mockResolvedValue(head);
+    const checkoutPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-login", outcome: "Diverged" });
+    const { command } = picker({ fetchPullRequest, checkoutPullRequestBranch, openDialog });
+
+    command!.picker!.items("")[0].run();
+
+    await vi.waitFor(() =>
+      expect(openDialog).toHaveBeenCalledWith({
+        kind: "pullRequestDiverged",
+        number: 7,
+        sourceBranch: "login",
+        name: "pr/7-login",
+        head,
+      }),
+    );
+  });
+
+  it("isn't offered while the repository is busy", () => {
+    const appState = makeAppState({
+      forgeRepositories: [repository],
+      pullRequests: { origin: { pullRequests: [pullRequest], truncated: false } },
+      rebaseProgress: { currentStep: 1, totalSteps: 2 },
+    });
+    expect(commandsFor(appState).some((c) => c.id === "checkout-pull-request")).toBe(false);
   });
 });
