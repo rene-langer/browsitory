@@ -154,6 +154,7 @@ export function WorkspaceDialogs({
   const createTagCommit =
     createTagDialog === null ? undefined : appState.state.commits.find((commit) => commit.id === createTagDialog.commitId);
   const mergeDialogBranch = dialogOf(dialog, "merge")?.branchName ?? null;
+  const pullRequestDiverged = dialogOf(dialog, "pullRequestDiverged");
   const stashDialog = dialogOf(dialog, "stash");
   const applyPatchDialog = dialogOf(dialog, "applyPatch");
   const deleteRemoteBranchDialog = dialogOf(dialog, "deleteRemoteBranch");
@@ -266,6 +267,31 @@ export function WorkspaceDialogs({
             request.run();
           }}
           onCancel={() => setAbortRequest(null)}
+        />
+      )}
+      {active && pullRequestDiverged !== null && (
+        <ConfirmDialog
+          title={`${pullRequestDiverged.name} has diverged`}
+          message={
+            <p>
+              {pullRequestDiverged.name} has commits pull request #{pullRequestDiverged.number} doesn&apos;t have. Reset
+              moves it to the pull request (Undo brings it back); Keep it switches to it as it is.
+            </p>
+          }
+          confirmLabel={`Reset ${pullRequestDiverged.name} to the pull request`}
+          cancelLabel="Keep it"
+          tone="danger"
+          confirmReason={operationDisabledReason}
+          onConfirm={() => {
+            const { number, sourceBranch, head } = pullRequestDiverged;
+            closeDialog("pullRequestDiverged");
+            void appState.checkoutPullRequestBranch(number, sourceBranch, head, true);
+          }}
+          onCancel={() => {
+            const { name } = pullRequestDiverged;
+            closeDialog("pullRequestDiverged");
+            void appState.switchBranch(name);
+          }}
         />
       )}
       {active && mergeDialogBranch !== null && (

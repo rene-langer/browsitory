@@ -1637,6 +1637,46 @@ export interface PullRequest {
   sourceBranch: string;
   targetBranch: string;
   state: string;
+  /** The repository the source branch lives in, `owner/name` (#1348); `null` when unknown. */
+  headRepository: string | null;
+  /** The source branch lives in the pull request's own repository, not a fork. */
+  sameRepository: boolean;
+}
+
+/** Check out pull request / Fetch only (#1348): the listed pull request to fetch. */
+export interface PullRequestCheckout {
+  provider: ForgeProvider;
+  number: number;
+  sourceBranch: string;
+  sameRepository: boolean;
+  headRepository: string | null;
+}
+
+/** A remote branch, as a pull request's local branch tracks it. */
+export interface RemoteBranchRef {
+  remoteName: string;
+  remoteBranch: string;
+}
+
+/** What `fetchPullRequest` fetched: the head commit and the local ref that names it now. */
+export interface PullRequestHead {
+  commitId: string;
+  /** `refs/remotes/origin/pr/12`, a remote-tracking branch, or `refs/remotes/pr/12` (a fork). */
+  refName: string;
+  /** What a local branch for it tracks: the source branch of a same-repository pull request. */
+  upstream: RemoteBranchRef | null;
+}
+
+/**
+ * What `setPullRequestBranch` did: made the branch, found it at the commit, moved it forward,
+ * reset it (asked for), or left it alone because it diverged or is checked out.
+ */
+export type PullRequestBranchKind = "Created" | "UpToDate" | "FastForwarded" | "Reset" | "Diverged" | "CheckedOut";
+
+export interface PullRequestBranch {
+  /** `pr/<number>-<source branch>`. */
+  name: string;
+  outcome: PullRequestBranchKind;
 }
 
 export interface CreatePullRequest {
@@ -2333,6 +2373,24 @@ export interface RepoClient {
   forgetForgeToken(repoPath: string, provider: ForgeProvider, account: string): Promise<void>;
   listPullRequests(repoPath: string, remoteName: string, account: string): Promise<PullRequestList>;
   createPullRequest(repoPath: string, remoteName: string, account: string, pullRequest: CreatePullRequest): Promise<PullRequest>;
+  /**
+   * Fetches a pull request's head commit from `remoteName` (#1348), reported as a Fetch
+   * (transfer progress). Rejects naming a pull ref the remote doesn't have.
+   */
+  fetchPullRequest(repoPath: string, remoteName: string, pullRequest: PullRequestCheckout): Promise<PullRequestHead>;
+  /**
+   * Makes or updates pull request `number`'s branch `pr/<number>-<source>` at `commitId`, one
+   * undo step; a branch it makes tracks `upstream`. Never switches, and `reset` only moves a
+   * diverged branch that isn't checked out.
+   */
+  setPullRequestBranch(
+    repoPath: string,
+    number: number,
+    sourceBranch: string,
+    commitId: string,
+    upstream: RemoteBranchRef | null,
+    reset: boolean,
+  ): Promise<PullRequestBranch>;
   // Opens `url` in the user's default external browser/handler rather than navigating this
   // app's own window away from the app entirely (see `tauriRepoClient.ts`). Callers: the pull
   // request panel, the user guide command and commit message links (#612). Both transports

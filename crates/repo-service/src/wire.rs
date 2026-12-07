@@ -3513,6 +3513,11 @@ pub struct PullRequestDto {
     pub source_branch: String,
     pub target_branch: String,
     pub state: String,
+    /// The repository the source branch lives in, `owner/name` (#1348); `null` when the
+    /// provider doesn't name it.
+    pub head_repository: Option<String>,
+    /// The source branch lives in the pull request's own repository, not a fork.
+    pub same_repository: bool,
 }
 
 impl From<crate::pull_requests::PullRequest> for PullRequestDto {
@@ -3526,6 +3531,110 @@ impl From<crate::pull_requests::PullRequest> for PullRequestDto {
             source_branch: pull_request.source_branch,
             target_branch: pull_request.target_branch,
             state: pull_request.state,
+            head_repository: pull_request.head_repository,
+            same_repository: pull_request.same_repository,
+        }
+    }
+}
+
+/// Check out pull request / Fetch only (#1348): the listed pull request to fetch.
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestCheckout"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCheckoutDto {
+    pub provider: ForgeProviderDto,
+    pub number: u64,
+    pub source_branch: String,
+    pub same_repository: bool,
+    pub head_repository: Option<String>,
+}
+
+impl From<PullRequestCheckoutDto> for crate::pull_requests::PullRequestCheckout {
+    fn from(dto: PullRequestCheckoutDto) -> Self {
+        Self {
+            provider: dto.provider.into(),
+            number: dto.number,
+            source_branch: dto.source_branch,
+            same_repository: dto.same_repository,
+            head_repository: dto.head_repository,
+        }
+    }
+}
+
+/// A remote branch: what a pull request's local branch tracks (#1348).
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "RemoteBranchRef"))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBranchRefDto {
+    pub remote_name: String,
+    pub remote_branch: String,
+}
+
+/// `fetchPullRequest` (#1348): see `git_core::remote::PullRequestHead`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestHead"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestHeadDto {
+    pub commit_id: String,
+    /// The local ref that names the commit now (`refs/remotes/origin/pr/12`).
+    pub ref_name: String,
+    pub upstream: Option<RemoteBranchRefDto>,
+}
+
+impl From<git_core::remote::PullRequestHead> for PullRequestHeadDto {
+    fn from(head: git_core::remote::PullRequestHead) -> Self {
+        Self {
+            commit_id: head.commit_id,
+            ref_name: head.ref_name,
+            upstream: head
+                .upstream
+                .map(|(remote_name, remote_branch)| RemoteBranchRefDto {
+                    remote_name,
+                    remote_branch,
+                }),
+        }
+    }
+}
+
+/// See `git_core::branch::PullRequestBranch` (#1348).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestBranchKind"))]
+pub enum PullRequestBranchKindDto {
+    Created,
+    UpToDate,
+    FastForwarded,
+    Reset,
+    Diverged,
+    CheckedOut,
+}
+
+/// `setPullRequestBranch` (#1348): the branch's name and what happened to it.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "PullRequestBranch"))]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestBranchDto {
+    pub name: String,
+    pub outcome: PullRequestBranchKindDto,
+}
+
+impl From<crate::pull_requests::PullRequestBranchOutcome> for PullRequestBranchDto {
+    fn from(branch: crate::pull_requests::PullRequestBranchOutcome) -> Self {
+        use git_core::branch::PullRequestBranch;
+        Self {
+            name: branch.name,
+            outcome: match branch.outcome {
+                PullRequestBranch::Created => PullRequestBranchKindDto::Created,
+                PullRequestBranch::UpToDate => PullRequestBranchKindDto::UpToDate,
+                PullRequestBranch::FastForwarded => PullRequestBranchKindDto::FastForwarded,
+                PullRequestBranch::Reset => PullRequestBranchKindDto::Reset,
+                PullRequestBranch::Diverged => PullRequestBranchKindDto::Diverged,
+                PullRequestBranch::CheckedOut => PullRequestBranchKindDto::CheckedOut,
+            },
         }
     }
 }
@@ -4838,6 +4947,11 @@ mod ts_bindings {
             PullRequestDto,
             PullRequestListDto,
             CreatePullRequestDto,
+            PullRequestCheckoutDto,
+            RemoteBranchRefDto,
+            PullRequestHeadDto,
+            PullRequestBranchKindDto,
+            PullRequestBranchDto,
             DiffOptionsDto,
             GraphSelectionDto,
             GraphOrderDto,

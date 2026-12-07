@@ -1,15 +1,20 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, MoreHorizontal } from "lucide-react";
 import type {
   CreatePullRequest,
   ForgeProvider,
   ForgeRepository,
+  PullRequest,
+  PullRequestBranch,
+  PullRequestCheckout,
+  PullRequestHead,
   PullRequestList,
 } from "../ipc/RepoClient";
-import { rectAnchor } from "../lib/menuKeys";
+import { isMenuKey, rectAnchor } from "../lib/menuKeys";
 import { useForgeAccount } from "../state/useForgeAccount";
 import { AccordionGroup } from "./primitives/AccordionGroup";
 import { AccordionSection } from "./primitives/AccordionSection";
+import { ConfirmDialog } from "./primitives/ConfirmDialog";
 import { ContextMenu } from "./primitives/ContextMenu";
 import { ListRow } from "./primitives/ListRow";
 import { Toolbar } from "./primitives/Toolbar";
@@ -27,7 +32,7 @@ function pullRequestStateIcon(state: string) {
   return GitPullRequestClosed;
 }
 
-interface ForgeRepositorySectionProps {
+interface ForgeRepositorySectionProps extends CheckoutCallbacks {
   repository: ForgeRepository;
   // `undefined` means "never listed for this remote yet". A per-remote entry — see
   // `useAppState.ts`'s `AppState.pullRequests`, keyed by `remoteName` so listing/creating
@@ -50,6 +55,29 @@ interface ForgeRepositorySectionProps {
   branches: { name: string; isCurrent: boolean }[];
   /** The id of the panel's branch `<datalist>`, unique per mounted tab (#1135). */
   branchSuggestionsId: string;
+}
+
+/** What Check out pull request and Fetch only call (#1348). */
+interface CheckoutCallbacks {
+  /** Fetches the pull request's head; `null` when that failed (the error banner says why). */
+  onFetchPullRequest: (remoteName: string, pullRequest: PullRequestCheckout) => Promise<PullRequestHead | null>;
+  /** Makes or updates its branch at `head` and switches to it, unless it diverged or is checked out. */
+  onSetPullRequestBranch: (
+    number: number,
+    sourceBranch: string,
+    head: PullRequestHead,
+    reset: boolean,
+  ) => Promise<PullRequestBranch | null>;
+  onSwitchBranch: (name: string) => Promise<void>;
+  /** Selects the commit in the graph (Go to commit). */
+  onGoToCommit: (commitId: string) => void;
+}
+
+/** A branch that diverged from its pull request, waiting for Reset or Keep it. */
+interface DivergedBranch {
+  pullRequest: PullRequest;
+  head: PullRequestHead;
+  name: string;
 }
 
 /**
@@ -85,6 +113,10 @@ function ForgeRepositorySection({
   operationDisabledReason,
   branches,
   branchSuggestionsId,
+  onFetchPullRequest,
+  onSetPullRequestBranch,
+  onSwitchBranch,
+  onGoToCommit,
 }: ForgeRepositorySectionProps) {
   const [account, setAccount] = useForgeAccount(repository.provider);
   // True while a listing is out; an open connected card starts one (`ListWhenOpen`).
@@ -93,6 +125,38 @@ function ForgeRepositorySection({
   const [menu, setMenu] = useState<{ x: number; y: number; returnFocusTo?: HTMLElement } | null>(null);
   const busyReason = operationDisabled ? operationDisabledReason : null;
   const menuKey = `pull-requests:${repository.remoteName}`;
+  const [rowMenu, setRowMenu] = useState<{
+    pullRequest: PullRequest;
+    x: number;
+    y: number;
+    returnFocusTo?: HTMLElement;
+  } | null>(null);
+  const [diverged, setDiverged] = useState<DivergedBranch | null>(null);
+
+  const checkoutOf = (pullRequest: PullRequest): PullRequestCheckout => ({
+    provider: repository.provider,
+    number: pullRequest.number,
+    sourceBranch: pullRequest.sourceBranch,
+    sameRepository: pullRequest.sameRepository,
+    headRepository: pullRequest.headRepository,
+  });
+  // Check out pull request (#1348): fetch, then make or update its branch and switch to it; a
+  // branch that diverged from the pull request asks first.
+  const checkOut = async (pullRequest: PullRequest) => {
+    const head = await onFetchPullRequest(repository.remoteName, checkoutOf(pullRequest));
+    if (head === null) return;
+    const branch = await onSetPullRequestBranch(pullRequest.number, pullRequest.sourceBranch, head, false);
+    if (branch?.outcome === "Diverged") setDiverged({ pullRequest, head, name: branch.name });
+  };
+  const fetchOnly = async (pullRequest: PullRequest) => {
+    const head = await onFetchPullRequest(repository.remoteName, checkoutOf(pullRequest));
+    if (head !== null) onGoToCommit(head.commitId);
+  };
+  const openRowMenuFromKey = (pullRequest: PullRequest) => (event: KeyboardEvent<HTMLElement>) => {
+    if (!isMenuKey(event)) return;
+    event.preventDefault();
+    setRowMenu({ pullRequest, ...rectAnchor(event.currentTarget), returnFocusTo: event.currentTarget });
+  };
 
   // `listing` is set by whoever starts it: the Refresh item, Connect, or the initial state.
   const listPullRequests = (connectedAccount: string) =>
@@ -180,7 +244,10 @@ function ForgeRepositorySection({
                   {visibleRows.map((pullRequest) => {
                     const StateIcon = pullRequestStateIcon(pullRequest.state);
                     return (
-                      <ListRow key={pullRequest.id}>
+                      <ListRow
+                        key={pullRequest.id}
+                        onOpenMenu={(anchor, trigger) => setRowMenu({ pullRequest, ...anchor, returnFocusTo: trigger })}
+                      >
                         <StateIcon size={14} aria-hidden="true" className={styles.rowIcon} />
                         <span className={styles.text}>
                           <span className={styles.title} title={pullRequest.title}>
@@ -197,8 +264,25 @@ function ForgeRepositorySection({
                           aria-label={`Open #${pullRequest.number} in your browser`}
                           title={pullRequest.url}
                           onClick={() => void onOpenExternalUrl(pullRequest.url)}
+                          onKeyDown={openRowMenuFromKey(pullRequest)}
                         >
                           <ExternalLink size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.linkButton}
+                          aria-label={`Actions for #${pullRequest.number}`}
+                          aria-haspopup="menu"
+                          aria-keyshortcuts="Shift+F10 ContextMenu"
+                          data-menu-key={`pull-request:${repository.remoteName}:${pullRequest.number}`}
+                          onKeyDown={openRowMenuFromKey(pullRequest)}
+                          onClick={(event) => {
+                            const trigger = event.currentTarget;
+                            if (rowMenu?.pullRequest.id === pullRequest.id) setRowMenu(null);
+                            else setRowMenu({ pullRequest, ...rectAnchor(trigger), returnFocusTo: trigger });
+                          }}
+                        >
+                          <MoreHorizontal size={14} aria-hidden="true" />
                         </button>
                       </ListRow>
                     );
@@ -238,6 +322,60 @@ function ForgeRepositorySection({
               group: "connection",
             },
           ]}
+        />
+      )}
+      {rowMenu !== null && (
+        <ContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          returnFocusTo={rowMenu.returnFocusTo}
+          isTrigger={(button) =>
+            button.getAttribute("data-menu-key") ===
+            `pull-request:${repository.remoteName}:${rowMenu.pullRequest.number}`
+          }
+          onClose={() => setRowMenu(null)}
+          items={[
+            {
+              label: "Check out pull request",
+              disabled: operationDisabled,
+              title:
+                busyReason ??
+                `Fetch #${rowMenu.pullRequest.number} and switch to its branch pr/${rowMenu.pullRequest.number}-…`,
+              onSelect: () => void checkOut(rowMenu.pullRequest),
+              group: "checkout",
+            },
+            {
+              label: "Fetch only",
+              disabled: operationDisabled,
+              title: busyReason ?? `Fetch #${rowMenu.pullRequest.number} and select its commit, staying on this branch`,
+              onSelect: () => void fetchOnly(rowMenu.pullRequest),
+              group: "checkout",
+            },
+          ]}
+        />
+      )}
+      {diverged !== null && (
+        <ConfirmDialog
+          title={`${diverged.name} has diverged`}
+          message={
+            <p>
+              {diverged.name} has commits pull request #{diverged.pullRequest.number} doesn&apos;t have. Reset moves
+              it to the pull request (Undo brings it back); Keep it switches to it as it is.
+            </p>
+          }
+          confirmLabel={`Reset ${diverged.name} to the pull request`}
+          cancelLabel="Keep it"
+          tone="danger"
+          onConfirm={() => {
+            const { pullRequest, head } = diverged;
+            setDiverged(null);
+            void onSetPullRequestBranch(pullRequest.number, pullRequest.sourceBranch, head, true);
+          }}
+          onCancel={() => {
+            const { name } = diverged;
+            setDiverged(null);
+            void onSwitchBranch(name);
+          }}
         />
       )}
       {dialog === "connect" && (
@@ -287,6 +425,7 @@ export function PullRequestPanel({
   operationDisabledReason,
   branches,
   revealRequest,
+  ...checkoutCallbacks
 }: {
   forgeRepositories: ForgeRepository[];
   pullRequests: Record<string, PullRequestList>;
@@ -302,7 +441,7 @@ export function PullRequestPanel({
   branches: { name: string; isCurrent: boolean }[];
   /** Expands and scrolls to the section (`useSidebarReveal`, #494). */
   revealRequest?: number;
-}) {
+} & CheckoutCallbacks) {
   // Rendered once outside the sections: WebKitWebDriver cannot compute the text of an element
   // that contains a `<datalist>`, which breaks the e2e `toHaveText` assertions.
   const branchSuggestionsId = useId();
@@ -361,6 +500,7 @@ export function PullRequestPanel({
                 operationDisabledReason={operationDisabledReason}
                 branches={branches}
                 branchSuggestionsId={branchSuggestionsId}
+                {...checkoutCallbacks}
               />
             ))}
           </div>

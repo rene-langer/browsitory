@@ -54,8 +54,8 @@ pub use compare::{
     get_working_tree_compare_files,
 };
 pub use forge::{
-    create_pull_request, detect_forge_repository, forget_forge_token, list_pull_requests,
-    save_forge_token,
+    create_pull_request, detect_forge_repository, fetch_pull_request, forget_forge_token,
+    list_pull_requests, save_forge_token, set_pull_request_branch,
 };
 pub use graph::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 pub use history::{

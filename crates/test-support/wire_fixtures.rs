@@ -2660,7 +2660,74 @@ fn pull_request() -> repo_service::pull_requests::PullRequest {
 }
 
 pub fn pull_requests() -> Cases<repo_service::pull_requests::PullRequest> {
-    vec![case("plain", pull_request())]
+    vec![
+        case("plain", pull_request()),
+        case(
+            "same-repository",
+            repo_service::pull_requests::PullRequest {
+                head_repository: Some("ada/app".to_string()),
+                same_repository: true,
+                ..pull_request()
+            },
+        ),
+    ]
+}
+
+/// `fetchPullRequest` answers (#1348): a fork's pull ref, and a branch with its upstream.
+pub fn pull_request_heads() -> Cases<git_core::remote::PullRequestHead> {
+    use git_core::remote::PullRequestHead;
+    vec![
+        case(
+            "fork",
+            PullRequestHead {
+                commit_id: "1111111111111111111111111111111111111111".to_string(),
+                ref_name: "refs/remotes/origin/pr/42".to_string(),
+                upstream: None,
+            },
+        ),
+        case(
+            "same-repository",
+            PullRequestHead {
+                commit_id: "2222222222222222222222222222222222222222".to_string(),
+                ref_name: "refs/remotes/origin/pr/42".to_string(),
+                upstream: Some(("origin".to_string(), "topic".to_string())),
+            },
+        ),
+    ]
+}
+
+/// `setPullRequestBranch` answers (#1348): every outcome.
+pub fn pull_request_branches() -> Cases<repo_service::pull_requests::PullRequestBranchOutcome> {
+    use git_core::branch::PullRequestBranch;
+    let cases: Vec<_> = [
+        PullRequestBranch::Created,
+        PullRequestBranch::UpToDate,
+        PullRequestBranch::FastForwarded,
+        PullRequestBranch::Reset,
+        PullRequestBranch::Diverged,
+        PullRequestBranch::CheckedOut,
+    ]
+    .into_iter()
+    .map(|outcome| {
+        case(
+            format!("{outcome:?}"),
+            repo_service::pull_requests::PullRequestBranchOutcome {
+                name: "pr/42-topic".to_string(),
+                outcome,
+            },
+        )
+    })
+    .collect();
+    assert_every_variant!(
+        cases.iter().map(|(_, branch)| &branch.outcome),
+        PullRequestBranch::Created,
+        PullRequestBranch::UpToDate,
+        PullRequestBranch::FastForwarded,
+        PullRequestBranch::Reset,
+        PullRequestBranch::Diverged,
+        PullRequestBranch::CheckedOut,
+    );
+    cases
 }
 
 pub fn pull_request_lists() -> Cases<repo_service::pull_requests::PullRequestList> {

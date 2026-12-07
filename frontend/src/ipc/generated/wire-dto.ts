@@ -503,7 +503,28 @@ export type ProgramRunStatus = "Succeeded" | "Failed" | "TimedOut" | "Cancelled"
 
 export type PullOutcome = { "kind": "UpToDate" } | { "kind": "FastForwarded", upstreamRef: string, } | { "kind": "Diverged", upstreamRef: string, } | { "kind": "NoFastForward", upstreamRef: string, };
 
-export type PullRequest = { id: string, number: number, title: string, url: string, author: string, sourceBranch: string, targetBranch: string, state: string, };
+export type PullRequest = { id: string, number: number, title: string, url: string, author: string, sourceBranch: string, targetBranch: string, state: string, 
+/**
+ * The repository the source branch lives in, `owner/name` (#1348); `null` when the
+ * provider doesn't name it.
+ */
+headRepository: string | null, 
+/**
+ * The source branch lives in the pull request's own repository, not a fork.
+ */
+sameRepository: boolean, };
+
+export type PullRequestBranch = { name: string, outcome: PullRequestBranchKind, };
+
+export type PullRequestBranchKind = "Created" | "UpToDate" | "FastForwarded" | "Reset" | "Diverged" | "CheckedOut";
+
+export type PullRequestCheckout = { provider: ForgeProvider, number: number, sourceBranch: string, sameRepository: boolean, headRepository: string | null, };
+
+export type PullRequestHead = { commitId: string, 
+/**
+ * The local ref that names the commit now (`refs/remotes/origin/pr/12`).
+ */
+refName: string, upstream: RemoteBranchRef | null, };
 
 export type PullRequestList = { pullRequests: Array<PullRequest>, truncated: boolean, };
 
@@ -540,6 +561,8 @@ export type RebaseStepResult = { "kind": "Conflicted", files: Array<string>, } |
 export type ReflogEntry = { reference: string, oldId: string, newId: string, committerName: string, committerEmail: string, timestamp: number, message: string, summary: string | null, };
 
 export type RemoteAuthMode = "HttpsToken" | "SshAgent";
+
+export type RemoteBranchRef = { remoteName: string, remoteBranch: string, };
 
 export type RemoteFailure = { remoteName: string, error: TransferErrorKind, message: string, };
 

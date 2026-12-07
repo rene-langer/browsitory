@@ -1141,6 +1141,21 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `post-merge`. A pull that rebases refuses while the index has entries
   (`RemoteError::UnbornWithStagedChanges`), as git. `current_upstream` reports a configured
   upstream on an unborn branch with no counts, so the toolbar offers Pull there.
+- Check out pull request (#1348): `PullRequest` carries the head repository (GitHub
+  `head.repo.full_name`, `null` for a deleted fork; Bitbucket `source.repository.full_name`) and
+  whether it is the base's. `fetchPullRequest` (`Command::FetchPullRequest`, a transfer like a
+  pull: free of the undo stack, its reply at the end) builds a `remote::PullRequestSource` from
+  it (`PullRequestCheckout::source`): GitHub's `refs/pull/<n>/head` into
+  `refs/remotes/<remote>/pr/<n>` (and the source branch into its tracking ref for a
+  same-repository one), Bitbucket's source branch, or a Bitbucket fork's branch from
+  `forge::fork_url` (the remote's URL with the fork's `owner/name`) into `refs/remotes/pr/<n>`.
+  `fetch_with` takes these explicit refspecs (and the URL, as an anonymous remote with the named
+  remote's credentials and settings), checks that the remote advertises every source ref before
+  it downloads, and never prunes. A provider's branch name reaches a refspec only when
+  `Branch::name_is_valid`. `setPullRequestBranch` (one undo step, `RefsAndIndex`) makes
+  `pr/<n>-<source>` with its upstream written to config, fast-forwards it, resets it only when
+  asked, and never moves a branch checked out here or in another worktree; the frontend then
+  switches with `switchBranch`, so the usual switch rules and dialogs apply.
 - Merge preview (#1346, `merge::merge_preview`, `getMergePreview`): read-only. Up to date and
   fast-forward come from `merge_analysis`; the incoming count (a revwalk), the files (merge base
   to theirs, `find_similar`, per-file line stats) and the conflicts each start only while the

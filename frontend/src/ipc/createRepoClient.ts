@@ -65,6 +65,10 @@ import type {
   GraphCommit,
   MergeOptions,
   MergePreview,
+  PullRequestBranch,
+  PullRequestCheckout,
+  PullRequestHead,
+  RemoteBranchRef,
   MergeOutcome,
   OpenRepoEntry,
   PullOutcome,
@@ -562,6 +566,24 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<PullRequestList>("list_pull_requests", { repoPath, remoteName, account }),
     createPullRequest: (repoPath: string, remoteName: string, account: string, pullRequest: CreatePullRequest) =>
       call<PullRequest>("create_pull_request", { repoPath, remoteName, account, pullRequest }),
+    fetchPullRequest: (repoPath: string, remoteName: string, pullRequest: PullRequestCheckout) =>
+      call<PullRequestHead>("fetch_pull_request", { repoPath, remoteName, pullRequest }),
+    setPullRequestBranch: (
+      repoPath: string,
+      number: number,
+      sourceBranch: string,
+      commitId: string,
+      upstream: RemoteBranchRef | null,
+      reset: boolean,
+    ) =>
+      call<PullRequestBranch>("set_pull_request_branch", {
+        repoPath,
+        number,
+        sourceBranch,
+        commitId,
+        upstream,
+        reset,
+      }),
     openExternalUrl: (url: string) =>
       call<void>("open_external_url", { url }),
     // In VSCode these are handled natively by the extension host (see `sidecarBridge.ts`'s

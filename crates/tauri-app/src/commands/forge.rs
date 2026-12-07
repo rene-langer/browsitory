@@ -1,9 +1,12 @@
-use super::{repo_worker, AppState};
+use super::{emit_transfer_events, repo_worker, AppState};
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
-    CreatePullRequestDto, ForgeProviderDto, ForgeRepositoryDto, PullRequestDto, PullRequestListDto,
+    CreatePullRequestDto, ForgeProviderDto, ForgeRepositoryDto, PullRequestBranchDto,
+    PullRequestCheckoutDto, PullRequestDto, PullRequestHeadDto, PullRequestListDto,
+    RemoteBranchRefDto,
 };
-use tauri::State;
+use std::sync::mpsc;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn detect_forge_repository(
@@ -70,4 +73,40 @@ pub async fn create_pull_request(
             .call(move |w| w.create_pull_request(remote_name, account, pull_request.into()))
             .await?,
     ))
+}
+
+/// Fetches a pull request's head (#1348): progress as a Fetch's `transfer-progress` events.
+#[tauri::command]
+pub async fn fetch_pull_request(
+    repo_path: String,
+    remote_name: String,
+    pull_request: PullRequestCheckoutDto,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<PullRequestHeadDto, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    emit_transfer_events(app, event_rx);
+    Ok(repo_worker(&state, &repo_path)?
+        .call(move |w| w.fetch_pull_request(remote_name, pull_request.into(), event_tx))
+        .await?
+        .into())
+}
+
+/// Makes or updates pull request `number`'s local branch at `commit_id` (#1348).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn set_pull_request_branch(
+    repo_path: String,
+    number: u64,
+    source_branch: String,
+    commit_id: String,
+    upstream: Option<RemoteBranchRefDto>,
+    reset: bool,
+    state: State<'_, AppState>,
+) -> Result<PullRequestBranchDto, ErrorDto> {
+    let upstream = upstream.map(|upstream| (upstream.remote_name, upstream.remote_branch));
+    Ok(repo_worker(&state, &repo_path)?
+        .call(move |w| w.set_pull_request_branch(number, source_branch, commit_id, upstream, reset))
+        .await?
+        .into())
 }

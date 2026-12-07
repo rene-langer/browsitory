@@ -81,6 +81,13 @@ export const failedOperation = {
     op(`Couldn't stash and switch to ${name}`, "Check the stash list for your changes, then switch again."),
   createBranch: (name: string) =>
     op(`Couldn't create branch ${name}`, "Check the name and the start point, then create it again."),
+  fetchPullRequest: (number: number) =>
+    op(`Couldn't fetch pull request #${number}`, "Check the remote and your connection, then try again."),
+  pullRequestBranch: (number: number) =>
+    op(
+      `Couldn't make the branch for pull request #${number}`,
+      "Check that no other Git program is using the repository, then check it out again.",
+    ),
   deleteBranch: (name: string) =>
     op(
       `Couldn't delete branch ${name}`,

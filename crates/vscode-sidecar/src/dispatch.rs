@@ -448,6 +448,8 @@ methods!(|params, repos, stdout, route| {
     "forget_forge_token" => main forget_forge_token(ForgetForgeTokenParams, repos),
     "list_pull_requests" => main list_pull_requests(ListPullRequestsParams, repos),
     "create_pull_request" => main create_pull_request(CreatePullRequestParams, repos),
+    "fetch_pull_request" => main fetch_pull_request(FetchPullRequestParams, repos, stdout),
+    "set_pull_request_branch" => main set_pull_request_branch(SetPullRequestBranchParams, repos),
 });
 
 /// Locks `repos` only long enough to clone out a `WorkerHandle` (a cheap channel `Sender`

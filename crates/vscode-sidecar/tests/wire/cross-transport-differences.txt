@@ -105,6 +105,8 @@ PickOutcome/Committed key-order
 PickOutcome/Conflicted key-order
 PickOutcome/HookFailed key-order
 PullRequest/plain key-order
+PullRequest/same-repository key-order
+PullRequestHead/same-repository key-order
 PullRequestList/truncated key-order
 RebaseInfo/Diverged-BranchMissing key-order
 RebaseInfo/Diverged-BranchMoved key-order
