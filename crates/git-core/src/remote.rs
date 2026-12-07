@@ -1905,6 +1905,48 @@ pub fn delete_remote_tag(
     )
 }
 
+/// Where a pull request's commits are fetched from (#1348).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullRequestSource {
+    /// GitHub: the remote's `refs/pull/<number>/head`, as `gh pr checkout` fetches it, into
+    /// `refs/remotes/<remote>/pr/<number>`. `branch` is the source branch when it lives in the
+    /// same repository: it is fetched too and becomes the upstream.
+    PullRef { number: u64, branch: Option<String> },
+    /// The source branch of the remote's own repository (Bitbucket, which has no pull refs),
+    /// into its remote-tracking ref; it becomes the upstream.
+    Branch { number: u64, branch: String },
+    /// The source branch of a fork at `url` (Bitbucket), fetched without adding a remote, with
+    /// the remote's settings, into `refs/remotes/pr/<number>`.
+    Fork {
+        number: u64,
+        url: String,
+        branch: String,
+    },
+}
+
+/// What [`fetch_pull_request`] fetched: the pull request's head commit, the local ref that now
+/// names it, and the remote branch a local branch for it should track (`(remote, branch)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestHead {
+    pub commit_id: String,
+    pub ref_name: String,
+    pub upstream: Option<(String, String)>,
+}
+
+/// Fetches a pull request's head commit from `remote_name` (or a fork, see
+/// [`PullRequestSource`]), reported as a Fetch. `cancel` behaves as for [`fetch_remote`].
+pub fn fetch_pull_request(
+    _repo: &Repository,
+    _remote_name: &str,
+    _source: &PullRequestSource,
+    _operation_id: String,
+    _credentials: &mut dyn CredentialProvider,
+    _reporter: &mut dyn TransferReporter,
+    _cancel: &dyn Fn() -> bool,
+) -> Result<PullRequestHead, RemoteError> {
+    Err(git2::Error::from_str("not implemented yet").into())
+}
+
 /// The local ref `remote_name`'s fetch refspecs map `refs/heads/<branch>` to, if any.
 fn tracking_ref_name(
     repo: &Repository,

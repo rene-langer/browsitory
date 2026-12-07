@@ -775,3 +775,38 @@ pub fn branch_tip_times(repo: &Repository) -> Result<Vec<BranchTipTime>, BranchE
     }
     Ok(times)
 }
+
+/// What [`set_pull_request_branch`] did with a pull request's local branch (#1348).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestBranch {
+    /// The branch didn't exist: made at the pull request's commit.
+    Created,
+    /// The branch is at the pull request's commit already.
+    UpToDate,
+    /// The branch was behind: moved forward to the pull request's commit.
+    FastForwarded,
+    /// The branch had diverged and `reset` asked to move it to the pull request's commit.
+    Reset,
+    /// The branch has diverged from the pull request; nothing changed.
+    Diverged,
+    /// The branch differs and is checked out here or in another worktree; nothing changed.
+    CheckedOut,
+}
+
+/// The local branch name for pull request `number`: `pr/<number>-<source branch>`, with what a
+/// branch name can't hold replaced by `-`.
+pub fn pull_request_branch_name(_number: u64, _source_branch: &str) -> String {
+    String::new()
+}
+
+/// Makes or updates `name` for a pull request whose head is `commit_id` (#1348). `upstream`
+/// (`(remote, branch)`) is set on a branch it creates.
+pub fn set_pull_request_branch(
+    _repo: &Repository,
+    _name: &str,
+    _commit_id: &str,
+    _upstream: Option<(&str, &str)>,
+    _reset: bool,
+) -> Result<PullRequestBranch, BranchError> {
+    Err(git2::Error::from_str("not implemented yet").into())
+}

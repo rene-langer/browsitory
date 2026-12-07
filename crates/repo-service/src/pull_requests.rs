@@ -1281,6 +1281,93 @@ mod tests {
         assert_eq!(result.pull_requests[0].author, "unknown");
     }
 
+    // --- #1348: where the source branch lives, for Check out pull request ---
+
+    /// A GitHub listing row whose head repository is `head` (JSON) and base `acme/widget`.
+    fn github_row(head: &str) -> String {
+        format!(
+            r#"[{{
+                "id": 101, "number": 7, "title": "t", "html_url": "u", "user": {{"login": "rene"}},
+                "head": {{"ref": "fix", "repo": {head}}},
+                "base": {{"ref": "main", "repo": {{"full_name": "acme/widget"}}}},
+                "state": "open"
+            }}]"#
+        )
+    }
+
+    fn head_of(provider: ForgeProvider, body: &str) -> (Option<String>, bool) {
+        let rows = parse_list_body(provider, body).unwrap();
+        (rows[0].head_repository.clone(), rows[0].same_repository)
+    }
+
+    #[test]
+    fn a_github_pull_request_from_the_same_repository_names_it() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::GitHub,
+                &github_row(r#"{"full_name": "acme/widget"}"#)
+            ),
+            (Some("acme/widget".to_string()), true)
+        );
+    }
+
+    #[test]
+    fn a_github_pull_request_from_a_fork_names_the_fork() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::GitHub,
+                &github_row(r#"{"full_name": "ada/widget"}"#)
+            ),
+            (Some("ada/widget".to_string()), false)
+        );
+    }
+
+    /// GitHub sends `"repo": null` once the fork is deleted; the pull ref still has the commits.
+    #[test]
+    fn a_github_pull_request_from_a_deleted_fork_names_no_repository() {
+        assert_eq!(
+            head_of(ForgeProvider::GitHub, &github_row("null")),
+            (None, false)
+        );
+    }
+
+    /// A Bitbucket listing row whose source repository is `source` (JSON) and destination
+    /// `acme/widget`.
+    fn bitbucket_row(source: &str) -> String {
+        format!(
+            r#"{{"values": [{{
+                "id": 12, "title": "t", "links": {{"html": {{"href": "u"}}}},
+                "author": {{"display_name": "Rene"}},
+                "source": {{"branch": {{"name": "fix"}}, "repository": {source}}},
+                "destination": {{"branch": {{"name": "main"}},
+                    "repository": {{"full_name": "acme/widget"}}}},
+                "state": "OPEN"
+            }}]}}"#
+        )
+    }
+
+    #[test]
+    fn a_bitbucket_pull_request_from_the_same_repository_names_it() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::Bitbucket,
+                &bitbucket_row(r#"{"full_name": "acme/widget"}"#)
+            ),
+            (Some("acme/widget".to_string()), true)
+        );
+    }
+
+    #[test]
+    fn a_bitbucket_pull_request_from_a_fork_names_the_fork() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::Bitbucket,
+                &bitbucket_row(r#"{"full_name": "ada/widget-fork"}"#)
+            ),
+            (Some("ada/widget-fork".to_string()), false)
+        );
+    }
+
     // --- Minor: `ForgeHttpRequest`'s `Debug` impl must redact the bearer token ---
 
     #[test]

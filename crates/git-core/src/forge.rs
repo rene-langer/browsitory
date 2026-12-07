@@ -158,3 +158,11 @@ fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
     }
     Some((userinfo, host, path))
 }
+
+/// The clone URL of the repository `full_name` (`owner/name`) on the same host, spelled like
+/// `remote_url` (scheme, user name, port, SSH or scp-like form, `.git` suffix), for a pull
+/// request from a fork (#1348). `None` when `full_name` isn't exactly `owner/name` of safe
+/// characters or `remote_url` can't be read.
+pub fn fork_url(_remote_url: &str, _full_name: &str) -> Option<String> {
+    None
+}
