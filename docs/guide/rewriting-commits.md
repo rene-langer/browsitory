@@ -8,6 +8,12 @@ Right-click a commit in the graph:
   it and keeps unrelated unstaged edits.
 - **Revert (new commit on ⟨branch⟩)** commits the inverse of that commit on your current
   branch, with the same conflict flow (**Reverting**, **Abort revert**).
+- **Cherry-pick onto ⟨branch⟩ without committing** and **Revert without committing** apply
+  that commit's change (or its reverse) to your files and stage it, without making a commit, as
+  `git cherry-pick -n` / `git revert -n` do: HEAD stays where it is and no cherry-pick or revert
+  is in progress. The commit box is filled with the commit's message (or "Revert …"); edit the
+  change or the message, add more, then commit. It is one **Undo** step, which also clears the
+  message.
 - **Switch to (detached)** checks the commit out without a branch. The toolbar shows **HEAD
   detached at …** and push and pull are disabled until you check out a branch. The commit's row
   in the graph has a **HEAD** badge.
@@ -23,7 +29,8 @@ Right-click a commit in the graph:
   below.
 
 The command palette also has commands to cherry-pick, revert, check out and reset to the
-selected commit (**Cherry-pick 1a2b3c4 onto main**, **Reset main to 1a2b3c4…**), to reword, edit,
+selected commit (**Cherry-pick 1a2b3c4 onto main**, **Revert 1a2b3c4 without committing**, **Reset
+main to 1a2b3c4…**), to reword, edit,
 split, squash, fixup, move or drop it (**Reword 1a2b3c4…**, **Drop 1a2b3c4** and so on), to fold
 staged changes into it (**Fold staged changes into 1a2b3c4**), and to amend the last commit (where
 the commit menu offers them), plus **Continue cherry-pick** / **Abort cherry-pick** (or revert)
@@ -38,6 +45,23 @@ cherry-pick** and **Abort cherry-pick** (or revert) in the status strip.
     picking against it applies what the merge brought in. On a merge commit, **Revert (new commit on
     ⟨branch⟩)…** asks for the parent to keep (parent 1 undoes what the merge brought in), and the
     message names it like `git revert -m` does.
+
+    **Record where a cherry-pick came from**: turn on **Add "(cherry picked from commit …)"**
+    under **Preferences → Commit message** (per repository, on this computer). Every cherry-pick
+    in that repository, from the menu, the palette, a drag onto a branch or a multi-selection,
+    then ends its message with `(cherry picked from commit <full id>)`, as `git cherry-pick -x`
+    does: on a line of its own after a blank line, or in the block of trailers when the message
+    ends with one (`Signed-off-by:` and the like). A paused pick keeps it in the message the
+    commit box offers, and a paused sequence keeps the choice for **Continue**. Reverts never get
+    it (git's `-x` is for cherry-picks; a revert already says "This reverts commit …"). As with
+    git, a root commit picked onto a branch gets it too.
+
+    Without committing, the same refusals apply as for a pick (staged changes, unstaged edits in
+    the way), and a merge commit asks for its parent first. Picking without committing doesn't
+    leave git's REVERT_HEAD behind as `git revert -n` does, so no revert shows as in progress. A
+    conflict is written to your files like any other and listed in the working tree, with no
+    cherry-pick or revert in progress (nothing to abort; **Undo** or discarding puts the files
+    back). After a commit the message is gone, as after `git commit`.
 
     As in git, a reset, a merge, a pull and a rebase record the commit HEAD was on in
     `ORIG_HEAD`, so `git reset --hard ORIG_HEAD` in a terminal goes back to it.
@@ -173,6 +197,12 @@ Select commits with Ctrl/Cmd+click or Shift+click, then **Cherry-pick N commits*
 commits** (in the right-click menu and the bar under the graph). The order you select them in
 doesn't matter: cherry-picks apply oldest first, reverts newest first (like `git revert A..B`).
 Each commit keeps its own message and author.
+
+**Cherry-pick N commits without committing** and **Revert N commits without committing** (in the
+right-click menu) apply them in the same order as one combined change, staged and not committed,
+as `git cherry-pick -n A B C` does; the commit box gets the last one's message. A conflict stops
+at that commit with its conflicts in your files, and the toast names the commits after it that
+weren't applied.
 
 **Dragging commits onto a branch.** Drag a commit from the graph onto the current branch in the
 sidebar's Branches section to cherry-pick it there. On release a small menu offers
