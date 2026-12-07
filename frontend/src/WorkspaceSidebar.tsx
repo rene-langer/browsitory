@@ -175,6 +175,7 @@ export function WorkspaceSidebar({
       )}
       {panelVisibility.visibility.tags && (
         <TagPanel
+          repoPath={appState.state.repoPath}
           tags={appState.state.tags}
           remotes={appState.state.remotes}
           onDelete={appState.deleteTag}

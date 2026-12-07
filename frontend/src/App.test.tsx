@@ -1848,7 +1848,7 @@ describe("App", () => {
       listBranches: async () => [{ name: "main", isCurrent: true }],
       listStashes: async () => [],
       listTags: async () => [
-        { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null },
+        { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 },
       ],
       createTag,
     });
@@ -1975,7 +1975,7 @@ describe("App", () => {
         getStatus: async () => [],
         getCommitGraph: async () => graphPage([]),
         listBranches: async () => [{ name: "main", isCurrent: true }],
-        listTags: async () => [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null }],
+        listTags: async () => [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 }],
         listStashes: async () => [
           { index: 0, message: "On main: draft", commitId: "s0", branch: "main", timestamp: 0, fileCount: 1, hasStagedChanges: false },
         ],

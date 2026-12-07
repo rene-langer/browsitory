@@ -128,6 +128,8 @@ describe("CommitHeader", () => {
       message: "Release 1.0\n\nSee https://example.com/notes\n",
       taggerName: "Ada Lovelace",
       timestamp: 1_700_000_500,
+      creatorTimestamp: null,
+      versionRank: 0,
     };
 
     it("shows each annotated tag's tagger, date and full message, with links", async () => {
@@ -161,7 +163,7 @@ describe("CommitHeader", () => {
     });
 
     it("shows no signature row for an unsigned tag, and no section for a lightweight one", async () => {
-      const lightweight = { ...tagged, name: "light", annotated: false, message: null, taggerName: null, timestamp: null };
+      const lightweight = { ...tagged, name: "light", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 };
       renderHeader({ tags: [tagged, lightweight] });
 
       const section = await screen.findByRole("region", { name: "Tag v1.0" });

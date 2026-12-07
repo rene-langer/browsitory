@@ -70,7 +70,8 @@
 }
 
 /* A nested SplitView fills its pane edge to edge; only leaf content gets the inset. */
-.rightInner:has(> .splitView) {
+/* A pane's find bar scope (`FindScope`, #1345) takes no box, so a SplitView inside it counts. */
+.rightInner:has(> .splitView, > [data-find-scope] > .splitView) {
   padding: 0;
 }
 

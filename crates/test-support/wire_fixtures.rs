@@ -1663,6 +1663,8 @@ pub fn tags() -> Cases<git_core::remote::TagInfo> {
                 message: some("Release 1.0.0\n"),
                 tagger_name: some("Ada Lovelace"),
                 timestamp: Some(1_700_000_200),
+                creator_timestamp: Some(1_700_000_200),
+                version_rank: 1,
             },
         ),
         case(
@@ -1675,6 +1677,8 @@ pub fn tags() -> Cases<git_core::remote::TagInfo> {
                 message: None,
                 tagger_name: None,
                 timestamp: None,
+                creator_timestamp: None,
+                version_rank: 0,
             },
         ),
     ]

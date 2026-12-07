@@ -1819,6 +1819,15 @@ certificate.
   `get_tag_signature`) splits the tag object at the last line that opens a signature, as git's
   `parse_signed_buffer`, and checks it with the same verifiers (`verify_payload`); libgit2 keeps
   the signature in the tag's message, so `list_tags` cuts it off there.
+- Tag order (#1351): `list_tags` returns the tags in `git tag -l` order (`tag_sort.rs`): by
+  refname, or by `tag.sort` when all its values are `refname`, `v:refname`/`version:refname`,
+  `creatordate` or `taggerdate` (each optionally `-`; several values make the last one primary,
+  ties fall back to the refname, unreversed, as in ref-filter). Version order is a port of git's
+  `versioncmp` with `versionsort.suffix` (else `versionsort.prereleaseSuffix`), comparing full
+  refnames. Each `TagInfo` carries `creator_timestamp` (git's `creatordate`) and `version_rank`
+  (its place in `--sort=v:refname` order), so the Tags panel's Name / Version / Date choice
+  (`lib/tagSort.ts`, kept per repository in web storage) sorts in the frontend without a config
+  read. `tests/tag_sort.rs` compares every order with the git CLI.
 - Tests use real `gpg`/`ssh-keygen` with throwaway keys. Without them they skip locally and
   fail on CI (`test_support::require_tool`, see "Testing strategy"); the gpg tests run on Unix
   only.
@@ -3505,6 +3514,18 @@ work to a `HighlightTransport` (`highlightWorkerProtocol.ts`):
   (`BlameDto`) carries each commit once and each line as its text and its commit's index, and
   `BlameView` renders only the rows in view (`useVirtualRows` over the table's rows, padding on
   the element around the table; a run's rule is an inset shadow, so all rows have one height).
+- The find bar (#1345) searches data, not the DOM: the details pane is a `FindScope`
+  (`display: contents`, so the layout is unchanged), and each view inside registers its text
+  with `useFindDocument` (`findDocument.ts`): `DiffView` every loaded line (a collapsed diff only
+  its line count), `BlameView` every line, the file headers of `ReadOnlyFileSection` and the
+  stacked `UncommittedFileViewer` their path (and whether the file's diff is loaded). The scope
+  orders the documents by DOM position, matches them (`lib/findText.ts`, at most
+  `FIND_MATCH_LIMIT`), and gives each view its lines' ranges, which it renders as `<mark>`s
+  (`findMarks.tsx`). Moving to a match calls the view's `reveal` (the diff's window grows,
+  the blame's virtual list scrolls), then scrolls the current mark into view. Ctrl/Cmd+F is the
+  global shortcut `find`: the scope takes it from a key event inside it, and
+  `useWorkspaceShortcuts` from VSCode's handed-back keybinding (`openFindAt` the focused
+  element); the commit list keeps its own Ctrl/Cmd+F for the commit search.
 - A commit, stash or compare with more than `FILE_EXPAND_LIMIT` (50) files (#1153,
   `lib/largeDiff.ts`) starts with every file section collapsed: each open section fetches its
   own diff on the repository's serial read lane, so opening a 50,000-file commit would queue

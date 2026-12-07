@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { DiffLine } from "../ipc/RepoClient";
 import type { Token } from "../lib/highlight";
 import { markRuns as runs, type Segment } from "../lib/wordDiff";
+import type { LineFind } from "./findDocument";
+import { withFindMarks } from "./findMarks";
 import styles from "./DiffView.module.css";
 
 const WHITESPACE: Record<string, { kind: string; className: string }> = {
@@ -54,20 +56,22 @@ function markWhitespace(text: string, offset: number, trailing: { start: number;
 /**
  * A diff line's text: plain, word-diff marked, syntax colored, or both (marks win boundaries).
  * With `showWhitespace` (#616), spaces, tabs and carriage returns get faint markers, and an added
- * line's trailing whitespace is highlighted.
+ * line's trailing whitespace is highlighted. `find` marks the find bar's matches (#1345).
  */
 export function DiffLineContent({
   line,
   tokens,
   segments,
   showWhitespace = false,
+  find,
 }: {
   line: DiffLine;
   tokens: Token[] | undefined;
   segments: Segment[] | undefined;
   showWhitespace?: boolean;
+  find?: LineFind;
 }) {
-  if (!showWhitespace && tokens === undefined && segments === undefined) return <>{line.content}</>;
+  if (!showWhitespace && tokens === undefined && segments === undefined && find === undefined) return <>{line.content}</>;
   // With markers on, the line ending stays in the text so a carriage return gets its marker
   // (the highlighter's tokens stop before it; `runs` passes the rest through uncolored).
   const text =
@@ -88,7 +92,9 @@ export function DiffLineContent({
     <>
       {parts.map((r, i) => {
         const style = r.color === undefined ? undefined : { color: r.color };
-        const content = showWhitespace ? markWhitespace(r.text, offsets[i], trailing) : r.text;
+        const content = withFindMarks(r.text, offsets[i], find, (piece, at) =>
+          showWhitespace ? markWhitespace(piece, at, trailing) : piece,
+        );
         return r.changed ? (
           <mark key={i} style={style}>{content}</mark>
         ) : (

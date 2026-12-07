@@ -9,7 +9,7 @@ import { TEST_REPO_PATH, transferClient } from "./useAppStateTestClient";
 // rolls the optimistic update back.
 
 function tag(name: string): TagInfo {
-  return { name, targetId: "t", commitId: "c", annotated: false, message: null, taggerName: null, timestamp: null };
+  return { name, targetId: "t", commitId: "c", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 };
 }
 
 function remote(name: string): RemoteInfo {

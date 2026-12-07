@@ -320,6 +320,26 @@ working tree, commits, stashes and compares. In the working tree the whole file 
 A file longer than 10,000 lines is too long to show whole: a note says so and the diff keeps the
 normal context.
 
+**Find in the diff.** Press **Ctrl+F** (**⌘F** on macOS) with the focus in the diff pane (a
+commit's, stash's or compare's diff, the working tree's diff, a blame or a file shown at a
+commit) to open a find bar at the top of the pane; **Find in diff** in the command palette opens
+it too. Type to find text: every match is highlighted, the current one more strongly, and the bar
+counts them ("3 of 17"). Enter or F3 goes to the next match and Shift+Enter or Shift+F3 to the
+previous one, wrapping around at the end; the arrows next to the count do the same. **Aa** (Match
+case) matches upper and lower case exactly. Esc or **×** closes the bar and puts the focus back
+where it was. Ctrl+F with the commit list focused still opens the commit search (see
+[Searching commits](search.md)).
+
+??? note "Details"
+    The bar searches everything the pane has loaded, not only the lines on screen: the rest of a
+    long diff or blame scrolls into view when a match is there. It searches added, removed and
+    unchanged lines, and the file names of a commit's files and of the working tree's
+    **All diffs at once** view. A collapsed large or generated diff (**Load diff (N lines)**), a
+    collapsed file and a file whose diff hasn't loaded yet aren't searched; the bar says how many
+    lines or files it left out. The query is plain text, not a pattern. Screen readers hear the
+    count when it changes. In VSCode, Ctrl+F (⌘F) opens Browsitory's find bar while Browsitory has
+    the focus, not VSCode's own.
+
 **Large and generated diffs** start collapsed, so opening one never stalls the pane: a diff with
 more than 1,000 lines (context included), or of a file that tools write, shows **Load diff (N
 lines)** instead. Generated files are lockfiles (such as `Cargo.lock`, `package-lock.json`,

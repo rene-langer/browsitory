@@ -169,3 +169,18 @@ describe("ShortcutSheet", () => {
     expect(openPreferences).toHaveBeenCalledWith("keyboard");
   });
 });
+
+describe("ShortcutSheet and the find bar (#1345)", () => {
+  it("lists Find in the diff beside the commit search, and the find bar's keys", () => {
+    render(<ShortcutSheet onClose={vi.fn()} apple={false} />);
+    const global = screen.getByRole("heading", { name: "Global" }).closest("section")!;
+    const findRow = within(global).getByText("Find in the diff, blame or file").closest("tr, li, div")!;
+    expect(findRow).toHaveTextContent("Ctrl+F");
+    const history = screen.getByRole("heading", { name: "Commit history" }).closest("section")!;
+    expect(within(history).getByText("Search commits")).toBeInTheDocument();
+    const bar = screen.getByRole("heading", { name: "Find bar" }).closest("section")!;
+    expect(within(bar).getByText("Next / previous match")).toBeInTheDocument();
+    expect(within(bar).getByText("Enter / Shift+Enter / F3 / Shift+F3")).toBeInTheDocument();
+    expect(within(bar).getByText("Close the find bar and return to where it opened")).toBeInTheDocument();
+  });
+});
