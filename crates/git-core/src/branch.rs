@@ -139,7 +139,8 @@ fn resolve_start_point<'repo>(
     }
 }
 
-/// Creates `name` at `start_point` without checking it out, like `git branch <name> <start>`.
+/// Creates `name` at `start_point` without checking it out, like `git branch <name> <start>`,
+/// its upstream set as `branch.autoSetupMerge`/`autoSetupRebase` say (#1359).
 pub fn create_branch_only(
     repo: &Repository,
     name: &str,
@@ -147,10 +148,12 @@ pub fn create_branch_only(
 ) -> Result<(), BranchError> {
     let commit = resolve_start_point(repo, start_point)?;
     repo.branch(name, &commit, false)?;
+    crate::branch_tracking::set_up(repo, name, start_point)?;
     Ok(())
 }
 
-/// Creates `name` at `start_point` and switches to it, like `git switch -c <name> <start>`.
+/// Creates `name` at `start_point` and switches to it, like `git switch -c <name> <start>`,
+/// its upstream set as `branch.autoSetupMerge`/`autoSetupRebase` say (#1359).
 pub fn create_branch(repo: &Repository, name: &str, start_point: &str) -> Result<(), BranchError> {
     // Before the branch is created: the switch below checks out (#1182).
     crate::valueless_setting::refuse_for_checkout::<BranchError>(repo)?;
@@ -159,6 +162,8 @@ pub fn create_branch(repo: &Repository, name: &str, start_point: &str) -> Result
     // leave a branch the switch below refuses (#532).
     refuse_case_pair_brought_in(repo, &commit.tree()?)?;
     repo.branch(name, &commit, false)?;
+    // With the branch, so a switch refused below leaves it tracking as git would (#1359).
+    crate::branch_tracking::set_up(repo, name, start_point)?;
     // The branch ref above is created regardless of what happens next — if switch_branch
     // fails (e.g. a dirty-tree conflict), the branch stays created rather than being rolled
     // back, matching `git checkout -b`'s own behavior. See the design spec's note on this.

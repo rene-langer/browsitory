@@ -327,12 +327,25 @@ finds them as git does, for each of the two separately: the author (who wrote th
 annotated tag and the name in a sign-off) from `committer.name` and `committer.email`, and
 either from `user.name` and `user.email` when those aren't set. The environment variables
 `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` come
-first. When no name or email is found, committing (or amending) opens **Set your git identity**
+first, and `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` give the dates, in any format git takes
+there. A work identity picked by remote URL (`[includeIf "hasconfig:remote.*.url:…"]` in your
+git config) is used too, with the signing settings in that file. When no name or email is found, committing (or amending) opens **Set your git identity**
 instead of failing with git's error: enter both, choose **All repositories** (your global git
 config, as `git config --global` does) or **This repository only**, and **Save and commit**
 commits what you were committing. After an amend, the dialog only saves; amend again.
 
 ??? note "Details"
+    The date variables are read as git reads them: `1112911993 +0200`, `@1112911993`, RFC 2822
+    (`Thu, 07 Apr 2005 22:13:13 +0200`), ISO 8601 (`2005-04-07T22:13:13`, with a space instead
+    of `T`, `Z` or `+02:00`), `2005.04.07`, `04/07/2005` or `07.04.2005` with a time, and
+    month, day and zone names; a date without a zone is local time, and an empty variable
+    means now. A date git can't read stops the commit with "invalid date format", as in git.
+
+    An `includeIf "hasconfig:remote.*.url:⟨pattern⟩"` file is read when the pattern matches
+    the URL of any remote of the repository (`*` doesn't match a `/`, `**` does), at the place
+    of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
+    sets a remote's URL itself.
+
     Without any email setting, the `EMAIL` environment variable gives the email, unless
     `user.useConfigOnly` is set. Where git guesses a missing name or email from your system,
     Browsitory asks instead; and where git commits with an empty email (an email setting for one

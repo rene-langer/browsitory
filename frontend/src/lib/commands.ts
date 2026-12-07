@@ -120,7 +120,7 @@ export interface BranchSwitchCommands {
    * without a local branch of the same name are listed after the local ones.
    */
   remoteBranches: readonly { remoteName: string; branchName: string }[];
-  /** Creates the local branch from `remoteName/branchName`, tracking it, and switches to it. */
+  /** Creates the local branch from `remoteName/branchName` (tracking it as `branch.autoSetupMerge` says) and switches to it. */
   onCheckoutRemoteBranch(remoteName: string, branchName: string): void;
 }
 

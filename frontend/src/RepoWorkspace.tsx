@@ -782,16 +782,16 @@ export function RepoWorkspace({
           void announce("Switched branch", appState.switchBranch)(name);
         },
         remoteBranches,
-        // Like the Branches tree's remote Checkout: a local branch from the remote one, then
-        // its upstream (#726), from the full ref so a tag named `origin/x` can't win (#1331).
+        // Like the Branches tree's remote Checkout: a local branch from the remote one (#726),
+        // from the full ref so a tag named `origin/x` can't win (#1331). The backend sets its
+        // upstream with the create, as `branch.autoSetupMerge` says (#1359).
         onCheckoutRemoteBranch: (remoteName, branchName) =>
           void (async () => {
-            const failure = await announce(`Switched to ${branchName}, tracking ${remoteName}/${branchName}`, appState.createBranch, {
+            const failure = await announce(`Switched to ${branchName} from ${remoteName}/${branchName}`, appState.createBranch, {
               undoable: true,
             })(branchName, `refs/remotes/${remoteName}/${branchName}`, true);
             // The banner shows the failure (#1124).
             if (failure !== null) return;
-            await appState.setCurrentUpstream(remoteName, branchName);
             recordRecentBranch(repoPath, branchName);
           })(),
         // One step that creates and checks out (#656), so one Undo takes it back.

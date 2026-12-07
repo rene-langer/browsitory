@@ -39,7 +39,8 @@ The menus offer:
   branch**). While it counts those commits, that branch's **Delete** is unavailable. The
   current branch's **Delete** is unavailable too and says "Switch to another branch first."
   **Undo** brings it back;
-- a remote branch: **Switch to** (to a local branch tracking it), **Set as upstream for current
+- a remote branch: **Switch to** (to a local branch made from it, tracking it unless
+  `branch.autoSetupMerge` says otherwise), **Set as upstream for current
   branch**, **Rebase current branch onto ⟨remote⟩/⟨branch⟩…**, **Isolate branch** (as for a
   local branch), **Show all branches** (as for a local branch), **Copy branch name** (as
   `remote/branch`), **Open branch on GitHub** (when the remote is on a forge), or **Delete
@@ -109,6 +110,14 @@ back. **Create branch…** in the command palette, or in the toolbar's branch li
 form, also in a narrow window. Escape closes the New branch and Add remote forms from anywhere
 inside them, and the focus goes back to where it was. Creating a branch from a specific commit,
 or starting a rebase onto one, is available from that commit's row in the graph.
+
+A new branch gets its upstream as `git branch` and `git switch -c` give it: one made from a
+remote branch (such as `origin/main`) tracks it, one made from a local branch or a commit tracks
+nothing. Your `branch.autoSetupMerge` setting changes that as in git (`false`: never; `always`: a
+local branch is tracked too; `simple`: only a remote branch of the same name; `inherit`: the new
+branch gets the start branch's upstream), and with `branch.autoSetupRebase` (`always`, or
+`remote`/`local` for that kind of upstream) the new branch also gets `branch.⟨name⟩.rebase =
+true`, so **Pull** rebases it.
 
 ## Switching with local changes
 

@@ -368,7 +368,22 @@ guesses from the system or writes an empty email, `identity` returns `ErrorCode:
 (`MissingIdentity`, the identity dialog): libgit2's `git_signature_new` refuses an empty email.
 `<` or `>` inside is refused, as libgit2 refused it (git drops them). Revert and fold's fixup
 commit are authored by the author identity, as git's; libgit2's stash (no untracked files)
-takes one signature, the author identity, for both. `GIT_*_DATE` isn't read.
+takes one signature, the author identity, for both. `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`
+(#1337) date it, read by `git_date::parse`, a port of the grammar of git's `parse_date_basic`
+(`approxidate` stays out, as `fmt_ident` leaves it out): a date without a zone is local time,
+through the C library's `localtime_r`/`localtime_s` at that instant (git's `mktime`); an empty
+variable is now, an unreadable one `ErrorCode::Invalid` ("invalid date format").
+
+**`includeIf "hasconfig:remote.*.url:…"`** (#1358): libgit2 1.9 evaluates only `gitdir:`,
+`gitdir/i:` and `onbranch:` and skips this one silently, so identity and signing read their
+config through `remote_url_includes::config`. Without a matching include it is `repo.config()`;
+with one, every level is rebuilt from its entries in order (libgit2's own includes already
+spliced in, include lines dropped) with the included file's entries at its `path` entry, written
+per level to a temporary file, added at the level's own `ConfigLevel` and snapshotted. The
+pattern is `wildmatch`ed (`WM_PATHNAME`) against every `remote.*.url` value (git reads them from
+the whole config first). The level stays the including file's, so a signing program included
+from the user's config is trusted as theirs (#1121). A remote URL inside such a file is refused
+with git's message. Other readers (`http.proxy`, `push.default` …) still see libgit2's view.
 
 ## The `RepoClient` IPC boundary
 
@@ -2429,6 +2444,10 @@ of a detached start, then git's `bisect_clean_state`).
   (libgit2 writes `--`). The output is always UTF-8 (git would use `i18n.logOutputEncoding`).
   Apply as commits reads all of it back (`patch_mail::parse`, quoted names unescaped).
   Compared byte for byte with `git format-patch --stdout` in `tests/patch_mail_headers.rs`.
+  `patch_mail::parse` also reads in-body `From:`/`Subject:`/`Date:` lines as `mailinfo`'s
+  `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
+  message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
+  `--- <file>`).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
@@ -3217,6 +3236,18 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
   first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
   git does and refuses a `file://` URL before writing it.
+- **Submodule update modes (#1356).** libgit2's `git_submodule_update` has no update modes,
+  so `submodule_update_mode` reads `submodule.<name>.update` (the superproject's config, else the
+  work tree's `.gitmodules`) before anything is fetched: `none` returns at once (Update all, a
+  clone's submodules and nested updates skip it, never cloning it); `!command` and unknown values
+  are `SubmoduleError::UpdateCommand`/`UnknownUpdateMode`, never run (libgit2 can't load any
+  submodule when `.gitmodules` holds a command, so that load error is replaced by the refusal
+  naming the setting). `guarded_update` leaves a checked-out submodule whose HEAD is the target
+  alone in every mode (git compares the two first); for `rebase`/`merge` it does only what comes
+  down to a fast-forward (`step`: HEAD already holds the target, or is behind it; a rebase over
+  merges or `merge.ff = false` would take more) through the same guards and a safe checkout,
+  then moves the branch (or a detached HEAD); more is `UpdateNeedsBranchWork`. A fresh clone is
+  checked out for `rebase`/`merge`, as git's `just_cloned`.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
   checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
   the configured URL, nested ones) asks the caller's provider through
@@ -4035,6 +4066,14 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   under the local name and sets the upstream (`push.default` `simple`, `current`, and `upstream`
   on the default remote, as `git push`), and `HeadInfo.auto_push_remote` names git's push remote
   (pushRemote, pushDefault, the only remote, else `origin`) so Push needs no dialog (#1296).
+- **A new branch's upstream (#1359).** `create_branch_only` and `create_branch` call
+  `branch_tracking::set_up` right after `repo.branch`, as git's `setup_tracking`: the start point
+  counts when `dwim` resolves it to a local branch or to a remote-tracking ref some remote's fetch
+  refspec maps (`rtransform` gives the remote's branch); `branch.autoSetupMerge` (`true`,
+  `always`, `simple`, `inherit`, `false`) and `branch.autoSetupRebase` decide `.remote`,
+  `.merge` (several for `inherit`) and `.rebase = true`, written to the repository's own config.
+  The frontend's remote **Switch to** no longer sets the upstream itself. Compared with `git
+  branch`/`git switch -c` in `tests/branch_tracking.rs`.
 - **`push.followTags` (#1296).** After connecting, `push_refs` lists the remote's refs and adds a
   refspec for each annotated local tag the remote lacks whose commit a pushed ref reaches
   (`followed_tags`), for branch pushes only.

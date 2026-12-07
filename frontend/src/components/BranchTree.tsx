@@ -330,12 +330,9 @@ function BranchTreeContent({
       return;
     }
     // The full ref: a short `origin/x` resolves to a tag or local branch of that name first (#1331).
+    // The backend sets the upstream with the create, as `branch.autoSetupMerge` says (#1359).
     const failure = await onCreateBranch(branchName, `refs/remotes/${remoteName}/${branchName}`);
-    if (failure !== null) {
-      setCheckoutError(failure);
-      return;
-    }
-    await onSetUpstream(remoteName, branchName);
+    if (failure !== null) setCheckoutError(failure);
   };
 
   const openRowMenu = (menu: RowContextMenu) => setRowMenu(menu);

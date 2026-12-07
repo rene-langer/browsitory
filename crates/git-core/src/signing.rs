@@ -6,7 +6,8 @@
 //! global), as `tools` reads diff and merge tools (#1121). A repository's own `.git/config`
 //! arrives with the folder (an archive, a shared drive), and the verifier runs as soon as a
 //! signed commit is selected: a program it names never runs, and a signers file it names never
-//! vouches for its own commits.
+//! vouches for its own commits. A file `includeIf "hasconfig:remote.*.url:…"` includes counts at
+//! the level of the file holding the include, as in git (#1358).
 
 use std::io::Write;
 use std::process::Command;
@@ -117,7 +118,7 @@ const ALLOWED_SIGNERS_IGNORED: &str = "gpg.ssh.allowedSignersFile is set only in
 
 /// `Ok(None)` when `commit.gpgSign` is false or unset.
 pub fn signing_config(repo: &Repository) -> Result<Option<SigningConfig>, SignError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     if !config.get_bool("commit.gpgSign").unwrap_or(false) {
         return Ok(None);
     }
@@ -127,7 +128,7 @@ pub fn signing_config(repo: &Repository) -> Result<Option<SigningConfig>, SignEr
 /// How an annotated tag is signed, as `git tag -m` signs it: when `tag.gpgSign` or
 /// `tag.forceSignAnnotated` is set (#1298); `Ok(None)` otherwise. `commit.gpgSign` plays no part.
 pub fn tag_signing_config(repo: &Repository) -> Result<Option<SigningConfig>, SignError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let sign = ["tag.gpgSign", "tag.forceSignAnnotated"]
         .iter()
         .any(|key| config.get_bool(key).unwrap_or(false));
@@ -597,7 +598,7 @@ fn verify_payload(
     data: &[u8],
     opts: &SignOptions<'_>,
 ) -> Result<CommitSignature, SignError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let format = if signature.starts_with("-----BEGIN PGP SIGNATURE-----") {
         SignatureFormat::OpenPgp
     } else if signature.starts_with("-----BEGIN SSH SIGNATURE-----") {
