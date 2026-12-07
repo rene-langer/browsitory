@@ -230,6 +230,14 @@ fn the_included_file_s_signing_settings_are_used() {
         )],
         "git@example.com:work/x.git",
     );
+    // `init_repo` turns signing off in the repository's own config, which would win.
+    repo.config()
+        .unwrap()
+        .open_level(git2::ConfigLevel::Local)
+        .unwrap()
+        .remove("commit.gpgSign")
+        .unwrap();
+    assert_eq!(git_config(&repo, "commit.gpgSign").as_deref(), Some("true"));
     let signing = git_core::signing::signing_config(&repo)
         .unwrap()
         .expect("commit.gpgSign from the include");
