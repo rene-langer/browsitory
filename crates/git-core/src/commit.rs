@@ -1867,6 +1867,30 @@ mod tests {
 
     const ADA: &str = "Ada <ada@x.org>";
 
+    // #1350: `git cherry-pick -x`'s line, placed as git places it.
+    #[test]
+    fn the_origin_line_follows_a_message_without_a_final_line_break_after_a_blank_line() {
+        let id = git2::Oid::from_str("1111111111111111111111111111111111111111").unwrap();
+        assert_eq!(
+            append_origin("subject", id),
+            format!("subject\n\n(cherry picked from commit {id})\n")
+        );
+    }
+
+    #[test]
+    fn the_origin_line_joins_a_trailer_block_right_after_the_subject() {
+        let id = git2::Oid::from_str("1111111111111111111111111111111111111111").unwrap();
+        assert_eq!(
+            append_origin("subject\n\nReviewed-by: A <a@x>\n", id),
+            format!("subject\n\nReviewed-by: A <a@x>\n(cherry picked from commit {id})\n")
+        );
+        // The subject paragraph alone is never a trailer block.
+        assert_eq!(
+            append_origin("Reviewed-by: A <a@x>\n", id),
+            format!("Reviewed-by: A <a@x>\n\n(cherry picked from commit {id})\n")
+        );
+    }
+
     #[test]
     fn no_trailers_leaves_the_message_unchanged() {
         assert_eq!(
