@@ -31,8 +31,9 @@ The menus offer:
   [Rebase](rebase.md)), **Push to…**, **Isolate branch** (the graph then shows only that branch's
   own commits and merges, see
   [Which branches the graph shows](history.md#which-branches-the-graph-shows)), **Show all
-  branches** (while the graph leaves some branch out), and for the current branch **Set upstream…**, **Clear upstream…** and **Push to ⟨remote⟩**, and **Copy
-  branch name**. Delete goes at once when every commit of the branch is on another branch
+  branches** (while the graph leaves some branch out), and for the current branch **Set upstream…**, **Clear upstream…** and **Push to ⟨remote⟩**, **Copy
+  branch name**, and **Open branch on GitHub** (or the forge of the upstream's remote, see
+  [Opening a commit on GitHub](history.md)) when its upstream is on a forge. Delete goes at once when every commit of the branch is on another branch
   (local or remote-tracking) or a tag too; otherwise it asks first, saying how many commits would
   be on no branch ("feature has 1 commit on no other branch. Delete it anyway?", **Delete
   branch**). While it counts those commits, that branch's **Delete** is unavailable. The
@@ -42,7 +43,7 @@ The menus offer:
   `branch.autoSetupMerge` says otherwise), **Set as upstream for current
   branch**, **Rebase current branch onto ⟨remote⟩/⟨branch⟩…**, **Isolate branch** (as for a
   local branch), **Show all branches** (as for a local branch), **Copy branch name** (as
-  `remote/branch`), or **Delete
+  `remote/branch`), **Open branch on GitHub** (when the remote is on a forge), or **Delete
   ⟨remote⟩/⟨branch⟩…**;
 - a remote: **Fetch**, **Push current branch to ⟨remote⟩**, **Edit remote…**, **Manage
   credentials…**, **Copy fetch URL** (and **Copy push URL** when pushes go to a different URL),

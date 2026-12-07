@@ -217,6 +217,8 @@ export type DiffSource = { "kind": "Unstaged" } | { "kind": "Staged", oldPath: s
 
 export type EditRest = "Commit" | "Discard";
 
+export type EditableNote = { notesRef: string, message: string | null, };
+
 export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed";
 
 export type ExternalToolSettings = { editor: string | null, terminal: string | null, };
@@ -546,7 +548,17 @@ prune: boolean,
  * The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent
  * otherwise.
  */
-singleBranch?: boolean, };
+singleBranch?: boolean, 
+/**
+ * The repository's page on its forge (#1347); `null` on another host.
+ */
+web: RemoteWeb | null, };
+
+export type RemoteWeb = { provider: WebProvider, 
+/**
+ * `https://<host>/<owner>/<name>`, without `.git` or credentials.
+ */
+url: string, };
 
 export type RepoAlias = { repoPath: string, alias: string, };
 
@@ -723,6 +735,8 @@ export type UserCommandTarget = "Commit" | "Branch" | "Tag" | "File" | "Reposito
 export type UserCommandVariable = "repo" | "commit" | "shortCommit" | "branch" | "ref" | "path" | "paths";
 
 export type UserCommands = { global: Array<UserCommand>, repository: Array<UserCommand>, };
+
+export type WebProvider = "GitHub" | "GitLab" | "Bitbucket" | "Gitea";
 
 export type WordWrap = "Auto" | "On" | "Off";
 

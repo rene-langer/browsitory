@@ -67,6 +67,7 @@ export function CommitDiffPane({
   restoreBlockedReason,
   issueForge = null,
   tags,
+  refreshGeneration = 0,
 }: {
   repoPath: string;
   client: RepoClient;
@@ -79,6 +80,8 @@ export function CommitDiffPane({
   // Passed to `CommitHeader` (#612), as are the tags (#1297).
   issueForge?: ForgeRepository | null;
   tags?: readonly TagInfo[];
+  // Passed to `CommitHeader`, which reads the details (notes) again when it moves (#1352).
+  refreshGeneration?: number;
 }) {
   const {
     onSelectRow,
@@ -89,6 +92,7 @@ export function CommitDiffPane({
     externalTools,
     onRestoreFileVersion,
     patchActions,
+    onEditNote,
   } = useWorkspaceActions();
   const knownCommitIds = useMemo(() => new Set((commits ?? []).map((c) => c.id)), [commits]);
   // The loaded commits with this one as a parent (#618).
@@ -230,6 +234,8 @@ export function CommitDiffPane({
         issueForge={issueForge}
         lineStats={commitStats}
         tags={tags}
+        onEditNote={onEditNote}
+        refreshGeneration={refreshGeneration}
       />
       <div className={treeStyles.viewToggle} role="group" aria-label="Commit files">
         <button type="button" aria-pressed={view === "changes"} onClick={() => onViewChange("changes")}>

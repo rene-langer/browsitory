@@ -9,6 +9,8 @@ import { logFailure } from "../lib/logger";
 import { markRuns } from "../lib/wordDiff";
 import { menuAnchor } from "../lib/menuKeys";
 import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
+import { useForgeLinks } from "../state/forgeLinksContext";
+import { lineUrl } from "../lib/forgeLinks";
 import type { SelectedRow } from "../state/useAppState";
 import { useDateFormat } from "../state/useDateFormat";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
@@ -100,10 +102,13 @@ export function BlameView({
   onSelectRow,
   onBlameBefore,
   highlightLine,
+  linkAt,
 }: {
   blame: Blame;
   /** The file's path, for its syntax highlighting; without it the code is plain text. */
   path?: string;
+  /** The commit id the blame is at: a line's menu links to it on the forge (#1347). */
+  linkAt?: string;
   onSelectRow: (row: SelectedRow) => void;
   /**
    * "Blame before this change" (#1302): a button after each run's commit id and an item in each
@@ -128,6 +133,15 @@ export function BlameView({
     // Once per blame shown: scrolling away afterwards stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blame, highlightLine]);
+  const forgeLinks = useForgeLinks();
+  const lineLinkItems = (index: number): ContextMenuItem[] => {
+    if (forgeLinks === null || linkAt === undefined || path === undefined) return [];
+    const url = lineUrl(forgeLinks.web, linkAt, path, index + 1);
+    return [
+      { label: `Open line on ${forgeLinks.name}`, onSelect: () => forgeLinks.open(url) },
+      { label: "Copy link to line", onSelect: () => forgeLinks.copy(url, "link to line") },
+    ];
+  };
   const menuItems = (index: number): ContextMenuItem[] => {
     const line = lines[index];
     const commit = commits[line.commit];
@@ -142,6 +156,7 @@ export function BlameView({
           if (target !== null) onBlameBefore?.(target);
         },
       },
+      ...lineLinkItems(index),
     ];
   };
   return (

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_DIFF_SETTINGS, RepoError, WHOLE_FILE_CONTEXT_LINES, type DiffOptions, type DiffSource } from "../ipc/RepoClient";
 import { DiffSettingsContext } from "../state/useDiffSettings";
@@ -9,6 +9,7 @@ import { DiffViewOptionsProvider } from "../state/DiffViewOptionsProvider";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { blameOf, NO_BLAME } from "../test/blame";
 import { UserCommandsContext } from "../state/userCommandsContext";
+import { ForgeLinksContext, type ForgeLinks } from "../state/forgeLinksContext";
 import { chooseViewOption, viewOptionState } from "../test/viewMenu";
 
 function renderSection(overrides: Partial<Parameters<typeof ReadOnlyFileSection>[0]> = {}) {
@@ -440,5 +441,98 @@ describe("ReadOnlyFileSection Blame before this change (#1302)", () => {
     expect(getBlame).toHaveBeenLastCalledWith("/repo", "aaa111", "old.txt");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByText("changed line")).toBeInTheDocument();
+  });
+});
+
+describe("ReadOnlyFileSection forge links (#1347)", () => {
+  const AT = "0123456789abcdef0123456789abcdef01234567";
+  const PARENT = "89abcdef0123456789abcdef0123456789abcdef";
+  const links = (): ForgeLinks => ({
+    remotes: [],
+    web: { provider: "GitHub", url: "https://github.com/acme/app" },
+    name: "GitHub",
+    open: vi.fn(),
+    copy: vi.fn(),
+  });
+  function renderWithLinks(forge: ForgeLinks, overrides: Partial<Parameters<typeof ReadOnlyFileSection>[0]> = {}) {
+    const props: Parameters<typeof ReadOnlyFileSection>[0] = {
+      repoPath: "/repo",
+      client: fakeRepoClient({ getBlame: vi.fn(async () => NO_BLAME) }),
+      path: "src/read me.md",
+      diffKey: "k1",
+      fetchDiff: vi.fn(async () => []),
+      blameAt: AT,
+      collapsed: false,
+      onToggleCollapse: vi.fn(),
+      onSelectRow: vi.fn(),
+      ...overrides,
+    };
+    render(
+      <ForgeLinksContext.Provider value={forge}>
+        <ReadOnlyFileSection {...props} />
+      </ForgeLinksContext.Provider>,
+    );
+  }
+
+  it("opens the file at the commit on the forge and copies its link from the file menu", () => {
+    const forge = links();
+    renderWithLinks(forge);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for src/read me.md" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open file on GitHub" }));
+    expect(forge.open).toHaveBeenCalledWith(`https://github.com/acme/app/blob/${AT}/src/read%20me.md`);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for src/read me.md" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link to file" }));
+    expect(forge.copy).toHaveBeenCalledWith(`https://github.com/acme/app/blob/${AT}/src/read%20me.md`, "link to file");
+  });
+
+  it("has no file links when the file isn't at a commit, or without a forge remote", () => {
+    renderWithLinks(links(), { blameAt: "HEAD" });
+    expect(screen.queryByRole("button", { name: "Actions for src/read me.md" })).toBeNull();
+    cleanup();
+    render(
+      <ReadOnlyFileSection
+        repoPath="/repo"
+        client={fakeRepoClient({ getBlame: vi.fn(async () => NO_BLAME) })}
+        path="a.txt"
+        diffKey="k1"
+        fetchDiff={vi.fn(async () => [])}
+        blameAt={AT}
+        collapsed={false}
+        onToggleCollapse={vi.fn()}
+        onSelectRow={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Actions for a.txt" })).toBeNull();
+  });
+
+  it("copies a blamed line's permalink at the commit the blame is at, also after Blame before", async () => {
+    const forge = links();
+    const atCommit = blameOf([
+      { content: "one", commitId: PARENT, shortId: "89abcde", authorName: "A", timestamp: 1 },
+      {
+        content: "two",
+        commitId: AT,
+        shortId: "0123456",
+        authorName: "B",
+        timestamp: 2,
+        previous: { commitId: PARENT, path: "src/old.md" },
+      },
+    ]);
+    const older = blameOf([{ content: "first", commitId: PARENT, shortId: "89abcde", authorName: "A", timestamp: 1 }]);
+    const getBlame = vi.fn(async (_repo: string, revision: string) => (revision === AT ? atCommit : older));
+    renderWithLinks(forge, { client: fakeRepoClient({ getBlame }) });
+    fireEvent.click(screen.getByRole("button", { name: "Blame" }));
+
+    fireEvent.contextMenu((await screen.findByText("two")).closest("tr")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link to line" }));
+    expect(forge.copy).toHaveBeenLastCalledWith(`https://github.com/acme/app/blob/${AT}/src/read%20me.md#L2`, "link to line");
+    fireEvent.contextMenu(screen.getByText("two").closest("tr")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open line on GitHub" }));
+    expect(forge.open).toHaveBeenLastCalledWith(`https://github.com/acme/app/blob/${AT}/src/read%20me.md#L2`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Blame before 0123456" }));
+    fireEvent.contextMenu((await screen.findByText("first")).closest("tr")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link to line" }));
+    expect(forge.copy).toHaveBeenLastCalledWith(`https://github.com/acme/app/blob/${PARENT}/src/old.md#L1`, "link to line");
   });
 });
