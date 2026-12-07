@@ -187,6 +187,17 @@ fn the_head_info_says_when_untracked_files_are_hidden() {
     assert!(head_info(&repo).unwrap().untracked_files_hidden);
 }
 
+/// A new repository (its HEAD has no commit yet): a dotfiles repository just made with
+/// `git init ~`.
+#[test]
+fn the_head_info_of_a_new_repository_says_so_too() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "u1", "x\n");
+    assert!(!head_info(&repo).unwrap().untracked_files_hidden);
+    set(&repo, "no");
+    assert!(head_info(&repo).unwrap().untracked_files_hidden);
+}
+
 /// A linked worktree `wt` on a new branch, next to the main one.
 fn linked_worktree(dir: &Path, repo: &Repository) -> PathBuf {
     let head = repo.head().unwrap().peel_to_commit().unwrap();

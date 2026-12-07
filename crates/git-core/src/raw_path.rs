@@ -91,4 +91,34 @@ mod tests {
             (r#"caf\351 \\\"\a\b\t\n\v\f\r\001\177é"#.to_string(), true)
         );
     }
+
+    #[test]
+    fn file_system_paths_keep_their_name() {
+        assert_eq!(
+            to_path("d/café.txt".as_bytes()),
+            PathBuf::from("d/café.txt")
+        );
+        assert_eq!(
+            os_display(std::ffi::OsStr::new("d/café.txt")),
+            ("d/café.txt".to_string(), false)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_name_outside_utf8_is_quoted() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::OsStr::from_bytes(b"d/caf\xe9");
+        assert_eq!(to_path(b"d/caf\xe9").as_os_str(), name);
+        assert_eq!(os_display(name), (r"d/caf\351".to_string(), true));
+    }
+
+    /// An unpaired surrogate: a Windows name that isn't Unicode.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_name_outside_unicode_is_marked() {
+        use std::os::windows::ffi::OsStringExt;
+        let name = std::ffi::OsString::from_wide(&[0x64, 0x2f, 0xd800]);
+        assert_eq!(os_display(&name), ("d/\u{fffd}".to_string(), true));
+    }
 }

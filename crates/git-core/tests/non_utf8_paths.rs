@@ -195,6 +195,23 @@ fn a_staged_rename_from_such_a_name_is_marked() {
 }
 
 #[test]
+fn a_staged_rename_between_utf8_names_is_not_marked() {
+    let (dir, repo) = committed_repo();
+    std::fs::rename(dir.path().join("tracked.txt"), dir.path().join("moved.txt")).unwrap();
+    let mut index = repo.index().unwrap();
+    index.remove_path(Path::new("tracked.txt")).unwrap();
+    index.add_path(Path::new("moved.txt")).unwrap();
+    index.write().unwrap();
+
+    let entries = status(&repo).unwrap();
+
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0].kind, StatusKind::Renamed);
+    assert_eq!(entries[0].old_path.as_deref(), Some("tracked.txt"));
+    assert!(!entries[0].non_utf8_path, "{entries:?}");
+}
+
+#[test]
 fn a_conflicted_file_with_such_a_name_is_marked() {
     if !test_support::require_tool("git") {
         return;
