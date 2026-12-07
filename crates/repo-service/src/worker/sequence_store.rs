@@ -69,6 +69,7 @@ mod tests {
             expected_head: ids[2].clone(),
             stopped_on_conflict: true,
             original_ref: OriginalRef::Branch("refs/heads/main".into()),
+            record_origin: false,
         }
     }
 

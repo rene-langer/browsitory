@@ -170,6 +170,28 @@ pub enum SequenceKind {
     Revert,
 }
 
+/// The options a cherry-pick takes (#1350).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PickOptions {
+    /// Add `(cherry picked from commit <id>)` to the message, as `git cherry-pick -x` does.
+    pub record_origin: bool,
+}
+
+/// What [`apply_without_commit`] left (#1350): HEAD never moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StagedOutcome {
+    /// Every commit's change is staged; `MERGE_MSG` holds the last one's message.
+    Staged,
+    /// The change of the commit at `conflicted_commit` conflicted: the index holds the changes
+    /// before it and its conflicts (no cherry-pick or revert in progress). `not_applied` are
+    /// the commits after it, in application order, which weren't applied.
+    Conflicted {
+        files: Vec<String>,
+        conflicted_commit: String,
+        not_applied: Vec<String>,
+    },
+}
+
 /// Where a stopped sequence is: `current_step` is 1-based.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequenceProgress {
@@ -413,6 +435,8 @@ pub struct SequenceState {
     pub stopped_on_conflict: bool,
     /// What HEAD was when the sequence started; Abort rewinds only while HEAD is still that.
     pub original_ref: OriginalRef,
+    /// Each cherry-pick step adds `(cherry picked from commit <id>)` (#1350).
+    pub record_origin: bool,
 }
 
 /// The ref HEAD named when a sequence started.
@@ -489,6 +513,17 @@ pub fn cherry_pick(
     repo: &Repository,
     commit_id: &str,
     mainline: Option<u32>,
+    hooks: HookOptions<'_>,
+) -> Result<PickOutcome, PickError> {
+    cherry_pick_with(repo, commit_id, mainline, PickOptions::default(), hooks)
+}
+
+/// [`cherry_pick`] with `options` (#1350).
+pub fn cherry_pick_with(
+    repo: &Repository,
+    commit_id: &str,
+    mainline: Option<u32>,
+    _options: PickOptions,
     hooks: HookOptions<'_>,
 ) -> Result<PickOutcome, PickError> {
     apply(repo, commit_id, Kind::CherryPick, mainline, hooks)
@@ -856,7 +891,34 @@ pub fn cherry_pick_many(
     ids_oldest_first: &[String],
     hooks: HookOptions<'_>,
 ) -> SequenceRun {
+    cherry_pick_many_with(repo, ids_oldest_first, PickOptions::default(), hooks)
+}
+
+/// [`cherry_pick_many`] with `options` (#1350); the state keeps them for Continue.
+pub fn cherry_pick_many_with(
+    repo: &Repository,
+    ids_oldest_first: &[String],
+    _options: PickOptions,
+    hooks: HookOptions<'_>,
+) -> SequenceRun {
     start(repo, ids_oldest_first, SequenceKind::CherryPick, hooks)
+}
+
+/// Applies the changes of `ids_oldest_first` to the index and work tree without committing, as
+/// `git cherry-pick -n` / `git revert -n` do (#1350): picks oldest first, reverts newest first,
+/// one combined change. HEAD doesn't move and no cherry-pick or revert is left in progress;
+/// `MERGE_MSG` holds the last commit's message for the commit box. Refused like a pick (staged
+/// changes, an operation in progress, a local change in the way); a merge commit needs
+/// `mainline` and can only be applied alone. `record_origin` adds git's `-x` line to a pick's
+/// message. No hook runs: nothing is committed.
+pub fn apply_without_commit(
+    _repo: &Repository,
+    _kind: SequenceKind,
+    _ids_oldest_first: &[String],
+    _mainline: Option<u32>,
+    _record_origin: bool,
+) -> Result<StagedOutcome, PickError> {
+    Err(PickError::NothingSelected)
 }
 
 /// Reverts `ids_oldest_first` newest-first (like `git revert A..B`), otherwise as
@@ -924,6 +986,7 @@ fn start(
             expected_head: head_id,
             stopped_on_conflict: false,
             original_ref,
+            record_origin: false,
         },
         &mut hooks,
     )

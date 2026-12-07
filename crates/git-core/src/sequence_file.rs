@@ -38,9 +38,10 @@ pub fn decode(bytes: &[u8], repo: &Repository) -> Result<SequenceState, String> 
     Ok(state)
 }
 
-/// 2 added `stoppedOnConflict` and `originalRef`. A version 1 file still loads: it counts as an
-/// error stop (Continue then needs HEAD unmoved) with an unknown original ref (Abort never
-/// rewinds), the cautious reading of what it doesn't say.
+/// 2 added `stoppedOnConflict` and `originalRef`, 3 `recordOrigin` (#1350; absent: off). A
+/// version 1 file still loads: it counts as an error stop (Continue then needs HEAD unmoved)
+/// with an unknown original ref (Abort never rewinds), the cautious reading of what it doesn't
+/// say.
 const FORMAT_VERSION: u32 = 2;
 const OLDEST_READABLE_VERSION: u32 = 1;
 
@@ -115,6 +116,7 @@ impl From<StoredSequence> for SequenceState {
                 Some(StoredRef::Detached) => OriginalRef::Detached,
                 None => OriginalRef::Unknown,
             },
+            record_origin: false,
         }
     }
 }

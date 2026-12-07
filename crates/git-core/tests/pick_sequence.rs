@@ -2320,6 +2320,7 @@ fn continue_of_a_stored_sequence_is_refused_while_a_terminal_sequence_is_paused(
         expected_head: base.clone(),
         stopped_on_conflict: false,
         original_ref: git_core::pick::OriginalRef::Branch(branch),
+        record_origin: false,
     };
     let sequencer = repo.path().join("sequencer");
     std::fs::create_dir(&sequencer).unwrap();

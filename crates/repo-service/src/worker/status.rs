@@ -516,10 +516,11 @@ pub(super) fn commit(
     let result = git_core::commit::append_trailers_for(repo, &message, &trailers)
         .and_then(|message| signed_off(repo, message, sign_off))
         .and_then(|message| {
-            git_core::commit::commit_with(
+            git_core::commit::commit_configured(
                 repo,
                 &message,
                 set,
+                git_core::commit::CommitOptions::default(),
                 git_core::hooks::HookOptions {
                     no_verify,
                     cancel: Some(&cancel),

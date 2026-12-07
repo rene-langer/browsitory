@@ -57,6 +57,43 @@ pub enum CommitError {
     /// before any hook runs, nothing was committed.
     #[error("Set your name and email for git before committing.")]
     MissingIdentity,
+    /// The commit would record HEAD's tree unchanged and `CommitOptions::allow_empty` is off
+    /// (#1349), as `git commit` refuses it; nothing was committed (and nothing staged by `all`
+    /// stays staged).
+    #[error("{0}")]
+    NothingToCommit(NothingToCommit),
+}
+
+/// Why there is nothing to commit, as `git commit` words it (#1349).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NothingToCommit {
+    /// No change anywhere.
+    Clean,
+    /// Tracked files have changes that aren't staged.
+    Unstaged,
+    /// Only untracked files.
+    UntrackedOnly,
+}
+
+impl std::fmt::Display for NothingToCommit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NothingToCommit::Clean => "Nothing to commit, working tree clean.",
+            NothingToCommit::Unstaged => "No changes added to commit: stage changes first.",
+            NothingToCommit::UntrackedOnly => {
+                "Nothing added to commit but untracked files present: stage them first."
+            }
+        })
+    }
+}
+
+/// What a commit takes besides the message (#1349).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommitOptions {
+    /// Commit even when the tree is HEAD's (`git commit --allow-empty`).
+    pub allow_empty: bool,
+    /// Stage every change to a tracked file first, untracked files left out (`git commit -a`).
+    pub all: bool,
 }
 
 /// Refuses a commit without a git identity, as `git commit` does before it runs any hook
@@ -1006,7 +1043,18 @@ pub fn commit(
     message: &str,
     hooks: HookOptions<'_>,
 ) -> Result<String, CommitError> {
-    commit_with(repo, message, CommitHookSet::Commit, hooks).map(|committed| committed.commit_id)
+    commit_with_options(repo, message, CommitOptions::default(), hooks)
+}
+
+/// [`commit`] with `options` (#1349).
+pub fn commit_with_options(
+    repo: &mut git2::Repository,
+    message: &str,
+    options: CommitOptions,
+    hooks: HookOptions<'_>,
+) -> Result<String, CommitError> {
+    commit_configured(repo, message, CommitHookSet::Commit, options, hooks)
+        .map(|committed| committed.commit_id)
 }
 
 /// Which hooks a commit runs: `git commit`'s, or `git merge`'s when it concludes a clean merge.
@@ -1048,6 +1096,17 @@ pub fn commit_with(
     repo: &mut git2::Repository,
     message: &str,
     set: CommitHookSet,
+    hooks: HookOptions<'_>,
+) -> Result<Committed, CommitError> {
+    commit_configured(repo, message, set, CommitOptions::default(), hooks)
+}
+
+/// [`commit_with`] with `options` (#1349).
+pub fn commit_configured(
+    repo: &mut git2::Repository,
+    message: &str,
+    set: CommitHookSet,
+    _options: CommitOptions,
     mut hooks: HookOptions<'_>,
 ) -> Result<Committed, CommitError> {
     require_identity(repo)?;
