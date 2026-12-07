@@ -69,6 +69,7 @@ pub use merge::{
     resolve_add_delete_conflict, resolve_conflict, resolve_whole_file, set_merge_options,
     start_merge,
 };
+pub use notes::{get_note, set_note};
 pub use oplog::list_operations;
 pub use patch::{
     apply_commit_change, apply_patch, get_patch, open_patch_file, preview_patch, read_patch_file,
@@ -100,7 +101,6 @@ pub use submodule::{
     add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,
     update_all_submodules, update_submodule,
 };
-pub use notes::{get_note, set_note};
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,

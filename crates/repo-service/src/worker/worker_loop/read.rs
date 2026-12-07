@@ -20,8 +20,8 @@ use crate::worker::policy::{self, Lane};
 use crate::worker::transfer_thread::TransferHost;
 use crate::worker::undo::UndoRecorder;
 use crate::worker::{
-    branch, compare, forge, history, merge, notes, patch, rebase, reflog, remote, search, stash, status,
-    submodule, tag, tools, tree, undo, worktree, Command, SearchGeneration,
+    branch, compare, forge, history, merge, notes, patch, rebase, reflog, remote, search, stash,
+    status, submodule, tag, tools, tree, undo, worktree, Command, SearchGeneration,
 };
 
 /// The worker state the reads use besides the repository: disjoint from what a transfer

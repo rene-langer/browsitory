@@ -8,8 +8,8 @@ use crate::credentials::CredentialStore;
 use crate::pull_requests::ForgeApi;
 use crate::worker::state_lock::StateGuard;
 use crate::worker::{
-    bisect, branch, fetch_all, forge, history, merge, notes, patch, rebase, reflog, remote, stash, status,
-    submodule, tag, tools, tree, undo, worktree, Command,
+    bisect, branch, fetch_all, forge, history, merge, notes, patch, rebase, reflog, remote, stash,
+    status, submodule, tag, tools, tree, undo, worktree, Command,
 };
 
 impl<S, A> WorkerLoop<S, A>

@@ -85,7 +85,10 @@ fn a_note_is_readable_by_git_notes_show_with_gits_commit_message_and_reflog() {
         reflog(dir.path(), COMMITS),
         vec!["notes: Notes added by 'git notes add'"]
     );
-    let author = git_stdout(dir.path(), &["log", "-1", "--format=%an <%ae>|%cn <%ce>", COMMITS]);
+    let author = git_stdout(
+        dir.path(),
+        &["log", "-1", "--format=%an <%ae>|%cn <%ce>", COMMITS],
+    );
     assert_eq!(
         author,
         "Test User <test@example.com>|Test User <test@example.com>\n"
@@ -127,8 +130,13 @@ fn saving_again_replaces_the_note_in_a_second_notes_commit() {
         git_stdout(dir.path(), &["notes", "show", &id.to_string()]),
         "two\n"
     );
-    assert_eq!(git_stdout(dir.path(), &["notes", "list"]).lines().count(), 1);
-    let second = repo.find_commit(ref_target(&repo, COMMITS).unwrap()).unwrap();
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "list"]).lines().count(),
+        1
+    );
+    let second = repo
+        .find_commit(ref_target(&repo, COMMITS).unwrap())
+        .unwrap();
     assert_eq!(second.parent_ids().collect::<Vec<_>>(), vec![first]);
     assert_eq!(
         reflog(dir.path(), COMMITS),
@@ -151,8 +159,14 @@ fn notes_on_two_commits_are_both_kept() {
     set_note(&repo, &a.to_string(), "on a").unwrap();
     set_note(&repo, &b.to_string(), "on b").unwrap();
 
-    assert_eq!(git_stdout(dir.path(), &["notes", "show", &a.to_string()]), "on a\n");
-    assert_eq!(git_stdout(dir.path(), &["notes", "show", &b.to_string()]), "on b\n");
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "show", &a.to_string()]),
+        "on a\n"
+    );
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "show", &b.to_string()]),
+        "on b\n"
+    );
 }
 
 #[test]
@@ -274,7 +288,10 @@ fn core_notes_ref_is_the_ref_written_and_read() {
     assert_eq!(editable_notes_ref(&repo), "refs/notes/review");
     assert!(ref_target(&repo, COMMITS).is_none());
     assert_eq!(
-        git_stdout(dir.path(), &["notes", "--ref", "review", "show", &id.to_string()]),
+        git_stdout(
+            dir.path(),
+            &["notes", "--ref", "review", "show", &id.to_string()]
+        ),
         "LGTM\n"
     );
     assert_eq!(
@@ -356,9 +373,18 @@ fn a_note_in_a_fanout_tree_is_replaced_and_removed_where_it_is() {
 
     set_note(&repo, &a.to_string(), "new a").unwrap();
 
-    assert_eq!(git_stdout(dir.path(), &["notes", "show", &a.to_string()]), "new a\n");
-    assert_eq!(git_stdout(dir.path(), &["notes", "show", &b.to_string()]), "old b\n");
-    assert_eq!(git_stdout(dir.path(), &["notes", "list"]).lines().count(), 2);
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "show", &a.to_string()]),
+        "new a\n"
+    );
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "show", &b.to_string()]),
+        "old b\n"
+    );
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "list"]).lines().count(),
+        2
+    );
     assert_eq!(
         read_note(&repo, &a.to_string()).unwrap().message.as_deref(),
         Some("new a")
@@ -405,8 +431,14 @@ fn a_new_note_goes_into_the_fanout_folder_its_prefix_has() {
     assert!(tree
         .get_path(Path::new(&format!("{prefix}/{}", &a.to_string()[2..])))
         .is_ok());
-    assert_eq!(git_stdout(dir.path(), &["notes", "show", &a.to_string()]), "on a\n");
-    assert_eq!(git_stdout(dir.path(), &["notes", "list"]).lines().count(), 2);
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "show", &a.to_string()]),
+        "on a\n"
+    );
+    assert_eq!(
+        git_stdout(dir.path(), &["notes", "list"]).lines().count(),
+        2
+    );
 }
 
 #[test]
@@ -423,7 +455,10 @@ fn undo_moves_the_notes_ref_back_and_removes_a_ref_the_note_made() {
     restore(&repo, &second, &first, "undo").unwrap();
     assert_eq!(ref_target(&repo, COMMITS), one);
     assert_eq!(
-        read_note(&repo, &id.to_string()).unwrap().message.as_deref(),
+        read_note(&repo, &id.to_string())
+            .unwrap()
+            .message
+            .as_deref(),
         Some("one")
     );
 
