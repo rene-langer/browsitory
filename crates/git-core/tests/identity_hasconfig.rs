@@ -63,7 +63,13 @@ fn git_config(repo: &git2::Repository, key: &str) -> Option<String> {
 
 /// The author email of a commit Browsitory makes.
 fn committed_email(repo: &mut git2::Repository) -> String {
-    let id = git_core::commit::commit(repo, "ours", HookOptions::default()).unwrap();
+    let id = git_core::commit::commit_with_options(
+        repo,
+        "ours",
+        common::allow_empty(),
+        HookOptions::default(),
+    )
+    .unwrap();
     let commit = repo.find_commit(git2::Oid::from_str(&id).unwrap()).unwrap();
     let email = commit.author().email().unwrap().to_string();
     email
