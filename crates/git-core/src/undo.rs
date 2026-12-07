@@ -556,9 +556,9 @@ fn build_worktree_tree(repo: &Repository, limits: Limits) -> Result<WorktreeSnap
             .count()
             > limit
     });
-    // Only a command that destroys work-tree content stores everything (`Limits::NONE`).
-    let stores_everything =
-        limits.file_size.is_none() && limits.untracked.is_none() && limits.whole.is_empty();
+    // Only `Limits::NONE`, for a command that destroys work-tree content, has no size limit:
+    // every other snapshot keeps `Limits::FULL`'s (or a test seam's).
+    let stores_everything = limits.file_size.is_none();
     for entry in entries() {
         let kept = kept(&entry);
         let path = match entry.path() {
