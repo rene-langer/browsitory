@@ -486,13 +486,8 @@ pub(super) fn signed_off(
     }
 }
 
-/// Commits and replies; returns whether a commit landed. With `CommitHookSet::CleanMerge` (the
-/// loop remembers this exact merge as clean, see `merge::CleanMerge`) it runs `git merge`'s
-/// hooks and, once the commit landed, `post-merge 0`; both only if the merge is still in
-/// progress when the commit starts. `post-merge` runs on the commit's operation, before the
-/// reply: reported (the commit box shows it running) and cancellable like `post-commit` (#178).
-/// Its result, a cancel included, never changes the outcome, and "Skip hooks" doesn't skip it
-/// (as `git merge --no-verify`).
+/// [`commit_with_options`] with the default options.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn commit(
     repo: &mut git2::Repository,
@@ -500,6 +495,41 @@ pub(super) fn commit(
     no_verify: bool,
     trailers: Vec<git_core::commit::Trailer>,
     sign_off: bool,
+    set: git_core::commit::CommitHookSet,
+    op: super::remote::TransferOp,
+    events: Sender<super::HookEvent>,
+    reply: Sender<Result<git_core::commit::CommitOutcome, ErrorDto>>,
+) -> bool {
+    commit_with_options(
+        repo,
+        message,
+        no_verify,
+        trailers,
+        sign_off,
+        git_core::commit::CommitOptions::default(),
+        set,
+        op,
+        events,
+        reply,
+    )
+}
+
+/// Commits and replies; returns whether a commit landed. With `CommitHookSet::CleanMerge` (the
+/// loop remembers this exact merge as clean, see `merge::CleanMerge`) it runs `git merge`'s
+/// hooks and, once the commit landed, `post-merge 0`; both only if the merge is still in
+/// progress when the commit starts. `post-merge` runs on the commit's operation, before the
+/// reply: reported (the commit box shows it running) and cancellable like `post-commit` (#178).
+/// Its result, a cancel included, never changes the outcome, and "Skip hooks" doesn't skip it
+/// (as `git merge --no-verify`).
+/// `options`: Commit all or a commit with no changes (#1349).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn commit_with_options(
+    repo: &mut git2::Repository,
+    message: String,
+    no_verify: bool,
+    trailers: Vec<git_core::commit::Trailer>,
+    sign_off: bool,
+    options: git_core::commit::CommitOptions,
     set: git_core::commit::CommitHookSet,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
@@ -520,7 +550,7 @@ pub(super) fn commit(
                 repo,
                 &message,
                 set,
-                git_core::commit::CommitOptions::default(),
+                options,
                 git_core::hooks::HookOptions {
                     no_verify,
                     cancel: Some(&cancel),

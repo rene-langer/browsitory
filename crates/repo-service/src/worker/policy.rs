@@ -18,7 +18,7 @@ use git_core::undo::SnapshotScope::{self, Full, FullUncapped, RefsAndIndex};
 use super::undo::{
     amend_label, count_label, fit, fold_staged_label, merge_label, quoted, reset_label,
     reword_label, several, short, start_rebase_label, with_path, DiscardPlan, HeldReplies,
-    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY,
+    UndoPlan, DISCARD_BUSY, REPO_BUSY, UNDO_BUSY, WITHOUT_COMMITTING,
 };
 use super::Command;
 
@@ -606,7 +606,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
                 [id] => format!("{verb} {}", short(id)),
                 ids => count_label(verb, ids.len()),
             };
-            P::recorded(fit(format!("{what} without committing")), Full).gated(Refused)
+            P::recorded(fit(format!("{what}{WITHOUT_COMMITTING}")), Full).gated(Refused)
         }
         Command::ContinueSequence { .. } => P::continuing(),
         Command::AbortSequence { .. } => P::aborting(),

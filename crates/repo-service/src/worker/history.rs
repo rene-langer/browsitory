@@ -99,6 +99,27 @@ pub(super) fn pick_many(
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
 ) -> Result<SequenceOutcome, ErrorDto> {
+    pick_many_with(
+        repo,
+        sequence_store,
+        kind,
+        commit_ids,
+        Default::default(),
+        op,
+        events,
+    )
+}
+
+/// [`pick_many`] with `options` (#1350).
+pub(super) fn pick_many_with(
+    repo: &git2::Repository,
+    sequence_store: &SequenceStore,
+    kind: SequenceKind,
+    commit_ids: Vec<String>,
+    options: git_core::pick::PickOptions,
+    op: super::remote::TransferOp,
+    events: Sender<super::HookEvent>,
+) -> Result<SequenceOutcome, ErrorDto> {
     let cancel = op.cancel_check();
     let mut reporter = pick_reporter(&op, events);
     let hooks = git_core::hooks::HookOptions {
@@ -107,7 +128,9 @@ pub(super) fn pick_many(
         ..Default::default()
     };
     let run = match kind {
-        SequenceKind::CherryPick => git_core::pick::cherry_pick_many(repo, &commit_ids, hooks),
+        SequenceKind::CherryPick => {
+            git_core::pick::cherry_pick_many_with(repo, &commit_ids, options, hooks)
+        }
         SequenceKind::Revert => git_core::pick::revert_many(repo, &commit_ids, hooks),
     };
     op.clear();
@@ -271,11 +294,13 @@ pub const RECENT_AUTHORS_LIMIT: usize = git_core::commit::RECENT_AUTHORS_WALK_LI
 
 /// A single cherry-pick (`kind` `CherryPick`) or revert, its hooks reported and cancellable on
 /// `op` (#183).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pick_one(
     repo: &git2::Repository,
     kind: SequenceKind,
     commit_id: String,
     mainline: Option<u32>,
+    options: git_core::pick::PickOptions,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
     reply: Sender<Result<PickOutcome, ErrorDto>>,
@@ -288,7 +313,9 @@ pub(super) fn pick_one(
         ..Default::default()
     };
     let result = match kind {
-        SequenceKind::CherryPick => git_core::pick::cherry_pick(repo, &commit_id, mainline, hooks),
+        SequenceKind::CherryPick => {
+            git_core::pick::cherry_pick_with(repo, &commit_id, mainline, options, hooks)
+        }
         SequenceKind::Revert => git_core::pick::revert(repo, &commit_id, mainline, hooks),
     };
     op.clear();
@@ -296,14 +323,16 @@ pub(super) fn pick_one(
 }
 /// Cherry-picks or reverts `commit_ids` (oldest first) without committing (#1350).
 pub(super) fn apply_without_commit(
-    _repo: &git2::Repository,
-    _kind: SequenceKind,
-    _commit_ids: Vec<String>,
-    _mainline: Option<u32>,
-    _record_origin: bool,
+    repo: &git2::Repository,
+    kind: SequenceKind,
+    commit_ids: Vec<String>,
+    mainline: Option<u32>,
+    record_origin: bool,
     reply: Sender<Result<git_core::pick::StagedOutcome, ErrorDto>>,
 ) {
-    let _ = reply.send(Err("not implemented yet".into()));
+    let result =
+        git_core::pick::apply_without_commit(repo, kind, &commit_ids, mainline, record_origin);
+    let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
 
 pub(super) fn reset(

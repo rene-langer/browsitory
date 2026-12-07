@@ -230,7 +230,7 @@ where
                 no_verify,
                 trailers,
                 sign_off,
-                options: _,
+                options,
                 operation_id,
                 events,
                 reply,
@@ -239,12 +239,13 @@ where
                     Some(merge) if merge.matches(&mut self.repo) => merge.hook_set(),
                     _ => git_core::commit::CommitHookSet::Commit,
                 };
-                let committed = status::commit(
+                let committed = status::commit_with_options(
                     &mut self.repo,
                     message,
                     no_verify,
                     trailers,
                     sign_off,
+                    options,
                     set,
                     remote::TransferOp::new(operation_id),
                     events,
@@ -547,7 +548,7 @@ where
             Command::CherryPick {
                 commit_id,
                 mainline,
-                options: _,
+                options,
                 operation_id,
                 events,
                 reply,
@@ -556,6 +557,7 @@ where
                 git_core::pick::SequenceKind::CherryPick,
                 commit_id,
                 mainline,
+                options,
                 remote::TransferOp::new(operation_id),
                 events,
                 reply,
@@ -571,23 +573,25 @@ where
                 git_core::pick::SequenceKind::Revert,
                 commit_id,
                 mainline,
+                git_core::pick::PickOptions::default(),
                 remote::TransferOp::new(operation_id),
                 events,
                 reply,
             ),
             Command::CherryPickMany {
                 commit_ids,
-                options: _,
+                options,
                 operation_id,
                 events,
                 reply,
             } => {
                 let kind = git_core::pick::SequenceKind::CherryPick;
-                let result = history::pick_many(
+                let result = history::pick_many_with(
                     &self.repo,
                     &self.operations.sequence_store,
                     kind,
                     commit_ids,
+                    options,
                     remote::TransferOp::new(operation_id),
                     events,
                 );
