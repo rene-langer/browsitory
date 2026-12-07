@@ -53,6 +53,8 @@ use commands::{
 };
 // Edit the staged version of a file (#1261).
 use commands::{read_staged_text, write_staged_text};
+// A commit's git note (#1352).
+use commands::{get_note, set_note};
 // Delete branch counts the commits it would leave on no branch (#996).
 use commands::count_commits_only_on_branch;
 // Clean up branches and sort by date (#1318, #1317).
@@ -237,6 +239,8 @@ commands![
     list_tags,
     create_tag,
     delete_tag,
+    get_note,
+    set_note,
     fetch_history,
     fetch_remote,
     fetch_all_remotes,

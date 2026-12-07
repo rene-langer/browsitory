@@ -18,6 +18,7 @@ mod forge;
 mod graph;
 mod history;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
 mod rebase;
@@ -44,6 +45,7 @@ use forge::*;
 use graph::*;
 use history::*;
 use merge::*;
+use notes::*;
 use oplog::*;
 use patch::*;
 use rebase::*;
@@ -383,6 +385,8 @@ methods!(|params, repos, stdout, route| {
     "list_tags" => read list_tags(RepoPathParams, repos),
     "create_tag" => main create_tag(CreateTagParams, repos),
     "delete_tag" => main delete_tag(DeleteTagParams, repos),
+    "get_note" => read get_note(GetCommitFilesParams, repos),
+    "set_note" => main set_note(SetNoteParams, repos),
     "fetch_remote" => main fetch_remote(FetchRemoteParams, repos, stdout),
     "fetch_history" => main fetch_history(FetchHistoryParams, repos, stdout),
     "cancel_transfer" => free cancel_transfer(CancelTransferParams, repos),

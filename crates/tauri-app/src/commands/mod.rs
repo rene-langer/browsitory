@@ -23,6 +23,7 @@ mod forge;
 mod graph;
 mod history;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
 mod rebase;
@@ -99,6 +100,7 @@ pub use submodule::{
     add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,
     update_all_submodules, update_submodule,
 };
+pub use notes::{get_note, set_note};
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,
