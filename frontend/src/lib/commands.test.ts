@@ -1844,6 +1844,24 @@ describe("diff option and discard commands", () => {
     expect(diffCommands.openCurrentFileHistory).toHaveBeenCalled();
   });
 
+  it("offers the blame of the current file, even while an operation is running (#1340)", () => {
+    const state = makeAppState({ pending: true });
+    const openCurrentFileBlame = vi.fn();
+    const { commands } = build(state, { blameFile: "src/a.ts", openCurrentFileBlame });
+
+    const command = commands.find((c) => c.id === "blame-current-file");
+    expect(command?.label).toBe("Blame of current file");
+    expect(command?.keywords).toEqual(expect.arrayContaining(["blame", "src/a.ts"]));
+    command!.run();
+    expect(openCurrentFileBlame).toHaveBeenCalledOnce();
+  });
+
+  it("omits the blame when no diff shows a file (#1340)", () => {
+    const { commands } = build(makeAppState(), { blameFile: null, openCurrentFileBlame: vi.fn() });
+
+    expect(commands.some((c) => c.id === "blame-current-file")).toBe(false);
+  });
+
   it("omits file history when there is no current file", () => {
     const { commands } = build(makeAppState());
 

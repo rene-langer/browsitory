@@ -40,10 +40,11 @@ the others, put it there yourself:
   ~/.local/bin/browsitory`.
 - **macOS:** add `alias browsitory=/Applications/Browsitory.app/Contents/MacOS/tauri-app` to
   your `~/.zshrc` (the app's program inside `Browsitory.app` is called `tauri-app`).
-- **Windows:** the program is `tauri-app.exe` in the folder Browsitory is installed in
-  (`%LOCALAPPDATA%\Browsitory` for the `.exe` installer, `C:\Program Files\Browsitory` for the
-  `.msi`). In PowerShell, add `Set-Alias browsitory "$env:LOCALAPPDATA\Browsitory\tauri-app.exe"`
-  to your profile (`notepad $PROFILE`).
+- **Windows:** the folder Browsitory is installed in (`%LOCALAPPDATA%\Browsitory` for the `.exe`
+  installer, `C:\Program Files\Browsitory` for the `.msi`) holds a `browsitory.cmd` command
+  next to the app's program, `tauri-app.exe`. Add that folder to your `PATH` (search the Start
+  menu for "Edit environment variables for your account", select **Path**, **Edit…**, **New**),
+  and `browsitory <folder>` works in a new Command Prompt or PowerShell window.
 
 **Updates.** The desktop app checks for new versions by itself and offers to restart when one
 is ready (see [The main window](main-window.md)). To check only when you ask, clear **Check for
@@ -114,6 +115,14 @@ Enabled** setting (`browsitory.statusBar.enabled`).
   history, in a file with uncommitted changes above the cursor that may be another line. **×**
   or Escape closes the blame; picking a commit does too. A binary file, a file too large to
   blame and a file not committed yet have no blame; Browsitory says so.
+- **Show Folder History in Browsitory**: right-click a folder in the Explorer to see the
+  [history of that folder](file-history.md#folder-history). On a repository's top folder it
+  opens the repository, whose history is the whole graph.
+- On a change in the Source Control view (under **Changes** or **Staged Changes**), right-click
+  for **Show Changes in Browsitory**, which opens the repository's uncommitted changes with that
+  file selected in the same list (staged or unstaged), where you can stage single lines; and for
+  **Show File History in Browsitory** and **Show Blame in Browsitory**. With several changes
+  selected, they take the first.
 - **Show Commit in Browsitory**: right-click a commit in the **Timeline** view (in the Explorer)
   to select that commit in Browsitory's graph. Browsitory loads as much history as it needs, as
   [Go to commit…](history.md) does.
