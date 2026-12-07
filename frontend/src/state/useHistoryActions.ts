@@ -39,6 +39,8 @@ export interface HistoryActions {
   /** `confirmed`: for a terminal sequence, what the user confirmed (see `RepoClient`). */
   abortSequence(confirmed?: ConfirmedAbort): Promise<SequenceAbort | null>;
   resetToCommit(commitId: string, mode: ResetMode): Promise<void>;
+  /** Writes the note on `commitId` (an empty one removes it), or removes it when `null` (#1352). */
+  setNote(commitId: string, message: string | null): Promise<void>;
   checkoutCommit(commitId: string): Promise<void>;
   /** Bisect (#1278): starts one with `bad` as the bad commit. */
   bisectStart(bad: string): Promise<void>;
@@ -214,6 +216,11 @@ export function useHistoryActions(
     (commitId: string, mode: ResetMode) => runMutation(() => client.resetToCommit(repoPath, commitId, mode), failedOperation.reset(commitId)),
     [client, runMutation, repoPath],
   );
+  const setNote = useCallback(
+    (commitId: string, message: string | null) =>
+      runMutation(() => client.setNote(repoPath, commitId, message), failedOperation.setNote(commitId)),
+    [client, runMutation, repoPath],
+  );
   const checkoutCommit = useCallback(
     (commitId: string) => runMutation(() => client.checkoutCommit(repoPath, commitId), failedOperation.switchDetached(commitId)),
     [client, runMutation, repoPath],
@@ -300,6 +307,7 @@ export function useHistoryActions(
     continueSequence,
     abortSequence,
     resetToCommit,
+    setNote,
     checkoutCommit,
     bisectStart,
     bisectMark,

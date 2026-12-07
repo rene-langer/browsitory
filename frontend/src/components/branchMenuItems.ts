@@ -13,6 +13,8 @@ import type { OperationBlockers } from "../lib/operationStatus";
 import type { CopyToClipboard } from "../state/useCopyToClipboard";
 import type { ContextMenuItem } from "./primitives/ContextMenu";
 import { upstreamPushRemote } from "../lib/pushTarget";
+import type { ForgeLinks } from "../state/forgeLinksContext";
+import { branchUrl, forgeName, upstreamBranchPage } from "../lib/forgeLinks";
 
 /**
  * The context menus of the Branches section (`BranchTree`), like `tagMenuItems.ts` for tags. The
@@ -123,6 +125,7 @@ export function localBranchMenuItems({
   onCopy,
   onDelete,
   counting = false,
+  forge = null,
 }: {
   branch: BranchInfo;
   branches: BranchInfo[];
@@ -150,6 +153,8 @@ export function localBranchMenuItems({
   onDelete: (name: string) => void;
   /** Delete is counting this branch's own commits (#1067): Delete is off until it is done. */
   counting?: boolean;
+  /** The forge page links (#1347): "Open branch on …" for an upstream on a forge remote. */
+  forge?: ForgeLinks | null;
 }): ContextMenuItem[] {
   const actions = branchActions({ blockers, remoteCount, upstream }, branch);
   const items: ContextMenuItem[] = [
@@ -193,6 +198,8 @@ export function localBranchMenuItems({
   });
   items.push(...showAllBranchesItems(graphFilter));
   items.push({ label: "Copy branch name", onSelect: () => onCopy(branch.name, "branch name"), group: "view" });
+  const page = forge === null || branch.upstream == null ? null : upstreamBranchPage(forge.remotes, branch.upstream);
+  if (forge !== null && page !== null) items.push(openBranchItem(forge, forgeName(page.web), page.url));
   const deleteItem = menuItem(actions.delete, () => onDelete(branch.name));
   items.push({
     ...deleteItem,
@@ -201,6 +208,17 @@ export function localBranchMenuItems({
     group: "delete",
   });
   return items;
+}
+
+/** "Open branch on …" (#1347): the branch's page on its remote's forge. */
+function openBranchItem(forge: ForgeLinks, name: string, url: string): ContextMenuItem {
+  return { label: `Open branch on ${name}`, onSelect: () => forge.open(url), group: "view" };
+}
+
+function remoteBranchLink(forge: ForgeLinks | null, remoteName: string, branchName: string): ContextMenuItem[] {
+  const web = forge?.remotes.find((remote) => remote.name === remoteName)?.web;
+  if (forge == null || web == null) return [];
+  return [openBranchItem(forge, forgeName(web), branchUrl(web, branchName))];
 }
 
 /** The menu of a remote folder header. "Copy push URL" only when it differs from the fetch URL. */
@@ -260,6 +278,7 @@ export function remoteBranchMenuItems({
   graphFilter,
   onCopy,
   onOpenDeleteRemoteBranch,
+  forge = null,
 }: {
   remoteName: string;
   branchName: string;
@@ -277,6 +296,8 @@ export function remoteBranchMenuItems({
   graphFilter: GraphFilter;
   onCopy: CopyToClipboard;
   onOpenDeleteRemoteBranch: (remoteName: string, branchName: string) => void;
+  /** The forge page links (#1347): "Open branch on …" when the remote is on a forge. */
+  forge?: ForgeLinks | null;
 }): ContextMenuItem[] {
   const actions = remoteBranchActions(blockers, remoteName, branchName, currentBranchName(branches));
   const rebase = rebaseOntoAction(blockers, currentBranchName(branches), { kind: "remote", remoteName, branchName });
@@ -302,6 +323,7 @@ export function remoteBranchMenuItems({
     },
     ...showAllBranchesItems(graphFilter),
     { label: "Copy branch name", onSelect: () => onCopy(`${remoteName}/${branchName}`, "branch name"), group: "view" },
+    ...remoteBranchLink(forge, remoteName, branchName),
     {
       ...menuItem(actions.delete, () => onOpenDeleteRemoteBranch(remoteName, branchName)),
       destructive: true,

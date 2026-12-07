@@ -17,6 +17,8 @@ import { formatAbsoluteDate, formatRelativeDate } from "../lib/formatDate";
 import { useDateFormat } from "../state/useDateFormat";
 import { filesChangedLabel } from "../lib/lineStats";
 import { parseMessageLinks } from "../lib/messageLinks";
+import { commitUrl } from "../lib/forgeLinks";
+import { useForgeLinks } from "../state/forgeLinksContext";
 import { shortKey, signatureLabel, type SignatureTone } from "../lib/signatureStatus";
 import styles from "./CommitHeader.module.css";
 import { LineStatsBadge } from "./LineStatsBadge";
@@ -279,6 +281,8 @@ export function CommitHeader({
   issueForge = null,
   lineStats,
   tags = [],
+  onEditNote,
+  refreshGeneration = 0,
 }: {
   repoPath: string;
   client: RepoClient;
@@ -297,6 +301,10 @@ export function CommitHeader({
   lineStats?: CommitStats | null;
   // The repository's tags; each annotated one on this commit gets a Tag section (#1297).
   tags?: readonly TagInfo[];
+  // Opens the note dialog (#1352): the editable note gets an Edit button.
+  onEditNote?: (commitId: string) => void;
+  // `useAppState`'s `refreshGeneration`: the details (notes, refs) are read again when it moves.
+  refreshGeneration?: number;
 }) {
   const [message, setMessage] = useState<string | null>(null);
   // undefined = still checking, null = unsigned or the check failed (row hidden).
@@ -329,11 +337,15 @@ export function CommitHeader({
         // Like the body: the header is complete without it.
         if (!ignore) setSignature(null);
       });
+    return () => {
+      ignore = true;
+    };
+  }, [client, repoPath, commitId]);
+  // Apart, so a refresh reads a changed note or ref list again; the rows shown stay until then.
+  useEffect(() => {
+    let ignore = false;
     Promise.resolve()
-      .then(() => {
-        if (!ignore) setDetails(null);
-        return client.getCommitDetails(repoPath, commitId);
-      })
+      .then(() => client.getCommitDetails(repoPath, commitId))
       .then((next) => {
         if (!ignore) setDetails(next);
       })
@@ -343,7 +355,32 @@ export function CommitHeader({
     return () => {
       ignore = true;
     };
-  }, [client, repoPath, commitId]);
+  }, [client, repoPath, commitId, refreshGeneration]);
+  // The notes ref Edit note writes (#1352), asked only when the commit has notes to mark.
+  const hasNotes = (details?.notes.length ?? 0) > 0;
+  const [editableRef, setEditableRef] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hasNotes) return;
+    let ignore = false;
+    Promise.resolve()
+      .then(() => client.getNote(repoPath, commitId))
+      .then((note) => {
+        if (!ignore) setEditableRef(note.notesRef);
+      })
+      .catch(() => {
+        // Without it the notes show without an Edit button.
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [client, repoPath, commitId, hasNotes]);
+  const forgeLinks = useForgeLinks();
+  // A commit on no remote branch may not be on the forge yet (#1347), as VSCode's GitHub
+  // extension warns.
+  const notPushed =
+    details !== null && details.complete && details.remoteBranches.length === 0
+      ? "Not pushed: the link may not work yet"
+      : undefined;
   // The graph's timestamp is the commit time; the details carry the author's own.
   const authorTime = details?.author.timestamp ?? commit?.timestamp;
   // A committer row only when it says something: another person (a patch applied, a
@@ -401,9 +438,23 @@ export function CommitHeader({
       )}
       {details?.notes.map((note) => {
         const heading = notesHeading(note.notesRef);
+        const editable = editableRef === note.notesRef;
         return (
           <section key={note.notesRef} className={styles.notes} aria-label={heading}>
-            <h3 className={styles.notesHeading}>{heading}</h3>
+            <h3
+              className={styles.notesHeading}
+              title={editableRef !== null && !editable ? `Read-only here: Browsitory edits the notes in ${editableRef}.` : undefined}
+            >
+              {heading}
+              {editable && onEditNote !== undefined && (
+                <>
+                  {" "}
+                  <button type="button" className={styles.linkButton} aria-label="Edit note" onClick={() => onEditNote(commitId)}>
+                    Edit
+                  </button>
+                </>
+              )}
+            </h3>
             <pre className={styles.body}>
               <MessageText text={note.message} issueForge={issueForge} onOpen={openLink} />
             </pre>
@@ -492,6 +543,27 @@ export function CommitHeader({
           <button type="button" className={styles.linkButton} onClick={copySha} aria-label="Copy full SHA">
             {copied ? "Copied" : "Copy"}
           </button>
+          {forgeLinks !== null && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className={styles.linkButton}
+                title={notPushed}
+                onClick={() => forgeLinks.open(commitUrl(forgeLinks.web, commitId))}
+              >
+                Open on {forgeLinks.name}
+              </button>{" "}
+              <button
+                type="button"
+                className={styles.linkButton}
+                title={notPushed}
+                onClick={() => forgeLinks.copy(commitUrl(forgeLinks.web, commitId), "link to commit")}
+              >
+                Copy link
+              </button>
+            </>
+          )}
         </dd>
         {commit !== undefined && commit.parentIds.length > 0 && (
           <>

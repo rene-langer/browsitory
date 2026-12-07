@@ -95,6 +95,7 @@ import type { FileBlameRequest } from "./components/FileBlamePane";
 import { ConfirmDialog } from "./components/primitives/ConfirmDialog";
 import { UserCommandOutputDialog } from "./components/UserCommandOutputDialog";
 import { UserCommandsContext, type UserCommandsApi } from "./state/userCommandsContext";
+import { ForgeLinksContext, useForgeLinksValue } from "./state/forgeLinksContext";
 import { useUserCommandRunner } from "./state/useUserCommandRunner";
 import { useUserCommands } from "./state/useUserCommands";
 import { NO_SELECTION } from "./lib/userCommands";
@@ -481,6 +482,15 @@ export function RepoWorkspace({
   const announce = useAnnounce(appState, pushToast, undoToastAction);
   // The context menus' "Copy …" items (#614).
   const clipboard = useClipboardFeedback(pushToast);
+  // The forge page links of the commit, file, blame and branch menus (#1347).
+  const showLinkError = useCallback((message: string) => pushToast(message, { tone: "error" }), [pushToast]);
+  const forgeLinks = useForgeLinksValue({
+    remotes: appState.state.remotes,
+    upstreamRemote: appState.state.upstream?.remoteName ?? null,
+    openExternalUrl: appState.openExternalUrl,
+    copy: clipboard.copy,
+    onError: showLinkError,
+  });
   // The errors the banner's current one replaced, shown under it until it is dismissed (#663).
   const earlierErrors = useEarlierErrors(appState.state.error, appState.dismissError);
 
@@ -600,6 +610,7 @@ export function RepoWorkspace({
     onRevert: (commitId) => revertCommit(commitId, null),
     onChooseParent: (action, commitId) => openCommitDialog(action, commitId),
     onReset: (commitId) => openCommitDialog("Reset", commitId),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
   };
   // A fetch's toast offers Pull when it left the branch behind (#661). Checked when clicked, not
   // when the toast appeared: the repository may have become busy since, and then it says why.
@@ -807,6 +818,7 @@ export function RepoWorkspace({
         onGoForward: navigation.canGoForward ? navigation.goForward : undefined,
       },
       commit: { ...commitCommands, listedCommits: listedCommits() },
+      forgeLinks,
     });
 
   // What the diff pane's views and the commit dock can do (#491), read from
@@ -889,6 +901,7 @@ export function RepoWorkspace({
     onOpenLineHistory: fileHistory.openLines,
     onOpenFolderHistory: openFolderHistory,
     onExportFolder: (commitId, folder) => openDialog({ kind: "exportArchive", commitId, label: null, folder }),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
     externalTools,
     onRestoreFileVersion: (commitId, path) =>
       announce(`Restored ${path} from ${commitId.slice(0, 7)}`, appState.restoreFileVersion, { undoable: true })(commitId, path),
@@ -958,6 +971,7 @@ export function RepoWorkspace({
     <CopyToClipboardContext.Provider value={clipboard.copy}>
     <CommitDragContext.Provider value={commitDrag}>
     <UserCommandsContext.Provider value={userCommandsApi}>
+    <ForgeLinksContext.Provider value={forgeLinks}>
     <div
       ref={setWorkspaceElement}
       style={{ display: active ? "contents" : "none" }}
@@ -1281,6 +1295,7 @@ export function RepoWorkspace({
       />
       </div>
     </div>
+    </ForgeLinksContext.Provider>
     </UserCommandsContext.Provider>
     </CommitDragContext.Provider>
     </CopyToClipboardContext.Provider>

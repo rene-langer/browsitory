@@ -52,6 +52,8 @@ export type WorkspaceDialog =
   // Reword a commit (#442); `onto` is its parent, `null` for HEAD, whose message alone is
   // amended (#981).
   | { kind: "reword"; commitId: string; onto: string | null }
+  // "Add or edit note…" (#1352).
+  | { kind: "editNote"; commitId: string }
   // The stash options dialog; `paths` non-empty for a file stash, `lines` for a hunk's lines (#1320).
   | { kind: "stash"; paths: string[]; lines?: StashLinesRequest }
   // "Apply patch…"'s preview of the patch file picked (#658): Apply, Apply and stage, Apply as

@@ -203,6 +203,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     continueSequence: vi.fn(),
     abortSequence: vi.fn(),
     resetToCommit: vi.fn(),
+    setNote: vi.fn(),
     checkoutCommit: vi.fn(),
     bisectStart: vi.fn(),
     bisectMark: vi.fn(),

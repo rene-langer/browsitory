@@ -18,7 +18,9 @@ import { ImageDiff, ImageTextToggle } from "./ImageDiff";
 import { imageMimeType, isSvgPath } from "../lib/imageTypes";
 import { folderOf } from "../lib/folderHistory";
 import { commitFileMenuItems, type FileAction } from "./FileActionsMenu";
-import { ContextMenu } from "./primitives/ContextMenu";
+import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
+import { useForgeLinks } from "../state/forgeLinksContext";
+import { fileUrl, isCommitId } from "../lib/forgeLinks";
 import { NO_SELECTION, userCommandMenuItems } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
 import { isMenuKey, menuAnchor, rectAnchor } from "../lib/menuKeys";
@@ -130,7 +132,26 @@ export function ReadOnlyFileSection({
         );
   // "History of folder …" is in the menu (#1023); nothing for a file at the repository root.
   const folder = onOpenFolderHistory === undefined ? null : folderOf(path);
-  const hasMenu = tools !== null || patch !== undefined || folder !== null || userCommandItems.length > 0;
+  // The file at the commit on its forge (#1347): only when Blame's revision is a commit id.
+  const forgeLinks = useForgeLinks();
+  const linkCommit = isCommitId(blameAt) ? blameAt : null;
+  const forgeItems: ContextMenuItem[] =
+    forgeLinks === null || linkCommit === null
+      ? []
+      : [
+          {
+            label: `Open file on ${forgeLinks.name}`,
+            onSelect: () => forgeLinks.open(fileUrl(forgeLinks.web, linkCommit, path)),
+            group: "forge",
+          },
+          {
+            label: "Copy link to file",
+            onSelect: () => forgeLinks.copy(fileUrl(forgeLinks.web, linkCommit, path), "link to file"),
+            group: "forge",
+          },
+        ];
+  const hasMenu =
+    tools !== null || patch !== undefined || folder !== null || userCommandItems.length > 0 || forgeItems.length > 0;
   const onPickFileAction = (action: FileAction) => {
     if (action.kind === "folderHistory") {
       if (folder !== null) onOpenFolderHistory?.(folder);
@@ -343,7 +364,14 @@ export function ReadOnlyFileSection({
                 onRetry={loadBlame}
               />
             ) : (
-              <BlameHistory client={client} repoPath={repoPath} blame={blame} path={path} onSelectRow={onSelectRow} />
+              <BlameHistory
+                client={client}
+                repoPath={repoPath}
+                blame={blame}
+                path={path}
+                rootRevision={linkCommit ?? undefined}
+                onSelectRow={onSelectRow}
+              />
             )
           ) : showImage && previewSource !== undefined ? (
             <>
@@ -377,7 +405,7 @@ export function ReadOnlyFileSection({
             patch:
               patch === undefined ? null : { blockedReason: patch.blockedReason, canCopy: patch.onCopyPatch !== undefined },
             folder,
-          }).concat(userCommandItems)}
+          }).concat(forgeItems, userCommandItems)}
           onClose={() => setMenu(null)}
         />
       )}

@@ -31,12 +31,15 @@ export function BlameHistory({
   path,
   onSelectRow,
   highlightLine,
+  rootRevision,
 }: {
   client: RepoClient;
   repoPath: string;
   blame: Blame;
   path: string;
   onSelectRow: (row: SelectedRow) => void;
+  /** The commit id `blame` is at, for a line's permalink (#1347); absent: no line links there. */
+  rootRevision?: string;
   /** A line (1-based) of `blame` to scroll to and mark while it shows (#1322). */
   highlightLine?: number;
 }) {
@@ -127,6 +130,7 @@ export function BlameHistory({
           key={depth}
           blame={shown}
           path={shownPath}
+          linkAt={top === undefined ? rootRevision : top.target.commitId}
           onSelectRow={onSelectRow}
           onBlameBefore={(target) => open(target, lineOf(target))}
           highlightLine={highlight}
