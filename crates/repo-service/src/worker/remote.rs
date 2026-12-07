@@ -1259,3 +1259,33 @@ mod tests {
         assert_eq!(failed, ErrorDto::pull_failed());
     }
 }
+
+impl WorkerHandle {
+    /// Fetches a pull request's head commit from `remote_name` (#1348), reported as a Fetch.
+    pub fn fetch_pull_request(
+        &self,
+        _remote_name: String,
+        _checkout: crate::pull_requests::PullRequestCheckout,
+        _events: Sender<TransferEvent>,
+    ) -> Result<git_core::remote::PullRequestHead, ErrorDto> {
+        Err(ErrorDto::new(
+            crate::wire::ErrorKind::Other,
+            "not implemented yet",
+        ))
+    }
+
+    /// Makes or updates the local branch of pull request `number` at `commit_id` (#1348).
+    pub fn set_pull_request_branch(
+        &self,
+        _number: u64,
+        _source_branch: String,
+        _commit_id: String,
+        _upstream: Option<(String, String)>,
+        _reset: bool,
+    ) -> Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto> {
+        Err(ErrorDto::new(
+            crate::wire::ErrorKind::Other,
+            "not implemented yet",
+        ))
+    }
+}

@@ -29,6 +29,7 @@ mod hooks;
 mod merge;
 mod oplog;
 mod patch;
+mod pull_request_checkout;
 mod read_lane;
 mod rebase;
 mod remote;

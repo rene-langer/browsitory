@@ -34,6 +34,25 @@ pub struct PullRequest {
     pub same_repository: bool,
 }
 
+/// What Check out pull request and Fetch only need to know about a listed pull request
+/// (#1348): its provider decides where its commits are fetched from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestCheckout {
+    pub provider: ForgeProvider,
+    pub number: u64,
+    pub source_branch: String,
+    pub same_repository: bool,
+    pub head_repository: Option<String>,
+}
+
+/// The local branch [`git_core::branch::set_pull_request_branch`] made or updated for a pull
+/// request, and what it did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestBranchOutcome {
+    pub name: String,
+    pub outcome: git_core::branch::PullRequestBranch,
+}
+
 /// Displayed for `PullRequest::author` when a provider's response has no usable author (GitHub
 /// returns `user: null` for a deleted account; some Bitbucket responses omit
 /// `author.display_name`). Keeps the row visible instead of failing the whole list — see
