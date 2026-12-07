@@ -15,6 +15,7 @@ mod external_filter;
 mod file_folder;
 pub mod fold;
 pub mod forge;
+mod git_date;
 pub mod graph;
 mod hardlink;
 pub mod held_lock;
