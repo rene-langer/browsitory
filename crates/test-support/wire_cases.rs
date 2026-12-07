@@ -284,6 +284,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         fixtures::pick_outcomes(),
         PickOutcomeDto::from,
     );
+    s.add(
+        "StagedOutcome",
+        fixtures::staged_outcomes(),
+        StagedOutcomeDto::from,
+    );
     s.add("UndoState", fixtures::undo_states(), UndoStateDto::from);
     s.add(
         "ChangeStamp",

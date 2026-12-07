@@ -212,7 +212,7 @@ fn rewrite_merge_msg(
 }
 
 /// Which operation a multi-commit sequence runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SequenceKind {
     CherryPick,
