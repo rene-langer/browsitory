@@ -45,6 +45,39 @@ pub struct PullRequestCheckout {
     pub head_repository: Option<String>,
 }
 
+impl PullRequestCheckout {
+    /// Where its commits are fetched from on `remote_name` of `repo`: GitHub's pull ref (and the
+    /// source branch, for a same-repository pull request), Bitbucket's source branch, or a
+    /// Bitbucket fork's URL on the remote's host. `None` for a Bitbucket fork the answer doesn't
+    /// name, or whose URL can't be built from the remote's.
+    pub fn source(
+        &self,
+        repo: &git2::Repository,
+        remote_name: &str,
+    ) -> Option<git_core::remote::PullRequestSource> {
+        use git_core::remote::PullRequestSource;
+        let number = self.number;
+        let branch = self.source_branch.clone();
+        Some(match (self.provider, self.same_repository) {
+            (ForgeProvider::GitHub, same) => PullRequestSource::PullRef {
+                number,
+                branch: same.then_some(branch),
+            },
+            (ForgeProvider::Bitbucket, true) => PullRequestSource::Branch { number, branch },
+            (ForgeProvider::Bitbucket, false) => {
+                let remote = repo.find_remote(remote_name).ok()?;
+                let url =
+                    git_core::forge::fork_url(remote.url().ok()?, self.head_repository.as_ref()?)?;
+                PullRequestSource::Fork {
+                    number,
+                    url,
+                    branch,
+                }
+            }
+        })
+    }
+}
+
 /// The local branch [`git_core::branch::set_pull_request_branch`] made or updated for a pull
 /// request, and what it did.
 #[derive(Debug, Clone, PartialEq, Eq)]

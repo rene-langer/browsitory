@@ -553,6 +553,70 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     });
 }
 
+/// Fetches a pull request's head commit (#1348): a Fetch in the transfer panel, its outcome in
+/// the reply. The reply's text is git-core's for the refusals that name only a ref or a branch
+/// name, else a fixed one (a transport error may quote a URL).
+pub(super) fn fetch_pull_request<S: CredentialStore + Send + Sync + 'static>(
+    host: &mut dyn TransferHost,
+    credentials: &Arc<CredentialService<S>>,
+    remote_name: String,
+    checkout: crate::pull_requests::PullRequestCheckout,
+    op: TransferOp,
+    events: Sender<TransferEvent>,
+    reply: Sender<Result<git_core::remote::PullRequestHead, ErrorDto>>,
+) {
+    let Some(source) = checkout.source(host.repo(), &remote_name) else {
+        let _ = reply.send(Err(ErrorDto::new(
+            crate::wire::ErrorKind::Other,
+            format!(
+                "Browsitory can't tell which repository pull request #{} comes from.",
+                checkout.number
+            ),
+        )));
+        op.finish();
+        return;
+    };
+    let _ = events.send(TransferEvent::Started {
+        operation_id: op.id.clone(),
+        operation: TransferOperation::Fetch,
+    });
+    let name = remote_name.clone();
+    let operation_id = op.id.clone();
+    let result = on_helper(
+        host,
+        credentials,
+        &remote_name,
+        &op,
+        &events,
+        move |repo, provider, reporter, cancel| {
+            git_core::remote::fetch_pull_request(
+                repo,
+                &name,
+                &source,
+                operation_id,
+                provider,
+                reporter,
+                cancel,
+            )
+        },
+    );
+    let error_reply = |error: &RemoteError| match error {
+        RemoteError::MissingRemoteRef(_)
+        | RemoteError::InvalidBranchName(_)
+        | RemoteError::Cancelled => {
+            ErrorDto::new(crate::wire::ErrorKind::of_error(error), error.to_string())
+        }
+        _ => ErrorDto::new(
+            crate::wire::ErrorKind::Other,
+            "Couldn't fetch the pull request. Check the remote and your connection, then try \
+             again.",
+        ),
+    };
+    let reply_result = result.as_ref().map(Clone::clone).map_err(error_reply);
+    complete(&events, op, TransferOperation::Fetch, result.map(|_| ()));
+    let _ = reply.send(reply_result);
+}
+
 pub(super) fn pull_defaults(
     repo: &git2::Repository,
     reply: Sender<Result<Option<git_core::remote::PullStrategy>, ErrorDto>>,
@@ -1264,28 +1328,36 @@ impl WorkerHandle {
     /// Fetches a pull request's head commit from `remote_name` (#1348), reported as a Fetch.
     pub fn fetch_pull_request(
         &self,
-        _remote_name: String,
-        _checkout: crate::pull_requests::PullRequestCheckout,
-        _events: Sender<TransferEvent>,
+        remote_name: String,
+        checkout: crate::pull_requests::PullRequestCheckout,
+        events: Sender<TransferEvent>,
     ) -> Result<git_core::remote::PullRequestHead, ErrorDto> {
-        Err(ErrorDto::new(
-            crate::wire::ErrorKind::Other,
-            "not implemented yet",
-        ))
+        let operation_id = self.cancelled.allocate("fetch");
+        self.request(|reply| Command::FetchPullRequest {
+            remote_name,
+            checkout,
+            operation_id,
+            events,
+            reply,
+        })
     }
 
     /// Makes or updates the local branch of pull request `number` at `commit_id` (#1348).
     pub fn set_pull_request_branch(
         &self,
-        _number: u64,
-        _source_branch: String,
-        _commit_id: String,
-        _upstream: Option<(String, String)>,
-        _reset: bool,
+        number: u64,
+        source_branch: String,
+        commit_id: String,
+        upstream: Option<(String, String)>,
+        reset: bool,
     ) -> Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto> {
-        Err(ErrorDto::new(
-            crate::wire::ErrorKind::Other,
-            "not implemented yet",
-        ))
+        self.request(|reply| Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            commit_id,
+            upstream,
+            reset,
+            reply,
+        })
     }
 }

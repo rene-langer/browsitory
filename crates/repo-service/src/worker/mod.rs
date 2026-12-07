@@ -858,6 +858,23 @@ pub(crate) enum Command {
         events: Sender<TransferEvent>,
         reply: Sender<Result<PullOutcome, ErrorDto>>,
     },
+    /// Fetches a pull request's head commit (#1348), reported as a Fetch.
+    FetchPullRequest {
+        remote_name: String,
+        checkout: crate::pull_requests::PullRequestCheckout,
+        operation_id: cancel::OperationId,
+        events: Sender<TransferEvent>,
+        reply: Sender<Result<git_core::remote::PullRequestHead, ErrorDto>>,
+    },
+    /// Makes or updates pull request `number`'s local branch at `commit_id` (#1348).
+    SetPullRequestBranch {
+        number: u64,
+        source_branch: String,
+        commit_id: String,
+        upstream: Option<(String, String)>,
+        reset: bool,
+        reply: Sender<Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto>>,
+    },
     GetHeadInfo {
         reply: Sender<Result<git_core::repo::HeadInfo, ErrorDto>>,
     },

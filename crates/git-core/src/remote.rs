@@ -919,6 +919,13 @@ pub enum RemoteError {
          rebases. Unstage them, then try again."
     )]
     UnbornWithStagedChanges,
+    /// A pull request fetch (#1348) whose remote doesn't advertise `{0}`; nothing was written.
+    #[error("the remote has no {0}; the pull request may be closed or its branch deleted")]
+    MissingRemoteRef(String),
+    /// A pull request's source branch name (from the provider) that isn't a valid branch name
+    /// (#1348); nothing was fetched.
+    #[error("the pull request's branch name '{0}' isn't a valid branch name")]
+    InvalidBranchName(String),
     #[error("untracked or ignored files would be overwritten by the pull")]
     CheckoutConflict,
     /// Windows: a fast-forward pull stopped at a file another program holds open; what its
@@ -1345,12 +1352,7 @@ fn fetch_with(
                 .split_once(':')
                 .map_or(refspec.as_str(), |(source, _)| source);
             if !advertised.iter().any(|name| name == source) {
-                return Err(git2::Error::new(
-                    ErrorCode::NotFound,
-                    git2::ErrorClass::Reference,
-                    format!("the remote has no {source}"),
-                )
-                .into());
+                return Err(RemoteError::MissingRemoteRef(source.to_string()));
             }
         }
     }
@@ -1983,10 +1985,7 @@ pub fn fetch_pull_request(
         if git2::Branch::name_is_valid(branch)? {
             Ok(branch.to_string())
         } else {
-            Err(git2::Error::from_str(&format!(
-                "the pull request's branch name '{branch}' isn't a valid branch name"
-            ))
-            .into())
+            Err(RemoteError::InvalidBranchName(branch.to_string()))
         }
     };
     let tracking = |branch: &str| -> Result<String, RemoteError> {

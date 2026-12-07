@@ -862,6 +862,40 @@ where
                     self.repo = repo;
                 }
             }
+            Command::FetchPullRequest {
+                remote_name,
+                checkout,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::fetch_pull_request(
+                    &mut host,
+                    credentials,
+                    remote_name,
+                    checkout,
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
+            Command::SetPullRequestBranch {
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            } => branch::set_pull_request_branch(
+                &self.repo,
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            ),
             Command::PullCurrentUpstream {
                 operation_id,
                 events,
