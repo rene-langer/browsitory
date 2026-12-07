@@ -464,6 +464,11 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
         operation: TransferOperation::Pull,
     });
     let cancel = op.cancel_check();
+    // git's pull into a branch without commits ("initial pull", #1366) runs no post-merge.
+    let unborn = matches!(
+        host.repo().head(),
+        Err(error) if error.code() == git2::ErrorCode::UnbornBranch
+    );
     let result = (|| -> Result<PullOutcome, git_core::remote::RemoteError> {
         let upstream = git_core::remote::current_upstream(host.repo())?
             .ok_or(git_core::remote::RemoteError::NoUpstream)?;
@@ -501,7 +506,7 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     // the transfer panel shows it (`RunningHook`), and its Cancel stops only the hook; the pull's
     // outcome stands (#185). A Cancel pressed earlier (during the fetch) that came too late to
     // stop the pull is dropped first, so post-merge only honours a Cancel pressed while it runs.
-    if matches!(result, Ok(PullOutcome::FastForwarded { .. })) {
+    if !unborn && matches!(result, Ok(PullOutcome::FastForwarded { .. })) {
         op.clear();
         let installed = matches!(
             git_core::hooks::find_hook(host.repo(), "post-merge"),
@@ -568,6 +573,7 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
         // Names only the setting and libgit2's parse error (#225).
         | git_core::remote::RemoteError::CaseConfig(_)
         | git_core::remote::RemoteError::DetachedHead
+        | git_core::remote::RemoteError::UnbornWithStagedChanges
         // A file another program holds open; the pull was rolled back (#321).
         | git_core::remote::RemoteError::HeldOpen(_)
         // Static, secret-free text: the user asked for this by pressing Cancel.

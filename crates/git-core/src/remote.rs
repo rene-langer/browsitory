@@ -912,6 +912,13 @@ pub enum RemoteError {
     DirtyWorktree { paths: Vec<String> },
     #[error("cannot pull while HEAD is detached")]
     DetachedHead,
+    /// A pull that rebases into a branch without commits while the index holds staged changes
+    /// (#1366), refused as git refuses it; nothing changed.
+    #[error(
+        "Updating an unborn branch with changes added to the index isn't possible when the pull \
+         rebases. Unstage them, then try again."
+    )]
+    UnbornWithStagedChanges,
     #[error("untracked or ignored files would be overwritten by the pull")]
     CheckoutConflict,
     /// Windows: a fast-forward pull stopped at a file another program holds open; what its
@@ -1977,16 +1984,19 @@ pub fn pull_after_fetch(
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
-    let local_branch = current_local_branch_name(repo)?;
     let upstream_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
     let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
-    let upstream_oid = upstream_commit.id();
-    let local_oid = repo.head()?.peel_to_commit()?.id();
-
     let rebases = matches!(
         pull_defaults(repo),
         Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
     );
+    if let Some(branch_ref) = unborn_branch_ref(repo)? {
+        return pull_into_unborn(repo, &branch_ref, &upstream_commit, upstream_ref, rebases);
+    }
+    let local_branch = current_local_branch_name(repo)?;
+    let upstream_oid = upstream_commit.id();
+    let local_oid = repo.head()?.peel_to_commit()?.id();
+
     if local_oid == upstream_oid || repo.graph_descendant_of(local_oid, upstream_oid)? {
         // `git pull` merges (`--ff-only` when it rebases and could fast-forward), and the merge
         // writes `ORIG_HEAD` even with nothing to merge; a rebase of a branch ahead writes none.
@@ -2017,6 +2027,47 @@ pub fn pull_after_fetch(
     pulled
 }
 
+/// The full name of the branch HEAD names while it has no commit yet, else `None`.
+fn unborn_branch_ref(repo: &Repository) -> Result<Option<String>, RemoteError> {
+    match repo.head() {
+        Err(error) if error.code() == ErrorCode::UnbornBranch => {}
+        _ => return Ok(None),
+    }
+    let head = repo.find_reference("HEAD")?;
+    Ok(head.symbolic_target()?.map(str::to_string))
+}
+
+/// `git pull` on a branch without commits (#1366), git's `pull_into_void`: the upstream's tree
+/// is checked out (safe: a file in the way, untracked or staged, refuses it and nothing changes;
+/// other staged files stay), then the branch is created at `upstream_commit` with git's reflog
+/// message "initial pull". No autostash and no `ORIG_HEAD`, as git makes neither without a HEAD
+/// commit. When the pull rebases, git refuses while anything is staged.
+fn pull_into_unborn(
+    repo: &Repository,
+    branch_ref: &str,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_ref: String,
+    rebases: bool,
+) -> Result<PullOutcome, RemoteError> {
+    if rebases && !repo.index()?.is_empty() {
+        return Err(RemoteError::UnbornWithStagedChanges);
+    }
+    let upstream_tree = upstream_commit.tree()?;
+    // The guards of a fast-forward, against an empty HEAD.
+    crate::worktree_guard::refuse_linked_folders::<RemoteError>(
+        repo,
+        &[crate::worktree_guard::Incoming::Checkout(&upstream_tree)],
+    )?;
+    crate::worktree_guard::refuse_case_pair_brought_in::<RemoteError>(
+        repo,
+        &crate::worktree_guard::GuardSource::Tree(&upstream_tree),
+        None,
+    )?;
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
+    repo.reference(branch_ref, upstream_commit.id(), false, "initial pull")?;
+    Ok(PullOutcome::FastForwarded { upstream_ref })
+}
+
 /// Fast-forwards `local_branch` (checked out) to `upstream_commit`, keeping local changes the
 /// checkout doesn't overwrite.
 fn fast_forward_pull(
@@ -2042,11 +2093,23 @@ fn fast_forward_pull(
         Some(&repo.head()?.peel_to_tree()?),
     )?;
     let local_ref = format!("refs/heads/{local_branch}");
-    // The safe checkout refuses what it would overwrite, as `git pull` does, and keeps every
-    // other local change (#1152). A sparse checkout's files outside the cone stay out (#1191).
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
+    repo.reference(&local_ref, upstream_oid, true, "pull: Fast-forward")?;
+
+    Ok(PullOutcome::FastForwarded { upstream_ref })
+}
+
+/// The checkout of a pull's fast-forward: the safe checkout refuses what it would overwrite, as
+/// `git pull` does, and keeps every other local change (#1152). A sparse checkout's files
+/// outside the cone stay out (#1191).
+fn check_out_pulled_tree(
+    repo: &Repository,
+    upstream_commit: &git2::Commit<'_>,
+    upstream_tree: &git2::Tree<'_>,
+) -> Result<(), RemoteError> {
     let checked_out = crate::outside_cone::around(
         repo,
-        crate::outside_cone::Outcome::Tree(&upstream_tree),
+        crate::outside_cone::Outcome::Tree(upstream_tree),
         || {
             let mut checkout = CheckoutBuilder::new();
             checkout.safe();
@@ -2073,15 +2136,12 @@ fn fast_forward_pull(
     );
     if let Err(RemoteError::CheckoutConflict) = checked_out {
         // Named once the checkout is undone; an ignored file in the way names nothing.
-        let paths = crate::branch::changes_in_the_way(repo, &upstream_tree)?;
+        let paths = crate::branch::changes_in_the_way(repo, upstream_tree)?;
         if !paths.is_empty() {
             return Err(RemoteError::DirtyWorktree { paths });
         }
     }
-    checked_out?;
-    repo.reference(&local_ref, upstream_oid, true, "fast-forward pull")?;
-
-    Ok(PullOutcome::FastForwarded { upstream_ref })
+    checked_out
 }
 
 /// Whether `git pull` would make a merge commit on `branch` where it could fast-forward
@@ -2326,19 +2386,29 @@ pub fn current_upstream_cached(
     // status query polled on every `refresh()`. A detached HEAD (normal mid-rebase or mid-merge)
     // just has no upstream to report, not an error. Nor has a branch with no commit yet (a new
     // repository, #983): `repo.head()` fails with UnbornBranch there.
-    let unborn =
-        matches!(repo.head(), Err(ref error) if error.code() == git2::ErrorCode::UnbornBranch);
-    if unborn || repo.head_detached()? {
+    let unborn = unborn_branch_ref(repo)?;
+    if unborn.is_none() && repo.head_detached()? {
         return Ok(None);
     }
-    let local_branch = current_local_branch_name(repo)?;
+    let local_branch = match &unborn {
+        // Pull creates it (#1366); there is nothing of its own to count from.
+        Some(branch_ref) => match branch_ref.strip_prefix("refs/heads/") {
+            Some(name) => name.to_string(),
+            None => return Ok(None),
+        },
+        None => current_local_branch_name(repo)?,
+    };
     let config = repo.config()?;
     let Some((remote_name, remote_branch)) = configured_upstream(&config, &local_branch)? else {
         return Ok(None);
     };
 
-    cache.begin(repo);
-    let (ahead, behind) = ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch);
+    let (ahead, behind) = if unborn.is_some() {
+        (None, None)
+    } else {
+        cache.begin(repo);
+        ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch)
+    };
     let push_remote =
         configured_push_remote(&config, &local_branch)?.unwrap_or_else(|| remote_name.clone());
     let push_branch = upstream_push_branch(

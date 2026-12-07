@@ -403,7 +403,9 @@ fn start_clean_merge(
             Ok::<_, MergeError>(filters.check()?)
         })?;
         let mut head_ref = repo.head()?;
-        head_ref.set_target(their_commit.id(), "merge: Fast-forward")?;
+        // git names what was merged as it was given: `merge feature`, `merge origin/x`.
+        let message = format!("merge {}: Fast-forward", short_ref_name(target));
+        head_ref.set_target(their_commit.id(), &message)?;
         return Ok(MergeOutcome::FastForwarded);
     }
 
