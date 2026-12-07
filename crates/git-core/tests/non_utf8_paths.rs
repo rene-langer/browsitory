@@ -194,6 +194,31 @@ fn a_staged_rename_from_such_a_name_is_marked() {
     );
 }
 
+#[test]
+fn a_conflicted_file_with_such_a_name_is_marked() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = committed_repo();
+    let file = write_raw(dir.path(), LATIN1, "base\n");
+    git_ok(dir.path(), &["add", "-A"]);
+    git_ok(dir.path(), &["commit", "-qm", "base"]);
+    git_ok(dir.path(), &["checkout", "-qb", "side"]);
+    std::fs::write(&file, "side\n").unwrap();
+    git_ok(dir.path(), &["commit", "-qam", "side"]);
+    git_ok(dir.path(), &["checkout", "-q", "-"]);
+    std::fs::write(&file, "main\n").unwrap();
+    git_ok(dir.path(), &["commit", "-qam", "main"]);
+    let merge = test_support::git(dir.path(), &["merge", "side"]);
+    assert!(!merge.status.success(), "{merge:?}");
+
+    assert_eq!(git_porcelain(dir.path(), &[]), [r#"UU "caf\351.txt""#]);
+    assert_eq!(
+        non_utf8(&status(&repo).unwrap()),
+        [(r"caf\351.txt".to_string(), false, StatusKind::Conflicted)]
+    );
+}
+
 /// `git add -N` with such a name: an unstaged new file, as with any other name (#1173).
 #[test]
 fn an_intent_to_add_file_with_such_a_name_is_an_unstaged_new_file() {
