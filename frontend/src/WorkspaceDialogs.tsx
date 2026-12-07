@@ -23,6 +23,7 @@ import { rebasePlannerTitle } from "./lib/rebasePlannerTitle";
 import { RemoteDialogs } from "./components/RemoteDialogs";
 import { ResetDialog } from "./components/ResetDialog";
 import { RewordDialog } from "./components/RewordDialog";
+import { NoteDialog } from "./components/NoteDialog";
 import { ShortcutSheet } from "./components/ShortcutSheet";
 import { StashDialog } from "./components/StashDialog";
 import { BranchFromStashDialog } from "./components/BranchFromStashDialog";
@@ -187,6 +188,17 @@ export function WorkspaceDialogs({
   const loadRewordMessage = useCallback(
     () => (rewordCommitId === null ? Promise.resolve("") : client.getCommitMessage(repoPath, rewordCommitId)),
     [client, repoPath, rewordCommitId],
+  );
+  const noteDialog = dialogOf(dialog, "editNote");
+  const noteCommitId = dialog?.kind === "editNote" ? dialog.commitId : null;
+  const noteShortId =
+    noteCommitId === null
+      ? ""
+      : (appState.state.commits.find((commit) => commit.id === noteCommitId)?.shortId ?? noteCommitId.slice(0, 7));
+  const loadNote = useCallback(
+    () =>
+      noteCommitId === null ? Promise.resolve({ notesRef: "", message: null }) : client.getNote(repoPath, noteCommitId),
+    [client, repoPath, noteCommitId],
   );
   return (
     <>
@@ -522,6 +534,24 @@ export function WorkspaceDialogs({
             void announce(`Reworded ${rewordShortId}`, appState.rewordHead, { undoable: true })(commitId, message);
           }}
           onCancel={() => closeDialog("reword")}
+        />
+      )}
+      {active && noteDialog !== null && (
+        <NoteDialog
+          key={noteDialog.commitId}
+          shortId={noteShortId}
+          loadNote={loadNote}
+          disabled={repositoryOperationDisabled}
+          disabledReason={operationDisabledReason}
+          onSave={(message) => {
+            closeDialog("editNote");
+            void announce(`Saved the note on ${noteShortId}`, appState.setNote, { undoable: true })(noteDialog.commitId, message);
+          }}
+          onRemove={() => {
+            closeDialog("editNote");
+            void announce(`Removed the note on ${noteShortId}`, appState.setNote, { undoable: true })(noteDialog.commitId, null);
+          }}
+          onCancel={() => closeDialog("editNote")}
         />
       )}
       {active && deleteTagDialog !== null && (

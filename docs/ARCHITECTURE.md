@@ -308,7 +308,21 @@ The commit details' notes (#1277) come from the refs `git show` reads (`load_dis
 `core.notesRef` (via libgit2's `note_default_ref`), then each `notes.displayRef` in config
 order (files by level, system first, as git reads them), a glob expanded to its refs sorted by
 name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They are read with the
-details, so a note added elsewhere shows when the commit is selected again.
+details, which `CommitHeader` reads again on each refresh (`refreshGeneration`), so a note
+changed or undone shows.
+
+Writing a note (#1352, `git_core::notes`) goes to `core.notesRef` only (`refs/notes/commits`
+when unset; a ref outside `refs/notes/` is refused, as `git notes` refuses it); the
+`notes.displayRef` refs stay read-only. `set_note` is `git notes add -f -m`: the message cleaned
+with `commit::stripspace` (no comment stripping), an empty result removing the note (nothing
+written without one), and `remove_note` is `git notes remove` (refused without a note). The tree
+is edited with libgit2's `TreeUpdateBuilder`, not `git_note_create`, so the notes commit carries
+git's message ("Notes added by 'git notes add'", "Notes removed by 'git notes add'" /
+"… 'git notes remove'") and reflog entry (`notes: <message>`) with `identity`'s author and
+committer: an existing note is replaced where it is in a fanout tree, a new one goes into the
+deepest fanout folder of its id, as libgit2 does (git rebalances the fanout on write; both read
+any). The ref moves with `reference_matching`, so a concurrent change is refused. `SetNote` is a
+`RefsAndIndex` undo step: the snapshots record `refs/notes/*` too.
 
 `commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
 commit box, whose text is cleaned up as `git commit -m` cleans it (below), not as an edited
@@ -1519,6 +1533,19 @@ repositories that aren't recent), and again from a spelling to the path its open
 entries after its own up to its limit. The VSCode window's saved tabs (`workspaceState`) are
 rewritten with display paths the next time the tabs change.
 
+### Forge page links
+
+"Open on GitHub" and "Copy link" (#1347) need no request: `git_core::web_link::web_repository`
+reads a remote's page from its fetch URL as libgit2 loaded it (`url.<base>.insteadOf` already
+applied, as `git remote get-url` shows it) and `list_remotes` sends it as `RemoteInfo.web`
+(`{ provider, url }`). Hosts are known by name (`github.com`, `gitlab.com`, `bitbucket.org`,
+`codeberg.org`, `gitea.com`) or by the host name's first label (`github.`, `gitlab.`, `gitea.`,
+`forgejo.`); Bitbucket Data Center is left out, its URLs differ. The page never holds a user name
+or password. The frontend's `lib/forgeLinks.ts` builds the commit, file, line and branch URLs per
+provider, and `ForgeLinksContext` (provided by `RepoWorkspace`) picks the remote as issue links
+do and opens a link through `openExternalUrl`, the host's open-external path in both frontends.
+Unlike `ForgeRepository`, this never enables the pull request integration.
+
 ### Forge HTTP client
 
 The pull-request adapters talk to GitHub and Bitbucket through `ReqwestForgeApi`
@@ -1539,7 +1566,7 @@ certificate.
 
 ## Undo stack
 
-- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*`, the index as a tree,
+- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*` + `refs/notes/*` (#1352), the index as a tree,
   and, for commands that touch the working tree, a "worktree tree" (HEAD tree with every
   modified/deleted/untracked file overlaid, raw bytes, no filters). Undo restores `before` over
   `after`, redo the reverse, touching only components that differ and only after verifying each

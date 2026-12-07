@@ -57,6 +57,8 @@ import { branchesAt, type BranchesAtCommit } from "../lib/graphSelection";
 import type { UserCommand } from "../ipc/RepoClient";
 import { NO_SELECTION, userCommandMenuItems, type RunUserCommand } from "../lib/userCommands";
 import { useUserCommandsContext } from "../state/userCommandsContext";
+import { useForgeLinks } from "../state/forgeLinksContext";
+import { commitUrl } from "../lib/forgeLinks";
 import { DeleteTagMessage } from "./DeleteTagMessage";
 import styles from "./CommitGraph.module.css";
 
@@ -117,6 +119,7 @@ function CommitGraphContent({
   onPushTag,
   onDeleteTag,
   onCreateTag,
+  onEditNote,
   onHideBranchesAt,
   onShowOnlyBranchesAt,
   onDeleteTagFromRemote,
@@ -255,6 +258,8 @@ function CommitGraphContent({
   onShowOnlyBranchesAt?: (at: BranchesAtCommit) => void;
   /** Opens the create-tag dialog for that commit (the single-commit menu's "Create tag…"). */
   onCreateTag?: (commitId: string) => void;
+  /** Opens the note dialog for that commit (#1352): "Add or edit note…". */
+  onEditNote?: (commitId: string) => void;
   /** Opens the "Delete from remote" dialog for that tag (the tag badge menu). */
   onDeleteTagFromRemote?: (tag: string) => void;
   /** A tag badge's "Compare with current branch" (#119): `refs/tags/<tag>` and the tag. Read-only. */
@@ -412,6 +417,7 @@ function CommitGraphContent({
     list.querySelector<HTMLElement>(`:scope > li[data-row-index="${index}"]`) ?? undefined;
 
   const userCommandsApi = useUserCommandsContext();
+  const forgeLinks = useForgeLinks();
   const userCommands = userCommandsProp ?? userCommandsApi?.commands ?? [];
   const onRunUserCommand = onRunUserCommandProp ?? userCommandsApi?.run;
 
@@ -441,6 +447,10 @@ function CommitGraphContent({
         group,
       });
       if (onCreateTag !== undefined) items.push(menuItem(actions.createTag, () => onCreateTag(commitId), "refs"));
+      // Only opens the dialog, whose Save button carries the busy rule, as Create tag… does.
+      if (onEditNote !== undefined) {
+        items.push({ label: "Add or edit note…", onSelect: () => onEditNote(commitId), group: "refs" });
+      }
       items.push(...branchFilterItems(commit));
       // Both open the planner (#991): onto this commit, or from it (onto its parent, the commit
       // itself the first Pick).
@@ -492,6 +502,7 @@ function CommitGraphContent({
       items.push({ label: "Export as archive…", onSelect: () => onExportArchive(commitId, null), group: "export" });
     }
     if (commit?.shallow === true) items.push(...historyItems());
+    items.push(...forgeItems(commitId));
     items.push({ label: "Copy", onSelect: () => {}, submenu: copyItems(commitId, commit), group: "copy" });
     if (onRunUserCommand !== undefined) {
       items.push(...userCommandMenuItems(userCommands, "Commit", { ...NO_SELECTION, commitId }, onRunUserCommand));
@@ -539,6 +550,13 @@ function CommitGraphContent({
     return items;
   }
 
+  // The commit's page on its forge (#1347), before the Copy submenu, which copies its link.
+  function forgeItems(commitId: string): ContextMenuItem[] {
+    if (forgeLinks === null) return [];
+    const url = commitUrl(forgeLinks.web, commitId);
+    return [{ label: `Open on ${forgeLinks.name}`, onSelect: () => forgeLinks.open(url), group: "forge" }];
+  }
+
   // "Copy …" (#614): the Copy submenu, last in the menu (#992), never disabled (copying is not a Git
   // operation). The date is the instant the commit details show, in ISO 8601.
   function copyItems(commitId: string, commit: GraphCommit | undefined): ContextMenuItem[] {
@@ -548,6 +566,10 @@ function CommitGraphContent({
       group: "copy",
     });
     const items: ContextMenuItem[] = [copy("Copy SHA", commitId, "SHA")];
+    if (forgeLinks !== null) {
+      const url = commitUrl(forgeLinks.web, commitId);
+      items.push({ label: "Copy link to commit", onSelect: () => forgeLinks.copy(url, "link to commit"), group: "copy" });
+    }
     if (commit === undefined) return items;
     const author = `${commit.authorName} <${commit.authorEmail}>`;
     const date = new Date(commit.timestamp * 1000).toISOString();

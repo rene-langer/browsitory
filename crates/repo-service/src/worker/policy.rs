@@ -234,6 +234,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetCommitSignature { .. }
         | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
+        | Command::GetNote { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
@@ -490,6 +491,18 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::DeleteTag { name, .. } => {
             P::recorded(fit(format!("Delete tag {name}")), RefsAndIndex)
         }
+        // A note is a commit on the notes ref (#1352): Undo moves that ref back.
+        Command::SetNote {
+            commit_id, message, ..
+        } => {
+            let removes = message.as_deref().is_none_or(|text| text.trim().is_empty());
+            let label = if removes {
+                format!("Remove note from {}", short(commit_id))
+            } else {
+                format!("Set note on {}", short(commit_id))
+            };
+            P::recorded(label, RefsAndIndex)
+        }
         Command::CreateWorktree { branch, .. } => P::locked().gated(Gate::Branch(branch.clone())),
 
         // Bisect (#1278): moves HEAD like a checkout, but records nothing: its refs and
@@ -667,6 +680,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetCommitSignature,
         GetTagSignature,
         GetCommitDetails,
+        GetNote,
         GetBlame,
         GetFileHistory,
         GetLineHistory,
@@ -743,6 +757,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ListTags,
         CreateTag,
         DeleteTag,
+        SetNote,
         ListStashes,
         SaveStash,
         StashLines,

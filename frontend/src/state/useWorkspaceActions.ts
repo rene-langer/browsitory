@@ -127,6 +127,8 @@ export interface WorkspaceActions {
   onOpenLineHistory?: (path: string, revision: string, startLine: number, endLine: number) => void;
   onOpenFolderHistory?: (folder: string) => void;
   externalTools?: ExternalToolsApi;
+  // A commit's note (#1352): the details' Edit note opens the note dialog.
+  onEditNote?: (commitId: string) => void;
   // "Export folder as archive…" (#1303) in a commit's All files tree.
   onExportFolder?: (commitId: string, folder: string) => void;
   // "All files" view of a commit (#446): Restore… writes a file's version to the work tree.

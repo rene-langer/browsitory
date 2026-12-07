@@ -337,6 +337,7 @@ export function WorkspaceMain({
             onPushTag={(remoteName, tag) => void appState.pushTags(remoteName, [tag])}
             onDeleteTag={appState.deleteTag}
             onCreateTag={(commitId) => appState.openDialog({ kind: "createTag", commitId })}
+            onEditNote={(commitId) => appState.openDialog({ kind: "editNote", commitId })}
             onDeleteTagFromRemote={(tagName) => appState.openDialog({ kind: "deleteRemoteTag", tagName })}
             onCompareTag={compare.compareBranch}
             revealRequest={revealRequest}

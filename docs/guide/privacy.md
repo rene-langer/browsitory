@@ -99,9 +99,12 @@ this, collapse the section or choose **Disconnect** in a card's **…** menu.
 
 ### Links you open
 
-**Open user guide** in the command palette, the user guide button in the release notes, and a
-pull request's link open in your web browser. Your browser then connects to that site
-(`rene-langer.github.io` for the user guide, your forge for a pull request), as with any link.
+**Open user guide** in the command palette, the user guide button in the release notes, a
+pull request's link, and **Open on GitHub** (or GitLab, Bitbucket, Gitea, Forgejo) for a commit,
+file, line or branch open in your web browser. Your browser then connects to that site
+(`rene-langer.github.io` for the user guide, your forge for the others), as with any link. The
+forge page comes from your remote's URL, without its user name or password; Browsitory doesn't
+contact the forge to build it, and **Copy link** only puts the link on your clipboard.
 
 ### Programs you set up
 

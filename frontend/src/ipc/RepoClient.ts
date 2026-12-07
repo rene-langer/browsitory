@@ -375,6 +375,17 @@ export interface RemoteInfo {
   prune?: boolean;
   /** The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent otherwise. */
   singleBranch?: boolean;
+  /** The repository's page on its forge (#1347); `null` on another host. Always sent by the backend. */
+  web?: RemoteWeb | null;
+}
+
+/** A forge whose commit, file, line and branch URLs are known (#1347); `Gitea` covers Forgejo. */
+export type WebProvider = "GitHub" | "GitLab" | "Bitbucket" | "Gitea";
+
+/** A remote's repository page on its forge (#1347): `https://<host>/<owner>/<name>`, no credentials. */
+export interface RemoteWeb {
+  provider: WebProvider;
+  url: string;
 }
 
 export type RemoteAuthMode = "HttpsToken" | "SshAgent";
@@ -1159,6 +1170,15 @@ export interface CommitNote {
   message: string;
 }
 
+/**
+ * A commit's note in the notes ref Add/Edit note writes (#1352): `core.notesRef`, else
+ * `refs/notes/commits`. `message` is `null` without a note.
+ */
+export interface EditableNote {
+  notesRef: string;
+  message: string | null;
+}
+
 /** Resolved ends of a branch compare: the merge base with HEAD, and the branch tip. */
 export interface CompareRange {
   fromId: string;
@@ -1877,6 +1897,13 @@ export interface RepoClient {
   getCommitFiles(repoPath: string, commitId: string): Promise<CommitFiles>;
   /** Author, committer and the branches and tags that contain `commitId` (#641). */
   getCommitDetails(repoPath: string, commitId: string): Promise<CommitDetails>;
+  /** The note on `commitId` in the notes ref Add/Edit note writes (#1352). */
+  getNote(repoPath: string, commitId: string): Promise<EditableNote>;
+  /**
+   * Writes `message` as the note on `commitId`, as `git notes add -f` does (an empty one removes
+   * the note), or removes the note when `null`, as `git notes remove` does (#1352). One undo step.
+   */
+  setNote(repoPath: string, commitId: string, message: string | null): Promise<void>;
   /**
    * Line counts of `commitIds` (#620), in order. The backend stops starting commits after a short
    * time budget, so the answer can leave out the commits at the end: ask for those again.

@@ -42,6 +42,7 @@ export function testWorkspaceActions(overrides: Partial<WorkspaceActions> = {}):
 // listed here.
 const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   onSelectRow: true,
+  onEditNote: true,
   onStageFile: true,
   onUnstageFile: true,
   onStageAllFiles: true,

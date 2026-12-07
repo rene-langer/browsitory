@@ -147,7 +147,7 @@ fn classify_host_and_path(host: &str, path: &str) -> Result<Option<ForgeIdentity
 /// Parses git's scp-like syntax (`[user@]host:path`, as opposed to a schemed URL). Returns
 /// `None` for anything that doesn't fit the shape (e.g. a plain local filesystem path), since
 /// that's simply not a forge remote rather than a parse error.
-fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
+pub(crate) fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
     let (userinfo, rest) = match url.rsplit_once('@') {
         Some((user, rest)) => (Some(user), rest),
         None => (None, url),

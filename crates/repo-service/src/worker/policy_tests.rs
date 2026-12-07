@@ -142,6 +142,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (cmd!(GetCommitSignature { commit_id: s(ONTO) }), "read"),
         (cmd!(GetTagSignature { tag_name: s("v1") }), "read"),
         (cmd!(GetCommitDetails { commit_id: s(ONTO) }), "read"),
+        (cmd!(GetNote { commit_id: s(ONTO) }), "read"),
         (
             cmd!(GetBlame {
                 commit_id: s(ONTO),
@@ -635,6 +636,27 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (
             cmd!(DeleteTag { name: s("v1") }),
             "undo(RefsAndIndex, Delete tag v1) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: Some(s("Deployed"))
+            }),
+            "undo(RefsAndIndex, Set note on 707e824) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: Some(s(" \n"))
+            }),
+            "undo(RefsAndIndex, Remove note from 707e824) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetNote {
+                commit_id: s(ONTO),
+                message: None
+            }),
+            "undo(RefsAndIndex, Remove note from 707e824) lock busy=Repository hold",
         ),
         (cmd!(ListStashes), "read"),
         (

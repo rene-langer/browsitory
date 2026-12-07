@@ -25,6 +25,8 @@ import { branchesAt, remoteBranchesAt } from "./graphSelection";
 import { defaultPushRemote } from "./pushTarget";
 import { readTagOrder, sortTags } from "./tagSort";
 import { hasFindScope, openFind } from "../components/findDocument";
+import type { ForgeLinks } from "../state/forgeLinksContext";
+import { commitUrl } from "./forgeLinks";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -261,6 +263,8 @@ export interface CommitCommands {
   onChooseParent(action: "Cherry-pick" | "Revert", commitId: string): void;
   /** Opens the reset mode dialog. */
   onReset(commitId: string): void;
+  /** Opens the note dialog (#1352); without it the palette has no note command. */
+  onEditNote?(commitId: string): void;
 }
 
 /**
@@ -284,6 +288,8 @@ export interface CommandContext {
   goTo?: GoToCommands;
   commit?: CommitCommands;
   branchSwitch?: BranchSwitchCommands;
+  /** The forge page links (#1347): "Open commit … on GitHub", "Copy link to commit …". */
+  forgeLinks?: ForgeLinks | null;
   /** The user commands (#895), each offered as "Run: <name>". */
   userCommands?: { commands: UserCommand[]; run: RunUserCommand; blockedReason?: string | null };
 }
@@ -735,7 +741,7 @@ function operationCommands({ appState, state }: FamilyContext): Command[] {
 }
 
 /** The selected commit's menu, HEAD's tag and amend, and the next commit's hooks. */
-function historyCommands({ appState, state, blockers, blocked, commit }: FamilyContext): Command[] {
+function historyCommands({ appState, state, blockers, blocked, commit, forgeLinks }: FamilyContext): Command[] {
   const { commands, add, offer } = family("General");
   const selected = state.selectedRow === "uncommitted" ? null : state.selectedRow.commitId;
   const graphCommit = selected === null ? undefined : state.commits.find((c) => c.id === selected);
@@ -779,6 +785,33 @@ function historyCommands({ appState, state, blockers, blocked, commit }: FamilyC
       keywords: ["export", "archive", "zip", "tar", "download", "snapshot", "commit"],
       run: () => appState.openDialog({ kind: "exportArchive", commitId, label: null, folder: null }),
     });
+    // The commit menu's "Add or edit note…" (#1352): only opens the dialog, whose Save button
+    // carries the busy rule, as "Create tag…" does.
+    const onEditNote = commit?.onEditNote;
+    if (onEditNote !== undefined) {
+      add({
+        id: "edit-note-selected",
+        label: `Add or edit note on ${selectedCommit.shortId}…`,
+        keywords: ["note", "notes", "annotate", "comment", "commit"],
+        run: () => onEditNote(commitId),
+      });
+    }
+    // The commit's page on its forge (#1347): read-only, so offered while an operation runs.
+    if (forgeLinks != null) {
+      const url = commitUrl(forgeLinks.web, commitId);
+      add({
+        id: "open-commit-on-forge",
+        label: `Open commit ${selectedCommit.shortId} on ${forgeLinks.name}`,
+        keywords: ["open", "browser", "forge", "web", "link", forgeLinks.name.toLowerCase(), "commit"],
+        run: () => forgeLinks.open(url),
+      });
+      add({
+        id: "copy-commit-link",
+        label: `Copy link to commit ${selectedCommit.shortId}`,
+        keywords: ["copy", "link", "url", "permalink", "share", forgeLinks.name.toLowerCase(), "commit"],
+        run: () => forgeLinks.copy(url, "link to commit"),
+      });
+    }
     // The commit menu's rebase entries (#991): the planner onto the commit, or from it.
     offer("rebase-onto-selected", actions.rebaseOnto, ["rebase", "onto", "branch", "commit"], () =>
       appState.openRebasePlanner(commitId),

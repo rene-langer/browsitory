@@ -203,6 +203,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     continueSequence: vi.fn(),
     abortSequence: vi.fn(),
     resetToCommit: vi.fn(),
+    setNote: vi.fn(),
     checkoutCommit: vi.fn(),
     bisectStart: vi.fn(),
     bisectMark: vi.fn(),
@@ -1415,6 +1416,47 @@ describe("history commands", () => {
     }
     const nothingSelected = makeAppState({ ...historyState, selectedRow: "uncommitted" });
     expect(commandsFor(nothingSelected).map((c) => c.id)).not.toContain("export-archive-selected");
+  });
+
+  it("opens the selected commit on its forge and copies its link, also while an operation runs (#1347)", () => {
+    const forgeLinks = {
+      remotes: [],
+      web: { provider: "GitLab" as const, url: "https://gitlab.com/g/app" },
+      name: "GitLab",
+      open: vi.fn(),
+      copy: vi.fn(),
+    };
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const commands = commandsFor(makeAppState({ ...historyState, ...overrides }), { forgeLinks });
+      const open = commands.find((c) => c.id === "open-commit-on-forge");
+      expect(open?.label).toBe("Open commit c2 on GitLab");
+      open!.run();
+      expect(forgeLinks.open).toHaveBeenLastCalledWith("https://gitlab.com/g/app/-/commit/c2");
+      const copy = commands.find((c) => c.id === "copy-commit-link");
+      expect(copy?.label).toBe("Copy link to commit c2");
+      copy!.run();
+      expect(forgeLinks.copy).toHaveBeenLastCalledWith("https://gitlab.com/g/app/-/commit/c2", "link to commit");
+    }
+    const ids = commandsFor(makeAppState(historyState)).map((c) => c.id);
+    expect(ids).not.toContain("open-commit-on-forge");
+    expect(ids).not.toContain("copy-commit-link");
+  });
+
+  // Like "Create tag…", it only opens the dialog, whose Save button carries the busy rule.
+  it("adds or edits the selected commit's note, also while an operation runs (#1352)", () => {
+    const onEditNote = vi.fn();
+    const commit = { ...makeCommitCommands(), onEditNote };
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const command = commandsFor(makeAppState({ ...historyState, ...overrides }), { commit }).find(
+        (c) => c.id === "edit-note-selected",
+      );
+      expect(command?.label).toBe("Add or edit note on c2…");
+      command!.run();
+      expect(onEditNote).toHaveBeenLastCalledWith("c2");
+    }
+    expect(commandsFor(makeAppState(historyState), { commit: makeCommitCommands() }).map((c) => c.id)).not.toContain(
+      "edit-note-selected",
+    );
   });
 
   it("offers no branch filter for a selected commit without branches", () => {
