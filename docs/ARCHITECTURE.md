@@ -103,7 +103,13 @@ on each `transportStatus` notification (#1130); until it answers, the checks pol
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
 webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
-`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), select a
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare; the desktop
+palette's "Blame of current file", #1340, opens it too, for the current diff's file at the
+selected commit, or at HEAD in the working tree, and not in a compare), show a folder's
+history (#1353, the Explorer's folders: the desktop's `path:` search; a repository's root folder
+sends `openRepositories`) or a working tree file (#1353, Source Control's changes:
+`UncommittedDiffPane`'s `fileRequest` makes it current in the group it was clicked in, read from
+the Git extension's undeclared `resourceGroupType`, 1 being the index), select a
 commit (from the Timeline view, through `useGoTo` like Go to), or run a global shortcut with an id-less
 `hostRequest` notification (`extension/src/hostRequests.ts`; `RepoClient.subscribeHostRequests`
 on the frontend). The extension never imports from `frontend/`, so it keeps its own copies of
@@ -4239,7 +4245,14 @@ AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's 
 with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
 Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
 so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
-`/usr/bin/tauri-app`; on macOS and Windows the guide has an alias.
+`/usr/bin/tauri-app`. The Windows installers carry `windows/browsitory.cmd` (#1339), a resource
+listed in `tauri.windows.conf.json`, which Tauri merges into `tauri.conf.json` on Windows, so it
+lands next to `tauri-app.exe`; it runs `start "" "%~dp0tauri-app.exe" %*`, and the guide has the
+install folder put on `PATH`. On macOS the guide has an alias. The desktop entry's
+`StartupWMClass={{exec}}` is the binary's name, which the window reports (Wayland app_id
+`tauri-app`, X11 `WM_CLASS` `tauri-app`/`Tauri-app`), so docks match the window to the entry.
+Setting `mainBinaryName` would rename the binary everywhere instead, but the Windows updaters
+would then leave the old `tauri-app.exe` and shortcuts to it behind (an owner decision, #1339).
 
 ## Archive export
 

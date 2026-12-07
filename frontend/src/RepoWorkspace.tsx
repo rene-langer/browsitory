@@ -79,15 +79,20 @@ import { useWorkspaceShortcuts } from "./state/useWorkspaceShortcuts";
 import { runShortcutCommand } from "./lib/shortcutCommands";
 import {
   onBlameRequest,
+  onChangesRequest,
   onCommitRequest,
+  onFolderHistoryRequest,
   onHistoryRequest,
   onUserCommandRequest,
   onWorkspaceRequest,
   takeBlameRequest,
+  takeChangesRequest,
   takeCommitRequest,
+  takeFolderHistoryRequest,
   takeHistoryRequest,
   takeUserCommandRequest,
 } from "./lib/workspaceRequests";
+import type { WorkingFileRequest } from "./components/UncommittedDiffPane";
 import { WorkspaceActionsContext, type WorkspaceActions } from "./state/useWorkspaceActions";
 import { WorkspaceDialogs, type CommitDialogRequest } from "./WorkspaceDialogs";
 import { WorkspaceMain } from "./WorkspaceMain";
@@ -274,6 +279,21 @@ export function RepoWorkspace({
     take();
     return onBlameRequest(take);
   }, [active, repoPath, closeCompare]);
+  // "Show Changes in Browsitory" from VSCode's Source Control (#1353): the working tree, with the
+  // file current in the list it was clicked in.
+  const [fileRequest, setFileRequest] = useState<WorkingFileRequest | null>(null);
+  const clearFileRequest = useCallback(() => setFileRequest(null), []);
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeChangesRequest(repoPath);
+      if (request === null) return;
+      selectRowClosingCompare("uncommitted");
+      setFileRequest({ path: request.path, staged: request.staged });
+    };
+    take();
+    return onChangesRequest(take);
+  }, [active, repoPath, selectRowClosingCompare]);
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
   const clearSearchFocusRequest = useCallback(() => setSearchFocusRequested(false), []);
   const closeFileHistory = fileHistory.close;
@@ -329,6 +349,17 @@ export function RepoWorkspace({
   );
   // "Folder history" (#447) is a `path:` search for the folder.
   const openFolderHistory = useCallback((folder: string) => searchHistory(folderSearchQuery(folder)), [searchHistory]);
+  // "Show Folder History in Browsitory" from VSCode's Explorer (#1353), taken as a file history
+  // request is.
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeFolderHistoryRequest(repoPath);
+      if (request !== null) openFolderHistory(request.path);
+    };
+    take();
+    return onFolderHistoryRequest(take);
+  }, [active, repoPath, openFolderHistory]);
   const { handleCommitDraftChange, commitAndClearDraft, amendAndRecord, retryWithCurrentMessage } = useCommitDraftActions(
     repoPath,
     getCommitDraft,
@@ -362,6 +393,9 @@ export function RepoWorkspace({
   const diffSettings = useDiffSettingsContext();
   // The tab's diff views, for the palette's "Wrap lines" / "Show whole file" (#469).
   const currentDiff = useCurrentDiffRegistry();
+  // "Blame of current file" (#1340): the current diff's file, at the selected commit or, in the
+  // working tree, at HEAD. Not in a compare, whose two sides leave the commit open.
+  const blameFile = compare.compare === null ? (currentDiff.current?.path ?? currentFile) : null;
   // The tab's merge editor, for the palette's conflict moves and choices (#764).
   const mergeEditor = useMergeEditorRegistry();
   // The toolbar and the panes below it; its width, not the window's, decides the narrow layout.
@@ -756,6 +790,13 @@ export function RepoWorkspace({
         currentFile,
         openCurrentFileHistory: () => {
           if (currentFile !== null) fileHistory.open(currentFile);
+        },
+        blameFile,
+        openCurrentFileBlame: () => {
+          if (blameFile === null) return;
+          const selected = appState.state.selectedRow;
+          const commitId = selected === "uncommitted" ? undefined : selected.commitId;
+          setFileBlame((current) => ({ id: (current?.id ?? 0) + 1, path: blameFile, commitId }));
         },
         requestDiscardCurrentFile: () => {
           if (currentFile === null) return;
@@ -1287,6 +1328,8 @@ export function RepoWorkspace({
             onDiscardRequestChange={setDiscardRequest}
             conflictRequest={conflictRequest}
             onConflictRequestHandled={() => setConflictRequest(false)}
+            fileRequest={fileRequest}
+            onFileRequestHandled={clearFileRequest}
             initialCommitDraft={getCommitDraft(repoPath)}
             discardBlockedReason={discardDropBlockedReason}
             focusCommitMessage={focusCommitMessage}

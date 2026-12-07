@@ -7,7 +7,10 @@ diff** in the file's header returns to the diff. The clock button after the SHA 
 before this change** in a line's right-click menu) shows the blame of the file as it was just
 before that commit, at the path it had there, scrolled to that line: the way to dig past a
 reformatting or a refactoring. **Back** above it returns. A commit that added the file has
-nothing before it, and the button says so. A merge commit's diff is against its first
+nothing before it, and the button says so. **Blame of current file** in the command palette
+shows the blame of the file whose diff you clicked last, in place of the diffs: as of the
+selected commit, or as of the last commit (HEAD) in the uncommitted changes. **×** or Escape
+closes it. A merge commit's diff is against its first
 parent: **Changes compared with** above the diff names that parent and lets you pick another
 one. **All files** above the list browses every file of the commit
 instead (see [Files at a commit](files-at-a-commit.md)). Each row shows the branches and tags that point at the commit,

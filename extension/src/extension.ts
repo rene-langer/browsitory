@@ -13,6 +13,7 @@ import {
   droppedPath,
   findRepositoryRoot,
   type HostRequest,
+  isStagedChange,
   repoRelativePath,
   repositoryCandidates,
   repositoryRoots,
@@ -431,6 +432,45 @@ export function activate(context: vscode.ExtensionContext): void {
     sendHostRequest(showPanel(), request);
   }
 
+  /**
+   * "Show Folder History in Browsitory" on an Explorer folder (#1353). A repository's root folder
+   * has the whole history, so it opens the repository, as "Open in Browsitory" does.
+   */
+  async function showFolderHistory(argument: unknown): Promise<void> {
+    const folder = commandTargetPath(argument);
+    if (folder === undefined) return;
+    const root = await findRepositoryRoot(folder, pathExists);
+    if (root === undefined) {
+      void vscode.window.showInformationMessage(`${path.basename(folder)} isn't in a Git repository.`);
+      return;
+    }
+    const relative = repoRelativePath(root, folder);
+    sendHostRequest(
+      showPanel(),
+      relative === "" ? { kind: "openRepositories", paths: [root] } : { kind: "showFolderHistory", repoPath: root, path: relative },
+    );
+  }
+
+  /**
+   * "Show Changes in Browsitory" on a Source Control change (#1353): the working tree with that
+   * file current, in the group it was clicked in. Of several selected changes, the first.
+   */
+  async function showChanges(argument: unknown): Promise<void> {
+    const file = commandTargetPath(argument);
+    if (file === undefined) return;
+    const root = await findRepositoryRoot(file, pathExists);
+    if (root === undefined) {
+      void vscode.window.showInformationMessage(`${path.basename(file)} isn't in a Git repository.`);
+      return;
+    }
+    sendHostRequest(showPanel(), {
+      kind: "showChanges",
+      repoPath: root,
+      path: repoRelativePath(root, file),
+      staged: isStagedChange(argument),
+    });
+  }
+
   /** "Show Commit in Browsitory" on a commit in VSCode's Timeline view (#759). */
   async function showCommit(item: unknown, resource: unknown): Promise<void> {
     const commitId = timelineCommitId(item);
@@ -514,6 +554,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("browsitory.showFileHistory", (argument?: unknown) => showHistory(argument, false)),
     vscode.commands.registerCommand("browsitory.showLineHistory", (argument?: unknown) => showHistory(argument, true)),
     vscode.commands.registerCommand("browsitory.showBlame", (argument?: unknown) => showBlame(argument)),
+    vscode.commands.registerCommand("browsitory.showFolderHistory", (argument?: unknown) => showFolderHistory(argument)),
+    vscode.commands.registerCommand("browsitory.showChanges", (argument?: unknown) => showChanges(argument)),
   );
 
   // The global shortcuts VSCode binds itself (#679): `package.json` contributes a keybinding for

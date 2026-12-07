@@ -1778,6 +1778,13 @@ export type HostRequest =
    * HEAD, scrolled to and marking line `line` (1-based) when given (#1322).
    */
   | { kind: "showBlame"; repoPath: string; path: string; line?: number }
+  /** Opens `repoPath`'s tab and shows the history of folder `path` (relative, with "/", #1353). */
+  | { kind: "showFolderHistory"; repoPath: string; path: string }
+  /**
+   * Opens `repoPath`'s tab on the working tree with file `path` (relative, with "/") current in
+   * the staged or unstaged list (#1353); in the other one when it is only there.
+   */
+  | { kind: "showChanges"; repoPath: string; path: string; staged: boolean }
   /** Opens `repoPath`'s tab and selects commit `commitId` in the graph, as Go to does (#759). */
   | { kind: "showCommit"; repoPath: string; commitId: string }
   /** A global shortcut (`ShortcutId`) VSCode would otherwise take; `index` is Ctrl/Cmd+1…9's tab. */
