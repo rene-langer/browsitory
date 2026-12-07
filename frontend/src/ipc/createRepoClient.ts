@@ -95,6 +95,8 @@ import type {
   WorktreeInfo,
   HeadInfo,
   PickOutcome,
+  SequenceKind,
+  StagedOutcome,
   SequenceAbort,
   ConfirmedAbort,
   RebaseAbort,
@@ -516,6 +518,15 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<PickOutcome>("revert_commit", { repoPath, commitId, mainline: mainline ?? null }),
     cherryPickMany: (repoPath: string, commitIds: string[]) =>
       call<SequenceOutcome>("cherry_pick_many", { repoPath, commitIds }),
+    applyWithoutCommit: async (
+      _repoPath: string,
+      _kind: SequenceKind,
+      _commitIds: string[],
+      _mainline: number | null,
+      _recordOrigin: boolean,
+    ): Promise<StagedOutcome> => {
+      throw new Error("not implemented yet");
+    },
     revertMany: (repoPath: string, commitIds: string[]) => call<SequenceOutcome>("revert_many", { repoPath, commitIds }),
     continueSequence: (repoPath: string, noVerify?: boolean) =>
       call<SequenceOutcome>("continue_sequence", { repoPath, noVerify: noVerify ?? false }),

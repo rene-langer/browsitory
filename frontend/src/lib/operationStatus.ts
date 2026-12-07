@@ -11,6 +11,7 @@ import type {
   SequenceKind,
   SequenceOutcome,
   SequenceProgress,
+  StagedOutcome,
   TerminalRebase,
   StatusEntry,
   TerminalSequence,
@@ -152,6 +153,11 @@ export function sequenceToast(kind: SequenceKind, outcome: SequenceOutcome): str
   }
   const suffix = skipped > 0 ? `, skipped ${skipped} with no changes` : "";
   return `${pastTense(kind)} ${count(outcome.applied)}${suffix}`;
+}
+
+/** The toast of a cherry-pick or revert of `commitIds` without committing (#1350). */
+export function stagedToast(_kind: SequenceKind, _outcome: StagedOutcome, _commitIds: string[]): string | null {
+  return null;
 }
 
 /** A finished sequence that committed something is one undo step, so its toast offers Undo. */
