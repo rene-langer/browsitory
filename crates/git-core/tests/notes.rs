@@ -474,3 +474,81 @@ fn a_note_on_an_unknown_commit_is_an_error() {
     assert!(set_note(&repo, missing, "x").is_err());
     assert!(ref_target(&repo, COMMITS).is_none());
 }
+
+/// A file in the notes tree named like a fanout folder is no folder: the note goes beside it.
+#[test]
+fn a_file_named_like_a_fanout_folder_is_not_descended_into() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    let id = commit(&repo, dir.path(), "a");
+    let hex = id.to_string();
+    let mut root = repo.treebuilder(None).unwrap();
+    let stray = repo.blob(b"stray\n").unwrap();
+    root.insert(&hex[..2], stray, 0o100644).unwrap();
+    let tree = repo.find_tree(root.write().unwrap()).unwrap();
+    let signature = repo.signature().unwrap();
+    repo.commit(Some(COMMITS), &signature, &signature, "stray", &tree, &[])
+        .unwrap();
+
+    set_note(&repo, &hex, "on a").unwrap();
+
+    assert_eq!(git_stdout(dir.path(), &["notes", "show", &hex]), "on a\n");
+    let tree = repo
+        .find_reference(COMMITS)
+        .unwrap()
+        .peel_to_tree()
+        .unwrap();
+    assert!(tree.get_name(&hex).is_some());
+    assert_eq!(tree.get_name(&hex[..2]).unwrap().id(), stray);
+}
+
+/// An identity git can't write (a name with `<`) is git's error, not "set your name".
+#[test]
+fn an_unwritable_identity_is_not_reported_as_a_missing_one() {
+    let (dir, repo) = init_repo();
+    let id = commit(&repo, dir.path(), "a");
+    repo.config()
+        .unwrap()
+        .set_str("user.name", "Ada <Lovelace>")
+        .unwrap();
+
+    let error = set_note(&repo, &id.to_string(), "x").unwrap_err();
+
+    assert!(matches!(error, NotesError::Git(_)), "{error}");
+    assert!(ref_target(&repo, COMMITS).is_none());
+}
+
+/// A notes ref git can't create (a ref below its name exists) is git's error, not a ref that
+/// moved meanwhile.
+#[test]
+fn a_notes_ref_that_cant_be_created_is_not_reported_as_changed() {
+    let (dir, repo) = init_repo();
+    let id = commit(&repo, dir.path(), "a");
+    repo.reference(&format!("{COMMITS}/below"), id, false, "test")
+        .unwrap();
+
+    let error = set_note(&repo, &id.to_string(), "x").unwrap_err();
+
+    assert!(matches!(error, NotesError::Git(_)), "{error}");
+}
+
+/// A notes ref that can't be read is an error, not "no note": reading it says so, and writing
+/// leaves it alone rather than taking it for a ref that doesn't exist yet.
+#[test]
+fn an_unreadable_notes_ref_is_an_error_not_a_missing_note() {
+    let (dir, repo) = init_repo();
+    let id = commit(&repo, dir.path(), "a");
+    let blob = repo.blob(b"not a notes commit\n").unwrap();
+    repo.reference(COMMITS, blob, true, "test").unwrap();
+    assert!(read_note(&repo, &id.to_string()).is_err());
+
+    std::fs::write(repo.path().join(COMMITS), "garbage\n").unwrap();
+    let error = set_note(&repo, &id.to_string(), "x").unwrap_err();
+    assert!(matches!(error, NotesError::Git(_)), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(COMMITS)).unwrap(),
+        "garbage\n"
+    );
+}
