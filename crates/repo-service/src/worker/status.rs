@@ -486,8 +486,8 @@ pub(super) fn signed_off(
     }
 }
 
-/// [`commit_with_options`] with the default options.
-#[cfg(test)]
+/// [`commit_with_options`] with the default options; for the hook tests, which run on Unix.
+#[cfg(all(test, unix))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn commit(
     repo: &mut git2::Repository,
