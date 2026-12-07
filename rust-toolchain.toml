@@ -3,6 +3,6 @@
 # proposes each new release (the "Rust toolchain" group, a week after it ships); new lints are
 # fixed in that pull request.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
