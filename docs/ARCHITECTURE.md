@@ -103,7 +103,11 @@ on each `transportStatus` notification (#1130); until it answers, the checks pol
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
 webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
-`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), select a
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), show a folder's
+history (#1353, the Explorer's folders: the desktop's `path:` search; a repository's root folder
+sends `openRepositories`) or a working tree file (#1353, Source Control's changes:
+`UncommittedDiffPane`'s `fileRequest` makes it current in the group it was clicked in, read from
+the Git extension's undeclared `resourceGroupType`, 1 being the index), select a
 commit (from the Timeline view, through `useGoTo` like Go to), or run a global shortcut with an id-less
 `hostRequest` notification (`extension/src/hostRequests.ts`; `RepoClient.subscribeHostRequests`
 on the frontend). The extension never imports from `frontend/`, so it keeps its own copies of

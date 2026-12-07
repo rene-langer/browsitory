@@ -114,6 +114,14 @@ Enabled** setting (`browsitory.statusBar.enabled`).
   history, in a file with uncommitted changes above the cursor that may be another line. **×**
   or Escape closes the blame; picking a commit does too. A binary file, a file too large to
   blame and a file not committed yet have no blame; Browsitory says so.
+- **Show Folder History in Browsitory**: right-click a folder in the Explorer to see the
+  [history of that folder](file-history.md#folder-history). On a repository's top folder it
+  opens the repository, whose history is the whole graph.
+- On a change in the Source Control view (under **Changes** or **Staged Changes**), right-click
+  for **Show Changes in Browsitory**, which opens the repository's uncommitted changes with that
+  file selected in the same list (staged or unstaged), where you can stage single lines; and for
+  **Show File History in Browsitory** and **Show Blame in Browsitory**. With several changes
+  selected, they take the first.
 - **Show Commit in Browsitory**: right-click a commit in the **Timeline** view (in the Explorer)
   to select that commit in Browsitory's graph. Browsitory loads as much history as it needs, as
   [Go to commit…](history.md) does.

@@ -13,6 +13,7 @@ import { CommitSearchBar } from "./components/CommitSearchBar";
 import { CommitSearchResults } from "./components/CommitSearchResults";
 import { CompareDiffPane } from "./components/CompareDiffPane";
 import { DiffPane, type DiscardRequest } from "./components/DiffPane";
+import type { WorkingFileRequest } from "./components/UncommittedDiffPane";
 import { FileBlamePane, type FileBlameRequest } from "./components/FileBlamePane";
 import { FileHistoryList } from "./components/FileHistoryList";
 import { GoToNotice } from "./components/GoToNotice";
@@ -73,6 +74,8 @@ export function WorkspaceMain({
   onDiscardRequestChange: setDiscardRequest,
   conflictRequest,
   onConflictRequestHandled,
+  fileRequest,
+  onFileRequestHandled,
   initialCommitDraft,
   discardBlockedReason: discardDropBlockedReason,
   focusCommitMessage,
@@ -117,6 +120,9 @@ export function WorkspaceMain({
   /** "Go to conflict" (#665): show the first conflicted file, then call the handler. */
   conflictRequest: boolean;
   onConflictRequestHandled: () => void;
+  /** "Show Changes in Browsitory" (#1353): make the working tree file current, then call the handler. */
+  fileRequest: WorkingFileRequest | null;
+  onFileRequestHandled: () => void;
   initialCommitDraft: CommitDraft | undefined;
   // Why discarding can't run now (`busyReason`, #521), else `null`.
   discardBlockedReason: string | null;
@@ -402,6 +408,8 @@ export function WorkspaceMain({
         onDiscardRequestChange={setDiscardRequest}
         conflictRequest={conflictRequest}
         onConflictRequestHandled={onConflictRequestHandled}
+        fileRequest={fileRequest}
+        onFileRequestHandled={onFileRequestHandled}
         statusLoaded={appState.state.loaded}
         initialCommitDraft={initialCommitDraft}
         discardBlockedReason={discardDropBlockedReason}
