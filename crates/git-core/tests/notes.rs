@@ -368,7 +368,10 @@ fn a_note_in_a_fanout_tree_is_replaced_and_removed_where_it_is() {
 
     assert_eq!(
         git_stdout(dir.path(), &["notes", "list"]),
-        format!("{} {a}\n", git_stdout(dir.path(), &["rev-parse", &format!("{COMMITS}:{a}")]).trim())
+        format!(
+            "{} {a}\n",
+            git_stdout(dir.path(), &["notes", "list", &a.to_string()]).trim()
+        )
     );
 }
 
