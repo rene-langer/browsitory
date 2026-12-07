@@ -234,6 +234,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetCommitSignature { .. }
         | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
+        | Command::GetNote { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
@@ -490,6 +491,7 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::DeleteTag { name, .. } => {
             P::recorded(fit(format!("Delete tag {name}")), RefsAndIndex)
         }
+        Command::SetNote { .. } => P::locked(),
         Command::CreateWorktree { branch, .. } => P::locked().gated(Gate::Branch(branch.clone())),
 
         // Bisect (#1278): moves HEAD like a checkout, but records nothing: its refs and
@@ -667,6 +669,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetCommitSignature,
         GetTagSignature,
         GetCommitDetails,
+        GetNote,
         GetBlame,
         GetFileHistory,
         GetLineHistory,
@@ -743,6 +746,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ListTags,
         CreateTag,
         DeleteTag,
+        SetNote,
         ListStashes,
         SaveStash,
         StashLines,

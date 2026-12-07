@@ -42,6 +42,7 @@ mod hooks;
 mod journal;
 mod lifecycle;
 mod merge;
+mod notes;
 mod patch;
 mod policy;
 mod rebase;
@@ -184,6 +185,11 @@ pub(crate) enum Command {
     GetCommitDetails {
         commit_id: String,
         reply: Sender<Result<git_core::commit_details::CommitDetails, ErrorDto>>,
+    },
+    /// #1352: the commit's note in the notes ref Set note writes.
+    GetNote {
+        commit_id: String,
+        reply: Sender<Result<git_core::notes::EditableNote, ErrorDto>>,
     },
     GetBlame {
         commit_id: String,
@@ -615,6 +621,12 @@ pub(crate) enum Command {
     },
     DeleteTag {
         name: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// #1352: writes (`Some`, empty removes) or removes (`None`) a commit's note.
+    SetNote {
+        commit_id: String,
+        message: Option<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     ListStashes {
