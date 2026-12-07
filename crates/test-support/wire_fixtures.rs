@@ -1604,6 +1604,7 @@ pub fn remotes() -> Cases<(
         push_url,
         prune,
         single_branch: false,
+        web: None,
     };
     let cases = vec![
         case("no-auth", (remote(None, false), None)),

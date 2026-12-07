@@ -67,6 +67,7 @@ pub mod undo;
 mod untracked;
 pub mod user_command;
 mod valueless_setting;
+pub mod web_link;
 mod wildmatch;
 pub mod worktree;
 pub(crate) mod worktree_guard;

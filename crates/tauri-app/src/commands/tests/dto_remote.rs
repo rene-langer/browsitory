@@ -56,6 +56,7 @@ fn remote_info_dto_serializes_the_prune_default() {
             push_url: None,
             prune: true,
             single_branch: false,
+            web: None,
         },
         None,
     )))

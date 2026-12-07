@@ -35,6 +35,7 @@ fn remote_and_current_upstream_round_trip_through_the_worker() {
             push_url: None,
             prune: false,
             single_branch: false,
+            web: None,
         }]
     );
     assert_eq!(
