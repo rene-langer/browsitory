@@ -1209,6 +1209,44 @@ impl ReadHandle {
     }
 }
 
+impl WorkerHandle {
+    /// Fetches a pull request's head commit from `remote_name` (#1348), reported as a Fetch.
+    pub fn fetch_pull_request(
+        &self,
+        remote_name: String,
+        checkout: crate::pull_requests::PullRequestCheckout,
+        events: Sender<TransferEvent>,
+    ) -> Result<git_core::remote::PullRequestHead, ErrorDto> {
+        let operation_id = self.cancelled.allocate("fetch");
+        self.request(|reply| Command::FetchPullRequest {
+            remote_name,
+            checkout,
+            operation_id,
+            events,
+            reply,
+        })
+    }
+
+    /// Makes or updates the local branch of pull request `number` at `commit_id` (#1348).
+    pub fn set_pull_request_branch(
+        &self,
+        number: u64,
+        source_branch: String,
+        commit_id: String,
+        upstream: Option<(String, String)>,
+        reset: bool,
+    ) -> Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto> {
+        self.request(|reply| Command::SetPullRequestBranch {
+            number,
+            source_branch,
+            commit_id,
+            upstream,
+            reset,
+            reply,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::pull_error;
@@ -1321,43 +1359,5 @@ mod tests {
             "https://user:secret@example.com/repo.git: 403",
         )));
         assert_eq!(failed, ErrorDto::pull_failed());
-    }
-}
-
-impl WorkerHandle {
-    /// Fetches a pull request's head commit from `remote_name` (#1348), reported as a Fetch.
-    pub fn fetch_pull_request(
-        &self,
-        remote_name: String,
-        checkout: crate::pull_requests::PullRequestCheckout,
-        events: Sender<TransferEvent>,
-    ) -> Result<git_core::remote::PullRequestHead, ErrorDto> {
-        let operation_id = self.cancelled.allocate("fetch");
-        self.request(|reply| Command::FetchPullRequest {
-            remote_name,
-            checkout,
-            operation_id,
-            events,
-            reply,
-        })
-    }
-
-    /// Makes or updates the local branch of pull request `number` at `commit_id` (#1348).
-    pub fn set_pull_request_branch(
-        &self,
-        number: u64,
-        source_branch: String,
-        commit_id: String,
-        upstream: Option<(String, String)>,
-        reset: bool,
-    ) -> Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto> {
-        self.request(|reply| Command::SetPullRequestBranch {
-            number,
-            source_branch,
-            commit_id,
-            upstream,
-            reset,
-            reply,
-        })
     }
 }

@@ -813,7 +813,7 @@ fn count_incoming(
     for oid in walk {
         oid?;
         count += 1;
-        if count % 256 == 0 && spent() {
+        if count.is_multiple_of(256) && spent() {
             return Ok(None);
         }
     }

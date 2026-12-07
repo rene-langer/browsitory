@@ -1289,7 +1289,6 @@ fn fetches_single_branch(remote: &git2::Remote<'_>) -> Result<bool, git2::Error>
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn fetch_with(
     repo: &Repository,
     remote_name: &str,
