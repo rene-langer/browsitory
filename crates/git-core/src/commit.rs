@@ -62,6 +62,9 @@ pub enum CommitError {
     /// stays staged).
     #[error("{0}")]
     NothingToCommit(NothingToCommit),
+    /// `CommitOptions::all` couldn't stage the tracked changes; nothing was committed or staged.
+    #[error("{0}")]
+    Stage(#[from] crate::stage::StageError),
 }
 
 /// Why there is nothing to commit, as `git commit` words it (#1349).
@@ -318,6 +321,33 @@ fn signed_off(message: &str, sign_off: &str) -> String {
     out.push_str(body);
     out.push_str(if in_block { "\n" } else { "\n\n" });
     out.push_str(sign_off);
+    out.push('\n');
+    out
+}
+
+/// `message` with `git cherry-pick -x`'s `(cherry picked from commit <picked>)` line (#1350),
+/// placed as git places it: on a line of its own after the message, joining the trailer block
+/// when the last paragraph is one (found as [`append_signoff`] finds it), else after a blank
+/// line. A message whose last line already is that line is left as it is.
+pub(crate) fn append_origin(message: &str, picked: git2::Oid) -> String {
+    let line = format!("(cherry picked from commit {picked})");
+    if message.trim_end().lines().last() == Some(line.as_str()) {
+        return message.to_string();
+    }
+    let mut out = message.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    let lines: Vec<&str> = message.trim_end().split('\n').collect();
+    let in_block = lines
+        .iter()
+        .rposition(|line| is_blank(line))
+        .filter(|&blank| lines[..blank].iter().any(|line| !is_blank(line)))
+        .is_some_and(|blank| is_signoff_block(&lines[blank + 1..]));
+    if !in_block {
+        out.push('\n');
+    }
+    out.push_str(&line);
     out.push('\n');
     out
 }
@@ -1106,12 +1136,39 @@ pub fn commit_configured(
     repo: &mut git2::Repository,
     message: &str,
     set: CommitHookSet,
-    _options: CommitOptions,
-    mut hooks: HookOptions<'_>,
+    options: CommitOptions,
+    hooks: HookOptions<'_>,
 ) -> Result<Committed, CommitError> {
     require_identity(repo)?;
     let merge = MergeAtCommit::read(repo)?;
     clear_landed_pick_or_revert(repo)?;
+    if !options.all {
+        return commit_staged(repo, message, set, options, merge, hooks);
+    }
+    // `git commit -a` stages into a temporary index and keeps it only once the commit landed:
+    // a refusal or a failing hook leaves the index as it was.
+    let saved = crate::stage::IndexSnapshot::take(repo)?;
+    let result = crate::stage::stage_tracked(repo)
+        .map_err(CommitError::from)
+        .and_then(|()| commit_staged(repo, message, set, options, merge, hooks));
+    if result.is_err() {
+        saved.restore(repo)?;
+    }
+    result
+}
+
+/// [`commit_configured`] once the index holds what the commit takes.
+fn commit_staged(
+    repo: &mut git2::Repository,
+    message: &str,
+    set: CommitHookSet,
+    options: CommitOptions,
+    merge: MergeAtCommit,
+    mut hooks: HookOptions<'_>,
+) -> Result<Committed, CommitError> {
+    // Concluding a merge, cherry-pick or revert keeps its own rules (#1349).
+    let refuse_unchanged =
+        !options.allow_empty && !merge.is_merging && !picking_now(repo) && !reverting_now(repo);
     let pick_author = pick_author(repo);
     // `git merge`'s hooks only for the very clean merge the caller saw; otherwise `git commit`'s.
     let merge_hooks = match &set {
@@ -1122,7 +1179,14 @@ pub fn commit_configured(
     };
     let cleanup = MessageCleanup::for_commit(repo);
     let message = cleanup.before_hooks(message);
-    let mut hooked = run_hooks_checking_merge(repo, &message, &merge, merge_hooks, &mut hooks)?;
+    let mut hooked = run_hooks_checking_merge(
+        repo,
+        &message,
+        &merge,
+        merge_hooks,
+        refuse_unchanged,
+        &mut hooks,
+    )?;
     hooked.message = cleanup.finish(&hooked.message)?;
     let oid = write_commit(repo, &mut hooks, &merge, &hooked, pick_author.as_ref())?;
     finish_commit(repo, merge.is_merging, merge_hooks, &mut hooks);
@@ -1219,6 +1283,7 @@ fn run_hooks_checking_merge(
     message: &str,
     merge: &MergeAtCommit,
     merge_hooks: bool,
+    refuse_unchanged: bool,
     hooks: &mut HookOptions<'_>,
 ) -> Result<HookedMessage, CommitError> {
     let (pre_hook, message_file) = if merge_hooks {
@@ -1231,6 +1296,10 @@ fn run_hooks_checking_merge(
     if merge.changed(repo)? {
         return Err(CommitError::MergeChanged);
     }
+    // As `git commit`: after `pre-commit`, which may stage something, before the message hooks.
+    if refuse_unchanged {
+        refuse_unchanged_tree(repo)?;
+    }
     let hooked = HookedMessage {
         message: run_message_hooks(repo, message, source, message_file, hooks)?,
         reload_index,
@@ -1239,6 +1308,40 @@ fn run_hooks_checking_merge(
         return Err(CommitError::MergeChanged);
     }
     Ok(hooked)
+}
+
+/// `git commit`'s refusal of a commit that records HEAD's tree unchanged (an unborn branch: the
+/// empty tree), with git's reason (#1349).
+fn refuse_unchanged_tree(repo: &git2::Repository) -> Result<(), CommitError> {
+    let mut index = repo.index()?;
+    index.read(false)?;
+    let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
+    let head_tree = match repo.head() {
+        Ok(head) => head.peel_to_tree()?.id(),
+        Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {
+            git2::Oid::hash_object(git2::ObjectType::Tree, &[])?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if tree_id != head_tree {
+        return Ok(());
+    }
+    let entries = crate::status::status(repo).map_err(|error| {
+        CommitError::Write(git2::Error::from_str(&format!(
+            "failed to read status: {error}"
+        )))
+    })?;
+    let unstaged = entries.iter().any(|entry| {
+        !entry.staged && (entry.kind != crate::status::StatusKind::New || entry.intent_to_add)
+    });
+    let reason = if unstaged {
+        NothingToCommit::Unstaged
+    } else if entries.iter().any(|entry| !entry.staged) {
+        NothingToCommit::UntrackedOnly
+    } else {
+        NothingToCommit::Clean
+    };
+    Err(CommitError::NothingToCommit(reason))
 }
 
 /// Writes the index's tree as a commit on HEAD, with the merge's parents, the picked author if
@@ -1303,6 +1406,12 @@ fn finish_commit(
     let finishes_pick = picking_now(repo) || reverting_now(repo);
     if is_merging || finishes_pick {
         cleanup_after_commit(repo);
+    } else if let Err(error) = remove_if_present(&repo.path().join("MERGE_MSG")) {
+        // The message a cherry-pick or revert without committing left (#1350) has been used, as
+        // `git commit` removes it after any commit.
+        eprintln!(
+            "browsitory: the commit was created, but MERGE_MSG could not be removed: {error}"
+        );
     }
     // A squash merge's message has been used (or replaced) by this commit.
     if let Err(error) = crate::merge::clear_squash_message(repo) {
@@ -1313,6 +1422,13 @@ fn finish_commit(
 
     if !merge_hooks {
         run_post_commit(repo, hooks);
+    }
+}
+
+fn remove_if_present(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
