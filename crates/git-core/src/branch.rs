@@ -795,18 +795,101 @@ pub enum PullRequestBranch {
 
 /// The local branch name for pull request `number`: `pr/<number>-<source branch>`, with what a
 /// branch name can't hold replaced by `-`.
-pub fn pull_request_branch_name(_number: u64, _source_branch: &str) -> String {
-    String::new()
+pub fn pull_request_branch_name(number: u64, source_branch: &str) -> String {
+    let mut text: String = source_branch
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\') {
+                '-'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    for sequence in ["..", "@{"] {
+        while text.contains(sequence) {
+            text = text.replace(sequence, "-");
+        }
+    }
+    let components: Vec<String> = text
+        .split('/')
+        .filter(|component| !component.is_empty())
+        .map(|component| {
+            let component = match component.strip_prefix('.') {
+                Some(rest) => format!("-{rest}"),
+                None => component.to_string(),
+            };
+            match component.strip_suffix(".lock") {
+                Some(rest) => format!("{rest}-lock"),
+                None => component,
+            }
+        })
+        .collect();
+    let mut text = components.join("/");
+    while text.contains("--") {
+        text = text.replace("--", "-");
+    }
+    let text = text.trim_matches(|ch| ch == '-' || ch == '.');
+    let name = format!("pr/{number}-{text}");
+    if text.is_empty() || !git2::Reference::is_valid_name(&format!("refs/heads/{name}")) {
+        format!("pr/{number}")
+    } else {
+        name
+    }
 }
 
 /// Makes or updates `name` for a pull request whose head is `commit_id` (#1348). `upstream`
 /// (`(remote, branch)`) is set on a branch it creates.
 pub fn set_pull_request_branch(
-    _repo: &Repository,
-    _name: &str,
-    _commit_id: &str,
-    _upstream: Option<(&str, &str)>,
-    _reset: bool,
+    repo: &Repository,
+    name: &str,
+    commit_id: &str,
+    upstream: Option<(&str, &str)>,
+    reset: bool,
 ) -> Result<PullRequestBranch, BranchError> {
-    Err(git2::Error::from_str("not implemented yet").into())
+    let commit = repo.find_commit(git2::Oid::from_str(commit_id)?)?;
+    let branch = match repo.find_branch(name, BranchType::Local) {
+        Ok(branch) => branch,
+        Err(error) if error.code() == git2::ErrorCode::NotFound => {
+            repo.branch(name, &commit, false)?;
+            if let Some((remote, remote_branch)) = upstream {
+                // Written directly, as `remote::set_branch_upstream` does: the remote branch
+                // may not be fetched.
+                let mut config = repo.config()?;
+                config.set_str(&format!("branch.{name}.remote"), remote)?;
+                config.set_str(
+                    &format!("branch.{name}.merge"),
+                    &format!("refs/heads/{remote_branch}"),
+                )?;
+            }
+            return Ok(PullRequestBranch::Created);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let tip = branch
+        .get()
+        .target()
+        .ok_or_else(|| git2::Error::from_str("the branch names no commit"))?;
+    if tip == commit.id() {
+        return Ok(PullRequestBranch::UpToDate);
+    }
+    let current = repo
+        .head()
+        .ok()
+        .filter(|head| head.is_branch())
+        .is_some_and(|head| head.shorthand() == Ok(name));
+    let held = crate::repo::branch_held(repo, name, crate::repo::HoldRule::MoveOrDelete)?;
+    if current || held.is_some() {
+        return Ok(PullRequestBranch::CheckedOut);
+    }
+    let outcome = if repo.graph_descendant_of(commit.id(), tip)? {
+        PullRequestBranch::FastForwarded
+    } else if reset {
+        PullRequestBranch::Reset
+    } else {
+        return Ok(PullRequestBranch::Diverged);
+    };
+    let mut reference = branch.into_reference();
+    reference.set_target(commit.id(), &format!("branch: Reset to {}", commit.id()))?;
+    Ok(outcome)
 }

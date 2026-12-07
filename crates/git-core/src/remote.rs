@@ -1043,6 +1043,7 @@ pub fn fetch_remote(
     fetch_with(
         repo,
         remote_name,
+        None,
         prune,
         0,
         TransferOperation::Fetch,
@@ -1068,6 +1069,7 @@ pub fn fetch_remote_as(
     fetch_with(
         repo,
         remote_name,
+        None,
         prune,
         0,
         operation,
@@ -1128,6 +1130,7 @@ pub fn fetch_all_as<'c>(
             fetch_with(
                 repo,
                 &name,
+                None,
                 prune,
                 0,
                 operation,
@@ -1174,6 +1177,7 @@ pub fn fetch_history(
     fetch_with(
         repo,
         remote_name,
+        None,
         None,
         depth,
         TransferOperation::Fetch,
@@ -1278,9 +1282,11 @@ fn fetches_single_branch(remote: &git2::Remote<'_>) -> Result<bool, git2::Error>
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn fetch_with(
     repo: &Repository,
     remote_name: &str,
+    only: Option<&ExplicitFetch>,
     prune: Option<bool>,
     depth: i32,
     operation: TransferOperation,
@@ -1289,8 +1295,14 @@ fn fetch_with(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
-    let mut remote = repo.find_remote(remote_name)?;
-    let refspecs = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
+    let mut remote = match only.and_then(|only| only.url.as_deref()) {
+        Some(url) => repo.remote_anonymous(url)?,
+        None => repo.find_remote(remote_name)?,
+    };
+    let refspecs = match only {
+        Some(only) => only.refspecs.clone(),
+        None => fetch_refspecs(&repo.config()?, &remote, remote_name)?,
+    };
     if let Ok(url) = remote.url() {
         crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some(remote_name), url)?;
     }
@@ -1320,6 +1332,27 @@ fn fetch_with(
         .map_err(|error| connect_error(cancel, error, local))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
+    }
+    if only.is_some() {
+        let advertised: Vec<String> = connection
+            .list()?
+            .iter()
+            .map(|head| head.name().to_string())
+            .collect();
+        for refspec in &refspecs {
+            let source = refspec
+                .trim_start_matches('+')
+                .split_once(':')
+                .map_or(refspec.as_str(), |(source, _)| source);
+            if !advertised.iter().any(|name| name == source) {
+                return Err(git2::Error::new(
+                    ErrorCode::NotFound,
+                    git2::ErrorClass::Reference,
+                    format!("the remote has no {source}"),
+                )
+                .into());
+            }
+        }
     }
 
     let mut callbacks = RemoteCallbacks::new();
@@ -1405,6 +1438,7 @@ fn fetch_with(
         )
         .map_err(|error| cancellation_or(cancel, error))?;
     let prune = match prune {
+        _ if only.is_some() => false,
         Some(prune) => prune,
         None => effective_prune(&repo.config()?, remote_name)?,
     };
@@ -1936,15 +1970,93 @@ pub struct PullRequestHead {
 /// Fetches a pull request's head commit from `remote_name` (or a fork, see
 /// [`PullRequestSource`]), reported as a Fetch. `cancel` behaves as for [`fetch_remote`].
 pub fn fetch_pull_request(
-    _repo: &Repository,
-    _remote_name: &str,
-    _source: &PullRequestSource,
-    _operation_id: String,
-    _credentials: &mut dyn CredentialProvider,
-    _reporter: &mut dyn TransferReporter,
-    _cancel: &dyn Fn() -> bool,
+    repo: &Repository,
+    remote_name: &str,
+    source: &PullRequestSource,
+    operation_id: String,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<PullRequestHead, RemoteError> {
-    Err(git2::Error::from_str("not implemented yet").into())
+    // A branch name from the provider's answer only ever reaches a refspec as a valid name.
+    let branch_name = |branch: &str| -> Result<String, RemoteError> {
+        if git2::Branch::name_is_valid(branch)? {
+            Ok(branch.to_string())
+        } else {
+            Err(git2::Error::from_str(&format!(
+                "the pull request's branch name '{branch}' isn't a valid branch name"
+            ))
+            .into())
+        }
+    };
+    let tracking = |branch: &str| -> Result<String, RemoteError> {
+        Ok(tracking_ref_name(repo, remote_name, branch)?
+            .unwrap_or_else(|| format!("refs/remotes/{remote_name}/{branch}")))
+    };
+    repo.find_remote(remote_name)?;
+    let (refspecs, ref_name, upstream, url) = match source {
+        PullRequestSource::PullRef { number, branch } => {
+            let ref_name = format!("refs/remotes/{remote_name}/pr/{number}");
+            let mut refspecs = vec![format!("+refs/pull/{number}/head:{ref_name}")];
+            let upstream = match branch {
+                Some(branch) => {
+                    let branch = branch_name(branch)?;
+                    refspecs.push(format!("+refs/heads/{branch}:{}", tracking(&branch)?));
+                    Some((remote_name.to_string(), branch))
+                }
+                None => None,
+            };
+            (refspecs, ref_name, upstream, None)
+        }
+        PullRequestSource::Branch { branch, .. } => {
+            let branch = branch_name(branch)?;
+            let ref_name = tracking(&branch)?;
+            let refspecs = vec![format!("+refs/heads/{branch}:{ref_name}")];
+            (
+                refspecs,
+                ref_name,
+                Some((remote_name.to_string(), branch)),
+                None,
+            )
+        }
+        PullRequestSource::Fork {
+            number,
+            url,
+            branch,
+        } => {
+            let branch = branch_name(branch)?;
+            let ref_name = format!("refs/remotes/pr/{number}");
+            let refspecs = vec![format!("+refs/heads/{branch}:{ref_name}")];
+            (refspecs, ref_name, None, Some(url.clone()))
+        }
+    };
+    let only = ExplicitFetch { refspecs, url };
+    fetch_with(
+        repo,
+        remote_name,
+        Some(&only),
+        None,
+        0,
+        TransferOperation::Fetch,
+        &operation_id,
+        credentials,
+        reporter,
+        cancel,
+    )?;
+    let commit_id = repo.find_reference(&ref_name)?.peel_to_commit()?.id();
+    Ok(PullRequestHead {
+        commit_id: commit_id.to_string(),
+        ref_name,
+        upstream,
+    })
+}
+
+/// A fetch of these refspecs only (each `+<remote ref>:<local ref>`, no wildcards), from
+/// `url` when given (a fork, #1348) with the named remote's settings, else from the remote.
+/// Every remote ref must exist: a missing one fails the fetch before anything is written.
+struct ExplicitFetch {
+    refspecs: Vec<String>,
+    url: Option<String>,
 }
 
 /// The local ref `remote_name`'s fetch refspecs map `refs/heads/<branch>` to, if any.

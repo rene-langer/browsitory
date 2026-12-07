@@ -579,6 +579,25 @@ struct GitHubUser {
 struct GitHubBranchRef {
     #[serde(rename = "ref")]
     name: String,
+    // `null` once the head's fork is deleted.
+    #[serde(default)]
+    repo: Option<RepositoryName>,
+}
+
+/// A repository object of either provider, read for its `owner/name` only (#1348).
+#[derive(Deserialize)]
+struct RepositoryName {
+    full_name: String,
+}
+
+/// The head repository's name, and whether it is the base repository (both known and equal).
+fn head_repository(
+    head: Option<RepositoryName>,
+    base: Option<RepositoryName>,
+) -> (Option<String>, bool) {
+    let head = head.map(|repository| repository.full_name);
+    let same = matches!((&head, &base), (Some(head), Some(base)) if head == &base.full_name);
+    (head, same)
 }
 
 #[derive(Deserialize)]
@@ -598,6 +617,8 @@ struct GitHubPullRequest {
 
 impl From<GitHubPullRequest> for PullRequest {
     fn from(pull_request: GitHubPullRequest) -> Self {
+        let (head_repository, same_repository) =
+            head_repository(pull_request.head.repo, pull_request.base.repo);
         PullRequest {
             id: pull_request.id.to_string(),
             number: pull_request.number,
@@ -610,8 +631,8 @@ impl From<GitHubPullRequest> for PullRequest {
             source_branch: pull_request.head.name,
             target_branch: pull_request.base.name,
             state: pull_request.state.to_lowercase(),
-            head_repository: None,
-            same_repository: false,
+            head_repository,
+            same_repository,
         }
     }
 }
@@ -633,6 +654,8 @@ struct BitbucketBranchName {
 #[derive(Deserialize)]
 struct BitbucketBranchRef {
     branch: BitbucketBranchName,
+    #[serde(default)]
+    repository: Option<RepositoryName>,
 }
 
 #[derive(Deserialize)]
@@ -663,6 +686,10 @@ struct BitbucketPullRequestPage {
 
 impl From<BitbucketPullRequest> for PullRequest {
     fn from(pull_request: BitbucketPullRequest) -> Self {
+        let (head_repository, same_repository) = head_repository(
+            pull_request.source.repository,
+            pull_request.destination.repository,
+        );
         PullRequest {
             id: pull_request.id.to_string(),
             number: pull_request.id,
@@ -675,8 +702,8 @@ impl From<BitbucketPullRequest> for PullRequest {
             source_branch: pull_request.source.branch.name,
             target_branch: pull_request.destination.branch.name,
             state: pull_request.state.to_lowercase(),
-            head_repository: None,
-            same_repository: false,
+            head_repository,
+            same_repository,
         }
     }
 }
