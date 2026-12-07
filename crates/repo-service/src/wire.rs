@@ -116,6 +116,11 @@ pub struct StatusEntryDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub merge_driver: Option<String>,
+    /// Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
+    /// (git's quoting of the bytes); no command can act on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub non_utf8_path: Option<bool>,
 }
 
 impl From<git_core::status::StatusEntry> for StatusEntryDto {
@@ -130,6 +135,7 @@ impl From<git_core::status::StatusEntry> for StatusEntryDto {
             working_tree_encoding: entry.working_tree_encoding,
             intent_to_add: entry.intent_to_add.then_some(true),
             merge_driver: entry.merge_driver,
+            non_utf8_path: entry.non_utf8_path.then_some(true),
         }
     }
 }
@@ -1457,6 +1463,11 @@ pub struct HeadInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub shallow: bool,
+    /// `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub untracked_files_hidden: bool,
 }
 
 /// `{ "kind": "Rebase" | "Am", "branch", "onto", "currentStep", "totalSteps" }`: `branch` and
@@ -1633,6 +1644,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             external_filters: info.external_filters,
             working_tree_encodings: info.working_tree_encodings,
             shallow: info.shallow,
+            untracked_files_hidden: info.untracked_files_hidden,
         }
     }
 }

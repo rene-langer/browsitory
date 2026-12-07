@@ -66,6 +66,10 @@ pub enum StashError {
     /// --cached`, then ignored, then edited). git records it; Browsitory refuses (#208).
     #[error("Stashing would overwrite the ignored '{0}' with its committed version. Commit the removal of '{0}' first, or move it.")]
     IgnoredOverwritten(String),
+    /// A file the stash would take whose name isn't valid UTF-8 (#1363), named as git quotes
+    /// it: Browsitory's stash works on paths as text, so it refuses rather than leave it behind.
+    #[error("Can't stash '{0}': its name isn't valid UTF-8. Nothing was stashed; rename it, or use git stash on the command line.")]
+    NonUtf8Path(String),
     /// Stash all resets `tracked`, which deletes the untracked repository in `path` (its
     /// history included), with or without untracked files (a nested repository is never
     /// stashed). git deletes it; Browsitory refuses (#211).
@@ -307,6 +311,7 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
     refuse_staged_case_only_rename(repo, &index)?;
     // One status pass and one walk of HEAD's tree for every check below (#243).
     let scan = WorktreeScan::new(repo)?;
+    scan.refuse_non_utf8(opts.include_untracked)?;
     // The changes to stash: all but those left out (#1107), which take the path-limited route.
     let changed = scan.changed_paths(opts.include_untracked);
     let leaves_out = changed.iter().any(left_out);
@@ -949,21 +954,25 @@ fn collect_paths(
     let marked = Marked::of(repo)?;
     for entry in statuses(repo, &mut status_options)?.iter() {
         let status = marked.as_git_sees(&entry);
-        let Ok(path) = entry.path() else { continue };
         if status.is_empty() {
             continue;
         }
+        // Refused rather than left behind (#1363): the stash names files as text.
+        let path = match crate::raw_path::display(entry.path_bytes()) {
+            (path, false) => path,
+            (path, true) => return Err(StashError::NonUtf8Path(path)),
+        };
         if status.contains(git2::Status::INDEX_DELETED) {
             // Ignored or not: with untracked files left out, status can't tell.
-            selection.deleted.insert(path.to_string());
+            selection.deleted.insert(path.clone());
         }
         if status.contains(git2::Status::IGNORED) || path.ends_with('/') {
             continue;
         }
         if status == git2::Status::WT_NEW {
-            selection.untracked.push(path.to_string());
+            selection.untracked.push(path);
         } else {
-            selection.tracked.push(path.to_string());
+            selection.tracked.push(path);
         }
     }
     Ok(selection)
@@ -1862,6 +1871,8 @@ impl Marked {
 /// recursed, submodules left out.
 struct WorktreeScan {
     entries: Vec<(git2::Status, String)>,
+    /// The entries whose path isn't valid UTF-8, named as git quotes them (#1363).
+    non_utf8: Vec<(git2::Status, String)>,
 }
 
 impl WorktreeScan {
@@ -1874,14 +1885,37 @@ impl WorktreeScan {
             .recurse_ignored_dirs(false)
             .exclude_submodules(true);
         let marked = Marked::of(repo)?;
-        let entries = statuses(repo, &mut options)?
+        let mut entries = Vec::new();
+        let mut non_utf8 = Vec::new();
+        for entry in statuses(repo, &mut options)?.iter() {
+            let status = marked.as_git_sees(&entry);
+            if status.is_empty() {
+                continue;
+            }
+            match crate::raw_path::display(entry.path_bytes()) {
+                (path, false) => entries.push((status, path)),
+                (path, true) => non_utf8.push((status, path)),
+            }
+        }
+        Ok(Self { entries, non_utf8 })
+    }
+
+    /// Refuses when the stash would take a file whose name isn't valid UTF-8 (#1363): one
+    /// [`Self::changed_paths`] would list if its name were text. Without `include_untracked`
+    /// an untracked one stays where it is, as with git.
+    fn refuse_non_utf8(&self, include_untracked: bool) -> Result<(), StashError> {
+        let mut left_out = git2::Status::IGNORED;
+        if !include_untracked {
+            left_out |= git2::Status::WT_NEW;
+        }
+        match self
+            .non_utf8
             .iter()
-            .filter_map(|entry| {
-                let status = marked.as_git_sees(&entry);
-                (!status.is_empty()).then_some((status, entry.path().ok()?.to_string()))
-            })
-            .collect();
-        Ok(Self { entries })
+            .find(|(status, path)| !status.difference(left_out).is_empty() && !path.ends_with('/'))
+        {
+            Some((_, path)) => Err(StashError::NonUtf8Path(path.clone())),
+            None => Ok(()),
+        }
     }
 
     /// `collect_paths(repo, paths, include_untracked)`, read from this scan (#1243). That status

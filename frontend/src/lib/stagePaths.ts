@@ -1,5 +1,6 @@
 import type { StatusEntry } from "../ipc/RepoClient";
 import { unconvertible } from "./externalFilters";
+import { hasNonUtf8Path } from "./nonUtf8Paths";
 import { isUntracked } from "./statusLetter";
 
 // `git-core::status` reports conflicted entries with `staged: false`, so they sit in the
@@ -10,10 +11,11 @@ import { isUntracked } from "./statusLetter";
 //
 // A file under a filter driver Browsitory can't run (`externalFilter`, #1087) or with a
 // working-tree-encoding it can't convert (`workingTreeEncoding`, #1156) is refused by the backend;
-// the bulk actions leave it out so they stage everything else.
+// the bulk actions leave it out so they stage everything else. So is a file whose name isn't
+// UTF-8 (`nonUtf8Path`, #1354): its path is only git's quoting of the name.
 
 const stageable = (entry: StatusEntry) =>
-  !entry.staged && entry.kind !== "Conflicted" && unconvertible(entry) === undefined;
+  !entry.staged && entry.kind !== "Conflicted" && unconvertible(entry) === undefined && !hasNonUtf8Path(entry);
 
 /**
  * The paths "Stage all" stages: every unstaged entry but conflicts and files Browsitory can't
@@ -39,5 +41,5 @@ export function stageModifiedPaths(status: StatusEntry[]): string[] {
  * refused by `discard_all_unstaged` and named in its error, as the per-file "Delete file" does.
  */
 export function untrackedPaths(status: StatusEntry[]): string[] {
-  return status.filter(isUntracked).map((entry) => entry.path);
+  return status.filter((entry) => isUntracked(entry) && !hasNonUtf8Path(entry)).map((entry) => entry.path);
 }

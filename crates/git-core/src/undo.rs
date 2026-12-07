@@ -8,7 +8,6 @@ use std::path::Path;
 
 use git2::{
     ErrorCode, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, Status, StatusOptions,
-    TreeWalkMode, TreeWalkResult,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -140,6 +139,12 @@ pub enum UndoError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// A work-tree file the command may change has a name that isn't valid UTF-8 (#1363), named
+    /// as git quotes it: the snapshot can't store it, so the command must not run.
+    #[error(
+        "'{0}' has a name that isn't valid UTF-8, so Browsitory can't save it for undo. Rename it, or use git on the command line."
+    )]
+    NonUtf8Path(String),
 }
 
 pub fn capture(repo: &Repository, scope: SnapshotScope) -> Result<RepoSnapshot, UndoError> {
@@ -554,9 +559,24 @@ fn build_worktree_tree(repo: &Repository, limits: Limits) -> Result<WorktreeSnap
             .count()
             > limit
     });
+    // Only `Limits::NONE`, for a command that destroys work-tree content, has no size limit:
+    // every other snapshot keeps `Limits::FULL`'s (or a test seam's).
+    let stores_everything = limits.file_size.is_none();
     for entry in entries() {
-        let path = entry.path()?.to_string();
         let kept = kept(&entry);
+        let path = match entry.path() {
+            Ok(path) => path.to_string(),
+            // A path that isn't UTF-8 can't be stored by name, and a restore never writes one
+            // (`flatten_tree`), so it isn't part of the snapshot: refused where the command may
+            // change it (it stores everything, or this file whole), left as it is elsewhere
+            // (#1363).
+            Err(_) if stores_everything || kept => {
+                return Err(UndoError::NonUtf8Path(crate::raw_path::quoted(
+                    entry.path_bytes(),
+                )));
+            }
+            Err(_) => continue,
+        };
         let previous_mode = overlay.get_path(Path::new(&path), 0).map(|e| e.mode);
         // A file that can't be read is named: a discard refused for it says which (#1147).
         let named = |error: io::Error| io::Error::new(error.kind(), format!("{path}: {error}"));
@@ -1592,18 +1612,38 @@ fn clean_against_index(
 fn flatten_tree(repo: &Repository, id: &str) -> Result<TreeFiles, UndoError> {
     let tree = repo.find_tree(Oid::from_str(id)?)?;
     let mut files = TreeFiles::new();
-    tree.walk(TreeWalkMode::PreOrder, |root, entry| {
-        if entry.kind() == Some(ObjectType::Blob) {
-            if let Ok(name) = entry.name() {
+    collect_tree_files(repo, &tree, "", &mut files)?;
+    Ok(files)
+}
+
+/// The blobs of `tree`, by their path below `prefix`. A name that isn't UTF-8 is left out with
+/// everything below it (#1363; git2's own walk stops at such a folder): a snapshot never stores
+/// such a path where the command may change it, so a restore leaves it as it is.
+fn collect_tree_files(
+    repo: &Repository,
+    tree: &git2::Tree<'_>,
+    prefix: &str,
+    files: &mut TreeFiles,
+) -> Result<(), git2::Error> {
+    for entry in tree.iter() {
+        let Ok(name) = std::str::from_utf8(entry.name_bytes()) else {
+            continue;
+        };
+        match entry.kind() {
+            Some(ObjectType::Blob) => {
                 files.insert(
-                    format!("{root}{name}"),
+                    format!("{prefix}{name}"),
                     (entry.id(), entry.filemode() as u32),
                 );
             }
+            Some(ObjectType::Tree) => {
+                let subtree = repo.find_tree(entry.id())?;
+                collect_tree_files(repo, &subtree, &format!("{prefix}{name}/"), files)?;
+            }
+            _ => {}
         }
-        TreeWalkResult::Ok
-    })?;
-    Ok(files)
+    }
+    Ok(())
 }
 
 /// Removes the file, link or empty directory `rel` and then the directories that emptied. Never
