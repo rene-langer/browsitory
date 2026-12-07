@@ -927,6 +927,8 @@ describe("DiffPane", () => {
     });
 
     it("says Nothing to commit on a clean tree and Stage changes only with unstaged changes (#1005)", () => {
+      // Commit all would take the tracked change instead (#1349).
+      writeCommitAllWhenNothingStaged(false);
       const clean = renderUncommitted(fakeClient({}), []);
       expect(screen.getByText("Nothing to commit.")).toBeInTheDocument();
       expect(screen.queryByText(/Stage changes to commit/)).toBeNull();
