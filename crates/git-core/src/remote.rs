@@ -2141,7 +2141,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
             push_url: remote.pushurl()?.map(listed_url),
             prune: effective_prune(&config, name)?,
             single_branch: fetches_single_branch(&remote)?,
-            web: None,
+            web: crate::web_link::web_repository(remote.url()?),
         });
     }
     Ok(remotes)
