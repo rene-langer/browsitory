@@ -531,18 +531,20 @@ fn an_empty_result_is_refused_and_leaves_nothing_behind() {
 
 /// A merge commit on `side` that brings in `topic`'s `t.txt`; returns its id.
 fn merge_commit(dir: &Path) -> String {
-    let mut merge = String::new();
-    with_side(dir, |dir| {
-        git_ok(dir, &["checkout", "-q", "-b", "topic"]);
-        commit_file(dir, "t.txt", "t\n", "add t");
-        git_ok(dir, &["checkout", "-q", "side"]);
-        commit_file(dir, "s.txt", "s\n", "add s");
-        git_ok(
-            dir,
-            &["merge", "-q", "--no-ff", "-m", "Merge topic", "topic"],
-        );
-        merge = rev_parse(dir, "HEAD");
-    });
+    let base = rev_parse(dir, "HEAD");
+    let output = test_support::git(dir, &["symbolic-ref", "--short", "HEAD"]);
+    let default_branch = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    git_ok(dir, &["checkout", "-q", "-b", "topic"]);
+    commit_file(dir, "t.txt", "t\n", "add t");
+    git_ok(dir, &["checkout", "-q", "-b", "side", &base]);
+    commit_file(dir, "s.txt", "s\n", "add s");
+    git_ok(
+        dir,
+        &["merge", "-q", "--no-ff", "-m", "Merge topic", "topic"],
+    );
+    let merge = rev_parse(dir, "HEAD");
+    // By name: `-` would name `topic` here.
+    git_ok(dir, &["checkout", "-q", &default_branch]);
     merge
 }
 
