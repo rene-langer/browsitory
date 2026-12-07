@@ -536,6 +536,60 @@ mod tests {
     }
 
     #[test]
+    fn the_message_ends_where_git_s_patchbreak_ends_it() {
+        for (line, ends) in [
+            ("---", true),
+            ("---  ", true),
+            ("--- ", true),
+            ("--- a/f", true),
+            ("diff -u a/f b/f", true),
+            ("diff --git a/f b/f", true),
+            ("Index: f", true),
+            ("---x", false),
+            ("---  x", false),
+            ("diff", false),
+        ] {
+            let mail = format!("From: A <a@x>\nSubject: s\n\nkeep\n{line}\nafter\n");
+            let body = parse(mail.as_bytes()).unwrap().body;
+            let expected = match ends {
+                true => "keep".to_string(),
+                false => format!("keep\n{line}\nafter"),
+            };
+            assert_eq!(body, expected, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn in_body_headers_replace_the_mail_s_own() {
+        let mail = parse(
+            b"From: Sender <s@x>\n\
+              Subject: [PATCH] sent\n\
+              \n\
+              From: Real <r@x>\n\
+              Subject: [PATCH] real\n\tone\n\
+              \n\
+              text\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (mail.author_name.as_str(), mail.author_email.as_str()),
+            ("Real", "r@x")
+        );
+        assert_eq!(mail.subject, "real one");
+        assert_eq!(mail.body, "text");
+
+        // Without a blank line after them, the first other line starts the message.
+        let mail = parse(b"From: S <s@x>\nSubject: s\n\nfrom:R <r@x>\ntext\n").unwrap();
+        assert_eq!(mail.author_email, "r@x");
+        assert_eq!(mail.body, "text");
+
+        // A `[PATCH]` line is an in-body subject too.
+        let mail = parse(b"From: S <s@x>\nSubject: s\n\n[PATCH] other\n\ntext\n").unwrap();
+        assert_eq!(mail.subject, "other");
+        assert_eq!(mail.body, "text");
+    }
+
+    #[test]
     fn strips_the_patch_prefix() {
         assert_eq!(strip_prefix("[PATCH v2 1/2] [RFC] Do it"), "Do it");
         assert_eq!(strip_prefix("No prefix"), "No prefix");
