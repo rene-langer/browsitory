@@ -42,6 +42,9 @@ The file's header has these actions:
   [Comparing commits and branches](compare.md)). Click it again for the content.
 - **Save as…** asks where to save a copy of this version and writes it there byte for byte, as
   git stores it (`git show <commit>:<path>`). The repository is not changed.
+- **Open on GitHub** (or the remote's forge) and **Copy link** open or copy the file's page at
+  this commit, when a remote is on a known forge (see
+  [Opening a commit on GitHub](history.md)).
 - **Restore…** replaces the file in your working tree with this version, after you confirm. A
   file deleted since is created again. The index is not changed, so the restored content shows
   as an unstaged change you can review, stage or discard. **Undo** brings back the file as it

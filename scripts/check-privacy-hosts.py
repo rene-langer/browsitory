@@ -67,6 +67,14 @@ DYNAMIC_URLS = {
         'format!("https://{host}{port}/{username}")': "credential key for the user's remote host",
         'url.starts_with("https://") || url.starts_with("http://")': "checks a remote URL's scheme",
     },
+    "crates/git-core/src/web_link.rs": {
+        '"ssh" | "git" | "git+ssh" | "ssh+git" => format!("https://{host}"),':
+            "a remote's forge page, built from the remote's host, opened only on click (#1347)",
+        'let mut url = Url::parse(&format!("https://{host}")).ok()?;':
+            "percent-encodes an scp-like remote's path; never fetched (#1347)",
+        '(format!("https://{host}"), host, url.path().to_string())':
+            "a remote's forge page, built from the remote's host, opened only on click (#1347)",
+    },
     "frontend/src/lib/messageLinks.ts": {
         "return `https://${forge.host}/": "issue link on the remote's host, opened on click (#612)",
         "`http://`/`https://` URLs": "comment naming the schemes",
