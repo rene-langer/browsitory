@@ -7,7 +7,9 @@
 //! (`ErrorCode::NotFound`, which commits show as `MissingIdentity`, #689): libgit2 can't write
 //! an empty email. `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE` date the identity as git reads them
 //! (`parse_date`, #1337), an empty one meaning now; one git can't read is refused, as git refuses
-//! it ("invalid date format").
+//! it ("invalid date format"). The settings are read with the files that
+//! `includeIf "hasconfig:remote.*.url:…"` includes, which libgit2 skips (`remote_url_includes`,
+//! #1358).
 
 use git2::{Config, ErrorClass, ErrorCode, Repository, Signature, Time};
 
@@ -42,7 +44,7 @@ impl Role {
 
 /// The identity `repo` writes for `role`, timed by its date variable, else now.
 pub fn signature(repo: &Repository, role: Role) -> Result<Signature<'static>, git2::Error> {
-    let config = repo.config()?.snapshot()?;
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
     let env = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
     let (name, email) = name_and_email(&config, role, &env)?;
     match env(role.date_variable()).filter(|date| !date.is_empty()) {

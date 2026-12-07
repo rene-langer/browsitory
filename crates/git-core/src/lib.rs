@@ -46,6 +46,7 @@ pub mod rebase;
 pub mod rebase_file;
 pub mod reflog;
 pub mod remote;
+mod remote_url_includes;
 pub mod repo;
 pub mod reset;
 pub mod root_file;
