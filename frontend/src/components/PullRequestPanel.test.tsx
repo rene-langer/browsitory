@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ForgeRepository, PullRequest } from "../ipc/RepoClient";
+import type { ForgeRepository, PullRequest, PullRequestHead } from "../ipc/RepoClient";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { describedByText } from "../test/describedBy";
 
@@ -29,6 +29,8 @@ const openPullRequest: PullRequest = {
   sourceBranch: "feature/pr",
   targetBranch: "main",
   state: "open",
+  headRepository: "ada/widget",
+  sameRepository: false,
 };
 
 /**
@@ -50,6 +52,10 @@ function renderPanel(overrides: Partial<Parameters<typeof PullRequestPanel>[0]> 
       onForgetForgeToken={vi.fn().mockResolvedValue(null)}
       onCreatePullRequest={vi.fn().mockResolvedValue(null)}
       onOpenExternalUrl={vi.fn().mockResolvedValue(undefined)}
+      onFetchPullRequest={vi.fn().mockResolvedValue(null)}
+      onSetPullRequestBranch={vi.fn().mockResolvedValue(null)}
+      onSwitchBranch={vi.fn().mockResolvedValue(undefined)}
+      onGoToCommit={vi.fn()}
       operationDisabled={false}
       operationDisabledReason={null}
       branches={[]}
@@ -315,6 +321,8 @@ describe("PullRequestPanel", () => {
       sourceBranch: "feature/bb",
       targetBranch: "main",
       state: "open",
+      headRepository: "acme/widget",
+      sameRepository: true,
     };
     renderPanel({
       forgeRepositories: [githubRepo, bitbucketRepo],
@@ -524,5 +532,133 @@ describe("PullRequestPanel", () => {
     expect(within(dialog).getByLabelText("Target branch")).toHaveValue("main");
     const options = Array.from(baseElement.querySelectorAll("datalist option")).map((o) => o.getAttribute("value"));
     expect(options).toEqual(["main", "feat/x"]);
+  });
+});
+
+// #1348: Check out pull request and Fetch only.
+describe("PullRequestPanel checkout", () => {
+  const head: PullRequestHead = {
+    commitId: "c".repeat(40),
+    refName: "refs/remotes/origin/pr/7",
+    upstream: null,
+  };
+  const checkout = {
+    provider: "GitHub",
+    number: 7,
+    sourceBranch: "feature/pr",
+    sameRepository: false,
+    headRepository: "ada/widget",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    connect();
+  });
+
+  function renderListed(overrides: Partial<Parameters<typeof PullRequestPanel>[0]> = {}) {
+    renderPanel({ pullRequests: { origin: { pullRequests: [openPullRequest], truncated: false } }, ...overrides });
+  }
+
+  async function openRowMenu() {
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for #7" }));
+    return screen.getByRole("menu");
+  }
+
+  it("offers Check out pull request and Fetch only in the row's menu", async () => {
+    renderListed();
+
+    const menu = await openRowMenu();
+
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Check out pull request",
+      "Fetch only",
+    ]);
+  });
+
+  it("opens the row's menu with Shift+F10 too", async () => {
+    renderListed();
+
+    const link = await screen.findByRole("button", { name: "Open #7 in your browser" });
+    fireEvent.keyDown(link, { key: "F10", shiftKey: true });
+
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Check out pull request" })).toBeInTheDocument();
+  });
+
+  it("checks out: fetches the pull request, then makes its branch", async () => {
+    const onFetchPullRequest = vi.fn().mockResolvedValue(head);
+    const onSetPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-feature/pr", outcome: "Created" });
+    renderListed({ onFetchPullRequest, onSetPullRequestBranch });
+
+    fireEvent.click(within(await openRowMenu()).getByRole("menuitem", { name: "Check out pull request" }));
+
+    await waitFor(() => expect(onSetPullRequestBranch).toHaveBeenCalledWith(7, "feature/pr", head, false));
+    expect(onFetchPullRequest).toHaveBeenCalledWith("origin", checkout);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("makes no branch when the fetch failed", async () => {
+    const onFetchPullRequest = vi.fn().mockResolvedValue(null);
+    const onSetPullRequestBranch = vi.fn();
+    renderListed({ onFetchPullRequest, onSetPullRequestBranch });
+
+    fireEvent.click(within(await openRowMenu()).getByRole("menuitem", { name: "Check out pull request" }));
+
+    await waitFor(() => expect(onFetchPullRequest).toHaveBeenCalled());
+    expect(onSetPullRequestBranch).not.toHaveBeenCalled();
+  });
+
+  it("asks before resetting a branch that diverged from the pull request", async () => {
+    const onFetchPullRequest = vi.fn().mockResolvedValue(head);
+    const onSetPullRequestBranch = vi
+      .fn()
+      .mockResolvedValueOnce({ name: "pr/7-feature/pr", outcome: "Diverged" })
+      .mockResolvedValueOnce({ name: "pr/7-feature/pr", outcome: "Reset" });
+    renderListed({ onFetchPullRequest, onSetPullRequestBranch });
+
+    fireEvent.click(within(await openRowMenu()).getByRole("menuitem", { name: "Check out pull request" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "pr/7-feature/pr has diverged" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset pr/7-feature/pr to the pull request" }));
+    await waitFor(() => expect(onSetPullRequestBranch).toHaveBeenLastCalledWith(7, "feature/pr", head, true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a diverged branch and switches to it as it is", async () => {
+    const onFetchPullRequest = vi.fn().mockResolvedValue(head);
+    const onSetPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-feature/pr", outcome: "Diverged" });
+    const onSwitchBranch = vi.fn().mockResolvedValue(undefined);
+    renderListed({ onFetchPullRequest, onSetPullRequestBranch, onSwitchBranch });
+
+    fireEvent.click(within(await openRowMenu()).getByRole("menuitem", { name: "Check out pull request" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "pr/7-feature/pr has diverged" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(onSwitchBranch).toHaveBeenCalledWith("pr/7-feature/pr"));
+    expect(onSetPullRequestBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Fetch only fetches and selects the commit, making no branch", async () => {
+    const onFetchPullRequest = vi.fn().mockResolvedValue(head);
+    const onSetPullRequestBranch = vi.fn();
+    const onGoToCommit = vi.fn();
+    renderListed({ onFetchPullRequest, onSetPullRequestBranch, onGoToCommit });
+
+    fireEvent.click(within(await openRowMenu()).getByRole("menuitem", { name: "Fetch only" }));
+
+    await waitFor(() => expect(onGoToCommit).toHaveBeenCalledWith(head.commitId));
+    expect(onFetchPullRequest).toHaveBeenCalledWith("origin", checkout);
+    expect(onSetPullRequestBranch).not.toHaveBeenCalled();
+  });
+
+  it("disables both while another repository operation runs, saying why", async () => {
+    renderListed({ operationDisabled: true, operationDisabledReason: "A merge is in progress." });
+
+    const menu = await openRowMenu();
+
+    for (const name of ["Check out pull request", "Fetch only"]) {
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAttribute("title", "A merge is in progress.");
+    }
   });
 });

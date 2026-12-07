@@ -403,7 +403,9 @@ fn start_clean_merge(
             Ok::<_, MergeError>(filters.check()?)
         })?;
         let mut head_ref = repo.head()?;
-        head_ref.set_target(their_commit.id(), "merge: Fast-forward")?;
+        // git names what was merged as it was given: `merge feature`, `merge origin/x`.
+        let message = format!("merge {}: Fast-forward", short_ref_name(target));
+        head_ref.set_target(their_commit.id(), &message)?;
         return Ok(MergeOutcome::FastForwarded);
     }
 
@@ -645,6 +647,222 @@ fn short_ref_name(target: &str) -> &str {
         .strip_prefix("refs/heads/")
         .or_else(|| target.strip_prefix("refs/remotes/"))
         .unwrap_or(target)
+}
+
+/// What merging a branch into HEAD would do, for the merge dialog (#1346). Computed without
+/// writing anything; a part left unchecked because the time budget ran out is `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergePreview {
+    /// Nothing to merge: `theirs` is HEAD or one of its ancestors.
+    pub up_to_date: bool,
+    /// HEAD is an ancestor of `theirs` (or has no commit yet).
+    pub fast_forward: bool,
+    /// The commits on `theirs` not on HEAD, as `git rev-list --count HEAD..theirs`.
+    pub incoming: Option<usize>,
+    /// The files `theirs` changes since the merge base, as `git diff --numstat HEAD...theirs`.
+    pub files: Option<Vec<PreviewFile>>,
+    /// The files the merge would stop with as conflicted.
+    pub conflicts: Option<Vec<PreviewConflict>>,
+    /// Why the merge would be refused before it starts, in the merge's own words.
+    pub refusal: Option<String>,
+}
+
+/// One file of [`MergePreview::files`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewFile {
+    pub path: String,
+    pub insertions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+}
+
+/// One file of [`MergePreview::conflicts`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewConflict {
+    pub path: String,
+    /// The configured merge driver (`merge.<name>.driver`) git would run on it, which Browsitory
+    /// doesn't run (#1165): the file stays conflicted for the user to resolve.
+    pub merge_driver: Option<String>,
+}
+
+/// [`MergePreview`] of merging `target` (as for [`start_merge`]) into HEAD. Whether it is up to
+/// date or a fast-forward is always answered; the incoming commits, the files and the conflicts
+/// each start only while `budget` lasts (the commit walk and the file list also stop when it
+/// runs out), else they are `None`. The conflicts come from the merge's own in-memory merge
+/// and refusals (`refuse_unsafe_merge`), so they are the files `start_merge` would stop with.
+pub fn merge_preview(
+    repo: &Repository,
+    target: &str,
+    budget: std::time::Duration,
+) -> Result<MergePreview, MergeError> {
+    let deadline = std::time::Instant::now() + budget;
+    let spent = || std::time::Instant::now() >= deadline;
+    let refname = if target.starts_with("refs/") {
+        target.to_string()
+    } else {
+        format!("refs/heads/{target}")
+    };
+    let their_reference = repo.find_reference(&refname)?;
+    let theirs = their_reference.peel_to_commit()?;
+    let ours = match repo.head() {
+        Err(error) if error.code() == git2::ErrorCode::UnbornBranch => None,
+        head => Some(head?.peel_to_commit()?),
+    };
+    let (up_to_date, fast_forward) = match &ours {
+        None => (false, true),
+        Some(ours) => {
+            let annotated = repo.reference_to_annotated_commit(&their_reference)?;
+            let (analysis, _) = repo.merge_analysis(&[&annotated])?;
+            let up_to_date = analysis.is_up_to_date() || ours.id() == theirs.id();
+            (up_to_date, !up_to_date && analysis.is_fast_forward())
+        }
+    };
+    let mut preview = MergePreview {
+        up_to_date,
+        fast_forward,
+        incoming: None,
+        files: None,
+        conflicts: None,
+        refusal: None,
+    };
+    if up_to_date {
+        preview.incoming = Some(0);
+        preview.files = Some(Vec::new());
+        preview.conflicts = Some(Vec::new());
+        return Ok(preview);
+    }
+    if !spent() {
+        preview.incoming = count_incoming(repo, &theirs, ours.as_ref(), &spent)?;
+    }
+    if !spent() {
+        preview.files = preview_files(repo, &theirs, ours.as_ref(), &spent)?;
+    }
+    if fast_forward {
+        preview.conflicts = Some(Vec::new());
+        if let Some(ours) = &ours {
+            let refused = crate::valueless_setting::refuse_for_merge::<MergeError>(repo)
+                .and_then(|()| refuse_unsafe_merge(repo, &theirs, true))
+                .and_then(|_| {
+                    crate::external_filter::refuse_trees::<MergeError>(
+                        repo,
+                        Some(&ours.tree()?),
+                        &theirs.tree()?,
+                    )
+                });
+            preview.refusal = refusal(refused)?.err();
+        }
+        return Ok(preview);
+    }
+    if spent() {
+        return Ok(preview);
+    }
+    let merged = crate::valueless_setting::refuse_for_merge::<MergeError>(repo)
+        .and_then(|()| refuse_unsafe_merge(repo, &theirs, false))
+        .and_then(|merged| {
+            refuse_case_pair_held(repo)?;
+            merged.ok_or_else(|| git2::Error::from_str("the merge has no merged index").into())
+        });
+    match refusal(merged)? {
+        Err(message) => preview.refusal = Some(message),
+        Ok(mut merged) => {
+            if let Some(ours) = &ours {
+                // As the merge records them (`merge_with_file_folder_conflict`).
+                crate::file_folder::record_as_conflicts(
+                    &mut merged,
+                    &ours.tree()?,
+                    "HEAD",
+                    short_ref_name(target),
+                )?;
+            }
+            let conflicts = conflicted_files(&merged)?
+                .into_iter()
+                .map(|path| PreviewConflict {
+                    merge_driver: crate::merge_driver::configured_driver(repo, &path),
+                    path,
+                })
+                .collect();
+            preview.conflicts = Some(conflicts);
+        }
+    }
+    Ok(preview)
+}
+
+/// A refusal of the merge (any error but a git error, which is the preview's own) as its text.
+fn refusal<T>(result: Result<T, MergeError>) -> Result<Result<T, String>, MergeError> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(MergeError::Git(error)) => Err(MergeError::Git(error)),
+        Err(error) => Ok(Err(error.to_string())),
+    }
+}
+
+/// The commits on `theirs` not on `ours` (every one when HEAD has no commit), `None` when the
+/// walk ran out of time.
+fn count_incoming(
+    repo: &Repository,
+    theirs: &git2::Commit<'_>,
+    ours: Option<&git2::Commit<'_>>,
+    spent: &dyn Fn() -> bool,
+) -> Result<Option<usize>, MergeError> {
+    let mut walk = repo.revwalk()?;
+    walk.push(theirs.id())?;
+    if let Some(ours) = ours {
+        walk.hide(ours.id())?;
+    }
+    let mut count = 0usize;
+    for oid in walk {
+        oid?;
+        count += 1;
+        if count.is_multiple_of(256) && spent() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(count))
+}
+
+/// The files `theirs` changes since its merge base with `ours` (from no files when there is no
+/// HEAD commit or no merge base), with git's rename detection; `None` when the time ran out.
+fn preview_files(
+    repo: &Repository,
+    theirs: &git2::Commit<'_>,
+    ours: Option<&git2::Commit<'_>>,
+    spent: &dyn Fn() -> bool,
+) -> Result<Option<Vec<PreviewFile>>, MergeError> {
+    let base = match ours {
+        Some(ours) => match repo.merge_base(ours.id(), theirs.id()) {
+            Ok(base) => Some(repo.find_commit(base)?.tree()?),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+            Err(error) => return Err(error.into()),
+        },
+        None => None,
+    };
+    let mut diff = repo.diff_tree_to_tree(base.as_ref(), Some(&theirs.tree()?), None)?;
+    diff.find_similar(None)?;
+    let mut files = Vec::with_capacity(diff.deltas().len());
+    for index in 0..diff.deltas().len() {
+        if spent() {
+            return Ok(None);
+        }
+        let Some(patch) = git2::Patch::from_diff(&diff, index)? else {
+            continue;
+        };
+        let delta = patch.delta();
+        let path = delta
+            .new_file()
+            .path_bytes()
+            .or_else(|| delta.old_file().path_bytes())
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default();
+        let binary = delta.flags().is_binary();
+        let (_, insertions, deletions) = patch.line_stats()?;
+        files.push(PreviewFile {
+            path,
+            insertions,
+            deletions,
+            binary,
+        });
+    }
+    Ok(Some(files))
 }
 
 /// The dialog's first default: `merge.ff` from the repository's (layered) git config.

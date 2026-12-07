@@ -24,6 +24,27 @@ pub(super) fn create(
     };
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
+/// Makes or updates pull request `number`'s branch `pr/<number>-<source>` at `commit_id`
+/// (#1348); a branch it makes tracks `upstream`.
+pub(super) fn set_pull_request_branch(
+    repo: &git2::Repository,
+    number: u64,
+    source_branch: String,
+    commit_id: String,
+    upstream: Option<(String, String)>,
+    reset: bool,
+    reply: Sender<Result<crate::pull_requests::PullRequestBranchOutcome, ErrorDto>>,
+) {
+    let name = git_core::branch::pull_request_branch_name(number, &source_branch);
+    let upstream = upstream
+        .as_ref()
+        .map(|(remote, branch)| (remote.as_str(), branch.as_str()));
+    let result =
+        git_core::branch::set_pull_request_branch(repo, &name, &commit_id, upstream, reset)
+            .map(|outcome| crate::pull_requests::PullRequestBranchOutcome { name, outcome })
+            .map_err(ErrorDto::from_error);
+    let _ = reply.send(result);
+}
 pub(super) fn count_commits_only_on_branch(
     repo: &git2::Repository,
     name: String,

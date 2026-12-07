@@ -1,4 +1,4 @@
-import type { HunkOptions, PatchContent, PatchPreview } from "../ipc/RepoClient";
+import type { HunkOptions, PatchContent, PatchPreview, PullRequestHead } from "../ipc/RepoClient";
 
 /** "Stash hunk" / "Stash lines" (#1320): lines of one hunk of a working-tree file's unstaged diff, as shown. */
 export interface StashLinesRequest {
@@ -58,7 +58,10 @@ export type WorkspaceDialog =
   | { kind: "stash"; paths: string[]; lines?: StashLinesRequest }
   // "Apply patch…"'s preview of the patch file picked (#658): Apply, Apply and stage, Apply as
   // commits.
-  | { kind: "applyPatch"; content: PatchContent; preview: PatchPreview };
+  | { kind: "applyPatch"; content: PatchContent; preview: PatchPreview }
+  // The palette's "Check out pull request…" (#1348) found the pull request's branch `name`
+  // diverged from `head`: Reset it to the pull request, or Keep it.
+  | { kind: "pullRequestDiverged"; number: number; sourceBranch: string; name: string; head: PullRequestHead };
 
 export type WorkspaceDialogKind = WorkspaceDialog["kind"];
 
