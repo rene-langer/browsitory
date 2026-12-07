@@ -155,6 +155,7 @@ export type DtoContract = [
   Expect<Equal<Hand.PatchFileStatus, Wire.PatchFileStatus>>,
   Expect<Equal<Hand.PatchSource, Wire.PatchSource>>,
   Expect<Equal<Hand.PickOutcome, Wire.PickOutcome>>,
+  Expect<Equal<Hand.StagedOutcome, Wire.StagedOutcome>>,
   Expect<Equal<Hand.PullOutcome, Wire.PullOutcome>>,
   Expect<Equal<Hand.PullStrategy, Wire.PullStrategy>>,
   Expect<Equal<Hand.HistoryFetch, Wire.HistoryFetch>>,

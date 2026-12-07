@@ -621,6 +621,7 @@ fn sequence_after_a_split_step(
         expected_head: landed.to_string(),
         stopped_on_conflict: true,
         original_ref: OriginalRef::Branch(main_ref),
+        record_origin: false,
     };
     (dir, repo, state, main)
 }

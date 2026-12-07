@@ -148,7 +148,11 @@ export interface AppState {
   // "Add remote" entry open the same inline add-remote form.
   addRemoteDraftOpen: boolean;
   stashes: StashEntry[];
+  // MERGE_MSG while a merge, cherry-pick, revert or rebase is paused: its message.
   mergeMessage: string | null;
+  // MERGE_MSG while none is (a cherry-pick or revert without committing left it, #1350): it only
+  // pre-fills the commit box, and nothing is in progress.
+  preparedMessage: string | null;
   headInfo: HeadInfo;
   // Set when a branch push fails NonFastForward; shows the "Force push (with lease)" button.
   forcePushOffer: { remoteName: string } | null;
@@ -333,6 +337,23 @@ export type UseAppStatePartsCheck = NoClash<
   SharedMembers<UseAppStateParts> | Exclude<keyof UseAppStateResult, MembersOf<UseAppStateParts>>
 >;
 
+/**
+ * MERGE_MSG is a paused operation's message while a merge, cherry-pick, revert or rebase is
+ * paused (here or in a terminal); otherwise only a message prepared for the next commit, as a
+ * cherry-pick or revert without committing leaves it (#1350).
+ */
+function splitMergeMessage(
+  message: string | null,
+  headInfo: HeadInfo,
+): Pick<AppState, "mergeMessage" | "preparedMessage"> {
+  const paused =
+    headInfo.operation !== null ||
+    headInfo.rebase !== null ||
+    headInfo.sequence !== null ||
+    headInfo.terminalRebase !== null;
+  return paused ? { mergeMessage: message, preparedMessage: null } : { mergeMessage: null, preparedMessage: message };
+}
+
 export function useAppState(client: RepoClient, repoPath: string): UseAppStateResult {
   const [state, setRawState] = useState<AppState>({
     repoPath,
@@ -365,6 +386,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     addRemoteDraftOpen: false,
     stashes: [],
     mergeMessage: null,
+    preparedMessage: null,
     headInfo: { headId: null, detachedAt: null, headPushed: false, operation: null, operationLeftover: false, squashMessage: null, commitHooks: [], sequence: null, rebase: null, bisect: null, terminalSequence: null, terminalRebase: null },
     forcePushOffer: null,
     fetchPrune: readFetchPrune(repoPath),
@@ -647,7 +669,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
           ...(reflogPage === null ? {} : { reflog: reflogPage.entries, reflogHasMore: reflogPage.hasMore }),
           remotes,
           stashes,
-          mergeMessage,
+          ...splitMergeMessage(mergeMessage, headInfo),
           headInfo,
           // The backend reports a paused rebase in `HeadInfo`, restored from disk after a restart.
           rebaseProgress: headInfo.rebase
@@ -977,7 +999,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     async (retry: HookRetry) => {
       setState((prev) => ({ ...prev, hookFailure: null, error: null }));
       if (retry.kind === "commit") {
-        const ok = await commit(retry.message, true, retry.trailers);
+        const ok = await commit(retry.message, true, retry.trailers, undefined, retry.mode);
         if (ok) setState((prev) => ({ ...prev, clearCommitMessage: retry.message }));
         return ok;
       }

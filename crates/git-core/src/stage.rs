@@ -116,6 +116,34 @@ pub enum StageError {
     /// The staged version changed after it was read for editing; nothing was saved.
     #[error("The staged version of '{0}' changed since it was opened; nothing was saved. Open it again.")]
     StagedChanged(String),
+    /// A changed tracked file whose name isn't UTF-8 (#1354), which staging every tracked change
+    /// (#1349) can't name; nothing was staged.
+    #[error("'{0}' has a name that isn't UTF-8, so Browsitory can't stage it. Stage it with git in a terminal.")]
+    NonUtf8Path(String),
+}
+
+/// Stages every change to a tracked file as `git commit -a` does (`git add -u`, #1349):
+/// modifications and deletions, intent-to-add files with their content, and no untracked file.
+/// A file outside a sparse checkout stays as it is. All or nothing, like [`stage_paths`].
+pub fn stage_tracked(repo: &git2::Repository) -> Result<(), StageError> {
+    let entries = crate::status::status(repo).map_err(|e| StageError::Status(e.to_string()))?;
+    let mut paths = Vec::new();
+    for entry in entries {
+        let tracked_change = !entry.staged
+            && (entry.kind != crate::status::StatusKind::New || entry.intent_to_add)
+            && entry.kind != crate::status::StatusKind::Conflicted;
+        if !tracked_change {
+            continue;
+        }
+        if entry.non_utf8_path {
+            return Err(StageError::NonUtf8Path(entry.path));
+        }
+        paths.push(entry.path);
+    }
+    if paths.is_empty() {
+        return Ok(());
+    }
+    stage_paths(repo, &paths)
 }
 
 /// The largest staged blob "Edit staged version…" reads (#1261), in bytes.
@@ -891,20 +919,44 @@ fn with_index_kept_on_error(
     repo: &git2::Repository,
     change: impl FnOnce() -> Result<(), StageError>,
 ) -> Result<(), StageError> {
-    let mut index = repo.index()?;
-    let saved = match index.path() {
-        Some(path) => match std::fs::read(path) {
-            Ok(bytes) => Some((path.to_path_buf(), Some(bytes))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path.to_path_buf(), None)),
-            Err(e) => return Err(e.into()),
-        },
-        None => None,
-    };
+    let saved = IndexSnapshot::take(repo)?;
     let Err(error) = change() else {
         return Ok(());
     };
-    let restored = (|| -> Result<(), StageError> {
-        match &saved {
+    match saved.restore(repo) {
+        Ok(()) => Err(error),
+        Err(restore) => Err(StageError::Index(git2::Error::from_str(&format!(
+            "{error}; putting the index back afterwards failed too: {restore}"
+        )))),
+    }
+}
+
+/// The index file as it is now, to write back after a change that must not stay.
+pub(crate) struct IndexSnapshot {
+    /// The file and its bytes (`None`: there was no file); nothing for an index without one.
+    saved: Option<(std::path::PathBuf, Option<Vec<u8>>)>,
+}
+
+impl IndexSnapshot {
+    pub(crate) fn take(repo: &git2::Repository) -> Result<Self, StageError> {
+        let index = repo.index()?;
+        let saved = match index.path() {
+            Some(path) => match std::fs::read(path) {
+                Ok(bytes) => Some((path.to_path_buf(), Some(bytes))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Some((path.to_path_buf(), None))
+                }
+                Err(e) => return Err(e.into()),
+            },
+            None => None,
+        };
+        Ok(Self { saved })
+    }
+
+    /// Writes the file back and re-reads the repository's index object (the worker keeps one
+    /// `Repository` open), so nothing of the change stays.
+    pub(crate) fn restore(&self, repo: &git2::Repository) -> Result<(), StageError> {
+        match &self.saved {
             Some((path, Some(bytes))) => std::fs::write(path, bytes)?,
             Some((path, None)) => match std::fs::remove_file(path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -912,14 +964,8 @@ fn with_index_kept_on_error(
             },
             None => {}
         }
-        index.read(true)?;
+        repo.index()?.read(true)?;
         Ok(())
-    })();
-    match restored {
-        Ok(()) => Err(error),
-        Err(restore) => Err(StageError::Index(git2::Error::from_str(&format!(
-            "{error}; putting the index back afterwards failed too: {restore}"
-        )))),
     }
 }
 

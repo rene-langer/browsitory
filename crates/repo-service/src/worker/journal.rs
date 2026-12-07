@@ -533,6 +533,21 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             on("Cherry-pick", commits(commit_ids)).reply()
         }
         Command::RevertMany { commit_ids, .. } => on("Revert", commits(commit_ids)).reply(),
+        Command::ApplyWithoutCommit {
+            kind,
+            commit_ids,
+            record_origin,
+            ..
+        } => match kind {
+            git_core::pick::SequenceKind::CherryPick => {
+                on("Cherry-pick without committing", commits(commit_ids))
+                    .flag("Record origin", *record_origin)
+                    .reply()
+            }
+            git_core::pick::SequenceKind::Revert => {
+                on("Revert without committing", commits(commit_ids)).reply()
+            }
+        },
         Command::ContinueSequence { no_verify, .. } => entry("Continue cherry-pick or revert")
             .flag("Skip hooks", *no_verify)
             .reply(),

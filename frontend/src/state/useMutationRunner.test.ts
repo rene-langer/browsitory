@@ -42,6 +42,7 @@ const BASE_STATE: AppState = {
   createBranchDraft: null,
   stashes: [],
   mergeMessage: null,
+  preparedMessage: null,
   rebaseProgress: null,
   rebaseOnto: null,
   rebasePreset: null,

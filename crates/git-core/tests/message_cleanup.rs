@@ -37,8 +37,13 @@ fn both_commits(
     message: &str,
 ) -> (Result<String, CommitError>, Option<String>) {
     let (dir, mut repo) = repo_with(settings);
-    let ours = git_core::commit::commit(&mut repo, message, HookOptions::default())
-        .map(|id| stored_message(dir.path(), "commit", &id));
+    let ours = git_core::commit::commit_with_options(
+        &mut repo,
+        message,
+        common::allow_empty(),
+        HookOptions::default(),
+    )
+    .map(|id| stored_message(dir.path(), "commit", &id));
     let output = test_support::git(
         dir.path(),
         &["commit", "--allow-empty", "-q", "-m", message],
@@ -212,7 +217,13 @@ fn the_hooks_see_the_whitespace_cleaned_message_and_their_additions_are_cleaned(
         ),
     );
     let message = "\n\nsubj  \n# c\n";
-    let ours = git_core::commit::commit(&mut repo, message, HookOptions::default()).unwrap();
+    let ours = git_core::commit::commit_with_options(
+        &mut repo,
+        message,
+        common::allow_empty(),
+        HookOptions::default(),
+    )
+    .unwrap();
     assert_eq!(
         stored_message(dir.path(), "commit", &ours),
         "subj\n\nadded\n"

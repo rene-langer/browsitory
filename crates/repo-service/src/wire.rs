@@ -2247,6 +2247,41 @@ impl From<git_core::pick::PickOutcome> for PickOutcomeDto {
     }
 }
 
+/// What a cherry-pick or revert without committing left (#1350); HEAD never moves.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "StagedOutcome"))]
+#[serde(tag = "kind")]
+pub enum StagedOutcomeDto {
+    /// Every commit's change is staged.
+    Staged,
+    /// `conflictedCommit`'s change conflicted in `files`; `notApplied` came after it.
+    Conflicted {
+        files: Vec<String>,
+        #[serde(rename = "conflictedCommit")]
+        conflicted_commit: String,
+        #[serde(rename = "notApplied")]
+        not_applied: Vec<String>,
+    },
+}
+
+impl From<git_core::pick::StagedOutcome> for StagedOutcomeDto {
+    fn from(outcome: git_core::pick::StagedOutcome) -> Self {
+        match outcome {
+            git_core::pick::StagedOutcome::Staged => Self::Staged,
+            git_core::pick::StagedOutcome::Conflicted {
+                files,
+                conflicted_commit,
+                not_applied,
+            } => Self::Conflicted {
+                files,
+                conflicted_commit,
+                not_applied,
+            },
+        }
+    }
+}
+
 /// A repository's change stamp (#650) in its two parts (#685); see `git_core::change_stamp`.
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -4932,6 +4967,7 @@ mod ts_bindings {
             RerunDto,
             OperationLogChangeDto,
             PickOutcomeDto,
+            StagedOutcomeDto,
             UndoStateDto,
             ChangeStampDto,
             StatusWithStampDto,

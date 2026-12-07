@@ -6,6 +6,7 @@ import { hookFailedMessage } from "../lib/hookFailure";
 import { failedOperation, FailureWithNextStep, hookNextStep } from "../lib/operationErrors";
 import { recordVisit, type VisitKind } from "../lib/navigationHistory";
 import { readSignOff } from "../lib/signOff";
+import type { CommitMode } from "../lib/commitOptions";
 
 export interface StagingActions {
   // Selects a row and records it for Back/Forward (#618); `kind` `"step"` for a keyboard move
@@ -54,6 +55,8 @@ export interface StagingActions {
     noVerify: boolean,
     trailers?: Trailer[],
     onCommitted?: (commitId: string) => void,
+    /** Commit all or a commit with no changes (#1349); absent: what is staged. */
+    mode?: CommitMode,
   ): Promise<boolean>;
 }
 
@@ -202,12 +205,22 @@ export function useStagingActions(
     [client, runMutation, repoPath],
   );
   const commit = useCallback(
-    async (message: string, noVerify: boolean, trailers: Trailer[] = [], onCommitted?: (commitId: string) => void) => {
+    async (
+      message: string,
+      noVerify: boolean,
+      trailers: Trailer[] = [],
+      onCommitted?: (commitId: string) => void,
+      mode?: CommitMode,
+    ) => {
       const ok = await runMutationWithOutcome(async () => {
         // The repository's Sign off choice (#1299), read now: every way to commit honours it.
-        const request = readSignOff(repoPath)
-          ? client.commit(repoPath, message, noVerify, trailers, true)
-          : client.commit(repoPath, message, noVerify, trailers);
+        const signOff = readSignOff(repoPath);
+        const request =
+          mode !== undefined
+            ? client.commit(repoPath, message, noVerify, trailers, signOff, mode === "all" ? { all: true } : { allowEmpty: true })
+            : signOff
+              ? client.commit(repoPath, message, noVerify, trailers, true)
+              : client.commit(repoPath, message, noVerify, trailers);
         const outcome = await request.catch((error: unknown) => {
           // No `user.name`/`user.email`: the identity dialog offers to set them (#689).
           if (errorKind(error) === "MissingIdentity") setState((prev) => ({ ...prev, identityRequired: "commit" }));
@@ -219,7 +232,7 @@ export function useStagingActions(
             hookFailure: {
               hook: outcome.hook,
               output: outcome.output,
-              retry: { kind: "commit", message, trailers },
+              retry: { kind: "commit", message, trailers, ...(mode === undefined ? {} : { mode }) },
               dialogOpen: true,
             },
           }));

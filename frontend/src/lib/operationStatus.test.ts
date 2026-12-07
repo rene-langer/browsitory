@@ -15,6 +15,7 @@ import {
   leftoverReason,
   operationBlockers,
   pickToast,
+  stagedToast,
   rebaseAbortSwitchTarget,
   rebaseAbortToast,
   rebaseDivergenceText,
@@ -42,6 +43,26 @@ describe("operationStatus", () => {
     expect(conflictReason(0)).toBeUndefined();
     expect(conflictReason(1)).toBe("Resolve 1 conflict to continue");
     expect(conflictReason(2)).toBe("Resolve 2 conflicts to continue");
+  });
+
+  // #1350: nothing is committed, so the toast says where the change is and what is left to do.
+  it("builds the toast of a cherry-pick or revert without committing", () => {
+    expect(stagedToast("CherryPick", { kind: "Staged" }, ["1234567890"])).toBe(
+      "Staged the changes of 1234567. Commit them when ready.",
+    );
+    expect(stagedToast("Revert", { kind: "Staged" }, ["a", "b"])).toBe(
+      "Staged the reverse of 2 commits. Commit them when ready.",
+    );
+    expect(
+      stagedToast("CherryPick", { kind: "Conflicted", files: ["f"], conflictedCommit: "bbbbbbbbb", notApplied: [] }, ["a", "bbbbbbbbb"]),
+    ).toBe("bbbbbbb conflicted. Resolve the conflicts, then commit.");
+    expect(
+      stagedToast(
+        "CherryPick",
+        { kind: "Conflicted", files: ["f"], conflictedCommit: "bbbbbbbbb", notApplied: ["ccccccccc", "ddddddddd"] },
+        ["a", "bbbbbbbbb", "ccccccccc", "ddddddddd"],
+      ),
+    ).toBe("bbbbbbb conflicted. Resolve the conflicts, then commit. Not applied: ccccccc, ddddddd.");
   });
 
   it("labels sequences and builds toasts from outcomes", () => {

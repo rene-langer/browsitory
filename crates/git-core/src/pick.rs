@@ -149,25 +149,96 @@ impl From<crate::commit::CommitError> for PickError {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    CherryPick,
+    /// `record_origin`: the message gets `git cherry-pick -x`'s line (#1350).
+    CherryPick {
+        record_origin: bool,
+    },
     Revert,
 }
 
-impl From<SequenceKind> for Kind {
-    fn from(kind: SequenceKind) -> Self {
+impl Kind {
+    fn of(kind: SequenceKind, record_origin: bool) -> Self {
         match kind {
-            SequenceKind::CherryPick => Kind::CherryPick,
+            SequenceKind::CherryPick => Kind::CherryPick { record_origin },
             SequenceKind::Revert => Kind::Revert,
         }
     }
 }
 
+/// The message a cherry-pick commits: the picked commit's, in UTF-8 as git writes it (#1149),
+/// with `git cherry-pick -x`'s line when `record_origin` (#1350).
+fn pick_message(target: &Commit<'_>, record_origin: bool) -> String {
+    let message = crate::message_text::message(target);
+    if record_origin {
+        crate::commit::append_origin(&message, target.id())
+    } else {
+        message
+    }
+}
+
+/// Rewrites the `MERGE_MSG` libgit2's pick of `target` wrote, which starts with the commit's
+/// raw message, to start with [`pick_message`] instead, as git writes it: re-encoded in UTF-8
+/// (#1149) and with the origin line (#1350); libgit2's `#Conflicts:` heading becomes git's
+/// `# Conflicts:`. The commit box and a terminal `git commit` take it from there. Left as it is
+/// when it doesn't start with the raw message.
+fn rewrite_merge_msg(
+    repo: &Repository,
+    target: &Commit<'_>,
+    record_origin: bool,
+) -> std::io::Result<()> {
+    const LIBGIT2_HEADING: &[u8] = b"\n#Conflicts:\n";
+    const GIT_HEADING: &[u8] = b"\n# Conflicts:\n";
+    let raw = target.message_bytes();
+    let message = pick_message(target, record_origin);
+    let path = repo.path().join("MERGE_MSG");
+    let Ok(stored) = std::fs::read(&path) else {
+        return Ok(());
+    };
+    let Some(rest) = stored.strip_prefix(raw) else {
+        return Ok(());
+    };
+    let mut rewritten = message.into_bytes();
+    match rest.strip_prefix(LIBGIT2_HEADING) {
+        Some(files) => {
+            rewritten.extend_from_slice(GIT_HEADING);
+            rewritten.extend_from_slice(files);
+        }
+        None => rewritten.extend_from_slice(rest),
+    }
+    if rewritten != stored {
+        std::fs::write(&path, rewritten)?;
+    }
+    Ok(())
+}
+
 /// Which operation a multi-commit sequence runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SequenceKind {
     CherryPick,
     Revert,
+}
+
+/// The options a cherry-pick takes (#1350).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PickOptions {
+    /// Add `(cherry picked from commit <id>)` to the message, as `git cherry-pick -x` does.
+    pub record_origin: bool,
+}
+
+/// What [`apply_without_commit`] left (#1350): HEAD never moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StagedOutcome {
+    /// Every commit's change is staged; `MERGE_MSG` holds the last one's message.
+    Staged,
+    /// The change of the commit at `conflicted_commit` conflicted: the index holds the changes
+    /// before it and its conflicts (no cherry-pick or revert in progress). `not_applied` are
+    /// the commits after it, in application order, which weren't applied.
+    Conflicted {
+        files: Vec<String>,
+        conflicted_commit: String,
+        not_applied: Vec<String>,
+    },
 }
 
 /// Where a stopped sequence is: `current_step` is 1-based.
@@ -413,6 +484,8 @@ pub struct SequenceState {
     pub stopped_on_conflict: bool,
     /// What HEAD was when the sequence started; Abort rewinds only while HEAD is still that.
     pub original_ref: OriginalRef,
+    /// Each cherry-pick step adds `(cherry picked from commit <id>)` (#1350).
+    pub record_origin: bool,
 }
 
 /// The ref HEAD named when a sequence started.
@@ -491,7 +564,21 @@ pub fn cherry_pick(
     mainline: Option<u32>,
     hooks: HookOptions<'_>,
 ) -> Result<PickOutcome, PickError> {
-    apply(repo, commit_id, Kind::CherryPick, mainline, hooks)
+    cherry_pick_with(repo, commit_id, mainline, PickOptions::default(), hooks)
+}
+
+/// [`cherry_pick`] with `options` (#1350).
+pub fn cherry_pick_with(
+    repo: &Repository,
+    commit_id: &str,
+    mainline: Option<u32>,
+    options: PickOptions,
+    hooks: HookOptions<'_>,
+) -> Result<PickOutcome, PickError> {
+    let kind = Kind::CherryPick {
+        record_origin: options.record_origin,
+    };
+    apply(repo, commit_id, kind, mainline, hooks)
 }
 
 /// Commits the inverse of `commit_id` on top of HEAD. Same conflict, hook and `mainline`
@@ -600,7 +687,9 @@ fn step(
     // Safe checkouts create files through a symlinked folder (#114).
     // The step writes its merged result; scan that (an untracked link counts too).
     let merged = match kind {
-        Kind::CherryPick => repo.cherrypick_commit(target, head, mainline.unwrap_or(0), None)?,
+        Kind::CherryPick { .. } => {
+            repo.cherrypick_commit(target, head, mainline.unwrap_or(0), None)?
+        }
         Kind::Revert => repo.revert_commit(target, head, mainline.unwrap_or(0), None)?,
     };
     crate::worktree_guard::refuse_linked_folders::<PickError>(
@@ -671,7 +760,7 @@ fn apply_step_here(
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, merged);
     let applied = match kind {
-        Kind::CherryPick => {
+        Kind::CherryPick { .. } => {
             let mut options = git2::CherrypickOptions::new();
             if let Some(mainline) = mainline {
                 options.mainline(mainline);
@@ -704,10 +793,10 @@ fn apply_step_here(
         ));
     }
     crate::merge_driver::keep_ours(repo);
-    if matches!(kind, Kind::CherryPick) {
-        // A paused pick's `MERGE_MSG` in UTF-8, as git writes it (#1149): the commit box offers
+    if let Kind::CherryPick { record_origin } = kind {
+        // A paused pick's `MERGE_MSG` as git writes it (#1149, #1350): the commit box offers
         // it. Left as libgit2 wrote it if that fails.
-        let _ = crate::message_text::reencode_merge_msg(repo, target);
+        let _ = rewrite_merge_msg(repo, target, record_origin);
     }
     Ok(())
 }
@@ -739,10 +828,10 @@ fn commit_step(
     let tree = repo.find_tree(tree_id)?;
     let committer = crate::identity::committer(repo)?;
     let (author, message) = match kind {
-        // In UTF-8, as git writes it (#1149).
-        Kind::CherryPick => (
+        // In UTF-8, as git writes it (#1149), with `-x`'s line (#1350).
+        Kind::CherryPick { record_origin } => (
             crate::message_text::author(target)?,
-            crate::message_text::message(target),
+            pick_message(target, record_origin),
         ),
         Kind::Revert => (
             crate::identity::author(repo)?,
@@ -799,9 +888,9 @@ fn stop_at_file_folder_conflict(
     // git's labels: `<short id> (<subject>)` for a pick, `parent of ` that for a revert.
     let label = crate::file_folder::commit_label(target)?;
     let (head_file, message, label) = match kind {
-        Kind::CherryPick => (
+        Kind::CherryPick { record_origin } => (
             "CHERRY_PICK_HEAD",
-            crate::message_text::message(target),
+            pick_message(target, record_origin),
             label,
         ),
         Kind::Revert => (
@@ -856,7 +945,246 @@ pub fn cherry_pick_many(
     ids_oldest_first: &[String],
     hooks: HookOptions<'_>,
 ) -> SequenceRun {
-    start(repo, ids_oldest_first, SequenceKind::CherryPick, hooks)
+    cherry_pick_many_with(repo, ids_oldest_first, PickOptions::default(), hooks)
+}
+
+/// [`cherry_pick_many`] with `options` (#1350); the state keeps them for Continue.
+pub fn cherry_pick_many_with(
+    repo: &Repository,
+    ids_oldest_first: &[String],
+    options: PickOptions,
+    hooks: HookOptions<'_>,
+) -> SequenceRun {
+    start(
+        repo,
+        ids_oldest_first,
+        SequenceKind::CherryPick,
+        options,
+        hooks,
+    )
+}
+
+/// Applies the changes of `ids_oldest_first` to the index and work tree without committing, as
+/// `git cherry-pick -n` / `git revert -n` do (#1350): picks oldest first, reverts newest first,
+/// one combined change. HEAD doesn't move and no cherry-pick or revert is left in progress;
+/// `MERGE_MSG` holds the last commit's message for the commit box. Refused like a pick (staged
+/// changes, an operation in progress, a local change in the way); a merge commit needs
+/// `mainline` and can only be applied alone. `record_origin` adds git's `-x` line to a pick's
+/// message. No hook runs: nothing is committed.
+pub fn apply_without_commit(
+    repo: &Repository,
+    kind: SequenceKind,
+    ids_oldest_first: &[String],
+    mainline: Option<u32>,
+    record_origin: bool,
+) -> Result<StagedOutcome, PickError> {
+    crate::valueless_setting::refuse_for_merge::<PickError>(repo)?;
+    if ids_oldest_first.is_empty() {
+        return Err(PickError::NothingSelected);
+    }
+    let head = check_ready(repo)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut targets = Vec::new();
+    for id in ids_oldest_first {
+        if seen.insert(id.as_str()) {
+            targets.push(repo.find_commit(Oid::from_str(id)?)?);
+        }
+    }
+    if let [target] = targets.as_slice() {
+        check_mainline(target, mainline)?;
+    } else if mainline.is_some() || targets.iter().any(|target| target.parent_count() > 1) {
+        return Err(PickError::MainlineRequired);
+    }
+    if kind == SequenceKind::Revert {
+        targets.reverse();
+    }
+    let kind = Kind::of(kind, record_origin);
+    let head_tree = head.tree()?;
+    // The steps' changes combined in memory: each merged onto the tree of the ones before, as
+    // git's `-n` merges each onto the index.
+    let mut combined = head_tree.clone();
+    let mut stopped_at = None;
+    for (step, target) in targets.iter().enumerate() {
+        let mut merged = merge_onto(repo, &combined, target, kind, mainline)?;
+        if merged.has_conflicts() {
+            stopped_at = Some(step);
+            break;
+        }
+        combined = repo.find_tree(merged.write_tree_to(repo)?)?;
+    }
+    if stopped_at.is_none() && combined.id() == head_tree.id() {
+        return Err(PickError::EmptyResult);
+    }
+    let last = stopped_at.unwrap_or(targets.len() - 1);
+    let target = &targets[last];
+    // What the checkout writes; made twice, for the checkout and for the checks that read it.
+    let outcome = || -> Result<git2::Index, PickError> {
+        match stopped_at {
+            Some(_) => merge_onto(repo, &combined, target, kind, mainline),
+            None => {
+                let mut index = git2::Index::new()?;
+                index.read_tree(&combined)?;
+                Ok(index)
+            }
+        }
+    };
+    let result = outcome()?;
+    crate::worktree_guard::refuse_linked_folders::<PickError>(
+        repo,
+        &[crate::worktree_guard::Incoming::MergeAsConflict(&result)],
+    )?;
+    crate::external_filter::refuse_merged::<PickError>(repo, &head_tree, &result)?;
+    if let Some(conflict) = crate::file_folder::find_file_folder_conflict(&result) {
+        return Err(conflict.into());
+    }
+    crate::worktree_guard::refuse_case_pair_brought_in::<PickError>(
+        repo,
+        &crate::worktree_guard::GuardSource::Index(&result),
+        Some(&head_tree),
+    )?;
+    refuse_overwriting_local_changes(repo, &head_tree, &result)?;
+    let label = crate::file_folder::commit_label(target)?;
+    let (mut message, their_label) = match kind {
+        Kind::CherryPick { record_origin } => (pick_message(target, record_origin), label),
+        Kind::Revert => (
+            revert_message(target, mainline),
+            format!("parent of {label}"),
+        ),
+    };
+    check_out_staged(repo, &result, &mut outcome()?, &their_label)?;
+    if stopped_at.is_none() {
+        write_merge_msg(repo, &message)?;
+        return Ok(StagedOutcome::Staged);
+    }
+    let files = conflicted_paths(&fresh_index(repo)?)?;
+    // git's list of the conflicts, as `file_folder::write_step_state` writes it.
+    if !message.ends_with('\n') {
+        message.push('\n');
+    }
+    message.push_str("\n# Conflicts:\n");
+    for file in &files {
+        message.push_str(&format!("#\t{file}\n"));
+    }
+    write_merge_msg(repo, &message)?;
+    Ok(StagedOutcome::Conflicted {
+        files,
+        conflicted_commit: target.id().to_string(),
+        not_applied: targets[last + 1..]
+            .iter()
+            .map(|commit| commit.id().to_string())
+            .collect(),
+    })
+}
+
+/// The check libgit2's pick makes before it writes its merge (`git_merge__check_result`): a
+/// local change to a path `result` changes, or an untracked file there, would be overwritten.
+/// The checkout can't refuse it itself: with conflicts allowed it skips such a file.
+fn refuse_overwriting_local_changes(
+    repo: &Repository,
+    head_tree: &git2::Tree<'_>,
+    result: &git2::Index,
+) -> Result<(), PickError> {
+    let changed = repo.diff_tree_to_index(Some(head_tree), Some(result), None)?;
+    let mut options = git2::DiffOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .ignore_submodules(true)
+        .disable_pathspec_match(true);
+    let mut any = false;
+    for delta in changed.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            if let Some(path) = file.path_bytes() {
+                options.pathspec(path);
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return Ok(());
+    }
+    let local = repo.diff_index_to_workdir(None, Some(&mut options))?;
+    let count = local.deltas().len();
+    if count == 0 {
+        return Ok(());
+    }
+    Err(git2::Error::new(
+        git2::ErrorCode::Conflict,
+        git2::ErrorClass::Merge,
+        format!(
+            "{count} uncommitted change{} would be overwritten by merge",
+            if count == 1 { "" } else { "s" }
+        ),
+    )
+    .into())
+}
+
+/// `target`'s change merged onto `ours` in memory, as libgit2's pick or revert of it onto a
+/// commit with that tree merges it (a root commit against the empty tree).
+fn merge_onto(
+    repo: &Repository,
+    ours: &git2::Tree<'_>,
+    target: &Commit<'_>,
+    kind: Kind,
+    mainline: Option<u32>,
+) -> Result<git2::Index, PickError> {
+    let parent = if target.parent_count() == 0 {
+        repo.find_tree(repo.treebuilder(None)?.write()?)?
+    } else {
+        target
+            .parent(mainline.map_or(0, |m| m as usize - 1))?
+            .tree()?
+    };
+    let target_tree = target.tree()?;
+    let (ancestor, theirs) = match kind {
+        Kind::CherryPick { .. } => (&parent, &target_tree),
+        Kind::Revert => (&target_tree, &parent),
+    };
+    Ok(repo.merge_trees(ancestor, ours, theirs, None)?)
+}
+
+/// Writes `result` (the combined change, maybe with one step's conflicts; `planned` is the same
+/// index) to the index and work tree as libgit2's pick writes its merge: a safe checkout from
+/// HEAD's tree, conflicts written with markers (`their_label` names the commit's side). A
+/// checkout that stops part-way is rolled back (#321); files outside a sparse checkout stay out
+/// (#1185).
+fn check_out_staged(
+    repo: &Repository,
+    planned: &git2::Index,
+    result: &mut git2::Index,
+    their_label: &str,
+) -> Result<(), PickError> {
+    let outcome = crate::outside_cone::Outcome::Index(planned);
+    crate::outside_cone::around(repo, outcome, || {
+        let written = crate::partial_checkout::Written::default();
+        let mut checkout = git2::build::CheckoutBuilder::new();
+        checkout
+            .safe()
+            .allow_conflicts(true)
+            .our_label("HEAD")
+            .their_label(their_label);
+        let filters = written.record(repo, &mut checkout);
+        written.expect_conflicts(repo, result);
+        let applied = repo.checkout_index(Some(result), Some(&mut checkout));
+        filters.check()?;
+        if let Err(error) = applied {
+            let restored = crate::partial_checkout::roll_back(repo, &written);
+            return Err(crate::partial_checkout::report(
+                repo,
+                restored,
+                crate::HeldDuring::RolledBack,
+                error,
+            ));
+        }
+        crate::merge_driver::keep_ours(repo);
+        Ok(())
+    })
+}
+
+/// The message the commit box offers for the staged change, as git leaves it in `MERGE_MSG`.
+fn write_merge_msg(repo: &Repository, message: &str) -> Result<(), PickError> {
+    std::fs::write(repo.path().join("MERGE_MSG"), message)
+        .map_err(|error| PickError::Commit(crate::commit::CommitError::Io(error)))
 }
 
 /// Reverts `ids_oldest_first` newest-first (like `git revert A..B`), otherwise as
@@ -866,13 +1194,20 @@ pub fn revert_many(
     ids_oldest_first: &[String],
     hooks: HookOptions<'_>,
 ) -> SequenceRun {
-    start(repo, ids_oldest_first, SequenceKind::Revert, hooks)
+    start(
+        repo,
+        ids_oldest_first,
+        SequenceKind::Revert,
+        PickOptions::default(),
+        hooks,
+    )
 }
 
 fn start(
     repo: &Repository,
     ids: &[String],
     kind: SequenceKind,
+    options: PickOptions,
     mut hooks: HookOptions<'_>,
 ) -> SequenceRun {
     if let Err(error) = crate::valueless_setting::refuse_for_merge::<PickError>(repo) {
@@ -924,6 +1259,7 @@ fn start(
             expected_head: head_id,
             stopped_on_conflict: false,
             original_ref,
+            record_origin: options.record_origin,
         },
         &mut hooks,
     )
@@ -981,7 +1317,14 @@ fn run(repo: &Repository, mut state: SequenceState, hooks: &mut HookOptions<'_>)
             let head = repo.head()?.peel_to_commit()?;
             state.expected_head = head.id().to_string();
             let target = repo.find_commit(Oid::from_str(&state.commits[state.next])?)?;
-            step(repo, &head, &target, state.kind.into(), None, hooks)
+            step(
+                repo,
+                &head,
+                &target,
+                Kind::of(state.kind, state.record_origin),
+                None,
+                hooks,
+            )
         })();
         match result {
             Ok(StepResult::Committed(_)) => state.next += 1,
@@ -1196,7 +1539,7 @@ fn finish_paused(
     let (author, message) = match state.kind {
         SequenceKind::CherryPick => (
             crate::message_text::author(&target)?,
-            message.unwrap_or_else(|| crate::message_text::message(&target)),
+            message.unwrap_or_else(|| pick_message(&target, state.record_origin)),
         ),
         SequenceKind::Revert => (
             crate::identity::author(repo)?,
@@ -1291,6 +1634,7 @@ fn is_step_committed_by_hand(
             &[
                 &String::from_utf8_lossy(target.message_bytes()),
                 &crate::message_text::message(&target),
+                &pick_message(&target, state.record_origin),
             ],
         )?,
         SequenceKind::Revert => String::from_utf8_lossy(head.message_bytes())

@@ -1,9 +1,10 @@
 import { IdentityDialog } from "./IdentityDialog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { GraphCommit, HeadInfo, RepoClient } from "../ipc/RepoClient";
 import { messageHistoryEntries, readCommitMessages, recentBranchCommits } from "../lib/commitMessageHistory";
 import { isSplitting, rebaseInterruption } from "../lib/operationStatus";
 import { readSignOff, writeSignOff } from "../lib/signOff";
+import { readCommitAllWhenNothingStaged, subscribeCommitOptions } from "../lib/commitOptions";
 import type { CommitBoxPosition } from "../lib/layoutPreferences";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
@@ -30,6 +31,7 @@ export function CommitDock({
   rebaseProgress,
   stagedCount,
   unstagedCount = 0,
+  trackedUnstagedCount = 0,
   conflictCount,
   initialCommitDraft,
   focusCommitMessage,
@@ -50,6 +52,8 @@ export function CommitDock({
   stagedCount: number;
   /** Unstaged and untracked files: with none, there is nothing to stage either (#1005). */
   unstagedCount?: number;
+  /** Unstaged changes to tracked files: what Commit all would take (#1349). */
+  trackedUnstagedCount?: number;
   conflictCount: number;
   initialCommitDraft?: CommitDraft;
   focusCommitMessage: boolean;
@@ -65,6 +69,8 @@ export function CommitDock({
     onCommitDraftChange,
     onCommitMessageFocused,
     onCommitMessageCleared,
+    commitRequest,
+    onCommitRequestHandled,
     commitHooks,
     onSetAmendMode,
     onAmendCommit,
@@ -85,6 +91,9 @@ export function CommitDock({
     },
     [repoPath],
   );
+  // Commit all (#1349): nothing staged, a tracked file changed, and the preference allows it.
+  const commitAllPreferred = useSyncExternalStore(subscribeCommitOptions, readCommitAllWhenNothingStaged);
+  const commitAll = commitAllPreferred && stagedCount === 0 && trackedUnstagedCount > 0;
   const loadRecentAuthors = useCallback(() => client.listRecentAuthors(repoPath), [client, repoPath]);
   // `commit.template` (#1276), read again after each commit (HEAD moves) so a changed setting
   // shows; none while it can't be read.
@@ -214,7 +223,10 @@ export function CommitDock({
               ? undefined
               : { onCommitAndPush: commitFlow.onCommitAndPush, disabledReason: commitFlow.commitAndPushReason }
           }
-          disabled={stagedCount === 0}
+          disabled={stagedCount === 0 && !commitAll}
+          commitAll={commitAll}
+          commitRequest={commitRequest ?? null}
+          onCommitRequestHandled={onCommitRequestHandled}
           // Nothing to stage on a clean tree, so it doesn't ask for that (#1005).
           disabledReason={unstagedCount > 0 ? "Stage changes to commit." : "Nothing to commit."}
           // A pending squash merge pre-fills the message too, but there is no merge to abort.

@@ -48,6 +48,34 @@ describe("commitActions", () => {
     expect(actions.createTag).toMatchObject({ label: "Create tag…", paletteLabel: "Create tag at abc1234…" });
   });
 
+  // #1350: the same commit's change applied without committing.
+  it("offers Cherry-pick and Revert without committing, with Cherry-pick's rules", () => {
+    const actions = commitActions({ blockers: free, headId: "head000", currentBranch: "main" }, commit("abc1234", ["p"]));
+    expect(actions.cherryPickWithoutCommit).toMatchObject({
+      label: "Cherry-pick onto main without committing",
+      paletteLabel: "Cherry-pick abc1234 onto main without committing",
+      enabled: true,
+      needsParent: false,
+    });
+    expect(actions.revertWithoutCommit).toMatchObject({
+      label: "Revert without committing",
+      paletteLabel: "Revert abc1234 without committing",
+      enabled: true,
+      needsParent: false,
+    });
+    const onHead = commitActions({ blockers: free, headId: "abc1234", currentBranch: "main" }, commit("abc1234", ["p"]));
+    expect(onHead.cherryPickWithoutCommit).toMatchObject({ enabled: false, reason: "HEAD already contains this commit." });
+    expect(onHead.revertWithoutCommit.enabled).toBe(true);
+    const merge = commitActions({ blockers: busy, headId: "head000", currentBranch: null }, commit("m000000", ["p", "q"]));
+    expect(merge.cherryPickWithoutCommit).toMatchObject({
+      label: "Cherry-pick onto HEAD without committing…",
+      enabled: false,
+      reason: busy.reason,
+      needsParent: true,
+    });
+    expect(merge.revertWithoutCommit).toMatchObject({ label: "Revert without committing…", needsParent: true });
+  });
+
   it("disables the mutating actions with the blocking reason, but not Create tag (its dialog guards)", () => {
     const actions = commitActions({ blockers: busy, headId: "head000", currentBranch: "main" }, commit("abc1234", ["p"]));
     for (const action of [actions.cherryPick, actions.revert, actions.checkout, actions.reset]) {

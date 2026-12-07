@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Trailer } from "../ipc/RepoClient";
 import type { UseAppStateResult } from "./useAppState";
 import { defaultPushRemote } from "../lib/pushTarget";
+import type { CommitMode } from "../lib/commitOptions";
 import type { PushToast, ToastAction } from "./useToasts";
 
 type CommitWith = (
@@ -9,6 +10,7 @@ type CommitWith = (
   noVerify: boolean,
   trailers: Trailer[],
   onCommitted?: (commitId: string) => void,
+  mode?: CommitMode,
 ) => Promise<boolean>;
 
 /**
@@ -67,13 +69,15 @@ export function useCommitFlow(
   }, [branch, upstream, autoPushRemote, pushCurrentBranch, openDialog]);
 
   // The last commit that didn't land, for "Save and commit" in the identity dialog (#689).
-  const lastAttempt = useRef<{ message: string; trailers: Trailer[]; thenPush: boolean } | null>(null);
+  const lastAttempt = useRef<{ message: string; trailers: Trailer[]; thenPush: boolean; mode?: CommitMode } | null>(
+    null,
+  );
   const commit = useCallback(
-    async (message: string, trailers: Trailer[], thenPush: boolean) => {
+    async (message: string, trailers: Trailer[], thenPush: boolean, mode?: CommitMode) => {
       // Set by the callback: a `let` the compiler can't see change, hence the cast.
       let committed = null as string | null;
-      lastAttempt.current = { message, trailers, thenPush };
-      const ok = await commitWith(message, skipHooks, trailers, (id) => (committed = id));
+      lastAttempt.current = { message, trailers, thenPush, mode };
+      const ok = await commitWith(message, skipHooks, trailers, (id) => (committed = id), mode);
       if (ok) lastAttempt.current = null;
       if (!ok || committed === null) return ok;
       const id = committed;
@@ -109,9 +113,12 @@ export function useCommitFlow(
     [commitWith, skipHooks, branch, pushToast, push, commitAndPushReason, undoToastAction],
   );
 
-  const onCommit = useCallback((message: string, trailers: Trailer[]) => commit(message, trailers, false), [commit]);
+  const onCommit = useCallback(
+    (message: string, trailers: Trailer[], mode?: CommitMode) => commit(message, trailers, false, mode),
+    [commit],
+  );
   const onCommitAndPush = useCallback(
-    (message: string, trailers: Trailer[]) => commit(message, trailers, true),
+    (message: string, trailers: Trailer[], mode?: CommitMode) => commit(message, trailers, true, mode),
     [commit],
   );
   const { identityRequired } = appState.state;
@@ -123,7 +130,7 @@ export function useCommitFlow(
       if (failure !== null) return failure;
       const attempt = identityRequired === "commit" ? lastAttempt.current : null;
       if (attempt === null) pushToast("Git identity saved. Commit again.", { tone: "success" });
-      else void commit(attempt.message, attempt.trailers, attempt.thenPush);
+      else void commit(attempt.message, attempt.trailers, attempt.thenPush, attempt.mode);
       return null;
     },
     [setIdentity, identityRequired, commit, pushToast],

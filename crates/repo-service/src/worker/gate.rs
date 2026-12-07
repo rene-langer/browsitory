@@ -308,6 +308,7 @@ mod tests {
             expected_head: expected_head.to_string(),
             stopped_on_conflict: true,
             original_ref: OriginalRef::Branch("refs/heads/main".into()),
+            record_origin: false,
         };
         sequence_store.save(&sequence(0, onto)).unwrap();
         let first = marker(&repo, &rebase_store, &sequence_store).unwrap();
@@ -395,6 +396,7 @@ mod tests {
             expected_head: b.to_string(),
             stopped_on_conflict: true,
             original_ref,
+            record_origin: false,
         }
     }
 
