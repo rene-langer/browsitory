@@ -98,6 +98,9 @@ applied). Then choose:
   must have no unstaged changes).
 - **Apply as commits**: each mail becomes a commit on the current branch with the mail's author,
   date and message, and you as the committer (signed when your Git configuration signs commits).
+  As in `git am`, `From:`, `Subject:` and `Date:` lines at the very start of the message (which
+  `git format-patch --from` and `git send-email` write when the sender isn't the author) give the
+  author, subject and date instead of the mail's own, and are left out of the message.
   Only for `git format-patch` mails, and only with nothing staged and no merge, rebase,
   cherry-pick or revert in progress. It runs the hooks `git am` runs, not the commit hooks:
   `applypatch-msg` before each mail is applied (it gets the mail's message in a file, and may
