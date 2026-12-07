@@ -16,7 +16,7 @@
 //! upstream is set and is local or remote as asked. A value git can't read counts as the
 //! default (git refuses to run).
 
-use git2::{Config, ConfigLevel, Direction, ErrorCode, Repository};
+use git2::{Config, ConfigLevel, Direction, Repository};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Track {
@@ -126,10 +126,8 @@ pub(crate) fn set_up(repo: &Repository, name: &str, start_point: &str) -> Result
         remote.as_deref().unwrap_or("."),
     )?;
     let merge_key = format!("branch.{name}.merge");
-    match local.remove_multivar(&merge_key, ".*") {
-        Err(error) if error.code() != ErrorCode::NotFound => return Err(error),
-        _ => {}
-    }
+    // None there yet is the usual case; any other failure shows in the writes below.
+    let _ = local.remove_multivar(&merge_key, ".*");
     for merge in &merges {
         // No value is left to match: each is added.
         local.set_multivar(&merge_key, "^$", merge)?;
@@ -143,12 +141,9 @@ pub(crate) fn set_up(repo: &Repository, name: &str, start_point: &str) -> Result
 /// The full name of the branch `start_point` names, as git's `dwim_ref` resolves it: a local
 /// branch, or a remote-tracking branch some remote's fetch refspec maps. `None` otherwise.
 fn start_ref(repo: &Repository, start_point: &str) -> Result<Option<String>, git2::Error> {
-    let reference = match repo.resolve_reference_from_short_name(start_point) {
-        Ok(reference) => reference,
-        Err(error) if matches!(error.code(), ErrorCode::NotFound | ErrorCode::InvalidSpec) => {
-            return Ok(None)
-        }
-        Err(error) => return Err(error),
+    // Not a reference name: a commit, which gives no upstream.
+    let Ok(reference) = repo.resolve_reference_from_short_name(start_point) else {
+        return Ok(None);
     };
     let Ok(resolved) = reference.resolve() else {
         return Ok(None);

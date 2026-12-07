@@ -9,7 +9,7 @@
 //! from `.gitmodules` too, and from the config it would run whatever a setting says. A submodule
 //! just cloned is checked out for `rebase` and `merge`, as git does.
 
-use git2::{ErrorCode, Oid, Repository};
+use git2::{Oid, Repository};
 
 use crate::submodule::SubmoduleError;
 
@@ -37,8 +37,7 @@ pub(crate) fn update_mode(repo: &Repository, name: &str) -> Result<UpdateMode, S
     let key = format!("submodule.{name}.update");
     let value = match repo.config()?.get_string(&key) {
         Ok(value) => Some(value),
-        Err(error) if error.code() == ErrorCode::NotFound => gitmodules_value(repo, &key)?,
-        Err(error) => return Err(error.into()),
+        Err(_) => gitmodules_value(repo, &key)?,
     };
     match value.as_deref() {
         None | Some("checkout") => Ok(UpdateMode::Checkout),
@@ -64,11 +63,7 @@ fn gitmodules_value(repo: &Repository, key: &str) -> Result<Option<String>, Subm
     if !path.is_file() {
         return Ok(None);
     }
-    match git2::Config::open(&path)?.get_string(key) {
-        Ok(value) => Ok(Some(value)),
-        Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
+    Ok(git2::Config::open(&path)?.get_string(key).ok())
 }
 
 /// What `rebase` or `merge` onto `target` does to the checked-out submodule `sub`.

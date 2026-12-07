@@ -173,9 +173,9 @@ impl InBody {
         false
     }
 
+    /// Whether `name` was read; only asked once the pending header is flushed.
     fn seen(&self, name: &str) -> bool {
         self.headers.iter().any(|(n, _)| n == name)
-            || self.pending.as_ref().is_some_and(|(n, _)| n == name)
     }
 
     fn flush(&mut self) {
