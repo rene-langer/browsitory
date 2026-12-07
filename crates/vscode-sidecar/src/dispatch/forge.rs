@@ -1,11 +1,14 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
-    CreatePullRequestDto, ForgeProviderDto, ForgeRepositoryDto, PullRequestDto, PullRequestListDto,
+    CreatePullRequestDto, ForgeProviderDto, ForgeRepositoryDto, PullRequestBranchDto,
+    PullRequestCheckoutDto, PullRequestDto, PullRequestHeadDto, PullRequestListDto,
+    RemoteBranchRefDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::sync::{mpsc, Arc, Mutex};
 
-use super::{worker_handle, RepoPathParams, Repos};
+use super::{spawn_progress_relay, worker_handle, RepoPathParams, Repos};
 
 pub(super) fn detect_forge_repository(
     params: RepoPathParams,
@@ -90,4 +93,57 @@ pub(super) fn create_pull_request(
         params.pull_request.into(),
     )?;
     serde_json::to_value(PullRequestDto::from(created)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FetchPullRequestParams {
+    repo_path: String,
+    remote_name: String,
+    pull_request: PullRequestCheckoutDto,
+}
+
+/// Fetches a pull request's head (#1348): progress relayed as a Fetch's `transferProgress`.
+pub(super) fn fetch_pull_request<W: std::io::Write + Send + 'static>(
+    params: FetchPullRequestParams,
+    repos: &Repos,
+    out: &Arc<Mutex<W>>,
+) -> Result<Value, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    spawn_progress_relay(event_rx, Arc::clone(out));
+    let head = worker_handle(repos, &params.repo_path)?.fetch_pull_request(
+        params.remote_name,
+        params.pull_request.into(),
+        event_tx,
+    )?;
+    serde_json::to_value(PullRequestHeadDto::from(head)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SetPullRequestBranchParams {
+    repo_path: String,
+    number: u64,
+    source_branch: String,
+    commit_id: String,
+    upstream: Option<RemoteBranchRefDto>,
+    reset: bool,
+}
+
+/// Makes or updates pull request `number`'s local branch at `commit_id` (#1348).
+pub(super) fn set_pull_request_branch(
+    params: SetPullRequestBranchParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let upstream = params
+        .upstream
+        .map(|upstream| (upstream.remote_name, upstream.remote_branch));
+    let branch = worker_handle(repos, &params.repo_path)?.set_pull_request_branch(
+        params.number,
+        params.source_branch,
+        params.commit_id,
+        upstream,
+        params.reset,
+    )?;
+    serde_json::to_value(PullRequestBranchDto::from(branch)).map_err(ErrorDto::from_error)
 }

@@ -731,6 +731,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(Full, Squash merge origin/topic) lock busy=Repository hold gate",
         ),
         (cmd!(GetMergeDefaults), "read"),
+        (
+            cmd!(GetMergePreview {
+                branch_name: s("topic")
+            }),
+            "read",
+        ),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
         (
             cmd!(ResolveConflict {
@@ -907,6 +913,31 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 events: channel().0
             }),
             "undo(Full, Pull) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(FetchPullRequest {
+                remote_name: s("origin"),
+                checkout: crate::pull_requests::PullRequestCheckout {
+                    provider: git_core::forge::ForgeProvider::GitHub,
+                    number: 12,
+                    source_branch: s("fix"),
+                    same_repository: false,
+                    head_repository: None,
+                },
+                operation_id: op(),
+                events: channel().0
+            }),
+            "-",
+        ),
+        (
+            cmd!(SetPullRequestBranch {
+                number: 12,
+                source_branch: s("fix"),
+                commit_id: s(ONTO),
+                upstream: None,
+                reset: false,
+            }),
+            "undo(RefsAndIndex, Branch pr/12-fix for pull request #12) lock busy=Repository hold gate",
         ),
         (cmd!(GetHeadInfo), "read"),
         (

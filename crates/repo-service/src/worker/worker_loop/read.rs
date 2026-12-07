@@ -278,6 +278,7 @@ pub(super) fn dispatch(
         Command::ListStashes { reply } => stash::list(repo, state.stash_counts, reply),
         Command::GetStashFiles { commit_id, reply } => stash::files(repo, commit_id, reply),
         Command::GetMergeDefaults { reply } => merge::defaults(repo, reply),
+        Command::GetMergePreview { branch_name, reply } => merge::preview(repo, branch_name, reply),
         Command::GetConflictHunks { path, reply } => merge::conflict_hunks(repo, path, reply),
         Command::GetHeadInfo { reply } => {
             let clean = state.clean_merge.as_ref().is_some_and(|m| m.matches(repo));

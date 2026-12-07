@@ -95,6 +95,8 @@ LineHistory/complete key-order
 LineHistory/more key-order
 LineHistory/truncated key-order
 MergeOutcome/Conflicted key-order
+MergePreview/conflicting key-order
+MergePreview/unchecked-refused key-order
 OperationLogChange/entry key-order
 OperationLogPage/empty key-order
 OperationLogPage/every-outcome key-order
@@ -105,6 +107,8 @@ PickOutcome/Committed key-order
 PickOutcome/Conflicted key-order
 PickOutcome/HookFailed key-order
 PullRequest/plain key-order
+PullRequest/same-repository key-order
+PullRequestHead/same-repository key-order
 PullRequestList/truncated key-order
 RebaseInfo/Diverged-BranchMissing key-order
 RebaseInfo/Diverged-BranchMoved key-order

@@ -210,6 +210,10 @@ export function WorkspaceSidebar({
           onForgetForgeToken={appState.forgetForgeToken}
           onCreatePullRequest={appState.createPullRequest}
           onOpenExternalUrl={appState.openExternalUrl}
+          onFetchPullRequest={appState.fetchPullRequest}
+          onSetPullRequestBranch={appState.checkoutPullRequestBranch}
+          onSwitchBranch={appState.switchBranch}
+          onGoToCommit={(commitId) => void goTo.goToRevision(commitId)}
           branches={appState.state.branches}
           operationDisabled={repositoryOperationDisabled}
           operationDisabledReason={operationDisabledReason}

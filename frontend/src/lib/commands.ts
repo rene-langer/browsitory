@@ -1073,8 +1073,64 @@ function branchCommands(ctx: FamilyContext): Command[] {
 }
 
 /** The remote folder menus (`remoteActions`, #509), pushing and fetching. */
-function remoteCommands({ appState, state, blockers, blocked, sidebar }: FamilyContext): Command[] {
+/**
+ * "Check out pull request…" (#1348): the pull requests the Pull requests section listed, by
+ * number or title. Fetches the chosen one and checks out its branch as the section's menu does;
+ * a branch that diverged from it opens the Reset / Keep it dialog.
+ */
+function checkoutPullRequestPicker({ appState, state }: FamilyContext): Command | null {
+  const listed = state.forgeRepositories.flatMap((repository) =>
+    (state.pullRequests[repository.remoteName]?.pullRequests ?? []).map((pullRequest) => ({ repository, pullRequest })),
+  );
+  if (listed.length === 0) return null;
+  const items: PickerItem[] = listed.map(({ repository, pullRequest }) => ({
+    id: `checkout-pull-request:${repository.remoteName}:${pullRequest.number}`,
+    label: `#${pullRequest.number} ${pullRequest.title}`,
+    keywords: [String(pullRequest.number), `#${pullRequest.number}`, pullRequest.title, pullRequest.sourceBranch, repository.remoteName],
+    run: () => {
+      void (async () => {
+        const head = await appState.fetchPullRequest(repository.remoteName, {
+          provider: repository.provider,
+          number: pullRequest.number,
+          sourceBranch: pullRequest.sourceBranch,
+          sameRepository: pullRequest.sameRepository,
+          headRepository: pullRequest.headRepository,
+        });
+        if (head === null) return;
+        const branch = await appState.checkoutPullRequestBranch(pullRequest.number, pullRequest.sourceBranch, head, false);
+        if (branch?.outcome === "Diverged") {
+          appState.openDialog({
+            kind: "pullRequestDiverged",
+            number: pullRequest.number,
+            sourceBranch: pullRequest.sourceBranch,
+            name: branch.name,
+            head,
+          });
+        }
+      })();
+    },
+  }));
+  return {
+    id: "checkout-pull-request",
+    group: "Remotes",
+    label: "Check out pull request…",
+    keywords: ["pull request", "pr", "checkout", "fetch", "review"],
+    run: () => {},
+    picker: {
+      placeholder: "Pull request number or title…",
+      emptyText: "No listed pull request matches",
+      items: (query) => filterPickerItems(items, query),
+    },
+  };
+}
+
+function remoteCommands(ctx: FamilyContext): Command[] {
+  const { appState, state, blocked, blockers, sidebar } = ctx;
   const { commands, add, offer } = family("Remotes");
+  if (!blocked) {
+    const pullRequests = checkoutPullRequestPicker(ctx);
+    if (pullRequests !== null) commands.push(pullRequests);
+  }
   // The keyboard path for a tag badge's "Delete from remote…" (#439); the dialog confirms.
   if (!blocked && state.remotes.length > 0) {
     for (const tag of state.tags) {

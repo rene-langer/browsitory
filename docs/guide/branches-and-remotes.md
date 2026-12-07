@@ -150,7 +150,23 @@ without recording a merge: HEAD does not move, the commit box is pre-filled with
 commits' messages, and the commit you make has a single parent; the choices above it don't apply
 then. **Undo** reverts a squash.
 
+Above the choices, **What this merge brings in** shows what you would get before you merge: how
+many commits come from the branch (or "Up to date, nothing to merge"), whether the current branch
+can fast-forward, how many files change with the lines added and removed (**Show files** lists
+them), and whether the merge will conflict ("No conflicts expected", or "2 files will conflict:"
+and their names). With **Squash** the files are marked "staged, not committed". The check never
+changes anything and never holds up **Merge**: it says "Checking…" while it runs.
+
 ??? note "Details"
+    The preview counts like git: the commits as `git rev-list --count HEAD..branch`, the files
+    as `git diff --numstat HEAD...branch` (changes since the two branches split). The conflicts
+    come from the same merge the dialog runs, done in memory: content, add/delete and rename
+    conflicts all count. A file whose `merge` attribute names a merge driver configured in git
+    (`merge.<name>.driver`) is named with its driver: Browsitory doesn't run driver commands, so
+    the merge leaves that file for you to resolve. When the merge would be refused before it
+    starts (for example because it would write a file under a filter driver), the preview says
+    why instead. On a large repository a part that takes too long shows "couldn't check in time".
+
     The dialog remembers your last choice per repository; until then it follows your git
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.
@@ -377,6 +393,11 @@ merges or rebases leaves that check to the merge or the rebase (which, like `git
 start while tracked files have changes). **Undo** of a pull keeps your local changes. With
 `merge.autoStash` (or `rebase.autoStash` for a pull that rebases) the pull stashes your tracked
 changes first and puts them back afterwards, as `git pull` does, so they no longer stop it.
+
+On a branch without commits yet that has an upstream (a new repository whose branch you set to
+track a remote branch, or one made with `git switch --orphan`), **Pull** creates the branch at the
+upstream's commit and checks its files out, as `git pull` does; a file in the way stops it,
+changing nothing. With a rebase configured, it refuses while changes are staged, as git does.
 
 ??? note "Details"
     Until you choose a strategy, Browsitory follows your git config like `git pull`:
