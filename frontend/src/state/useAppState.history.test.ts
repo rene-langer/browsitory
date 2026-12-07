@@ -337,6 +337,19 @@ describe("history actions", () => {
     expect(checkoutCommit).toHaveBeenCalledWith(TEST_REPO_PATH, "c2");
   });
 
+  it("setNote writes or removes a note, and a failure names the commit (#1352)", async () => {
+    const setNote = vi.fn(async () => {});
+    const { result } = renderHook(() => useAppState(transferClient({ setNote }), TEST_REPO_PATH));
+    await act(() => result.current.setNote("c1abcdef", "Deployed"));
+    await act(() => result.current.setNote("c1abcdef", null));
+    expect(setNote).toHaveBeenNthCalledWith(1, TEST_REPO_PATH, "c1abcdef", "Deployed");
+    expect(setNote).toHaveBeenNthCalledWith(2, TEST_REPO_PATH, "c1abcdef", null);
+
+    setNote.mockRejectedValueOnce(new RepoError("Other", "Commit c1abcde has no note."));
+    await act(() => result.current.setNote("c1abcdef", null));
+    expect(result.current.state.error).toContain("Couldn't change the note on c1abcde");
+  });
+
   it("bisect start, mark and reset pass their arguments through (#1278)", async () => {
     const bisectStart = vi.fn(async () => {});
     const bisectMark = vi.fn(async () => {});

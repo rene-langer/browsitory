@@ -135,6 +135,63 @@ export function onCommitRequest(listener: () => void): () => void {
 }
 
 /**
+ * A request kept for the workspace of its `repoPath` until that workspace takes it, as a history
+ * request is: the last one asked for, for one repository.
+ */
+function pendingRequest<T extends { repoPath: string }>() {
+  let pending: T | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    request(next: T): void {
+      pending = next;
+      for (const listener of [...listeners]) listener();
+    },
+    /** The pending request for `repoPath`, removed; `null` when there is none. */
+    take(repoPath: string): T | null {
+      if (pending === null || pending.repoPath !== repoPath) return null;
+      const taken = pending;
+      pending = null;
+      return taken;
+    },
+    /** Calls `listener` whenever one is requested, until the returned function is called. */
+    on(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** A folder's history the VSCode extension asked for from the Explorer (#1353). */
+export interface FolderHistoryRequest {
+  repoPath: string;
+  /** Relative to the work tree, with "/". */
+  path: string;
+}
+
+const folderHistory = pendingRequest<FolderHistoryRequest>();
+export const requestFolderHistory = folderHistory.request;
+export const takeFolderHistoryRequest = folderHistory.take;
+export const onFolderHistoryRequest = folderHistory.on;
+
+/**
+ * A working tree file the VSCode extension asked to show from a Source Control change (#1353),
+ * current in the staged or unstaged list after the group it was clicked in.
+ */
+export interface ChangesRequest {
+  repoPath: string;
+  /** Relative to the work tree, with "/". */
+  path: string;
+  staged: boolean;
+}
+
+const changes = pendingRequest<ChangesRequest>();
+export const requestChanges = changes.request;
+export const takeChangesRequest = changes.take;
+export const onChangesRequest = changes.on;
+
+/**
  * A user command picked from a repository tab's menu (#895), for the workspace of `repoPath`:
  * the tab menu lives in `App`, outside any workspace. Kept until that workspace takes it, as a
  * history request is (the menu may have switched to its tab).

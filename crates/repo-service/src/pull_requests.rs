@@ -27,6 +27,63 @@ pub struct PullRequest {
     pub source_branch: String,
     pub target_branch: String,
     pub state: String,
+    /// The repository the source branch lives in, as `owner/name` (#1348); `None` when the
+    /// provider doesn't name it (GitHub sends `null` once a fork is deleted).
+    pub head_repository: Option<String>,
+    /// The source branch lives in the pull request's own repository, not a fork (#1348).
+    pub same_repository: bool,
+}
+
+/// What Check out pull request and Fetch only need to know about a listed pull request
+/// (#1348): its provider decides where its commits are fetched from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestCheckout {
+    pub provider: ForgeProvider,
+    pub number: u64,
+    pub source_branch: String,
+    pub same_repository: bool,
+    pub head_repository: Option<String>,
+}
+
+impl PullRequestCheckout {
+    /// Where its commits are fetched from on `remote_name` of `repo`: GitHub's pull ref (and the
+    /// source branch, for a same-repository pull request), Bitbucket's source branch, or a
+    /// Bitbucket fork's URL on the remote's host. `None` for a Bitbucket fork the answer doesn't
+    /// name, or whose URL can't be built from the remote's.
+    pub fn source(
+        &self,
+        repo: &git2::Repository,
+        remote_name: &str,
+    ) -> Option<git_core::remote::PullRequestSource> {
+        use git_core::remote::PullRequestSource;
+        let number = self.number;
+        let branch = self.source_branch.clone();
+        Some(match (self.provider, self.same_repository) {
+            (ForgeProvider::GitHub, same) => PullRequestSource::PullRef {
+                number,
+                branch: same.then_some(branch),
+            },
+            (ForgeProvider::Bitbucket, true) => PullRequestSource::Branch { number, branch },
+            (ForgeProvider::Bitbucket, false) => {
+                let remote = repo.find_remote(remote_name).ok()?;
+                let url =
+                    git_core::forge::fork_url(remote.url().ok()?, self.head_repository.as_ref()?)?;
+                PullRequestSource::Fork {
+                    number,
+                    url,
+                    branch,
+                }
+            }
+        })
+    }
+}
+
+/// The local branch [`git_core::branch::set_pull_request_branch`] made or updated for a pull
+/// request, and what it did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestBranchOutcome {
+    pub name: String,
+    pub outcome: git_core::branch::PullRequestBranch,
 }
 
 /// Displayed for `PullRequest::author` when a provider's response has no usable author (GitHub
@@ -574,6 +631,25 @@ struct GitHubUser {
 struct GitHubBranchRef {
     #[serde(rename = "ref")]
     name: String,
+    // `null` once the head's fork is deleted.
+    #[serde(default)]
+    repo: Option<RepositoryName>,
+}
+
+/// A repository object of either provider, read for its `owner/name` only (#1348).
+#[derive(Deserialize)]
+struct RepositoryName {
+    full_name: String,
+}
+
+/// The head repository's name, and whether it is the base repository (both known and equal).
+fn head_repository(
+    head: Option<RepositoryName>,
+    base: Option<RepositoryName>,
+) -> (Option<String>, bool) {
+    let head = head.map(|repository| repository.full_name);
+    let same = matches!((&head, &base), (Some(head), Some(base)) if head == &base.full_name);
+    (head, same)
 }
 
 #[derive(Deserialize)]
@@ -593,6 +669,8 @@ struct GitHubPullRequest {
 
 impl From<GitHubPullRequest> for PullRequest {
     fn from(pull_request: GitHubPullRequest) -> Self {
+        let (head_repository, same_repository) =
+            head_repository(pull_request.head.repo, pull_request.base.repo);
         PullRequest {
             id: pull_request.id.to_string(),
             number: pull_request.number,
@@ -605,6 +683,8 @@ impl From<GitHubPullRequest> for PullRequest {
             source_branch: pull_request.head.name,
             target_branch: pull_request.base.name,
             state: pull_request.state.to_lowercase(),
+            head_repository,
+            same_repository,
         }
     }
 }
@@ -626,6 +706,8 @@ struct BitbucketBranchName {
 #[derive(Deserialize)]
 struct BitbucketBranchRef {
     branch: BitbucketBranchName,
+    #[serde(default)]
+    repository: Option<RepositoryName>,
 }
 
 #[derive(Deserialize)]
@@ -656,6 +738,10 @@ struct BitbucketPullRequestPage {
 
 impl From<BitbucketPullRequest> for PullRequest {
     fn from(pull_request: BitbucketPullRequest) -> Self {
+        let (head_repository, same_repository) = head_repository(
+            pull_request.source.repository,
+            pull_request.destination.repository,
+        );
         PullRequest {
             id: pull_request.id.to_string(),
             number: pull_request.id,
@@ -668,6 +754,8 @@ impl From<BitbucketPullRequest> for PullRequest {
             source_branch: pull_request.source.branch.name,
             target_branch: pull_request.destination.branch.name,
             state: pull_request.state.to_lowercase(),
+            head_repository,
+            same_repository,
         }
     }
 }
@@ -896,6 +984,8 @@ mod tests {
                 source_branch: "feature/pr".to_string(),
                 target_branch: "main".to_string(),
                 state: "open".to_string(),
+                head_repository: None,
+                same_repository: false,
             }]
         );
         assert!(!result.truncated);
@@ -933,6 +1023,8 @@ mod tests {
                 source_branch: "feature/pr".to_string(),
                 target_branch: "main".to_string(),
                 state: "open".to_string(),
+                head_repository: None,
+                same_repository: false,
             }]
         );
         assert!(!result.truncated);
@@ -1266,6 +1358,93 @@ mod tests {
             .expect("a missing display_name must not fail the whole list");
 
         assert_eq!(result.pull_requests[0].author, "unknown");
+    }
+
+    // --- #1348: where the source branch lives, for Check out pull request ---
+
+    /// A GitHub listing row whose head repository is `head` (JSON) and base `acme/widget`.
+    fn github_row(head: &str) -> String {
+        format!(
+            r#"[{{
+                "id": 101, "number": 7, "title": "t", "html_url": "u", "user": {{"login": "rene"}},
+                "head": {{"ref": "fix", "repo": {head}}},
+                "base": {{"ref": "main", "repo": {{"full_name": "acme/widget"}}}},
+                "state": "open"
+            }}]"#
+        )
+    }
+
+    fn head_of(provider: ForgeProvider, body: &str) -> (Option<String>, bool) {
+        let rows = parse_list_body(provider, body).unwrap();
+        (rows[0].head_repository.clone(), rows[0].same_repository)
+    }
+
+    #[test]
+    fn a_github_pull_request_from_the_same_repository_names_it() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::GitHub,
+                &github_row(r#"{"full_name": "acme/widget"}"#)
+            ),
+            (Some("acme/widget".to_string()), true)
+        );
+    }
+
+    #[test]
+    fn a_github_pull_request_from_a_fork_names_the_fork() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::GitHub,
+                &github_row(r#"{"full_name": "ada/widget"}"#)
+            ),
+            (Some("ada/widget".to_string()), false)
+        );
+    }
+
+    /// GitHub sends `"repo": null` once the fork is deleted; the pull ref still has the commits.
+    #[test]
+    fn a_github_pull_request_from_a_deleted_fork_names_no_repository() {
+        assert_eq!(
+            head_of(ForgeProvider::GitHub, &github_row("null")),
+            (None, false)
+        );
+    }
+
+    /// A Bitbucket listing row whose source repository is `source` (JSON) and destination
+    /// `acme/widget`.
+    fn bitbucket_row(source: &str) -> String {
+        format!(
+            r#"{{"values": [{{
+                "id": 12, "title": "t", "links": {{"html": {{"href": "u"}}}},
+                "author": {{"display_name": "Rene"}},
+                "source": {{"branch": {{"name": "fix"}}, "repository": {source}}},
+                "destination": {{"branch": {{"name": "main"}},
+                    "repository": {{"full_name": "acme/widget"}}}},
+                "state": "OPEN"
+            }}]}}"#
+        )
+    }
+
+    #[test]
+    fn a_bitbucket_pull_request_from_the_same_repository_names_it() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::Bitbucket,
+                &bitbucket_row(r#"{"full_name": "acme/widget"}"#)
+            ),
+            (Some("acme/widget".to_string()), true)
+        );
+    }
+
+    #[test]
+    fn a_bitbucket_pull_request_from_a_fork_names_the_fork() {
+        assert_eq!(
+            head_of(
+                ForgeProvider::Bitbucket,
+                &bitbucket_row(r#"{"full_name": "ada/widget-fork"}"#)
+            ),
+            (Some("ada/widget-fork".to_string()), false)
+        );
     }
 
     // --- Minor: `ForgeHttpRequest`'s `Debug` impl must redact the bearer token ---

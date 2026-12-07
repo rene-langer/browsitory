@@ -203,6 +203,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     continueSequence: vi.fn(),
     abortSequence: vi.fn(),
     resetToCommit: vi.fn(),
+    setNote: vi.fn(),
     checkoutCommit: vi.fn(),
     bisectStart: vi.fn(),
     bisectMark: vi.fn(),
@@ -224,6 +225,9 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     dropStash: vi.fn(),
     branchFromStash: vi.fn(),
     getMergeOptions: vi.fn(),
+    getMergePreview: vi.fn(),
+    fetchPullRequest: vi.fn(),
+    checkoutPullRequestBranch: vi.fn(),
     mergeBranch: vi.fn(),
     mergePull: vi.fn(),
     resolveConflict: vi.fn(),
@@ -1417,6 +1421,47 @@ describe("history commands", () => {
     expect(commandsFor(nothingSelected).map((c) => c.id)).not.toContain("export-archive-selected");
   });
 
+  it("opens the selected commit on its forge and copies its link, also while an operation runs (#1347)", () => {
+    const forgeLinks = {
+      remotes: [],
+      web: { provider: "GitLab" as const, url: "https://gitlab.com/g/app" },
+      name: "GitLab",
+      open: vi.fn(),
+      copy: vi.fn(),
+    };
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const commands = commandsFor(makeAppState({ ...historyState, ...overrides }), { forgeLinks });
+      const open = commands.find((c) => c.id === "open-commit-on-forge");
+      expect(open?.label).toBe("Open commit c2 on GitLab");
+      open!.run();
+      expect(forgeLinks.open).toHaveBeenLastCalledWith("https://gitlab.com/g/app/-/commit/c2");
+      const copy = commands.find((c) => c.id === "copy-commit-link");
+      expect(copy?.label).toBe("Copy link to commit c2");
+      copy!.run();
+      expect(forgeLinks.copy).toHaveBeenLastCalledWith("https://gitlab.com/g/app/-/commit/c2", "link to commit");
+    }
+    const ids = commandsFor(makeAppState(historyState)).map((c) => c.id);
+    expect(ids).not.toContain("open-commit-on-forge");
+    expect(ids).not.toContain("copy-commit-link");
+  });
+
+  // Like "Create tag…", it only opens the dialog, whose Save button carries the busy rule.
+  it("adds or edits the selected commit's note, also while an operation runs (#1352)", () => {
+    const onEditNote = vi.fn();
+    const commit = { ...makeCommitCommands(), onEditNote };
+    for (const overrides of [{}, { mergeMessage: "Merge x" }]) {
+      const command = commandsFor(makeAppState({ ...historyState, ...overrides }), { commit }).find(
+        (c) => c.id === "edit-note-selected",
+      );
+      expect(command?.label).toBe("Add or edit note on c2…");
+      command!.run();
+      expect(onEditNote).toHaveBeenLastCalledWith("c2");
+    }
+    expect(commandsFor(makeAppState(historyState), { commit: makeCommitCommands() }).map((c) => c.id)).not.toContain(
+      "edit-note-selected",
+    );
+  });
+
   it("offers no branch filter for a selected commit without branches", () => {
     const ids = commandsFor(makeAppState(historyState)).map((command) => command.id);
     expect(ids).not.toContain("hide-branches-selected");
@@ -1797,6 +1842,24 @@ describe("diff option and discard commands", () => {
     expect(command?.label).toBe("File history of current file");
     command!.run();
     expect(diffCommands.openCurrentFileHistory).toHaveBeenCalled();
+  });
+
+  it("offers the blame of the current file, even while an operation is running (#1340)", () => {
+    const state = makeAppState({ pending: true });
+    const openCurrentFileBlame = vi.fn();
+    const { commands } = build(state, { blameFile: "src/a.ts", openCurrentFileBlame });
+
+    const command = commands.find((c) => c.id === "blame-current-file");
+    expect(command?.label).toBe("Blame of current file");
+    expect(command?.keywords).toEqual(expect.arrayContaining(["blame", "src/a.ts"]));
+    command!.run();
+    expect(openCurrentFileBlame).toHaveBeenCalledOnce();
+  });
+
+  it("omits the blame when no diff shows a file (#1340)", () => {
+    const { commands } = build(makeAppState(), { blameFile: null, openCurrentFileBlame: vi.fn() });
+
+    expect(commands.some((c) => c.id === "blame-current-file")).toBe(false);
   });
 
   it("omits file history when there is no current file", () => {
@@ -3469,5 +3532,89 @@ describe("Find in diff (#1345)", () => {
     act(() => find!.run());
     expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
     unmount();
+  });
+});
+
+// #1348
+describe("Check out pull request…", () => {
+  const repository = { provider: "GitHub" as const, host: "github.com", owner: "acme", name: "widget", remoteName: "origin" };
+  const pullRequest = {
+    id: "101",
+    number: 7,
+    title: "Add login",
+    url: "https://github.com/acme/widget/pull/7",
+    author: "rene",
+    sourceBranch: "login",
+    targetBranch: "main",
+    state: "open",
+    headRepository: "ada/widget",
+    sameRepository: false,
+  };
+  const head = { commitId: "c".repeat(40), refName: "refs/remotes/origin/pr/7", upstream: null };
+
+  function picker(overrides: Partial<UseAppStateResult> = {}) {
+    const appState = {
+      ...makeAppState({
+        forgeRepositories: [repository],
+        pullRequests: { origin: { pullRequests: [pullRequest], truncated: false } },
+      }),
+      ...overrides,
+    };
+    const command = commandsFor(appState).find((c) => c.id === "checkout-pull-request");
+    return { appState, command };
+  }
+
+  it("is offered once pull requests are listed, and picks one by number or title", () => {
+    expect(commandsFor(makeAppState()).some((c) => c.id === "checkout-pull-request")).toBe(false);
+    const { command } = picker();
+    expect(command?.label).toBe("Check out pull request…");
+    expect(command?.group).toBe("Remotes");
+    expect(command!.picker!.items("7").map((item) => item.label)).toEqual(["#7 Add login"]);
+    expect(command!.picker!.items("login").map((item) => item.label)).toEqual(["#7 Add login"]);
+  });
+
+  it("fetches the chosen pull request and checks out its branch", async () => {
+    const fetchPullRequest = vi.fn().mockResolvedValue(head);
+    const checkoutPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-login", outcome: "Created" });
+    const { command } = picker({ fetchPullRequest, checkoutPullRequestBranch });
+
+    command!.picker!.items("")[0].run();
+
+    await vi.waitFor(() => expect(checkoutPullRequestBranch).toHaveBeenCalledWith(7, "login", head, false));
+    expect(fetchPullRequest).toHaveBeenCalledWith("origin", {
+      provider: "GitHub",
+      number: 7,
+      sourceBranch: "login",
+      sameRepository: false,
+      headRepository: "ada/widget",
+    });
+  });
+
+  it("asks about a branch that diverged from the pull request", async () => {
+    const openDialog = vi.fn();
+    const fetchPullRequest = vi.fn().mockResolvedValue(head);
+    const checkoutPullRequestBranch = vi.fn().mockResolvedValue({ name: "pr/7-login", outcome: "Diverged" });
+    const { command } = picker({ fetchPullRequest, checkoutPullRequestBranch, openDialog });
+
+    command!.picker!.items("")[0].run();
+
+    await vi.waitFor(() =>
+      expect(openDialog).toHaveBeenCalledWith({
+        kind: "pullRequestDiverged",
+        number: 7,
+        sourceBranch: "login",
+        name: "pr/7-login",
+        head,
+      }),
+    );
+  });
+
+  it("isn't offered while the repository is busy", () => {
+    const appState = makeAppState({
+      forgeRepositories: [repository],
+      pullRequests: { origin: { pullRequests: [pullRequest], truncated: false } },
+      rebaseProgress: { currentStep: 1, totalSteps: 2 },
+    });
+    expect(commandsFor(appState).some((c) => c.id === "checkout-pull-request")).toBe(false);
   });
 });

@@ -25,6 +25,8 @@ import { branchesAt, remoteBranchesAt } from "./graphSelection";
 import { defaultPushRemote } from "./pushTarget";
 import { readTagOrder, sortTags } from "./tagSort";
 import { hasFindScope, openFind } from "../components/findDocument";
+import type { ForgeLinks } from "../state/forgeLinksContext";
+import { commitUrl } from "./forgeLinks";
 
 export interface AppCommands {
   /** Absent where the host can't clone/init (VSCode). */
@@ -203,6 +205,12 @@ export interface DiffCommands {
   requestDeleteUntracked?(): void;
   /** Opens the current file's history in place of the commit graph. */
   openCurrentFileHistory(): void;
+  /**
+   * The file of the current diff, for "Blame of current file" (#1340): in a commit, blamed at
+   * that commit; in the working tree, at HEAD. Absent or `null` while no diff shows a file.
+   */
+  blameFile?: string | null;
+  openCurrentFileBlame?(): void;
   /** DiffPane's selection of two or more changed files (#449), if any. */
   selection?: { staged: boolean; paths: string[] } | null;
   /** Opens the discard confirm dialog for the selected unstaged files; never discards directly. */
@@ -261,6 +269,8 @@ export interface CommitCommands {
   onChooseParent(action: "Cherry-pick" | "Revert", commitId: string): void;
   /** Opens the reset mode dialog. */
   onReset(commitId: string): void;
+  /** Opens the note dialog (#1352); without it the palette has no note command. */
+  onEditNote?(commitId: string): void;
 }
 
 /**
@@ -284,6 +294,8 @@ export interface CommandContext {
   goTo?: GoToCommands;
   commit?: CommitCommands;
   branchSwitch?: BranchSwitchCommands;
+  /** The forge page links (#1347): "Open commit … on GitHub", "Copy link to commit …". */
+  forgeLinks?: ForgeLinks | null;
   /** The user commands (#895), each offered as "Run: <name>". */
   userCommands?: { commands: UserCommand[]; run: RunUserCommand; blockedReason?: string | null };
 }
@@ -735,7 +747,7 @@ function operationCommands({ appState, state }: FamilyContext): Command[] {
 }
 
 /** The selected commit's menu, HEAD's tag and amend, and the next commit's hooks. */
-function historyCommands({ appState, state, blockers, blocked, commit }: FamilyContext): Command[] {
+function historyCommands({ appState, state, blockers, blocked, commit, forgeLinks }: FamilyContext): Command[] {
   const { commands, add, offer } = family("General");
   const selected = state.selectedRow === "uncommitted" ? null : state.selectedRow.commitId;
   const graphCommit = selected === null ? undefined : state.commits.find((c) => c.id === selected);
@@ -779,6 +791,33 @@ function historyCommands({ appState, state, blockers, blocked, commit }: FamilyC
       keywords: ["export", "archive", "zip", "tar", "download", "snapshot", "commit"],
       run: () => appState.openDialog({ kind: "exportArchive", commitId, label: null, folder: null }),
     });
+    // The commit menu's "Add or edit note…" (#1352): only opens the dialog, whose Save button
+    // carries the busy rule, as "Create tag…" does.
+    const onEditNote = commit?.onEditNote;
+    if (onEditNote !== undefined) {
+      add({
+        id: "edit-note-selected",
+        label: `Add or edit note on ${selectedCommit.shortId}…`,
+        keywords: ["note", "notes", "annotate", "comment", "commit"],
+        run: () => onEditNote(commitId),
+      });
+    }
+    // The commit's page on its forge (#1347): read-only, so offered while an operation runs.
+    if (forgeLinks != null) {
+      const url = commitUrl(forgeLinks.web, commitId);
+      add({
+        id: "open-commit-on-forge",
+        label: `Open commit ${selectedCommit.shortId} on ${forgeLinks.name}`,
+        keywords: ["open", "browser", "forge", "web", "link", forgeLinks.name.toLowerCase(), "commit"],
+        run: () => forgeLinks.open(url),
+      });
+      add({
+        id: "copy-commit-link",
+        label: `Copy link to commit ${selectedCommit.shortId}`,
+        keywords: ["copy", "link", "url", "permalink", "share", forgeLinks.name.toLowerCase(), "commit"],
+        run: () => forgeLinks.copy(url, "link to commit"),
+      });
+    }
     // The commit menu's rebase entries (#991): the planner onto the commit, or from it.
     offer("rebase-onto-selected", actions.rebaseOnto, ["rebase", "onto", "branch", "commit"], () =>
       appState.openRebasePlanner(commitId),
@@ -1040,8 +1079,64 @@ function branchCommands(ctx: FamilyContext): Command[] {
 }
 
 /** The remote folder menus (`remoteActions`, #509), pushing and fetching. */
-function remoteCommands({ appState, state, blockers, blocked, sidebar }: FamilyContext): Command[] {
+/**
+ * "Check out pull request…" (#1348): the pull requests the Pull requests section listed, by
+ * number or title. Fetches the chosen one and checks out its branch as the section's menu does;
+ * a branch that diverged from it opens the Reset / Keep it dialog.
+ */
+function checkoutPullRequestPicker({ appState, state }: FamilyContext): Command | null {
+  const listed = state.forgeRepositories.flatMap((repository) =>
+    (state.pullRequests[repository.remoteName]?.pullRequests ?? []).map((pullRequest) => ({ repository, pullRequest })),
+  );
+  if (listed.length === 0) return null;
+  const items: PickerItem[] = listed.map(({ repository, pullRequest }) => ({
+    id: `checkout-pull-request:${repository.remoteName}:${pullRequest.number}`,
+    label: `#${pullRequest.number} ${pullRequest.title}`,
+    keywords: [String(pullRequest.number), `#${pullRequest.number}`, pullRequest.title, pullRequest.sourceBranch, repository.remoteName],
+    run: () => {
+      void (async () => {
+        const head = await appState.fetchPullRequest(repository.remoteName, {
+          provider: repository.provider,
+          number: pullRequest.number,
+          sourceBranch: pullRequest.sourceBranch,
+          sameRepository: pullRequest.sameRepository,
+          headRepository: pullRequest.headRepository,
+        });
+        if (head === null) return;
+        const branch = await appState.checkoutPullRequestBranch(pullRequest.number, pullRequest.sourceBranch, head, false);
+        if (branch?.outcome === "Diverged") {
+          appState.openDialog({
+            kind: "pullRequestDiverged",
+            number: pullRequest.number,
+            sourceBranch: pullRequest.sourceBranch,
+            name: branch.name,
+            head,
+          });
+        }
+      })();
+    },
+  }));
+  return {
+    id: "checkout-pull-request",
+    group: "Remotes",
+    label: "Check out pull request…",
+    keywords: ["pull request", "pr", "checkout", "fetch", "review"],
+    run: () => {},
+    picker: {
+      placeholder: "Pull request number or title…",
+      emptyText: "No listed pull request matches",
+      items: (query) => filterPickerItems(items, query),
+    },
+  };
+}
+
+function remoteCommands(ctx: FamilyContext): Command[] {
+  const { appState, state, blocked, blockers, sidebar } = ctx;
   const { commands, add, offer } = family("Remotes");
+  if (!blocked) {
+    const pullRequests = checkoutPullRequestPicker(ctx);
+    if (pullRequests !== null) commands.push(pullRequests);
+  }
   // The keyboard path for a tag badge's "Delete from remote…" (#439); the dialog confirms.
   if (!blocked && state.remotes.length > 0) {
     for (const tag of state.tags) {
@@ -1460,6 +1555,15 @@ function diffCommands({ appState, state, diff, tools }: FamilyContext): Command[
       label: "File history of current file",
       keywords: ["history", "log", "file", "follow", "rename"],
       run: diff.openCurrentFileHistory,
+    });
+  }
+  const blameFile = diff.blameFile ?? null;
+  if (blameFile !== null && diff.openCurrentFileBlame !== undefined) {
+    add({
+      id: "blame-current-file",
+      label: "Blame of current file",
+      keywords: ["blame", "annotate", "who", "lines", "file", blameFile],
+      run: diff.openCurrentFileBlame,
     });
   }
   // A selection of several files (#449): the same actions as its selection bar. Staging is not

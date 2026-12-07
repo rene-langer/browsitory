@@ -61,7 +61,13 @@ describe("extension/package.json's integration points (#759)", () => {
     const withHistory = Object.keys(menus).filter((name) =>
       menus[name]!.some((entry) => entry.command === "browsitory.showFileHistory"),
     );
-    expect(withHistory.sort()).toEqual(["commandPalette", "editor/context", "editor/title/context", "explorer/context"]);
+    expect(withHistory.sort()).toEqual([
+      "commandPalette",
+      "editor/context",
+      "editor/title/context",
+      "explorer/context",
+      "scm/resourceState/context",
+    ]);
     for (const name of withHistory) {
       const history = menus[name]!.find((entry) => entry.command === "browsitory.showFileHistory")!;
       const blame = menus[name]!.find((entry) => entry.command === "browsitory.showBlame");
@@ -73,6 +79,29 @@ describe("extension/package.json's integration points (#759)", () => {
     expect(Object.keys(menus).filter((name) => menus[name]!.some((entry) => entry.command === "browsitory.showBlame")).sort()).toEqual(
       withHistory.sort(),
     );
+  });
+
+  // #1353: a folder's history from the Explorer; a change's history, blame and diff from Source
+  // Control. Both need the resource they are invoked on, so the Command Palette leaves them out.
+  it("offers Show Folder History on Explorer folders and Show Changes on Source Control changes", () => {
+    const menus = manifest.contributes.menus;
+    expect(manifest.contributes.commands).toContainEqual({
+      command: "browsitory.showFolderHistory",
+      title: "Show Folder History in Browsitory",
+    });
+    expect(manifest.contributes.commands).toContainEqual({ command: "browsitory.showChanges", title: "Show Changes in Browsitory" });
+    expect(menus["explorer/context"]).toContainEqual({
+      command: "browsitory.showFolderHistory",
+      when: "explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/",
+      group: "browsitory@2",
+    });
+    expect(menus["scm/resourceState/context"]).toEqual([
+      { command: "browsitory.showChanges", when: "scmProvider == git", group: "browsitory@1" },
+      { command: "browsitory.showFileHistory", when: "scmProvider == git", group: "browsitory@2" },
+      { command: "browsitory.showBlame", when: "scmProvider == git", group: "browsitory@3" },
+    ]);
+    expect(menus["commandPalette"]).toContainEqual({ command: "browsitory.showFolderHistory", when: "false" });
+    expect(menus["commandPalette"]).toContainEqual({ command: "browsitory.showChanges", when: "false" });
   });
 
   it("starts after VSCode does, for the status bar button, which a setting hides", () => {

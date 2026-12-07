@@ -14,6 +14,8 @@ describe("useAppState pull requests", () => {
     sourceBranch: "feature/a",
     targetBranch: "main",
     state: "open",
+    headRepository: null,
+    sameRepository: false,
   };
   const remoteBPullRequest: PullRequest = {
     id: "b-1",
@@ -24,6 +26,8 @@ describe("useAppState pull requests", () => {
     sourceBranch: "feature/b",
     targetBranch: "main",
     state: "open",
+    headRepository: null,
+    sameRepository: false,
   };
 
   it("creating a pull request on remote B does not touch remote A's already-listed rows", async () => {

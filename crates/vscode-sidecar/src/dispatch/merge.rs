@@ -1,7 +1,7 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto, MarkResolvedOutcomeDto,
-    MergeOptionsDto, MergeOutcomeDto,
+    MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -73,6 +73,22 @@ pub(super) fn get_merge_options(params: RepoPathParams, repos: &Repos) -> Result
         None => MergeOptionsDto::from(worker_handle(repos, &params.repo_path)?.merge_defaults()?),
     };
     serde_json::to_value(options).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MergePreviewParams {
+    repo_path: String,
+    branch_name: String,
+}
+
+/// What merging `branch_name` into HEAD would do (#1346), read-only.
+pub(super) fn get_merge_preview(
+    params: MergePreviewParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let preview = worker_handle(repos, &params.repo_path)?.merge_preview(params.branch_name)?;
+    serde_json::to_value(MergePreviewDto::from(preview)).map_err(ErrorDto::from_error)
 }
 
 #[derive(Deserialize)]

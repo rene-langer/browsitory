@@ -119,6 +119,179 @@ describe("App", () => {
     expect(screen.queryByText("second line")).toBeNull();
   });
 
+  it("opens a repository and a folder's history when the VSCode extension asks (#1353)", async () => {
+    let emit: (request: HostRequest) => void = () => {};
+    const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    const searchCommits = vi.fn(async () => ({ commits: [], nextCursor: null, scanned: 0 }));
+    const client = fakeClient({
+      listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
+      openRepo: async (path: string) => path,
+      persistOpenRepos: async () => {},
+      searchCommits,
+      subscribeHostRequests,
+    });
+    render(<App client={client} />);
+    await waitFor(() => expect(subscribeHostRequests).toHaveBeenCalledOnce());
+
+    act(() => emit({ kind: "showFolderHistory", repoPath: "/repos/b", path: "src/parser" }));
+
+    // The desktop's Folder history: a `path:` search for the folder (#447).
+    await waitFor(() => expect(searchCommits).toHaveBeenCalledWith("/repos/b", "path:src/parser/", expect.anything(), null));
+    expect(screen.getByRole("tab", { name: /^b/, selected: true })).toBeInTheDocument();
+  });
+
+  it("shows a working tree file in the group VSCode names, in place of an open blame (#1353)", async () => {
+    let emit: (request: HostRequest) => void = () => {};
+    const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    const status: StatusEntry[] = [
+      { path: "a.txt", oldPath: null, staged: false, kind: "Modified" },
+      { path: "b.txt", oldPath: null, staged: false, kind: "Modified" },
+      { path: "a.txt", oldPath: null, staged: true, kind: "Modified" },
+      { path: "c.txt", oldPath: null, staged: true, kind: "Modified" },
+    ];
+    const client = fakeClient({
+      listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
+      openRepo: async (path: string) => path,
+      persistOpenRepos: async () => {},
+      getCommitGraph: async () =>
+        graphPage([
+          {
+            id: "head111",
+            shortId: "head111",
+            summary: "Tip of main",
+            authorName: "A",
+            authorEmail: "a@example.com",
+            timestamp: 0,
+            parentIds: [],
+            branchRefs: [],
+            remoteBranchRefs: [],
+          },
+        ]),
+      getHeadInfo: async () => ({
+        headId: "head111",
+        detachedAt: null,
+        headPushed: false,
+        operation: null,
+        operationLeftover: false,
+        squashMessage: null,
+        commitHooks: [],
+        sequence: null,
+        rebase: null,
+        bisect: null,
+        terminalSequence: null,
+        terminalRebase: null,
+      }),
+      listBranches: async () => [],
+      listStashes: async () => [],
+      getStatus: async () => status,
+      getBlame: async () =>
+        blameOf([{ content: "blamed line", commitId: "c1", shortId: "c111111", authorName: "A", timestamp: 1 }]),
+      subscribeHostRequests,
+    });
+    render(<App client={client} />);
+    await waitFor(() => expect(subscribeHostRequests).toHaveBeenCalledOnce());
+    // A commit selected, and a blame in place of its details.
+    act(() => emit({ kind: "showCommit", repoPath: "/repos/b", commitId: "head111" }));
+    const history = () => screen.getByRole("listbox", { name: "Commit history" });
+    await waitFor(() => expect(within(history()).getByRole("option", { name: /Tip of main/, selected: true })).toBeInTheDocument());
+    act(() => emit({ kind: "showBlame", repoPath: "/repos/b", path: "b.txt" }));
+    expect(await screen.findByText("Blame of b.txt")).toBeInTheDocument();
+
+    act(() => emit({ kind: "showChanges", repoPath: "/repos/b", path: "a.txt", staged: true }));
+
+    const staged = await screen.findByRole("listbox", { name: "Staged changes" });
+    await waitFor(() => expect(within(staged).getByRole("option", { name: /a\.txt/ })).toHaveAttribute("aria-selected", "true"));
+    expect(screen.queryByText("Blame of b.txt")).toBeNull();
+    const unstaged = screen.getByRole("listbox", { name: "Unstaged changes" });
+    expect(within(unstaged).getByRole("option", { name: /a\.txt/ })).toHaveAttribute("aria-selected", "false");
+
+    act(() => emit({ kind: "showChanges", repoPath: "/repos/b", path: "b.txt", staged: false }));
+    await waitFor(() => expect(within(unstaged).getByRole("option", { name: /b\.txt/ })).toHaveAttribute("aria-selected", "true"));
+    expect(within(staged).getByRole("option", { name: /a\.txt/ })).toHaveAttribute("aria-selected", "false");
+
+    // A file only in the other group (staged since VSCode's view was drawn) is shown there.
+    act(() => emit({ kind: "showChanges", repoPath: "/repos/b", path: "c.txt", staged: false }));
+    await waitFor(() => expect(within(staged).getByRole("option", { name: /c\.txt/ })).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("blames the current file from the palette: at the selected commit in a commit, at HEAD in the working tree (#1340)", async () => {
+    let emit: (request: HostRequest) => void = () => {};
+    const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    const graphCommit = (id: string, summary: string, parentIds: string[]) => ({
+      id,
+      shortId: id.slice(0, 7),
+      summary,
+      authorName: "A",
+      authorEmail: "a@example.com",
+      timestamp: 0,
+      parentIds,
+      branchRefs: [],
+      remoteBranchRefs: [],
+    });
+    const getBlame = vi.fn(async () =>
+      blameOf([{ content: "blamed line", commitId: "base222", shortId: "base222", authorName: "A", timestamp: 1 }]),
+    );
+    const client = fakeClient({
+      listOpenRepos: async () => ({ entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" }),
+      openRepo: async (path: string) => path,
+      persistOpenRepos: async () => {},
+      getCommitGraph: async () => graphPage([graphCommit("head111", "Tip of main", ["base222"]), graphCommit("base222", "Base", [])]),
+      getHeadInfo: async () => ({
+        headId: "head111",
+        detachedAt: null,
+        headPushed: false,
+        operation: null,
+        operationLeftover: false,
+        squashMessage: null,
+        commitHooks: [],
+        sequence: null,
+        rebase: null,
+        bisect: null,
+        terminalSequence: null,
+        terminalRebase: null,
+      }),
+      listBranches: async () => [],
+      listStashes: async () => [],
+      getStatus: async () => [{ path: "src/work.ts", oldPath: null, staged: false, kind: "Modified" }],
+      getCommitFiles: async () => commitFiles("src/old.ts"),
+      getBlame,
+      subscribeHostRequests,
+    });
+    render(<App client={client} />);
+    await waitFor(() => expect(subscribeHostRequests).toHaveBeenCalledOnce());
+    const runPaletteCommand = async (label: string) => {
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.change(await screen.findByRole("combobox", { name: "Command palette" }), { target: { value: label } });
+      fireEvent.click(await screen.findByRole("option", { name: label }));
+    };
+
+    act(() => emit({ kind: "showCommit", repoPath: "/repos/a", commitId: "base222" }));
+    const history = () => screen.getByRole("listbox", { name: "Commit history" });
+    await waitFor(() => expect(within(history()).getByRole("option", { name: /Base/, selected: true })).toBeInTheDocument());
+    await screen.findByText("src/old.ts");
+    await runPaletteCommand("Blame of current file");
+
+    await waitFor(() => expect(getBlame).toHaveBeenCalledWith("/repos/a", "base222", "src/old.ts"));
+    expect(await screen.findByText("Blame of src/old.ts at base222")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close blame" }));
+    fireEvent.click(within(history()).getByRole("option", { name: /Uncommitted changes/ }));
+    await screen.findByRole("listbox", { name: "Unstaged changes" });
+    await runPaletteCommand("Blame of current file");
+
+    await waitFor(() => expect(getBlame).toHaveBeenCalledWith("/repos/a", "HEAD", "src/work.ts"));
+    expect(await screen.findByText("Blame of src/work.ts")).toBeInTheDocument();
+  });
+
   it("selects a commit in the graph when the VSCode extension asks, loading history for one not loaded yet (#759)", async () => {
     let emit: (request: HostRequest) => void = () => {};
     const subscribeHostRequests = vi.fn((listener: (request: HostRequest) => void) => {
@@ -2076,6 +2249,24 @@ describe("App", () => {
       return { dialog, merge };
     }
 
+    // #1346
+    it("previews the branch the merge dialog would merge", async () => {
+      const getMergePreview = vi.fn(async () => ({
+        upToDate: false,
+        fastForward: true,
+        incoming: 2,
+        files: [{ path: "a.txt", insertions: 1, deletions: 0, binary: false }],
+        conflicts: [],
+        refusal: null,
+      }));
+      render(<App client={mergeClient({ getMergePreview })} />);
+
+      const { dialog } = await mergeFromMenu();
+
+      expect(await within(dialog).findByText("2 commits from feature, can fast-forward")).toBeInTheDocument();
+      expect(getMergePreview).toHaveBeenCalledWith("/repos/a", "feature");
+    });
+
     it("opens the merge dialog from the branch menu and merges with the chosen options", async () => {
       const mergeBranch = vi.fn(async () => ({ kind: "Merged" as const }));
       const setMergeOptions = vi.fn(async () => {});
@@ -3097,6 +3288,7 @@ describe("App", () => {
           <App
             client={pickClient({
               getStatus: async () => status,
+      listStashes: async () => [],
               getHeadInfo: async () =>
                 head(rebase === null ? {} : { headId: "c1", detachedAt: "c1", operation: null, rebase }),
               commitsSince: async () => [{ id: "c2", shortId: "c2", summary: "two", authorName: "A", timestamp: 2, merge: false }],
@@ -3148,6 +3340,7 @@ describe("App", () => {
           <App
             client={pickClient({
               getStatus: async () => status,
+      listStashes: async () => [],
               getHeadInfo: async () =>
                 head(rebase === null ? {} : { headId: "c1", detachedAt: "c1", operation: null, rebase }),
               commitsSince: async () => [{ id: "c2", shortId: "c2", summary: "two", authorName: "A", timestamp: 2, merge: false }],

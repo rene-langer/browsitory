@@ -8,8 +8,8 @@ use crate::credentials::CredentialStore;
 use crate::pull_requests::ForgeApi;
 use crate::worker::state_lock::StateGuard;
 use crate::worker::{
-    bisect, branch, fetch_all, forge, history, merge, patch, rebase, reflog, remote, stash, status,
-    submodule, tag, tools, tree, undo, worktree, Command,
+    bisect, branch, fetch_all, forge, history, merge, notes, patch, rebase, reflog, remote, stash,
+    status, submodule, tag, tools, tree, undo, worktree, Command,
 };
 
 impl<S, A> WorkerLoop<S, A>
@@ -48,6 +48,7 @@ where
             | Command::GetCommitSignature { .. }
             | Command::GetTagSignature { .. }
             | Command::GetCommitDetails { .. }
+            | Command::GetNote { .. }
             | Command::GetBlame { .. }
             | Command::GetFileHistory { .. }
             | Command::GetLineHistory { .. }
@@ -80,6 +81,7 @@ where
             | Command::ListStashes { .. }
             | Command::GetStashFiles { .. }
             | Command::GetMergeDefaults { .. }
+            | Command::GetMergePreview { .. }
             | Command::GetConflictHunks { .. }
             | Command::GetHeadInfo { .. }
             | Command::GetMergeMessage { .. }
@@ -423,6 +425,11 @@ where
                 reply,
             } => tag::create(&self.repo, name, message, target, reply),
             Command::DeleteTag { name, reply } => tag::delete(&self.repo, name, reply),
+            Command::SetNote {
+                commit_id,
+                message,
+                reply,
+            } => notes::set(&self.repo, commit_id, message, reply),
             Command::SaveStash { options, reply } => stash::save(&mut self.repo, options, reply),
             Command::StashLines {
                 path,
@@ -861,6 +868,40 @@ where
                     self.repo = repo;
                 }
             }
+            Command::FetchPullRequest {
+                remote_name,
+                checkout,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::fetch_pull_request(
+                    &mut host,
+                    credentials,
+                    remote_name,
+                    checkout,
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
+            Command::SetPullRequestBranch {
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            } => branch::set_pull_request_branch(
+                &self.repo,
+                number,
+                source_branch,
+                commit_id,
+                upstream,
+                reset,
+                reply,
+            ),
             Command::PullCurrentUpstream {
                 operation_id,
                 events,

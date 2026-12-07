@@ -375,6 +375,17 @@ export interface RemoteInfo {
   prune?: boolean;
   /** The remote fetches one branch only, as a single-branch clone sets it up (#1319); absent otherwise. */
   singleBranch?: boolean;
+  /** The repository's page on its forge (#1347); `null` on another host. Always sent by the backend. */
+  web?: RemoteWeb | null;
+}
+
+/** A forge whose commit, file, line and branch URLs are known (#1347); `Gitea` covers Forgejo. */
+export type WebProvider = "GitHub" | "GitLab" | "Bitbucket" | "Gitea";
+
+/** A remote's repository page on its forge (#1347): `https://<host>/<owner>/<name>`, no credentials. */
+export interface RemoteWeb {
+  provider: WebProvider;
+  url: string;
 }
 
 export type RemoteAuthMode = "HttpsToken" | "SshAgent";
@@ -1159,6 +1170,15 @@ export interface CommitNote {
   message: string;
 }
 
+/**
+ * A commit's note in the notes ref Add/Edit note writes (#1352): `core.notesRef`, else
+ * `refs/notes/commits`. `message` is `null` without a note.
+ */
+export interface EditableNote {
+  notesRef: string;
+  message: string | null;
+}
+
 /** Resolved ends of a branch compare: the merge base with HEAD, and the branch tip. */
 export interface CompareRange {
   fromId: string;
@@ -1281,6 +1301,38 @@ export interface MergeOptions {
   fastForward: FastForwardMode;
   /** Stage the combined changes without committing; ignores `fastForward`. */
   squash: boolean;
+}
+
+/**
+ * What merging a branch into the current one would do (#1346), computed without writing
+ * anything. `incoming`, `files` and `conflicts` are `null` when the time limit ran out first.
+ */
+export interface MergePreview {
+  /** Nothing to merge: the branch is the current commit or one of its ancestors. */
+  upToDate: boolean;
+  /** The current branch can fast-forward to it (or has no commits yet). */
+  fastForward: boolean;
+  /** Commits on the branch not on the current one (`git rev-list --count HEAD..branch`). */
+  incoming: number | null;
+  /** Files the branch changes since the merge base (`git diff --numstat HEAD...branch`). */
+  files: MergePreviewFile[] | null;
+  /** Files the merge would stop with as conflicted. */
+  conflicts: MergePreviewConflict[] | null;
+  /** Why the merge would be refused before it starts, in its own words. */
+  refusal: string | null;
+}
+
+export interface MergePreviewFile {
+  path: string;
+  insertions: number;
+  deletions: number;
+  binary: boolean;
+}
+
+export interface MergePreviewConflict {
+  path: string;
+  /** The configured merge driver git would run on it, which Browsitory doesn't run (#1165). */
+  mergeDriver: string | null;
 }
 
 export interface StashOptions {
@@ -1605,6 +1657,46 @@ export interface PullRequest {
   sourceBranch: string;
   targetBranch: string;
   state: string;
+  /** The repository the source branch lives in, `owner/name` (#1348); `null` when unknown. */
+  headRepository: string | null;
+  /** The source branch lives in the pull request's own repository, not a fork. */
+  sameRepository: boolean;
+}
+
+/** Check out pull request / Fetch only (#1348): the listed pull request to fetch. */
+export interface PullRequestCheckout {
+  provider: ForgeProvider;
+  number: number;
+  sourceBranch: string;
+  sameRepository: boolean;
+  headRepository: string | null;
+}
+
+/** A remote branch, as a pull request's local branch tracks it. */
+export interface RemoteBranchRef {
+  remoteName: string;
+  remoteBranch: string;
+}
+
+/** What `fetchPullRequest` fetched: the head commit and the local ref that names it now. */
+export interface PullRequestHead {
+  commitId: string;
+  /** `refs/remotes/origin/pr/12`, a remote-tracking branch, or `refs/remotes/pr/12` (a fork). */
+  refName: string;
+  /** What a local branch for it tracks: the source branch of a same-repository pull request. */
+  upstream: RemoteBranchRef | null;
+}
+
+/**
+ * What `setPullRequestBranch` did: made the branch, found it at the commit, moved it forward,
+ * reset it (asked for), or left it alone because it diverged or is checked out.
+ */
+export type PullRequestBranchKind = "Created" | "UpToDate" | "FastForwarded" | "Reset" | "Diverged" | "CheckedOut";
+
+export interface PullRequestBranch {
+  /** `pr/<number>-<source branch>`. */
+  name: string;
+  outcome: PullRequestBranchKind;
 }
 
 export interface CreatePullRequest {
@@ -1686,6 +1778,13 @@ export type HostRequest =
    * HEAD, scrolled to and marking line `line` (1-based) when given (#1322).
    */
   | { kind: "showBlame"; repoPath: string; path: string; line?: number }
+  /** Opens `repoPath`'s tab and shows the history of folder `path` (relative, with "/", #1353). */
+  | { kind: "showFolderHistory"; repoPath: string; path: string }
+  /**
+   * Opens `repoPath`'s tab on the working tree with file `path` (relative, with "/") current in
+   * the staged or unstaged list (#1353); in the other one when it is only there.
+   */
+  | { kind: "showChanges"; repoPath: string; path: string; staged: boolean }
   /** Opens `repoPath`'s tab and selects commit `commitId` in the graph, as Go to does (#759). */
   | { kind: "showCommit"; repoPath: string; commitId: string }
   /** A global shortcut (`ShortcutId`) VSCode would otherwise take; `index` is Ctrl/Cmd+1…9's tab. */
@@ -1877,6 +1976,13 @@ export interface RepoClient {
   getCommitFiles(repoPath: string, commitId: string): Promise<CommitFiles>;
   /** Author, committer and the branches and tags that contain `commitId` (#641). */
   getCommitDetails(repoPath: string, commitId: string): Promise<CommitDetails>;
+  /** The note on `commitId` in the notes ref Add/Edit note writes (#1352). */
+  getNote(repoPath: string, commitId: string): Promise<EditableNote>;
+  /**
+   * Writes `message` as the note on `commitId`, as `git notes add -f` does (an empty one removes
+   * the note), or removes the note when `null`, as `git notes remove` does (#1352). One undo step.
+   */
+  setNote(repoPath: string, commitId: string, message: string | null): Promise<void>;
   /**
    * Line counts of `commitIds` (#620), in order. The backend stops starting commits after a short
    * time budget, so the answer can leave out the commits at the end: ask for those again.
@@ -2146,6 +2252,8 @@ export interface RepoClient {
   mergeBranch(repoPath: string, branchName: string, options: MergeOptions): Promise<MergeOutcome>;
   /** The merge dialog's preselection: the choice remembered for this repo, else `merge.ff`. */
   getMergeOptions(repoPath: string): Promise<MergeOptions>;
+  /** What merging `branchName` (as for `mergeBranch`) into the current branch would do (#1346). */
+  getMergePreview(repoPath: string, branchName: string): Promise<MergePreview>;
   setMergeOptions(repoPath: string, options: MergeOptions): Promise<void>;
   getConflictHunks(repoPath: string, path: string): Promise<ConflictSegment[]>;
   resolveConflict(repoPath: string, path: string, resolvedContent: string): Promise<void>;
@@ -2299,6 +2407,24 @@ export interface RepoClient {
   forgetForgeToken(repoPath: string, provider: ForgeProvider, account: string): Promise<void>;
   listPullRequests(repoPath: string, remoteName: string, account: string): Promise<PullRequestList>;
   createPullRequest(repoPath: string, remoteName: string, account: string, pullRequest: CreatePullRequest): Promise<PullRequest>;
+  /**
+   * Fetches a pull request's head commit from `remoteName` (#1348), reported as a Fetch
+   * (transfer progress). Rejects naming a pull ref the remote doesn't have.
+   */
+  fetchPullRequest(repoPath: string, remoteName: string, pullRequest: PullRequestCheckout): Promise<PullRequestHead>;
+  /**
+   * Makes or updates pull request `number`'s branch `pr/<number>-<source>` at `commitId`, one
+   * undo step; a branch it makes tracks `upstream`. Never switches, and `reset` only moves a
+   * diverged branch that isn't checked out.
+   */
+  setPullRequestBranch(
+    repoPath: string,
+    number: number,
+    sourceBranch: string,
+    commitId: string,
+    upstream: RemoteBranchRef | null,
+    reset: boolean,
+  ): Promise<PullRequestBranch>;
   // Opens `url` in the user's default external browser/handler rather than navigating this
   // app's own window away from the app entirely (see `tauriRepoClient.ts`). Callers: the pull
   // request panel, the user guide command and commit message links (#612). Both transports

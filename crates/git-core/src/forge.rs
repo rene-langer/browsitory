@@ -147,7 +147,7 @@ fn classify_host_and_path(host: &str, path: &str) -> Result<Option<ForgeIdentity
 /// Parses git's scp-like syntax (`[user@]host:path`, as opposed to a schemed URL). Returns
 /// `None` for anything that doesn't fit the shape (e.g. a plain local filesystem path), since
 /// that's simply not a forge remote rather than a parse error.
-fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
+pub(crate) fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
     let (userinfo, rest) = match url.rsplit_once('@') {
         Some((user, rest)) => (Some(user), rest),
         None => (None, url),
@@ -157,4 +157,36 @@ fn split_scp_like(url: &str) -> Option<(Option<&str>, &str, &str)> {
         return None;
     }
     Some((userinfo, host, path))
+}
+
+/// The clone URL of the repository `full_name` (`owner/name`) on the same host, spelled like
+/// `remote_url` (scheme, user name, port, SSH or scp-like form, `.git` suffix), for a pull
+/// request from a fork (#1348). `None` when `full_name` isn't exactly `owner/name` of safe
+/// characters or `remote_url` can't be read.
+pub fn fork_url(remote_url: &str, full_name: &str) -> Option<String> {
+    let safe = |segment: &str| {
+        !segment.is_empty()
+            && !segment.starts_with('.')
+            && segment
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    };
+    let (owner, name) = full_name.split_once('/')?;
+    if !safe(owner) || !safe(name) {
+        return None;
+    }
+    let suffix = |path: &str| if path.ends_with(".git") { ".git" } else { "" };
+    if remote_url.contains("://") {
+        let mut parsed = Url::parse(remote_url).ok()?;
+        parsed.host_str()?;
+        let path = format!("/{owner}/{name}{}", suffix(parsed.path()));
+        parsed.set_path(&path);
+        parsed.set_query(None);
+        parsed.set_fragment(None);
+        Some(parsed.to_string())
+    } else {
+        let (userinfo, host, path) = split_scp_like(remote_url)?;
+        let user = userinfo.map(|user| format!("{user}@")).unwrap_or_default();
+        Some(format!("{user}{host}:{owner}/{name}{}", suffix(path)))
+    }
 }

@@ -43,6 +43,8 @@ DiffSettings/algorithm-Minimal key-order
 DiffSettings/plain key-order
 DiffSettings/wrap-Off key-order
 DiffSettings/wrap-On key-order
+EditableNote/none key-order
+EditableNote/note key-order
 FileContent/Binary-png key-order
 FileHistoryEntry/no-old-path key-order
 FileHistoryEntry/renamed key-order
@@ -93,6 +95,8 @@ LineHistory/complete key-order
 LineHistory/more key-order
 LineHistory/truncated key-order
 MergeOutcome/Conflicted key-order
+MergePreview/conflicting key-order
+MergePreview/unchecked-refused key-order
 OperationLogChange/entry key-order
 OperationLogPage/empty key-order
 OperationLogPage/every-outcome key-order
@@ -103,6 +107,8 @@ PickOutcome/Committed key-order
 PickOutcome/Conflicted key-order
 PickOutcome/HookFailed key-order
 PullRequest/plain key-order
+PullRequest/same-repository key-order
+PullRequestHead/same-repository key-order
 PullRequestList/truncated key-order
 RebaseInfo/Diverged-BranchMissing key-order
 RebaseInfo/Diverged-BranchMoved key-order
@@ -118,6 +124,10 @@ ReflogEntry/with-summary key-order
 RemoteInfo/HttpsToken key-order
 RemoteInfo/SshAgent key-order
 RemoteInfo/no-auth key-order
+RemoteInfo/web-Bitbucket key-order
+RemoteInfo/web-GitHub key-order
+RemoteInfo/web-GitLab key-order
+RemoteInfo/web-Gitea key-order
 RepoAlias/plain key-order
 RepoWatch/Changed key-order
 RepoWatch/Stopped key-order

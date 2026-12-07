@@ -103,7 +103,13 @@ on each `transportStatus` notification (#1130); until it answers, the checks pol
 
 **Host requests and notifications (#677, #678, #679, #759).** The extension host asks the
 webview to open repositories, show a file's or lines' history or its blame at HEAD (#1322,
-`FileBlamePane` in place of the diff pane, closed by a picked row or a compare), select a
+`FileBlamePane` in place of the diff pane, closed by a picked row or a compare; the desktop
+palette's "Blame of current file", #1340, opens it too, for the current diff's file at the
+selected commit, or at HEAD in the working tree, and not in a compare), show a folder's
+history (#1353, the Explorer's folders: the desktop's `path:` search; a repository's root folder
+sends `openRepositories`) or a working tree file (#1353, Source Control's changes:
+`UncommittedDiffPane`'s `fileRequest` makes it current in the group it was clicked in, read from
+the Git extension's undeclared `resourceGroupType`, 1 being the index), select a
 commit (from the Timeline view, through `useGoTo` like Go to), or run a global shortcut with an id-less
 `hostRequest` notification (`extension/src/hostRequests.ts`; `RepoClient.subscribeHostRequests`
 on the frontend). The extension never imports from `frontend/`, so it keeps its own copies of
@@ -308,7 +314,21 @@ The commit details' notes (#1277) come from the refs `git show` reads (`load_dis
 `core.notesRef` (via libgit2's `note_default_ref`), then each `notes.displayRef` in config
 order (files by level, system first, as git reads them), a glob expanded to its refs sorted by
 name, each ref once; `GIT_NOTES_REF`/`GIT_NOTES_DISPLAY_REF` aren't read. They are read with the
-details, so a note added elsewhere shows when the commit is selected again.
+details, which `CommitHeader` reads again on each refresh (`refreshGeneration`), so a note
+changed or undone shows.
+
+Writing a note (#1352, `git_core::notes`) goes to `core.notesRef` only (`refs/notes/commits`
+when unset; a ref outside `refs/notes/` is refused, as `git notes` refuses it); the
+`notes.displayRef` refs stay read-only. `set_note` is `git notes add -f -m`: the message cleaned
+with `commit::stripspace` (no comment stripping), an empty result removing the note (nothing
+written without one), and `remove_note` is `git notes remove` (refused without a note). The tree
+is edited with libgit2's `TreeUpdateBuilder`, not `git_note_create`, so the notes commit carries
+git's message ("Notes added by 'git notes add'", "Notes removed by 'git notes add'" /
+"… 'git notes remove'") and reflog entry (`notes: <message>`) with `identity`'s author and
+committer: an existing note is replaced where it is in a fanout tree, a new one goes into the
+deepest fanout folder of its id, as libgit2 does (git rebalances the fanout on write; both read
+any). The ref moves with `reference_matching`, so a concurrent change is refused. `SetNote` is a
+`RefsAndIndex` undo step: the snapshots record `refs/notes/*` too.
 
 `commit.template` (#1276) is read by `git_core::commit::commit_template` and handed to the
 commit box, whose text is cleaned up as `git commit -m` cleans it (below), not as an edited
@@ -1131,6 +1151,39 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   the checkout (also pull's rebase, fold, autostash and `rebase.updateRefs` runs), and
   `rebase_merges` before it builds the new history. A merge into an unborn branch writes none,
   as git. Undo snapshots ignore it (`change_stamp`). Compared with git in `tests/orig_head.rs`.
+- Fast-forward reflog messages (#1367) are git's: `merge <name>: Fast-forward` (the target as
+  given, `origin/x` for a remote-tracking ref) and `pull: Fast-forward` (git's `pull` with no
+  arguments); a merge or pull into an unborn branch writes "initial pull". Compared with git in
+  `tests/fast_forward_reflog.rs`.
+- Pull into an unborn branch (#1366, git's `pull_into_void`): `pull_after_fetch` checks out the
+  upstream's tree with the pull's safe checkout (`check_out_pulled_tree`, which names the files
+  in the way) and creates the branch with "initial pull"; no `ORIG_HEAD`, autostash or
+  `post-merge`. A pull that rebases refuses while the index has entries
+  (`RemoteError::UnbornWithStagedChanges`), as git. `current_upstream` reports a configured
+  upstream on an unborn branch with no counts, so the toolbar offers Pull there.
+- Check out pull request (#1348): `PullRequest` carries the head repository (GitHub
+  `head.repo.full_name`, `null` for a deleted fork; Bitbucket `source.repository.full_name`) and
+  whether it is the base's. `fetchPullRequest` (`Command::FetchPullRequest`, a transfer like a
+  pull: free of the undo stack, its reply at the end) builds a `remote::PullRequestSource` from
+  it (`PullRequestCheckout::source`): GitHub's `refs/pull/<n>/head` into
+  `refs/remotes/<remote>/pr/<n>` (and the source branch into its tracking ref for a
+  same-repository one), Bitbucket's source branch, or a Bitbucket fork's branch from
+  `forge::fork_url` (the remote's URL with the fork's `owner/name`) into `refs/remotes/pr/<n>`.
+  `fetch_with` takes these explicit refspecs (and the URL, as an anonymous remote with the named
+  remote's credentials and settings), checks that the remote advertises every source ref before
+  it downloads, and never prunes. A provider's branch name reaches a refspec only when
+  `Branch::name_is_valid`. `setPullRequestBranch` (one undo step, `RefsAndIndex`) makes
+  `pr/<n>-<source>` with its upstream written to config, fast-forwards it, resets it only when
+  asked, and never moves a branch checked out here or in another worktree; the frontend then
+  switches with `switchBranch`, so the usual switch rules and dialogs apply.
+- Merge preview (#1346, `merge::merge_preview`, `getMergePreview`): read-only. Up to date and
+  fast-forward come from `merge_analysis`; the incoming count (a revwalk), the files (merge base
+  to theirs, `find_similar`, per-file line stats) and the conflicts each start only while the
+  worker's 1 s budget (`MERGE_PREVIEW_BUDGET`) lasts, and the walk and the file loop also stop
+  when it runs out (`None`, "couldn't check in time"). libgit2's in-memory merge itself can't be
+  interrupted. The conflicts are the merge's own: `refuse_unsafe_merge` (and the other refusal
+  checks `start_merge` makes) run as for the real merge, the file/folder recording is applied to
+  the in-memory index, and a refusal is reported as its text (`refusal`) instead of conflicts.
 - `cleanup_state` does not remove `SQUASH_MSG` and neither does `clear_operation_files`;
   `merge::clear_squash_message` does, after a commit, an abort, a reset or an undo.
 - During a terminal `git rebase` or `git am` libgit2 reports `RebaseMerge`/`RebaseInteractive`/
@@ -1519,6 +1572,19 @@ repositories that aren't recent), and again from a spelling to the path its open
 entries after its own up to its limit. The VSCode window's saved tabs (`workspaceState`) are
 rewritten with display paths the next time the tabs change.
 
+### Forge page links
+
+"Open on GitHub" and "Copy link" (#1347) need no request: `git_core::web_link::web_repository`
+reads a remote's page from its fetch URL as libgit2 loaded it (`url.<base>.insteadOf` already
+applied, as `git remote get-url` shows it) and `list_remotes` sends it as `RemoteInfo.web`
+(`{ provider, url }`). Hosts are known by name (`github.com`, `gitlab.com`, `bitbucket.org`,
+`codeberg.org`, `gitea.com`) or by the host name's first label (`github.`, `gitlab.`, `gitea.`,
+`forgejo.`); Bitbucket Data Center is left out, its URLs differ. The page never holds a user name
+or password. The frontend's `lib/forgeLinks.ts` builds the commit, file, line and branch URLs per
+provider, and `ForgeLinksContext` (provided by `RepoWorkspace`) picks the remote as issue links
+do and opens a link through `openExternalUrl`, the host's open-external path in both frontends.
+Unlike `ForgeRepository`, this never enables the pull request integration.
+
 ### Forge HTTP client
 
 The pull-request adapters talk to GitHub and Bitbucket through `ReqwestForgeApi`
@@ -1539,7 +1605,7 @@ certificate.
 
 ## Undo stack
 
-- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*`, the index as a tree,
+- **Snapshots** (`git-core::undo`): HEAD, `refs/heads/*` + `refs/tags/*` + `refs/notes/*` (#1352), the index as a tree,
   and, for commands that touch the working tree, a "worktree tree" (HEAD tree with every
   modified/deleted/untracked file overlaid, raw bytes, no filters). Undo restores `before` over
   `after`, redo the reverse, touching only components that differ and only after verifying each
@@ -4179,7 +4245,14 @@ AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's 
 with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
 Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
 so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
-`/usr/bin/tauri-app`; on macOS and Windows the guide has an alias.
+`/usr/bin/tauri-app`. The Windows installers carry `windows/browsitory.cmd` (#1339), a resource
+listed in `tauri.windows.conf.json`, which Tauri merges into `tauri.conf.json` on Windows, so it
+lands next to `tauri-app.exe`; it runs `start "" "%~dp0tauri-app.exe" %*`, and the guide has the
+install folder put on `PATH`. On macOS the guide has an alias. The desktop entry's
+`StartupWMClass={{exec}}` is the binary's name, which the window reports (Wayland app_id
+`tauri-app`, X11 `WM_CLASS` `tauri-app`/`Tauri-app`), so docks match the window to the entry.
+Setting `mainBinaryName` would rename the binary everywhere instead, but the Windows updaters
+would then leave the old `tauri-app.exe` and shortcuts to it behind (an owner decision, #1339).
 
 ## Archive export
 

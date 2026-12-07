@@ -94,6 +94,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         fixtures::commit_details(),
         repo_service::wire::CommitDetailsDto::from,
     );
+    s.add(
+        "EditableNote",
+        fixtures::editable_notes(),
+        repo_service::wire::EditableNoteDto::from,
+    );
     s.add("PatchContent", fixtures::patch_contents(), |bytes| {
         repo_service::wire::PatchContentDto::from_bytes(&bytes)
     });
@@ -332,6 +337,21 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         "MergeOptions",
         fixtures::merge_options(),
         MergeOptionsDto::from,
+    );
+    s.add(
+        "MergePreview",
+        fixtures::merge_previews(),
+        repo_service::wire::MergePreviewDto::from,
+    );
+    s.add(
+        "PullRequestHead",
+        fixtures::pull_request_heads(),
+        repo_service::wire::PullRequestHeadDto::from,
+    );
+    s.add(
+        "PullRequestBranch",
+        fixtures::pull_request_branches(),
+        repo_service::wire::PullRequestBranchDto::from,
     );
     s.add(
         "ConflictSegment",

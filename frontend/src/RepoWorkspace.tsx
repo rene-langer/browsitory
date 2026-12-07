@@ -79,15 +79,20 @@ import { useWorkspaceShortcuts } from "./state/useWorkspaceShortcuts";
 import { runShortcutCommand } from "./lib/shortcutCommands";
 import {
   onBlameRequest,
+  onChangesRequest,
   onCommitRequest,
+  onFolderHistoryRequest,
   onHistoryRequest,
   onUserCommandRequest,
   onWorkspaceRequest,
   takeBlameRequest,
+  takeChangesRequest,
   takeCommitRequest,
+  takeFolderHistoryRequest,
   takeHistoryRequest,
   takeUserCommandRequest,
 } from "./lib/workspaceRequests";
+import type { WorkingFileRequest } from "./components/UncommittedDiffPane";
 import { WorkspaceActionsContext, type WorkspaceActions } from "./state/useWorkspaceActions";
 import { WorkspaceDialogs, type CommitDialogRequest } from "./WorkspaceDialogs";
 import { WorkspaceMain } from "./WorkspaceMain";
@@ -95,6 +100,7 @@ import type { FileBlameRequest } from "./components/FileBlamePane";
 import { ConfirmDialog } from "./components/primitives/ConfirmDialog";
 import { UserCommandOutputDialog } from "./components/UserCommandOutputDialog";
 import { UserCommandsContext, type UserCommandsApi } from "./state/userCommandsContext";
+import { ForgeLinksContext, useForgeLinksValue } from "./state/forgeLinksContext";
 import { useUserCommandRunner } from "./state/useUserCommandRunner";
 import { useUserCommands } from "./state/useUserCommands";
 import { NO_SELECTION } from "./lib/userCommands";
@@ -273,6 +279,21 @@ export function RepoWorkspace({
     take();
     return onBlameRequest(take);
   }, [active, repoPath, closeCompare]);
+  // "Show Changes in Browsitory" from VSCode's Source Control (#1353): the working tree, with the
+  // file current in the list it was clicked in.
+  const [fileRequest, setFileRequest] = useState<WorkingFileRequest | null>(null);
+  const clearFileRequest = useCallback(() => setFileRequest(null), []);
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeChangesRequest(repoPath);
+      if (request === null) return;
+      selectRowClosingCompare("uncommitted");
+      setFileRequest({ path: request.path, staged: request.staged });
+    };
+    take();
+    return onChangesRequest(take);
+  }, [active, repoPath, selectRowClosingCompare]);
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
   const clearSearchFocusRequest = useCallback(() => setSearchFocusRequested(false), []);
   const closeFileHistory = fileHistory.close;
@@ -328,6 +349,17 @@ export function RepoWorkspace({
   );
   // "Folder history" (#447) is a `path:` search for the folder.
   const openFolderHistory = useCallback((folder: string) => searchHistory(folderSearchQuery(folder)), [searchHistory]);
+  // "Show Folder History in Browsitory" from VSCode's Explorer (#1353), taken as a file history
+  // request is.
+  useEffect(() => {
+    if (!active) return;
+    const take = () => {
+      const request = takeFolderHistoryRequest(repoPath);
+      if (request !== null) openFolderHistory(request.path);
+    };
+    take();
+    return onFolderHistoryRequest(take);
+  }, [active, repoPath, openFolderHistory]);
   const { handleCommitDraftChange, commitAndClearDraft, amendAndRecord, retryWithCurrentMessage } = useCommitDraftActions(
     repoPath,
     getCommitDraft,
@@ -361,6 +393,9 @@ export function RepoWorkspace({
   const diffSettings = useDiffSettingsContext();
   // The tab's diff views, for the palette's "Wrap lines" / "Show whole file" (#469).
   const currentDiff = useCurrentDiffRegistry();
+  // "Blame of current file" (#1340): the current diff's file, at the selected commit or, in the
+  // working tree, at HEAD. Not in a compare, whose two sides leave the commit open.
+  const blameFile = compare.compare === null ? (currentDiff.current?.path ?? currentFile) : null;
   // The tab's merge editor, for the palette's conflict moves and choices (#764).
   const mergeEditor = useMergeEditorRegistry();
   // The toolbar and the panes below it; its width, not the window's, decides the narrow layout.
@@ -481,6 +516,15 @@ export function RepoWorkspace({
   const announce = useAnnounce(appState, pushToast, undoToastAction);
   // The context menus' "Copy …" items (#614).
   const clipboard = useClipboardFeedback(pushToast);
+  // The forge page links of the commit, file, blame and branch menus (#1347).
+  const showLinkError = useCallback((message: string) => pushToast(message, { tone: "error" }), [pushToast]);
+  const forgeLinks = useForgeLinksValue({
+    remotes: appState.state.remotes,
+    upstreamRemote: appState.state.upstream?.remoteName ?? null,
+    openExternalUrl: appState.openExternalUrl,
+    copy: clipboard.copy,
+    onError: showLinkError,
+  });
   // The errors the banner's current one replaced, shown under it until it is dismissed (#663).
   const earlierErrors = useEarlierErrors(appState.state.error, appState.dismissError);
 
@@ -600,6 +644,7 @@ export function RepoWorkspace({
     onRevert: (commitId) => revertCommit(commitId, null),
     onChooseParent: (action, commitId) => openCommitDialog(action, commitId),
     onReset: (commitId) => openCommitDialog("Reset", commitId),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
   };
   // A fetch's toast offers Pull when it left the branch behind (#661). Checked when clicked, not
   // when the toast appeared: the repository may have become busy since, and then it says why.
@@ -746,6 +791,13 @@ export function RepoWorkspace({
         openCurrentFileHistory: () => {
           if (currentFile !== null) fileHistory.open(currentFile);
         },
+        blameFile,
+        openCurrentFileBlame: () => {
+          if (blameFile === null) return;
+          const selected = appState.state.selectedRow;
+          const commitId = selected === "uncommitted" ? undefined : selected.commitId;
+          setFileBlame((current) => ({ id: (current?.id ?? 0) + 1, path: blameFile, commitId }));
+        },
         requestDiscardCurrentFile: () => {
           if (currentFile === null) return;
           appState.selectRow("uncommitted");
@@ -807,6 +859,7 @@ export function RepoWorkspace({
         onGoForward: navigation.canGoForward ? navigation.goForward : undefined,
       },
       commit: { ...commitCommands, listedCommits: listedCommits() },
+      forgeLinks,
     });
 
   // What the diff pane's views and the commit dock can do (#491), read from
@@ -889,6 +942,7 @@ export function RepoWorkspace({
     onOpenLineHistory: fileHistory.openLines,
     onOpenFolderHistory: openFolderHistory,
     onExportFolder: (commitId, folder) => openDialog({ kind: "exportArchive", commitId, label: null, folder }),
+    onEditNote: (commitId) => openDialog({ kind: "editNote", commitId }),
     externalTools,
     onRestoreFileVersion: (commitId, path) =>
       announce(`Restored ${path} from ${commitId.slice(0, 7)}`, appState.restoreFileVersion, { undoable: true })(commitId, path),
@@ -958,6 +1012,7 @@ export function RepoWorkspace({
     <CopyToClipboardContext.Provider value={clipboard.copy}>
     <CommitDragContext.Provider value={commitDrag}>
     <UserCommandsContext.Provider value={userCommandsApi}>
+    <ForgeLinksContext.Provider value={forgeLinks}>
     <div
       ref={setWorkspaceElement}
       style={{ display: active ? "contents" : "none" }}
@@ -1273,6 +1328,8 @@ export function RepoWorkspace({
             onDiscardRequestChange={setDiscardRequest}
             conflictRequest={conflictRequest}
             onConflictRequestHandled={() => setConflictRequest(false)}
+            fileRequest={fileRequest}
+            onFileRequestHandled={clearFileRequest}
             initialCommitDraft={getCommitDraft(repoPath)}
             discardBlockedReason={discardDropBlockedReason}
             focusCommitMessage={focusCommitMessage}
@@ -1281,6 +1338,7 @@ export function RepoWorkspace({
       />
       </div>
     </div>
+    </ForgeLinksContext.Provider>
     </UserCommandsContext.Provider>
     </CommitDragContext.Provider>
     </CopyToClipboardContext.Provider>
