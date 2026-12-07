@@ -4,6 +4,7 @@ mod autostash;
 pub mod bisect;
 pub mod blame;
 pub mod branch;
+mod branch_tracking;
 pub mod change_stamp;
 pub mod clone;
 pub mod commit;
