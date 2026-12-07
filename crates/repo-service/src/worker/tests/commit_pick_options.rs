@@ -216,6 +216,30 @@ fn applying_without_committing_stages_the_change_as_one_undo_step() {
 }
 
 #[test]
+fn undoing_a_later_step_keeps_the_message_a_pick_without_committing_left() {
+    let (dir, _repo, ids) = side_commits_with_a_conflict();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle
+        .apply_without_commit(SequenceKind::CherryPick, vec![ids[0].clone()], None, false)
+        .unwrap();
+    write_file(dir.path(), "other.txt", "other\n");
+    handle.stage_file("other.txt".into()).unwrap();
+
+    assert_eq!(
+        handle.undo().unwrap(),
+        UndoOutcome::Done {
+            label: "Stage other.txt".into()
+        }
+    );
+
+    assert_eq!(
+        handle.get_merge_message().unwrap(),
+        Some("f one".to_string())
+    );
+}
+
+#[test]
 fn several_reverts_without_committing_are_one_step_and_leave_no_revert_in_progress() {
     let (dir, repo) = base();
     let mut ids = Vec::new();
