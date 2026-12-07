@@ -206,6 +206,12 @@ export interface DiffCommands {
   requestDeleteUntracked?(): void;
   /** Opens the current file's history in place of the commit graph. */
   openCurrentFileHistory(): void;
+  /**
+   * The file of the current diff, for "Blame of current file" (#1340): in a commit, blamed at
+   * that commit; in the working tree, at HEAD. Absent or `null` while no diff shows a file.
+   */
+  blameFile?: string | null;
+  openCurrentFileBlame?(): void;
   /** DiffPane's selection of two or more changed files (#449), if any. */
   selection?: { staged: boolean; paths: string[] } | null;
   /** Opens the discard confirm dialog for the selected unstaged files; never discards directly. */
@@ -1595,6 +1601,15 @@ function diffCommands({ appState, state, diff, tools }: FamilyContext): Command[
       label: "File history of current file",
       keywords: ["history", "log", "file", "follow", "rename"],
       run: diff.openCurrentFileHistory,
+    });
+  }
+  const blameFile = diff.blameFile ?? null;
+  if (blameFile !== null && diff.openCurrentFileBlame !== undefined) {
+    add({
+      id: "blame-current-file",
+      label: "Blame of current file",
+      keywords: ["blame", "annotate", "who", "lines", "file", blameFile],
+      run: diff.openCurrentFileBlame,
     });
   }
   // A selection of several files (#449): the same actions as its selection bar. Staging is not

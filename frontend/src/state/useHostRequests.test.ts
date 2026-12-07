@@ -4,7 +4,9 @@ import type { HostRequest } from "../ipc/RepoClient";
 import {
   onWorkspaceRequest,
   takeBlameRequest,
+  takeChangesRequest,
   takeCommitRequest,
+  takeFolderHistoryRequest,
   takeHistoryRequest,
   type WorkspaceRequest,
 } from "../lib/workspaceRequests";
@@ -20,6 +22,8 @@ describe("useHostRequests (#677, #678, #679)", () => {
     takeHistoryRequest("/repos/app");
     takeCommitRequest("/repos/app");
     takeBlameRequest("/repos/app");
+    takeFolderHistoryRequest("/repos/app");
+    takeChangesRequest("/repos/app");
   });
 
   function setup(ready: boolean, openedAs: (path: string) => string | null = (path) => path) {
@@ -115,6 +119,35 @@ describe("useHostRequests (#677, #678, #679)", () => {
     await waitFor(() => expect(opened).toEqual(["/link/app/", "/repos/gone"]));
     await act(async () => {});
     expect(takeBlameRequest("/repos/gone")).toBeNull();
+  });
+
+  it("opens the repository's tab and leaves the folder history request for its workspace (#1353)", async () => {
+    const { emit, opened } = setup(true, () => "/repos/app");
+    act(() => emit({ kind: "showFolderHistory", repoPath: "/link/app/", path: "src/parser" }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/"]));
+    await waitFor(() => expect(takeFolderHistoryRequest("/repos/app")).toEqual({ repoPath: "/repos/app", path: "src/parser" }));
+    expect(takeFolderHistoryRequest("/repos/app")).toBeNull();
+    expect(takeHistoryRequest("/repos/app")).toBeNull();
+  });
+
+  it("opens the repository's tab and leaves the working tree file to show for its workspace (#1353)", async () => {
+    const { emit, opened } = setup(true, () => "/repos/app");
+    act(() => emit({ kind: "showChanges", repoPath: "/link/app/", path: "src/a.ts", staged: true }));
+    await waitFor(() => expect(opened).toEqual(["/link/app/"]));
+    await waitFor(() =>
+      expect(takeChangesRequest("/repos/app")).toEqual({ repoPath: "/repos/app", path: "src/a.ts", staged: true }),
+    );
+    expect(takeChangesRequest("/repos/app")).toBeNull();
+  });
+
+  it("leaves no folder history or changes request when the repository doesn't open (#1353)", async () => {
+    const { emit, opened } = setup(true, () => null);
+    act(() => emit({ kind: "showFolderHistory", repoPath: "/repos/app", path: "src" }));
+    act(() => emit({ kind: "showChanges", repoPath: "/repos/app", path: "a.txt", staged: false }));
+    await waitFor(() => expect(opened).toEqual(["/repos/app", "/repos/app"]));
+    await act(async () => {});
+    expect(takeFolderHistoryRequest("/repos/app")).toBeNull();
+    expect(takeChangesRequest("/repos/app")).toBeNull();
   });
 
   it("hands a shortcut to the active workspace", async () => {

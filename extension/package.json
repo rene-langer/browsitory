@@ -78,6 +78,14 @@
         "title": "Show Blame in Browsitory"
       },
       {
+        "command": "browsitory.showFolderHistory",
+        "title": "Show Folder History in Browsitory"
+      },
+      {
+        "command": "browsitory.showChanges",
+        "title": "Show Changes in Browsitory"
+      },
+      {
         "command": "browsitory.showCommit",
         "title": "Show Commit in Browsitory"
       },
@@ -171,6 +179,14 @@
           "when": "resourceScheme =~ /^(file|vscode-remote)$/"
         },
         {
+          "command": "browsitory.showFolderHistory",
+          "when": "false"
+        },
+        {
+          "command": "browsitory.showChanges",
+          "when": "false"
+        },
+        {
           "command": "browsitory.showCommit",
           "when": "false"
         },
@@ -238,11 +254,33 @@
           "group": "browsitory@1"
         }
       ],
+      "scm/resourceState/context": [
+        {
+          "command": "browsitory.showChanges",
+          "when": "scmProvider == git",
+          "group": "browsitory@1"
+        },
+        {
+          "command": "browsitory.showFileHistory",
+          "when": "scmProvider == git",
+          "group": "browsitory@2"
+        },
+        {
+          "command": "browsitory.showBlame",
+          "when": "scmProvider == git",
+          "group": "browsitory@3"
+        }
+      ],
       "explorer/context": [
         {
           "command": "browsitory.openRepository",
           "when": "explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/",
           "group": "browsitory@1"
+        },
+        {
+          "command": "browsitory.showFolderHistory",
+          "when": "explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "browsitory@2"
         },
         {
           "command": "browsitory.showFileHistory",

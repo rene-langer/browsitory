@@ -1,2 +1,4 @@
 # Shipped in the Linux packages as /usr/bin/browsitory (#1316): a CRLF shebang wouldn't run.
 crates/tauri-app/linux/browsitory text eol=lf
+# Shipped in the Windows installers next to tauri-app.exe (#1339): cmd reads batch files with CRLF.
+crates/tauri-app/windows/browsitory.cmd text eol=crlf

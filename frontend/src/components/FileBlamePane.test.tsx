@@ -41,6 +41,25 @@ describe("FileBlamePane", () => {
     expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
   });
 
+  it("blames the file at a commit when given one, naming it (#1340)", async () => {
+    const getBlame = vi.fn(async (): Promise<Blame> => blame);
+    const client = fakeRepoClient({ getBlame });
+    render(
+      <FileBlamePane
+        client={client}
+        repoPath="/repo"
+        path="src/a.ts"
+        commitId="abc1234def5678"
+        onClose={vi.fn()}
+        onSelectRow={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Blame of src/a.ts at abc1234")).toBeInTheDocument();
+    expect(await screen.findByText("three")).toBeInTheDocument();
+    expect(getBlame).toHaveBeenCalledWith("/repo", "abc1234def5678", "src/a.ts");
+  });
+
   it("marks no line without one, or for a line past the file's end", async () => {
     const getBlame = vi.fn(async (): Promise<Blame> => blame);
     const { view, client } = renderPane(getBlame);
