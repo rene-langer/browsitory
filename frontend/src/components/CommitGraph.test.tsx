@@ -9,6 +9,7 @@ import type { VisitKind } from "../lib/navigationHistory";
 import { CommitGraph } from "./CommitGraph";
 import styles from "./CommitGraph.module.css";
 import { describedByText } from "../test/describedBy";
+import { ForgeLinksContext, type ForgeLinks } from "../state/forgeLinksContext";
 
 const status: StatusEntry[] = [
   { path: "src/main.rs", oldPath: null, staged: false, kind: "Modified" },
@@ -2752,5 +2753,74 @@ describe("CommitGraph — bisect (#1278)", () => {
     });
     const row = screen.getByText("B B").closest("li")!;
     expect(within(row).getByLabelText("First bad commit")).toHaveTextContent("first bad");
+  });
+});
+
+describe("CommitGraph — forge links and notes (#1347, #1352)", () => {
+  const web = { provider: "GitHub" as const, url: "https://github.com/acme/app" };
+  function renderGraph(
+    overrides: Partial<ComponentProps<typeof CommitGraph>> = {},
+    forge: ForgeLinks | null = { remotes: [], web, name: "GitHub", open: vi.fn(), copy: vi.fn() },
+  ) {
+    render(
+      <ForgeLinksContext.Provider value={forge}>
+        <CommitGraph
+          {...historyProps}
+          status={[]}
+          commits={commits}
+          selectedRow="uncommitted"
+          operationsBlocked={false}
+          onSelectRow={vi.fn()}
+          onBranchFromCommit={vi.fn()}
+          onRebaseFromCommit={vi.fn()}
+          {...overrides}
+        />
+      </ForgeLinksContext.Provider>,
+    );
+    return forge;
+  }
+  const openMenu = () => fireEvent.contextMenu(screen.getByText(/second commit/).closest("li")!);
+
+  it("opens the commit on the forge, in a group of its own before the Copy submenu", () => {
+    const forge = renderGraph();
+    openMenu();
+    const groups: string[][] = [[]];
+    for (const child of screen.getByRole("menu").children) {
+      if (child.getAttribute("role") === "separator") groups.push([]);
+      else groups[groups.length - 1].push(child.querySelector('[role^="menuitem"]')?.textContent ?? "");
+    }
+    expect(groups[groups.length - 2]).toEqual(["Open on GitHub"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open on GitHub" }));
+    expect(forge!.open).toHaveBeenCalledWith("https://github.com/acme/app/commit/aaa111...");
+  });
+
+  it("copies the commit's link from the Copy submenu", () => {
+    const forge = renderGraph();
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+    const submenu = screen.getByRole("menu", { name: "Copy" });
+    fireEvent.click(within(submenu).getByRole("menuitem", { name: "Copy link to commit" }));
+    expect(forge!.copy).toHaveBeenCalledWith("https://github.com/acme/app/commit/aaa111...", "link to commit");
+  });
+
+  it("offers no forge items without a forge remote", () => {
+    renderGraph({}, null);
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /^Open on/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+    expect(screen.queryByRole("menuitem", { name: "Copy link to commit" })).not.toBeInTheDocument();
+  });
+
+  // Like "Create tag…", it only opens the dialog, whose Save button carries the busy rule.
+  it("offers Add or edit note… next to Create tag…, also while operations are blocked", () => {
+    const onEditNote = vi.fn();
+    renderGraph({ onEditNote, onCreateTag: vi.fn(), operationsBlocked: true, operationsBlockedReason: "A transfer is in progress." });
+    openMenu();
+    const labels = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels.indexOf("Add or edit note…")).toBe(labels.indexOf("Create tag…") + 1);
+    const item = screen.getByRole("menuitem", { name: "Add or edit note…" });
+    expect(item).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(item);
+    expect(onEditNote).toHaveBeenCalledWith("aaa111...");
   });
 });

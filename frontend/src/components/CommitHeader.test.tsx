@@ -4,6 +4,7 @@ import type { CommitDetails, CommitSignature, ForgeRepository, GraphCommit, Repo
 import { formatAbsoluteDate } from "../lib/formatDate";
 import { CommitHeader } from "./CommitHeader";
 import { fakeRepoClient } from "../test/fakeRepoClient";
+import { ForgeLinksContext, type ForgeLinks } from "../state/forgeLinksContext";
 
 const FULL_ID = "abc1234567890abcdef1234567890abcdef12345";
 const PARENT_ID = "def4567890abcdef1234567890abcdef12345678";
@@ -570,5 +571,118 @@ describe("CommitHeader Follows (#1323)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy describe" }));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("v1.4.0-12-gabc1234"));
+  });
+});
+
+describe("CommitHeader forge links and notes (#1347, #1352)", () => {
+  const jane = { name: "Jane Doe", email: "jane@example.com", timestamp: 1_700_000_000 };
+  const details = (overrides: Partial<CommitDetails> = {}): CommitDetails => ({
+    author: jane,
+    committer: jane,
+    branches: ["main"],
+    remoteBranches: ["origin/main"],
+    tags: [],
+    complete: true,
+    notes: [],
+    describe: null,
+    describeComplete: true,
+    ...overrides,
+  });
+  const clientFor = (answer: CommitDetails, overrides: Partial<RepoClient> = {}) =>
+    fakeRepoClient({
+      getCommitMessage: vi.fn(async () => "Fix the thing\n"),
+      getCommitSignature: vi.fn(async () => UNSIGNED),
+      getCommitDetails: vi.fn(async () => answer),
+      ...overrides,
+    });
+  const forge = (): ForgeLinks => ({
+    remotes: [],
+    web: { provider: "Bitbucket", url: "https://bitbucket.org/team/app" },
+    name: "Bitbucket",
+    open: vi.fn(),
+    copy: vi.fn(),
+  });
+  const sha = () => screen.getByText("SHA", { selector: "dt" }).nextElementSibling as HTMLElement;
+
+  it("opens the commit on the forge and copies its link, next to the SHA", async () => {
+    const links = forge();
+    render(
+      <ForgeLinksContext.Provider value={links}>
+        <CommitHeader repoPath="/repo" client={clientFor(details())} commitId={FULL_ID} commit={commit} knownCommitIds={new Set()} onSelectRow={() => {}} />
+      </ForgeLinksContext.Provider>,
+    );
+    await screen.findByText("Contained in", { selector: "dt" });
+    const open = within(sha()).getByRole("button", { name: "Open on Bitbucket" });
+    expect(open).not.toHaveAttribute("title");
+    fireEvent.click(open);
+    expect(links.open).toHaveBeenCalledWith(`https://bitbucket.org/team/app/commits/${FULL_ID}`);
+    fireEvent.click(within(sha()).getByRole("button", { name: "Copy link" }));
+    expect(links.copy).toHaveBeenCalledWith(`https://bitbucket.org/team/app/commits/${FULL_ID}`, "link to commit");
+  });
+
+  it("warns that a commit on no remote branch may not be on the forge yet", async () => {
+    render(
+      <ForgeLinksContext.Provider value={forge()}>
+        <CommitHeader
+          repoPath="/repo"
+          client={clientFor(details({ remoteBranches: [] }))}
+          commitId={FULL_ID}
+          commit={commit}
+          knownCommitIds={new Set()}
+          onSelectRow={() => {}}
+        />
+      </ForgeLinksContext.Provider>,
+    );
+    await screen.findByText("Contained in", { selector: "dt" });
+    const notPushed = "Not pushed: the link may not work yet";
+    expect(within(sha()).getByRole("button", { name: "Open on Bitbucket" })).toHaveAttribute("title", notPushed);
+    expect(within(sha()).getByRole("button", { name: "Copy link" })).toHaveAttribute("title", notPushed);
+  });
+
+  it("has no forge buttons without a forge remote", async () => {
+    renderHeader({ client: clientFor(details()) });
+    await screen.findByText("Contained in", { selector: "dt" });
+    expect(within(sha()).queryByRole("button", { name: /^Open on/ })).toBeNull();
+    expect(within(sha()).queryByRole("button", { name: "Copy link" })).toBeNull();
+  });
+
+  it("edits the note of the editable ref; another display ref's note is read-only, naming that ref", async () => {
+    const onEditNote = vi.fn();
+    renderHeader({
+      onEditNote,
+      client: clientFor(
+        details({
+          notes: [
+            { notesRef: "refs/notes/review", message: "LGTM" },
+            { notesRef: "refs/notes/ci", message: "green" },
+          ],
+        }),
+        { getNote: vi.fn(async () => ({ notesRef: "refs/notes/review", message: "LGTM" })) },
+      ),
+    });
+    const review = await screen.findByRole("region", { name: "Notes (review)" });
+    fireEvent.click(await within(review).findByRole("button", { name: "Edit note" }));
+    expect(onEditNote).toHaveBeenCalledWith(FULL_ID);
+    const ci = screen.getByRole("region", { name: "Notes (ci)" });
+    expect(within(ci).queryByRole("button", { name: "Edit note" })).toBeNull();
+    expect(within(ci).getByRole("heading", { name: "Notes (ci)" })).toHaveAttribute(
+      "title",
+      "Read-only here: Browsitory edits the notes in refs/notes/review.",
+    );
+  });
+
+  it("reads the details again after a refresh, so a changed note shows", async () => {
+    const getCommitDetails = vi
+      .fn()
+      .mockResolvedValueOnce(details({ notes: [{ notesRef: "refs/notes/commits", message: "old" }] }))
+      .mockResolvedValue(details({ notes: [{ notesRef: "refs/notes/commits", message: "new" }] }));
+    const client = clientFor(details(), { getCommitDetails });
+    const props = { repoPath: "/repo", client, commitId: FULL_ID, commit, knownCommitIds: new Set<string>(), onSelectRow: () => {} };
+    const { rerender } = render(<CommitHeader {...props} refreshGeneration={0} />);
+    expect(await screen.findByText("old")).toBeInTheDocument();
+
+    rerender(<CommitHeader {...props} refreshGeneration={1} />);
+    expect(await screen.findByText("new")).toBeInTheDocument();
+    expect(getCommitDetails).toHaveBeenCalledTimes(2);
   });
 });
