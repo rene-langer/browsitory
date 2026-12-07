@@ -97,6 +97,11 @@
         "category": "Browsitory"
       },
       {
+        "command": "browsitory.shortcut.find",
+        "title": "Find in the diff, blame or file",
+        "category": "Browsitory"
+      },
+      {
         "command": "browsitory.shortcut.next-pane",
         "title": "Move to the next pane",
         "category": "Browsitory"
@@ -179,6 +184,10 @@
         },
         {
           "command": "browsitory.shortcut.fetch",
+          "when": "false"
+        },
+        {
+          "command": "browsitory.shortcut.find",
           "when": "false"
         },
         {
@@ -304,6 +313,12 @@
       {
         "command": "browsitory.shortcut.fetch",
         "key": "shift+f5",
+        "when": "activeWebviewPanelId == 'browsitory' && browsitory.webviewFocused"
+      },
+      {
+        "command": "browsitory.shortcut.find",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
         "when": "activeWebviewPanelId == 'browsitory' && browsitory.webviewFocused"
       },
       {

@@ -7,7 +7,8 @@ import { RECENT_SEARCH_LIMIT } from "./recentSearches";
 // follows): recent searches (`recentSearches.ts`), recent commit messages
 // (`commitMessageHistory.ts`), the commit message being written (`commitDraftStorage.ts`,
 // #1143), the last branches switched to (`recentBranches.ts`), the Prune choice
-// (`fetchPrune.ts`) and Fetch automatically (`autoFetch.ts`). It goes when the repository leaves
+// (`fetchPrune.ts`), Fetch automatically (`autoFetch.ts`) and the Tags panel's order
+// (`tagSort.ts`, #1351). It goes when the repository leaves
 // Recent repositories (#1096). A history (a JSON list, newest first) keeps at most `limit`.
 const REPO_KEYS: readonly { prefix: string; limit?: number }[] = [
   { prefix: "commit-searches:", limit: RECENT_SEARCH_LIMIT },
@@ -16,6 +17,7 @@ const REPO_KEYS: readonly { prefix: string; limit?: number }[] = [
   { prefix: "recent-branches:", limit: RECENT_BRANCH_LIMIT },
   { prefix: "fetch-prune:" },
   { prefix: "auto-fetch:" },
+  { prefix: "tag-order:" },
 ];
 const REPO_KEY_PREFIXES = REPO_KEYS.map((key) => key.prefix);
 

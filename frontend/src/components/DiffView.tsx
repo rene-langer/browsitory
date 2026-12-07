@@ -23,6 +23,7 @@ import { wrapLines } from "../lib/wordWrap";
 import { DiffLineContent } from "./DiffLineContent";
 import { DIFF_WINDOW_LINES, collapseReason, diffLineCount, windowHunks } from "../lib/largeDiff";
 import { hunkRange } from "../lib/hunkRange";
+import { EMPTY_LINES, useFindDocument } from "./findDocument";
 import styles from "./DiffView.module.css";
 
 /** A selectable line's element id, which the diff's `aria-activedescendant` names. */
@@ -290,6 +291,27 @@ export function DiffView({
     }
     return out;
   }, [hunks]);
+  // The find bar's text (#1345): every loaded line, whether the window renders it or not; a
+  // collapsed diff's lines aren't loaded and only counted.
+  const findLines = useMemo(
+    () =>
+      hunks === null || collapsed !== null
+        ? EMPTY_LINES
+        : hunks.flatMap((hunk) => hunk.lines.map((line) => line.content.replace(/\r?\n$/, ""))),
+    [hunks, collapsed],
+  );
+  const flatIndex = useMemo(() => {
+    const index = new Map<DiffLine, number>();
+    for (const hunk of hunks ?? []) for (const line of hunk.lines) index.set(line, index.size);
+    return index;
+  }, [hunks]);
+  const findAt = useFindDocument({
+    lines: findLines,
+    notLoadedLines: collapsed !== null ? totalLines : 0,
+    element: diffElement,
+    reveal: (line) =>
+      setShownLimit((shown) => Math.max(shown, Math.ceil((line + 1) / DIFF_WINDOW_LINES) * DIFF_WINDOW_LINES)),
+  });
   const active = hunks === null || hunks.length === 0 ? 0 : Math.min(activeIndex, hunks.length - 1);
   // The window always holds the active hunk's start and the keyboard cursor: `]` and ArrowDown
   // past its end show more, a window at a time.
@@ -559,6 +581,7 @@ export function DiffView({
         tokens={tokens?.get(line)}
         segments={wordSegments.get(line)}
         showWhitespace={settings.showWhitespace}
+        find={findAt(flatIndex.get(line) ?? -1)}
       />
     </span>
   );

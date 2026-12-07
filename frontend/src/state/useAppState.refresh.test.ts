@@ -191,6 +191,8 @@ describe("useAppState", () => {
       message: "first release",
       taggerName: "Test User",
       timestamp: 0,
+      creatorTimestamp: null,
+      versionRank: 0,
     };
     let tags: TagInfo[] = [];
     const client = transferClient({

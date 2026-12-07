@@ -143,8 +143,8 @@ RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git",
 RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false}
 UpstreamInfo/known {"localBranch":"main","remoteName":"origin","remoteBranch":"main","ahead":1,"behind":3,"pushRemote":"origin","pushBranch":"main"}
 UpstreamInfo/unknown {"localBranch":"topic","remoteName":"origin","remoteBranch":"topic","ahead":null,"behind":null,"pushRemote":"origin","pushBranch":null}
-TagInfo/annotated {"name":"v1.0.0","targetId":"9999999999999999999999999999999999999999","commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","annotated":true,"message":"Release 1.0.0\n","taggerName":"Ada Lovelace","timestamp":1700000200}
-TagInfo/lightweight {"name":"tree-tag","targetId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commitId":null,"annotated":false,"message":null,"taggerName":null,"timestamp":null}
+TagInfo/annotated {"name":"v1.0.0","targetId":"9999999999999999999999999999999999999999","commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","annotated":true,"message":"Release 1.0.0\n","taggerName":"Ada Lovelace","timestamp":1700000200,"creatorTimestamp":1700000200,"versionRank":1}
+TagInfo/lightweight {"name":"tree-tag","targetId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commitId":null,"annotated":false,"message":null,"taggerName":null,"timestamp":null,"creatorTimestamp":null,"versionRank":0}
 TransferProgress/Started-Fetch {"operationId":"op-2","operation":"Fetch","phase":"Starting","errorKind":null,"current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgress/Started-FetchAll {"operationId":"op-2","operation":"FetchAll","phase":"Starting","errorKind":null,"current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgress/Started-Pull {"operationId":"op-2","operation":"Pull","phase":"Starting","errorKind":null,"current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}

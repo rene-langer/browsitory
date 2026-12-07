@@ -815,7 +815,13 @@ pub struct TagInfo {
     pub annotated: bool,
     pub message: Option<String>,
     pub tagger_name: Option<String>,
+    /// The tagger's time; `None` for a lightweight tag.
     pub timestamp: Option<i64>,
+    /// git's `creatordate` (#1351): the tagger's time, or for a lightweight tag the committer
+    /// time of the commit it points at; `None` for a lightweight tag of a tree or blob.
+    pub creator_timestamp: Option<i64>,
+    /// Position in `git tag --sort=v:refname` order, with `versionsort.suffix` (#1351).
+    pub version_rank: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1460,6 +1466,8 @@ fn is_network_failure(error: &git2::Error) -> bool {
     }
 }
 
+/// The repository's tags in `git tag -l` order: by name, or as `tag.sort` asks when it names
+/// only keys Browsitory follows (`tag_sort`, #1351).
 pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
     let mut tags = Vec::new();
     for name in repo.tag_names(None)?.iter().flatten().flatten() {
@@ -1473,6 +1481,7 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
             .map(|commit| commit.id().to_string());
         if let Ok(tag) = repo.find_tag(target_id) {
             let tagger = tag.tagger();
+            let timestamp = tagger.as_ref().map(|signature| signature.when().seconds());
             tags.push(TagInfo {
                 name: name.to_string(),
                 target_id: tag.target_id().to_string(),
@@ -1484,9 +1493,15 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                 tagger_name: tagger
                     .as_ref()
                     .and_then(|signature| signature.name().ok().map(str::to_string)),
-                timestamp: tagger.map(|signature| signature.when().seconds()),
+                timestamp,
+                creator_timestamp: timestamp,
+                version_rank: 0,
             });
         } else {
+            let creator_timestamp = repo
+                .find_commit(target_id)
+                .ok()
+                .map(|commit| commit.committer().when().seconds());
             tags.push(TagInfo {
                 name: name.to_string(),
                 target_id: target_id.to_string(),
@@ -1495,10 +1510,31 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
                 message: None,
                 tagger_name: None,
                 timestamp: None,
+                creator_timestamp,
+                version_rank: 0,
             });
         }
     }
-    Ok(tags)
+    let sort = crate::tag_sort::TagSort::from_config(&repo.config()?);
+    let entries: Vec<crate::tag_sort::SortEntry> = tags
+        .iter()
+        .map(|tag| crate::tag_sort::SortEntry {
+            name: &tag.name,
+            creator_timestamp: tag.creator_timestamp,
+            tagger_timestamp: tag.timestamp,
+        })
+        .collect();
+    let ranks = sort.version_ranks(&entries);
+    let order = sort.listing_order(&entries);
+    drop(entries);
+    for (tag, rank) in tags.iter_mut().zip(ranks) {
+        tag.version_rank = rank;
+    }
+    let mut slots: Vec<Option<TagInfo>> = tags.into_iter().map(Some).collect();
+    Ok(order
+        .into_iter()
+        .filter_map(|index| slots[index].take())
+        .collect())
 }
 
 /// Tags `target` (a full commit id), or HEAD's commit when `None`. A lightweight tag without

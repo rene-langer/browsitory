@@ -28,6 +28,18 @@
   font-size: var(--text-sm);
 }
 
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: var(--space-2);
+}
+
+.filter {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
 .tagName {
   overflow: hidden;
   text-overflow: ellipsis;

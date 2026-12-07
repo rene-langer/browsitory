@@ -645,7 +645,7 @@ export type SubmoduleInfo = { path: string, url: string | null, gitlinkId: strin
  */
 workdir: string | null, };
 
-export type TagInfo = { name: string, targetId: string, commitId: string | null, annotated: boolean, message: string | null, taggerName: string | null, timestamp: number | null, };
+export type TagInfo = { name: string, targetId: string, commitId: string | null, annotated: boolean, message: string | null, taggerName: string | null, timestamp: number | null, creatorTimestamp: number | null, versionRank: number, };
 
 export type TerminalRebase = { kind: TerminalRebaseKind, branch: string, onto: string, currentStep: number, totalSteps: number, };
 

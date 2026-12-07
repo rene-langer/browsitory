@@ -58,6 +58,8 @@ html:root[data-host="vscode"] {
   --color-success-bg: var(--vscode-diffEditor-insertedLineBackground, var(--vscode-editor-background));
   --color-success-text: var(--vscode-foreground);
   --color-warning-bg: var(--vscode-inputValidation-warningBackground, var(--vscode-editor-background));
+  --color-find-match-bg: var(--vscode-editor-findMatchHighlightBackground, var(--color-warning-bg));
+  --color-find-current-bg: var(--vscode-editor-findMatchBackground, var(--color-warning-bg));
   --color-warning-text: var(--vscode-foreground);
   --color-info-bg: var(--vscode-inputValidation-infoBackground, var(--vscode-editor-background));
   --color-info-text: var(--vscode-foreground);

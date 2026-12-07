@@ -37,6 +37,7 @@ import { useCommitLineStats } from "./state/useCommitLineStats";
 import { useShowLineStats, writeShowLineStats } from "./lib/lineStatsPreference";
 import { FETCH_MORE_COMMITS } from "./lib/shallowHistory";
 import { useCopyToClipboard } from "./state/useCopyToClipboard";
+import { FindScope } from "./components/FindScope";
 
 /**
  * `RepoWorkspace`'s main area (#491): the commit list (the graph, search results or a file's
@@ -354,7 +355,8 @@ export function WorkspaceMain({
     )}
     </>
   );
-  const details =
+  // One find bar for the details pane (#1345): its diffs, blame and file headers.
+  const detailsContent =
     fileBlame !== null ? (
       <FileBlamePane
         key={fileBlame.id}
@@ -412,6 +414,7 @@ export function WorkspaceMain({
         onConflictFileOpenChange={setConflictFileOpen}
       />
     );
+  const details = <FindScope>{detailsContent}</FindScope>;
   if (detailsPosition === "below") {
     return (
       <StackedSplitView

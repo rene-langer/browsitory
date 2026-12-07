@@ -52,7 +52,8 @@ export type ShortcutId =
   | "previous-tab"
   | "tab-by-number"
   | "next-pane"
-  | "previous-pane";
+  | "previous-pane"
+  | "find";
 
 export interface GlobalShortcut {
   id: ShortcutId;
@@ -101,6 +102,15 @@ export const GLOBAL_SHORTCUTS: readonly GlobalShortcut[] = [
       { ctrl: true, key: "y" },
     ],
     appleChords: [{ mod: true, shift: true, key: "z" }],
+  },
+  // The find bar of the diff, blame or file view holding the focus (#1345, `FindScope`); the
+  // commit list keeps Ctrl/Cmd+F for the commit search.
+  {
+    id: "find",
+    vscodeKeybinding: true,
+    description: "Find in the diff, blame or file",
+    chords: [{ mod: true, key: "f" }],
+    inTextFields: true,
   },
   { id: "next-pane", vscodeKeybinding: true, description: "Move to the next pane", chords: [{ key: "F6" }], inTextFields: true },
   { id: "previous-pane", vscodeKeybinding: true, description: "Move to the previous pane", chords: [{ shift: true, key: "F6" }], inTextFields: true },

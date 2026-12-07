@@ -130,6 +130,14 @@ export function shortcutGroups(apple: boolean = isApplePlatform(), vscode: boole
       ],
     },
     {
+      // #1345: `FindBar`'s field and `FindScope` bind these.
+      title: "Find bar",
+      shortcuts: [
+        row([k("Enter"), k("Enter", { shift: true }), k("F3"), k("F3", { shift: true })], "Next / previous match"),
+        row([k("Escape")], "Close the find bar and return to where it opened"),
+      ],
+    },
+    {
       // #764: the pane binds these itself (`MERGE_EDITOR_SHORTCUTS`).
       title: "Merge editor",
       shortcuts: [

@@ -4,6 +4,7 @@ import { TEXT_FIELD_KEYS } from "../lib/keymap";
 import { focusAdjacentPane, paneOf } from "../lib/paneFocus";
 import { isApplePlatform, isVscodeHost } from "../lib/platform";
 import { onWorkspaceRequest } from "../lib/workspaceRequests";
+import { openFindAt } from "../components/findDocument";
 import type { AppState } from "./useAppState";
 
 /** The shortcuts that run a palette command (`Command.shortcut`), with the same availability. */
@@ -264,6 +265,12 @@ export function useWorkspaceShortcuts({
         case "previous-tab":
         case "tab-by-number":
           if (switchTab(event, shortcut.id)) event.preventDefault();
+          return;
+        case "find":
+          // The pane's find bar (#1345). In the desktop app the pane takes the key itself
+          // (`FindScope`); this is VSCode handing it back, and nothing outside such a pane.
+          if (event.defaultPrevented) return;
+          if (openFindAt(target)) event.preventDefault();
           return;
         case "next-pane":
         case "previous-pane":

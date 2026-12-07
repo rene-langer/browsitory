@@ -19,7 +19,7 @@ import {
 } from "./commands";
 import type { AppState, UseAppStateResult } from "../state/useAppState";
 import { createElement } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BranchTree } from "../components/BranchTree";
 import { CommitGraph } from "../components/CommitGraph";
 import { StashPanel } from "../components/StashPanel";
@@ -32,6 +32,8 @@ import type { RootFileName } from "../ipc/RepoClient";
 import { rootFileItems } from "./rootFiles";
 import { describedByText } from "../test/describedBy";
 import { globalShortcut } from "./keybindings";
+import { writeTagOrder } from "./tagSort";
+import { FindScope } from "../components/FindScope";
 
 function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseAppStateResult {
   return {
@@ -76,7 +78,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
       ],
       reflogHasMore: false,
       remotes: [{ name: "origin", fetchUrl: "https://example.com/repo.git", pushUrl: null, authMode: null, authUsername: null }],
-      tags: [{ name: "v1.0", targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null, timestamp: null }],
+      tags: [{ name: "v1.0", targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 }],
       upstream: { localBranch: "main", remoteName: "origin", remoteBranch: "main" },
       remoteUpstreams: {},
       forgeRepositories: [],
@@ -2285,7 +2287,7 @@ describe("remote and tag palette entries", () => {
   it("checks out the commit a tag peels to, even with the Tags panel hidden", () => {
     // An annotated tag of a tag targets the inner tag object; `commitId` is the peeled commit.
     const tags = [
-      { name: "v1", targetId: "tagobj", commitId: "c1", annotated: true, message: "m", taggerName: "t", timestamp: 1 },
+      { name: "v1", targetId: "tagobj", commitId: "c1", annotated: true, message: "m", taggerName: "t", timestamp: 1, creatorTimestamp: null, versionRank: 0 },
     ];
     const appState = makeAppState({ tags });
     const command = commandsFor(appState, { sidebar: sidebar({ ...allVisible, tags: false }), tabs: tabs({ onOpenRepoTab: vi.fn(), onSwitchRepoTab: vi.fn() }) }).find(
@@ -2299,7 +2301,7 @@ describe("remote and tag palette entries", () => {
 
   it("opens Delete from remote… for each tag while a remote exists", () => {
     const tags = [
-      { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null },
+      { name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 },
     ];
     const appState = makeAppState({ tags });
     const command = commandsFor(appState).find((c) => c.id === "delete-remote-tag:v1");
@@ -2315,7 +2317,7 @@ describe("remote and tag palette entries", () => {
 
   it("offers no checkout for a tag that doesn't peel to a commit", () => {
     const tags = [
-      { name: "tree", targetId: "t1", commitId: null, annotated: true, message: "m", taggerName: "t", timestamp: 1 },
+      { name: "tree", targetId: "t1", commitId: null, annotated: true, message: "m", taggerName: "t", timestamp: 1, creatorTimestamp: null, versionRank: 0 },
     ];
     const ids = commandsFor(makeAppState({ tags })).map((c) => c.id);
     expect(ids).not.toContain("checkout-tag:tree");
@@ -2514,6 +2516,20 @@ describe("Go to pickers (#441)", () => {
     expect(handlers.onGoToTag).toHaveBeenCalledWith("v1.0", "aaa");
     picker("go-to-stash")!.picker!.items("wip")[0].run();
     expect(handlers.onGoToStash).toHaveBeenCalledWith("ccc");
+  });
+
+  it("lists the tags in the Tags panel's order (#1351)", () => {
+    const ranked = (name: string, versionRank: number) => ({
+      name, targetId: "aaa", commitId: "aaa", annotated: false, message: null, taggerName: null,
+      timestamp: null, creatorTimestamp: null, versionRank,
+    });
+    const tags = [ranked("v1.10", 1), ranked("v1.9", 0), ranked("v2.0", 2)];
+    writeTagOrder("/repo", null);
+    const labels = () => pickers({ tags }).picker("go-to-tag")!.picker!.items("").map((i) => i.label);
+    expect(labels()).toEqual(["v1.10", "v1.9", "v2.0"]);
+    writeTagOrder("/repo", "version");
+    expect(labels()).toEqual(["v2.0", "v1.10", "v1.9"]);
+    writeTagOrder("/repo", null);
   });
 
   it("ranks a fully typed label first, ahead of a longer one that starts with it", () => {
@@ -3331,7 +3347,7 @@ describe("command names (#990)", () => {
 
   // #993: tags have their own group, before the remotes.
   it("lists every tag command under Tags", () => {
-    const tags = [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null }];
+    const tags = [{ name: "v1", targetId: "c1", commitId: "c1", annotated: false, message: null, taggerName: null, timestamp: null, creatorTimestamp: null, versionRank: 0 }];
     // A HEAD commit, for "Create tag at HEAD…".
     const headInfo = { ...makeAppState().state.headInfo, headId: "c1" };
     const commands = commandsFor(makeAppState({ tags, headInfo }));
@@ -3440,5 +3456,18 @@ describe("history commands (#1319)", () => {
     expect(commands.some((command) => command.id === "fetch-all-branches:fork")).toBe(false);
     all.run();
     expect(appState.fetchHistory).toHaveBeenCalledWith("origin", { kind: "AllBranches" });
+  });
+});
+
+describe("Find in diff (#1345)", () => {
+  it("is offered while a pane can show the find bar, and opens it", () => {
+    expect(commandsFor(makeAppState()).some((c) => c.id === "find-in-diff")).toBe(false);
+    const { unmount } = render(createElement(FindScope, null, createElement("p", null, "diff")));
+    const find = commandsFor(makeAppState()).find((c) => c.id === "find-in-diff");
+    expect(find?.label).toBe("Find in diff");
+    expect(find?.group).toBe("Diff");
+    act(() => find!.run());
+    expect(screen.getByRole("searchbox", { name: "Find" })).toHaveFocus();
+    unmount();
   });
 });
