@@ -833,6 +833,8 @@ describe("DiffPane", () => {
     });
 
     it("CommitBox is disabled when nothing is staged", () => {
+      // Commit all would commit the tracked change (#1349).
+      writeCommitAllWhenNothingStaged(false);
       const unstagedOnly: StatusEntry[] = [{ path: "a.txt", oldPath: null, staged: false, kind: "Modified" }];
       renderUncommitted(fakeClient({}), unstagedOnly);
 

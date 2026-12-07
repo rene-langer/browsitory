@@ -86,6 +86,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
       createBranchDraft: null,
       stashes: [{ index: 0, message: "WIP", commitId: "ccc", branch: null, timestamp: 1700000000, fileCount: 1, hasStagedChanges: false }],
       mergeMessage: null,
+      preparedMessage: null,
       forcePushOffer: null,
       fetchPrune: null,
       headInfo: { headId: null, detachedAt: null, headPushed: false, operation: null, operationLeftover: false, squashMessage: null, commitHooks: [], sequence: null, rebase: null, bisect: null, terminalSequence: null, terminalRebase: null },
@@ -200,6 +201,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     revertCommit: vi.fn(),
     cherryPickMany: vi.fn(),
     revertMany: vi.fn(),
+    applyWithoutCommit: vi.fn(),
     continueSequence: vi.fn(),
     abortSequence: vi.fn(),
     resetToCommit: vi.fn(),
@@ -3581,7 +3583,7 @@ describe("Cherry-pick and Revert without committing (#1350)", () => {
     const commands = commandsFor(appState, { commit });
     const pick = commands.find((c) => c.id === "cherry-pick-selected-without-committing")!;
     const revert = commands.find((c) => c.id === "revert-selected-without-committing")!;
-    expect(pick.label).toBe("Cherry-pick c2 without committing");
+    expect(pick.label).toBe("Cherry-pick c2 onto main without committing");
     expect(revert.label).toBe("Revert c2 without committing");
 
     pick.run();

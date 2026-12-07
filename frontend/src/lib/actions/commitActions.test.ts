@@ -53,7 +53,7 @@ describe("commitActions", () => {
     const actions = commitActions({ blockers: free, headId: "head000", currentBranch: "main" }, commit("abc1234", ["p"]));
     expect(actions.cherryPickWithoutCommit).toMatchObject({
       label: "Cherry-pick onto main without committing",
-      paletteLabel: "Cherry-pick abc1234 without committing",
+      paletteLabel: "Cherry-pick abc1234 onto main without committing",
       enabled: true,
       needsParent: false,
     });
