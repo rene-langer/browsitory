@@ -79,7 +79,12 @@ const SPLIT: &[(&str, &str)] = &[
 ];
 
 fn commit_now(repo: &mut git2::Repository, message: &str) -> Result<String, CommitError> {
-    git_core::commit::commit(repo, message, HookOptions::default())
+    git_core::commit::commit_with_options(
+        repo,
+        message,
+        common::allow_empty(),
+        HookOptions::default(),
+    )
 }
 
 #[test]

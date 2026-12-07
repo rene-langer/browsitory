@@ -104,6 +104,15 @@ pub fn git_ok(dir: &Path, args: &[&str]) {
     assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
+/// `git commit --allow-empty` (#1349), for a test whose commit changes no file.
+#[allow(dead_code)]
+pub fn allow_empty() -> git_core::commit::CommitOptions {
+    git_core::commit::CommitOptions {
+        allow_empty: true,
+        all: false,
+    }
+}
+
 /// The commit `HEAD` points at. Callers comparing with commit ids as text use `.to_string()`.
 #[allow(dead_code)]
 pub fn head_id(repo: &Repository) -> Oid {
