@@ -191,7 +191,7 @@ jobs:
     timeout-minutes: 10
     env:
       # renovate: datasource=crate depName=cargo-deny
-      CARGO_DENY_VERSION: 0.22.2
+      CARGO_DENY_VERSION: 0.22.3
       # renovate: datasource=crate depName=cargo-about
       CARGO_ABOUT_VERSION: 0.9.3
     steps:
