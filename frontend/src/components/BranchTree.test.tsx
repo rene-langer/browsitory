@@ -831,7 +831,8 @@ describe("BranchTree — remotes", () => {
     expect(onCreateBranch).not.toHaveBeenCalled();
   });
 
-  it("Switch to creates and tracks a new local branch when none exists locally", async () => {
+  // The backend sets the upstream with the create, as branch.autoSetupMerge says (#1359).
+  it("Switch to creates a new local branch from the remote one, with no separate Set upstream", async () => {
     const onCreateBranch = vi.fn().mockResolvedValue(null);
     const onSetUpstream = vi.fn().mockResolvedValue(undefined);
     renderTree({
@@ -846,7 +847,7 @@ describe("BranchTree — remotes", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch to" }));
     await Promise.resolve();
     expect(onCreateBranch).toHaveBeenCalledWith("feat/only-remote", "refs/remotes/origin/feat/only-remote");
-    expect(onSetUpstream).toHaveBeenCalledWith("origin", "feat/only-remote");
+    expect(onSetUpstream).not.toHaveBeenCalled();
   });
 
   it("Compare with current branch on a remote-tracking branch passes its full ref", async () => {
