@@ -23,7 +23,8 @@ import {
   type HistoryEditRequest,
 } from "../lib/historyEdits";
 import { logFailure } from "../lib/logger";
-import { failedOperation, FailureWithNextStep } from "../lib/operationErrors";
+import type { RebaseRequest } from "../lib/hookFailure";
+import { failedOperation, FailureWithNextStep, hookNextStep } from "../lib/operationErrors";
 import { shortRefName } from "../lib/shortRefName";
 import type { PresetAction } from "../lib/rebaseSelection";
 import type { AppState } from "./useAppState";
@@ -50,7 +51,7 @@ export interface MergeRebaseActions {
    * conflict pauses it as any rebase. With `keepMerges` (`pull.rebase=merges`) the merges are
    * kept, and a conflict refuses the pull instead.
    */
-  rebasePull(upstreamRef: string, keepMerges?: boolean): Promise<void>;
+  rebasePull(upstreamRef: string, keepMerges?: boolean, noVerify?: boolean): Promise<void>;
   /** The remembered pull strategy, else the git config's, else `null` (ask). */
   getPullStrategy(): Promise<PullStrategy | null>;
   /** Remembers `strategy` for this repository; a failure is logged, never thrown. */
@@ -68,18 +69,27 @@ export interface MergeRebaseActions {
   openRebasePlanner(commitId: string): void;
   openRebaseSelection(onto: string, preset: ReadonlyMap<string, PresetAction>): void;
   closeRebasePlanner(): void;
-  startRebase(onto: string, plan: RebasePlanEntry[]): Promise<void>;
+  /**
+   * A refusing `pre-rebase` hook (here and in the other rebases) opens the hook dialog with a
+   * "Rebase without hooks" retry, which passes `noVerify` (#1360).
+   */
+  startRebase(onto: string, plan: RebasePlanEntry[], noVerify?: boolean): Promise<void>;
   /**
    * Runs a one-click history edit of `commitId` (#442) as a one-step rebase from `onto` (see
    * `historyEditChecks`): the plan is `commitsSince(onto)` with that one change. Resolves the
    * step result (`Done`, or a pause), or `null` when it failed (the error is in `state.error`).
    */
-  editHistory(commitId: string, onto: string, request: HistoryEditRequest): Promise<RebaseStepResult | null>;
+  editHistory(
+    commitId: string,
+    onto: string,
+    request: HistoryEditRequest,
+    noVerify?: boolean,
+  ): Promise<RebaseStepResult | null>;
   /**
    * Folds the staged changes into `commitId` (#883); toasts when done, a pause shows in the
    * rebase panel. Resolves `null` when it failed (the error is in `state.error`).
    */
-  foldStaged(commitId: string): Promise<RebaseStepResult | null>;
+  foldStaged(commitId: string, noVerify?: boolean): Promise<RebaseStepResult | null>;
   /**
    * Continues the paused rebase. At an edit stop, an edited message (`setRebaseEditMessage`) is
    * sent along once, as the recommitted commit's message (#882). Changes not staged there open
@@ -136,18 +146,35 @@ export function useMergeRebaseActions(
     (upstreamRef: string, fastForward: FastForwardMode = "Allow") => runMerge(upstreamRef, { fastForward, squash: false }),
     [runMerge],
   );
+  // A refusing `pre-rebase` (#1360): the hook dialog, with `request` to retry without hooks.
+  const refusedByHook = useCallback(
+    (error: unknown, request: RebaseRequest): never => {
+      if (errorKind(error) !== "HookFailed") throw error;
+      const output = error instanceof Error ? error.message : String(error);
+      setState((prev) => ({
+        ...prev,
+        hookFailure: { hook: "pre-rebase", output, retry: { kind: "rebase", request }, dialogOpen: true },
+      }));
+      throw new FailureWithNextStep("The pre-rebase hook refused the rebase.", hookNextStep("rebase again"));
+    },
+    [setState],
+  );
   const rebasePull = useCallback(
-    (upstreamRef: string, keepMerges = false): Promise<void> =>
+    (upstreamRef: string, keepMerges = false, noVerify = false): Promise<void> =>
       runMutation(async () => {
         setState((prev) => ({ ...prev, historyEditOutcome: null }));
-        const step = await client.pullRebase(repoPath, upstreamRef, keepMerges);
+        const request: RebaseRequest = { kind: "pull", upstreamRef, keepMerges };
+        const step = await (noVerify
+          ? client.pullRebase(repoPath, upstreamRef, keepMerges, true)
+          : client.pullRebase(repoPath, upstreamRef, keepMerges)
+        ).catch((error: unknown) => refusedByHook(error, request));
         // A pause shows in the rebase progress panel instead.
         if (step.kind === "Done") {
           const message = `Rebased onto ${shortRefName(upstreamRef)}`;
           setState((prev) => ({ ...prev, historyEditOutcome: { message } }));
         }
       }, failedOperation.rebaseOnto(upstreamRef)),
-    [client, runMutation, repoPath, setState],
+    [client, runMutation, repoPath, setState, refusedByHook],
   );
   const getPullStrategy = useCallback(() => client.getPullStrategy(repoPath), [client, repoPath]);
   const setPullStrategy = useCallback(
@@ -207,16 +234,20 @@ export function useMergeRebaseActions(
   }, [setState]);
 
   const startRebase = useCallback(
-    (onto: string, plan: RebasePlanEntry[]): Promise<void> =>
+    (onto: string, plan: RebasePlanEntry[], noVerify = false): Promise<void> =>
       runMutation(async () => {
-        const result: RebaseStepResult = await client.startRebase(repoPath, onto, plan);
+        const request: RebaseRequest = { kind: "start", onto, plan };
+        const result: RebaseStepResult = await (noVerify
+          ? client.startRebase(repoPath, onto, plan, undefined, true)
+          : client.startRebase(repoPath, onto, plan)
+        ).catch((error: unknown) => refusedByHook(error, request));
         void result;
         setState((prev) => ({ ...prev, rebaseOnto: null, rebasePreset: null }));
       }, failedOperation.rebaseOnto(onto)),
-    [client, runMutation, repoPath, setState],
+    [client, runMutation, repoPath, setState, refusedByHook],
   );
   const editHistory = useCallback(
-    async (commitId: string, onto: string, request: HistoryEditRequest): Promise<RebaseStepResult | null> => {
+    async (commitId: string, onto: string, request: HistoryEditRequest, noVerify = false): Promise<RebaseStepResult | null> => {
       let result: RebaseStepResult | null = null;
       setState((prev) => ({ ...prev, historyEditOutcome: null }));
       await runMutation(async () => {
@@ -234,7 +265,12 @@ export function useMergeRebaseActions(
           edit = request;
         }
         const plan = buildHistoryEditPlan(edit, commitId, span);
-        const step = await client.startRebase(repoPath, onto, plan, { kind: request.kind, commitId });
+        const target = { kind: request.kind, commitId };
+        const retry: RebaseRequest = { kind: "historyEdit", commitId, onto, edit: request };
+        const step = await (noVerify
+          ? client.startRebase(repoPath, onto, plan, target, true)
+          : client.startRebase(repoPath, onto, plan, target)
+        ).catch((error: unknown) => refusedByHook(error, retry));
         result = step;
         // Split commit… stops like Edit commit…; the stop says "Splitting" (#884). Both name
         // the stop's controls and toasts after the edit (#994).
@@ -250,14 +286,18 @@ export function useMergeRebaseActions(
       }, failedOperation.historyEdit(request.kind, commitId));
       return result;
     },
-    [client, runMutation, repoPath, setState],
+    [client, runMutation, repoPath, setState, refusedByHook],
   );
   const foldStaged = useCallback(
-    async (commitId: string): Promise<RebaseStepResult | null> => {
+    async (commitId: string, noVerify = false): Promise<RebaseStepResult | null> => {
       let result: RebaseStepResult | null = null;
       setState((prev) => ({ ...prev, historyEditOutcome: null }));
       await runMutation(async () => {
-        const step = await client.foldStagedInto(repoPath, commitId);
+        const request: RebaseRequest = { kind: "fold", commitId };
+        const step = await (noVerify
+          ? client.foldStagedInto(repoPath, commitId, true)
+          : client.foldStagedInto(repoPath, commitId)
+        ).catch((error: unknown) => refusedByHook(error, request));
         result = step;
         if (step.kind === "Done") {
           const message = `Folded staged changes into ${commitId.slice(0, 7)}`;
@@ -266,7 +306,7 @@ export function useMergeRebaseActions(
       }, failedOperation.foldStaged(commitId));
       return result;
     },
-    [client, runMutation, repoPath, setState],
+    [client, runMutation, repoPath, setState, refusedByHook],
   );
   // Not state: only Continue reads it, and typing in the message box re-renders nothing else.
   const rebaseEditMessage = useRef<string | null>(null);

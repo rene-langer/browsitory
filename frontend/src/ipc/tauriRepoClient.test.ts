@@ -3,7 +3,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { error as logError } from "@tauri-apps/plugin-log";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriRepoClient } from "./tauriRepoClient";
-import { RepoError, type HeadInfo, type RebaseAbort } from "./RepoClient";
+import { RepoError, type HeadInfo, type RebaseAbort, type RepoErrorKind } from "./RepoClient";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -136,6 +136,32 @@ describe("tauriRepoClient failure logging", () => {
     const error: unknown = await tauriRepoClient.stageFile(TEST_REPO_PATH, "a.txt").catch((caught: unknown) => caught);
 
     expect(error).toEqual(new RepoError(kind, "raw"));
+  });
+
+  it("reads a refusing pre-rebase as HookFailed, its output as the message, and sends noVerify (#1360)", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce({ kind: "HookFailed", message: "published\n" });
+
+    const error: unknown = await tauriRepoClient.startRebase(TEST_REPO_PATH, "main", []).catch((caught: unknown) => caught);
+
+    expect(error).toEqual(new RepoError("HookFailed" as RepoErrorKind, "published\n"));
+    vi.mocked(invoke).mockResolvedValue({ kind: "Done" });
+    await tauriRepoClient.startRebase(TEST_REPO_PATH, "main", [], null, true);
+    expect(invoke).toHaveBeenLastCalledWith("start_rebase", {
+      repoPath: TEST_REPO_PATH,
+      onto: "main",
+      plan: [],
+      edit: null,
+      noVerify: true,
+    });
+    await tauriRepoClient.pullRebase(TEST_REPO_PATH, "refs/remotes/origin/main", false, true);
+    expect(invoke).toHaveBeenLastCalledWith("pull_rebase", {
+      repoPath: TEST_REPO_PATH,
+      upstreamRef: "refs/remotes/origin/main",
+      keepMerges: false,
+      noVerify: true,
+    });
+    await tauriRepoClient.foldStagedInto(TEST_REPO_PATH, "c1", true);
+    expect(invoke).toHaveBeenLastCalledWith("fold_staged_into", { repoPath: TEST_REPO_PATH, commitId: "c1", noVerify: true });
   });
 
   it("reads a bare string rejection, and a kind it doesn't know, as Other", async () => {

@@ -46,7 +46,7 @@ pub enum ResetError {
 
 /// Moves the current branch (or detached HEAD) to `commit_id`. Soft keeps index + working tree,
 /// Mixed resets the index only, Hard resets both — untracked files are never removed (same as
-/// `git reset --hard`).
+/// `git reset --hard`). `ORIG_HEAD` names the commit HEAD left, as after `git reset` (#1355).
 ///
 /// Runs during a terminal `git bisect` and keeps it, as git does (#250). libgit2's mixed and
 /// hard `git_reset` end with `cleanup_state`, which would delete `BISECT_LOG` (and a terminal
@@ -64,6 +64,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
     let target = repo.find_commit(Oid::from_str(commit_id)?)?;
     if mode == ResetMode::Soft {
         // A soft reset only moves HEAD; libgit2 cleans no state for it.
+        crate::orig_head::record(repo)?;
         repo.reset(target.as_object(), ResetType::Soft, None)?;
     } else {
         let tree = target.tree()?;
@@ -97,6 +98,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
         // which HEAD named the target while the index still held the old tree, and a reset whose
         // index write failed (another command's `index.lock`) moved HEAD anyway.
         crate::index_marks::reset_index_to_tree(&mut index, &tree, &marks.skip_worktree)?;
+        crate::orig_head::record(repo)?;
         move_head(repo, target.id())?;
         crate::commit::clear_operation_files(repo)?;
     }
