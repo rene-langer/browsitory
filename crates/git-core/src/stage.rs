@@ -731,9 +731,14 @@ fn unrestorable_inside(
     let below = format!("{path}/");
     let statuses = repo.statuses(Some(&mut options))?;
     let found = statuses.iter().find_map(|entry| {
-        let inner = entry.path().ok()?;
-        let unrestorable = entry.status().contains(git2::Status::IGNORED) || inner.ends_with('/');
-        (unrestorable && inner.starts_with(&below)).then(|| inner.to_string())
+        if !entry.path_bytes().starts_with(below.as_bytes()) {
+            return None;
+        }
+        // A name that isn't UTF-8: Undo's snapshot can't store it either (#1363).
+        let (inner, non_utf8) = crate::raw_path::display(entry.path_bytes());
+        let unrestorable =
+            non_utf8 || entry.status().contains(git2::Status::IGNORED) || inner.ends_with('/');
+        unrestorable.then_some(inner)
     });
     Ok(found)
 }

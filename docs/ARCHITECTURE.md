@@ -477,6 +477,31 @@ stamp hashes those files too); a larger one stays one `StatusEntry` with `untrac
 whose files `list_untracked_folder` reads on demand. Staging (`stage_file("dir/")`) and deleting
 (`discard_file("dir/")`) such an entry act on its non-ignored files, never on a nested repository
 in it. Changes inside a collapsed folder don't move the stamp.
+
+`status.showUntrackedFiles` is porcelain config libgit2 never reads (#1357):
+`status::status_options(repo)` (used by the status, the index-refreshing scan and the stamp) sets
+`include_untracked(false)` when it is `no` or false (`config.get_bool`, so `off`, `0` and any case
+count, as with git). `normal`, true, `all`, unset and values git rejects list untracked files as
+above; `all` adds nothing, since small folders are listed file by file anyway. `HeadInfo`'s
+`untracked_files_hidden` tells the Changes pane to say so. Remove worktree's clean check uses
+`status_with_untracked`, which lists them whatever the setting: `git worktree remove` checks with
+`git status` and so deletes untracked files the setting hides.
+
+A path that isn't valid UTF-8 (#1354) can't cross the wire as a string. `git_core::raw_path`
+lists it under git's quoting of the bytes (`quote_c_style` as with `core.quotePath`, without the
+quotes: `caf\351.txt`), with `non_utf8_path` set; the untracked walk keeps raw names
+(`untracked::Found`), and the stamp reads such files' size and time through the raw path. That
+name is only shown: the Changes pane gives such an entry no row (a notice names it), and the bulk
+path lists (`stagePaths.ts`) leave it out, so no command receives it. Everything that decides
+"clean" from the status (Remove worktree) sees it as a change. On Windows git stores names as
+UTF-8; a file name that isn't Unicode is listed with replacement characters and marked.
+The commands that work on paths as text refuse such a file rather than skip it (#1363): the undo
+snapshot leaves it out where the command can't change it and fails with
+`UndoError::NonUtf8Path` where it may (an uncapped snapshot, or a folder stored whole), and a
+restore never writes such a path (`flatten_tree` leaves it out with everything below it); Stash
+(all, with untracked files, or a selected folder) fails with `StashError::NonUtf8Path`; the
+switch's in-the-way check and a discard of a tracked file that is now a folder holding one
+refuse, naming it.
 The stamp has two parts (`ChangeStamp`, `{ refs, workTree }`, #685): `refs` covers HEAD, the
 references, the stash list, the configuration, the operation files and the linked worktrees;
 `workTree` the index and the work tree. `refresh()` keeps the history reads (the graph and its
