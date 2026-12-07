@@ -111,12 +111,13 @@ impl RebaseSlot<'_> {
     }
 }
 
-/// Runs `f` with hook options whose signing program is reported on `events` and cancellable
-/// through `op` (#151). A rebase runs no hooks; the signer shows in the hook strip as a pick's
-/// does.
+/// Runs `f` with hook options whose hooks (`pre-rebase`, skipped with `no_verify`, and
+/// `post-rewrite`, #1360) and signing program are reported on `events` and cancellable through
+/// `op` (#151); they show in the hook strip as a pick's do.
 fn with_signing<T>(
     op: &super::remote::TransferOp,
     events: Sender<super::HookEvent>,
+    no_verify: bool,
     f: impl FnOnce(git_core::hooks::HookOptions<'_>) -> T,
 ) -> T {
     let cancel = op.cancel_check();
@@ -126,30 +127,41 @@ fn with_signing<T>(
         source: super::hooks::HookSource::Pick,
     };
     f(git_core::hooks::HookOptions {
+        no_verify,
         cancel: Some(&cancel),
         reporter: Some(&mut reporter),
         ..Default::default()
     })
 }
 
-pub(super) fn start(
+/// A started rebase's reply: one that paused is kept, one done or refused (rolled back) isn't.
+fn keep_started(
     repo: &git2::Repository,
-    onto: &str,
-    plan: Vec<RebasePlanEntry>,
     mut slot: RebaseSlot<'_>,
-    op: super::remote::TransferOp,
-    events: Sender<super::HookEvent>,
+    started: Result<(RebaseState, RebaseStepResult), git_core::rebase::RebaseError>,
 ) -> Result<RebaseStepResult, ErrorDto> {
-    let started = with_signing(&op, events, |hooks| {
-        git_core::rebase::start_rebase_with(repo, onto, plan, hooks)
-    });
     match started {
         // Nothing to keep: the rebase finished in one go.
         Ok((_, RebaseStepResult::Done)) => slot.persist(repo, None, Ok(RebaseStepResult::Done)),
         Ok((state, step)) => slot.persist(repo, Some(&state), Ok(step)),
         // `start_rebase` rolled back: there is no rebase to keep.
-        Err(error) => Err(ErrorDto::from_error(error)),
+        Err(error) => Err(ErrorDto::from_rebase_error(error)),
     }
+}
+
+pub(super) fn start(
+    repo: &git2::Repository,
+    onto: &str,
+    plan: Vec<RebasePlanEntry>,
+    slot: RebaseSlot<'_>,
+    op: super::remote::TransferOp,
+    events: Sender<super::HookEvent>,
+    no_verify: bool,
+) -> Result<RebaseStepResult, ErrorDto> {
+    let started = with_signing(&op, events, no_verify, |hooks| {
+        git_core::rebase::start_rebase_with(repo, onto, plan, hooks)
+    });
+    keep_started(repo, slot, started)
 }
 
 /// "Pull with rebase" (#1326): the rebase `git pull --rebase` runs, kept like a started rebase
@@ -161,17 +173,19 @@ pub(super) fn pull_rebase(
     slot: RebaseSlot<'_>,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
+    no_verify: bool,
 ) -> Result<RebaseStepResult, ErrorDto> {
     if keep_merges {
         // Done or refused: it never pauses, so there is no state to keep.
-        return with_signing(&op, events, |hooks| {
+        return with_signing(&op, events, no_verify, |hooks| {
             git_core::pull_rebase::rebase_merges(repo, upstream_ref, hooks)
         })
-        .map_err(ErrorDto::from_error);
+        .map_err(ErrorDto::from_rebase_error);
     }
-    let plan = git_core::pull_rebase::pull_rebase_plan(repo, upstream_ref)
-        .map_err(ErrorDto::from_error)?;
-    start(repo, upstream_ref, plan, slot, op, events)
+    let started = with_signing(&op, events, no_verify, |hooks| {
+        git_core::pull_rebase::start_pull_rebase(repo, upstream_ref, hooks)
+    });
+    keep_started(repo, slot, started)
 }
 
 /// Fold staged changes (#883): a fold that pauses is kept like a started rebase.
@@ -181,8 +195,9 @@ pub(super) fn fold_staged(
     mut slot: RebaseSlot<'_>,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
+    no_verify: bool,
 ) -> Result<RebaseStepResult, ErrorDto> {
-    let folded = with_signing(&op, events, |hooks| {
+    let folded = with_signing(&op, events, no_verify, |hooks| {
         git_core::fold::fold_staged_into(repo, commit_id, hooks)
     });
     match folded {
@@ -190,7 +205,7 @@ pub(super) fn fold_staged(
         // Done: nothing to keep.
         Ok((None, step)) => Ok(step),
         // Refused, or rolled back to the staged changes: there is no rebase to keep.
-        Err(error) => Err(ErrorDto::from_error(error)),
+        Err(error) => Err(ErrorDto::from_rebase_error(error)),
     }
 }
 
@@ -206,7 +221,7 @@ pub(super) fn commit_part(
 ) {
     let result = match slot.load(repo) {
         Some(mut state) => {
-            let committed = with_signing(&op, events, |hooks| {
+            let committed = with_signing(&op, events, false, |hooks| {
                 git_core::rebase::rebase_commit_part(repo, &mut state, message, hooks)
             });
             match committed {
@@ -247,7 +262,7 @@ pub(super) fn continue_rebase(
     let result = match slot.load(repo) {
         Some(loaded) => {
             let mut state = loaded.clone();
-            let outcome = with_signing(&op, events, |hooks| {
+            let outcome = with_signing(&op, events, false, |hooks| {
                 git_core::rebase::rebase_continue_with_rest(repo, &mut state, message, rest, hooks)
             })
             .map_err(ErrorDto::from_error);
@@ -302,23 +317,26 @@ impl WorkerHandle {
         plan: Vec<RebasePlanEntry>,
         edit: Option<HistoryEdit>,
     ) -> Result<RebaseStepResult, ErrorDto> {
-        self.start_rebase_reporting(onto, plan, edit, std::sync::mpsc::channel().0)
+        self.start_rebase_reporting(onto, plan, edit, false, std::sync::mpsc::channel().0)
     }
 
-    /// Starts a rebase. While a step's commit is signed, the signing program is reported on
-    /// `events` (`HookSource::Pick`, hook `"signing"`) under a `rebase-<n>` id that
-    /// `cancel_transfer` stops (#151).
+    /// Starts a rebase. Its hooks (`pre-rebase`, skipped with `no_verify`, and `post-rewrite`,
+    /// #1360) and the signing program while a step's commit is signed are reported on `events`
+    /// (`HookSource::Pick`; hook `"signing"` for the signer) under a `rebase-<n>` id that
+    /// `cancel_transfer` stops (#151). A refusing `pre-rebase` is `ErrorKind::HookFailed`.
     pub fn start_rebase_reporting(
         &self,
         onto: String,
         plan: Vec<RebasePlanEntry>,
         edit: Option<HistoryEdit>,
+        no_verify: bool,
         events: Sender<super::HookEvent>,
     ) -> Result<RebaseStepResult, ErrorDto> {
         self.request(|tx| Command::StartRebase {
             onto,
             plan,
             edit,
+            no_verify,
             operation_id: self.cancelled.allocate("rebase"),
             events,
             reply: tx,
@@ -332,20 +350,27 @@ impl WorkerHandle {
         upstream_ref: String,
         keep_merges: bool,
     ) -> Result<RebaseStepResult, ErrorDto> {
-        self.pull_rebase_reporting(upstream_ref, keep_merges, std::sync::mpsc::channel().0)
+        self.pull_rebase_reporting(
+            upstream_ref,
+            keep_merges,
+            false,
+            std::sync::mpsc::channel().0,
+        )
     }
 
     /// "Pull with rebase" onto `upstream_ref` (#1326), keeping merges with `keep_merges`; the
-    /// signing program as for `start_rebase_reporting`.
+    /// hooks and the signing program as for `start_rebase_reporting`.
     pub fn pull_rebase_reporting(
         &self,
         upstream_ref: String,
         keep_merges: bool,
+        no_verify: bool,
         events: Sender<super::HookEvent>,
     ) -> Result<RebaseStepResult, ErrorDto> {
         self.request(|tx| Command::PullRebase {
             upstream_ref,
             keep_merges,
+            no_verify,
             operation_id: self.cancelled.allocate("rebase"),
             events,
             reply: tx,
@@ -436,19 +461,21 @@ impl WorkerHandle {
     /// `fold_staged_reporting` without anyone listening to the signing program.
     #[allow(dead_code)]
     pub fn fold_staged(&self, commit_id: String) -> Result<RebaseStepResult, ErrorDto> {
-        self.fold_staged_reporting(commit_id, std::sync::mpsc::channel().0)
+        self.fold_staged_reporting(commit_id, false, std::sync::mpsc::channel().0)
     }
 
     /// Folds the staged changes into `commit_id` (#883): the latest commit is amended, an older
-    /// one gets them through a rebase that pauses on a conflict like any other. The signing
-    /// program as for `start_rebase_reporting`.
+    /// one gets them through a rebase that pauses on a conflict like any other. The hooks and
+    /// the signing program as for `start_rebase_reporting`.
     pub fn fold_staged_reporting(
         &self,
         commit_id: String,
+        no_verify: bool,
         events: Sender<super::HookEvent>,
     ) -> Result<RebaseStepResult, ErrorDto> {
         self.request(|tx| Command::FoldStaged {
             commit_id,
+            no_verify,
             operation_id: self.cancelled.allocate("rebase"),
             events,
             reply: tx,

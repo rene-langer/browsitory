@@ -1096,6 +1096,16 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `clear_operation_files`); a soft reset still uses `git_reset`, which cleans nothing. The index
   is written before HEAD moves, as `git reset` does and libgit2 doesn't (#796), so HEAD never
   names the target over the old index, and a failed index write leaves HEAD where it was.
+- `ORIG_HEAD` (#1355): libgit2 writes it only in `git_merge` and `git_rebase_init`, neither of
+  which a fast-forward, a reset or Browsitory's own rebase goes through, so `orig_head::record`
+  writes it (HEAD's commit; on an unborn branch it is deleted, as `git reset` does) where git
+  does: `reset_to` before HEAD moves (every mode), `start_merge` once the target is resolved
+  (also up to date, refused by `--ff-only` or a checkout, or squashed), `pull_after_fetch` when
+  up to date (not for a rebasing pull of a branch ahead, which git's rebase leaves alone) and
+  before a fast-forward's checkout, `start_rebase` after its refusals and `pre-rebase`, before
+  the checkout (also pull's rebase, fold, autostash and `rebase.updateRefs` runs), and
+  `rebase_merges` before it builds the new history. A merge into an unborn branch writes none,
+  as git. Undo snapshots ignore it (`change_stamp`). Compared with git in `tests/orig_head.rs`.
 - `cleanup_state` does not remove `SQUASH_MSG` and neither does `clear_operation_files`;
   `merge::clear_squash_message` does, after a commit, an abort, a reset or an undo.
 - During a terminal `git rebase` or `git am` libgit2 reports `RebaseMerge`/`RebaseInteractive`/
@@ -1781,9 +1791,9 @@ certificate.
   `"signing"` pseudo-hook to the hook reporter, so the commit box shows "Waiting for the signing
   program…" with the hooks' Cancel (`SignError::Cancelled`). Cherry-pick and revert steps do the
   same through their hook options, and so do rebase steps (#151): `rebase::start_rebase_with`
-  and `rebase_continue_with` take `HookOptions` for its `cancel` and `reporter` only (a rebase
-  runs no hooks), and the worker reports the signer under `HookSource::Pick` with a `rebase-<n>`
-  operation id, so `HookRunStrip` offers Cancel. A cancelled step is an error like a timed-out
+  and `rebase_continue_with` take `HookOptions` (a rebase runs only `pre-rebase` and
+  `post-rewrite`, see "Git hooks"), and the worker reports the signer under `HookSource::Pick`
+  with a `rebase-<n>` operation id, so `HookRunStrip` offers Cancel. A cancelled step is an error like a timed-out
   one: `start_rebase` rolls back, Continue keeps the step paused to try again. Verification is bounded by `VERIFY_TIMEOUT` (30 s), after which
   the signature shows the error status.
   - Signers start in a new session (`setsid`, #126), so they have no controlling terminal even
@@ -2549,8 +2559,30 @@ of a detached start, then git's `bisect_clean_state`).
   doesn't apply. `post-applypatch` runs once per commit only after the whole series landed (the
   owner's choice for #747; `git am` runs it after each commit), result ignored. The worker
   reports them under `HookSource::Patch` on an `apply-<n>` operation (`HookRunStrip`, Cancel).
+  The rebase hooks (#1360) also live in `git-core`: `rebase::run_pre_rebase` runs
+  `pre-rebase <upstream>` in `start_rebase_with` after its own refusals (and the autostash) and
+  before `ORIG_HEAD` or any checkout, with the `onto` as given (pull's rebase,
+  `pull_rebase::start_pull_rebase`, and `rebase_merges` pass the upstream's commit id, as
+  `git pull` does); a failure, or a hook that can't start, is `RebaseError::HookFailed`, which
+  the worker sends as `ErrorKind::HookFailed` with the output as the message
+  (`ErrorDto::from_rebase_error`), and `no_verify` (`noVerify` on StartRebase, PullRebase and
+  FoldStaged) skips it. Fold runs it after committing the fixup, which a refusal takes back.
+  `RebaseState::rewritten` collects `(old, new)` as steps land (`after_landed`: a squash/fixup
+  group maps every member to the collapsed commit; a step that added nothing isn't listed; a
+  split maps the commit to its last part), persisted in rebase.json (version 5), and `finish`
+  runs `hooks::run_post_rewrite(.., "rebase", ..)` once the branch moved, before the autostash
+  comes back; `rebase_merges` lists its commits in git's `--rebase-merges` todo order
+  (`todo_order`). `rewrite_head` (amend, Reword of HEAD) and Fold into HEAD run
+  `post-rewrite amend` after `post-commit`. git's sequencer also runs `post-rewrite amend` for
+  each commit it amends while squashing or rewording, and `post-commit` and `post-checkout`
+  during a rebase; Browsitory builds those commits differently and runs none of them. All of
+  these report under the rebase's `HookSource::Pick` operation; `post-rewrite`'s result is
+  ignored.
   `post-checkout`/`post-merge` run in the `repo-service` worker after successful commands only,
-  so undo restores, rebase and other git-core internals never trigger hooks. Each runs on its
+  so undo restores and other git-core internals never trigger them. Add worktree runs
+  `post-checkout <zero id> <new HEAD> 1` in the new worktree after its checkout
+  (`worker::worktree::check_out`, on a `switch-<n>` operation, #1360); a merge into an unborn
+  branch runs no `post-merge`, as git (#1361). Each runs on its
   command's own operation, before the cancel id is released and before the reply
   (`worker::hooks::run_post_hook_reported` / `run_post_hook_on`, #178, #185): a clean merge's
   commit runs `post-merge 0` on `commit-<n>`; a branch switch and a commit checkout run

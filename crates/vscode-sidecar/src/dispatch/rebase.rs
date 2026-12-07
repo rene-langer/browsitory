@@ -34,6 +34,9 @@ pub(super) struct StartRebaseParams {
     plan: Vec<RebasePlanEntryDto>,
     #[serde(default)]
     edit: Option<HistoryEditTargetDto>,
+    /// Skips `pre-rebase` (#1360).
+    #[serde(default)]
+    no_verify: bool,
 }
 
 /// A step's signing program is relayed as `hookProgress` (`hook: "signing"`, `source: "Pick"`),
@@ -48,6 +51,7 @@ pub(super) fn start_rebase<W: std::io::Write + Send + 'static>(
         params.onto,
         params.plan.into_iter().map(Into::into).collect(),
         params.edit.map(Into::into),
+        params.no_verify,
         events,
     )?;
     serde_json::to_value(RebaseStepResultDto::from(result)).map_err(ErrorDto::from_error)
@@ -59,6 +63,9 @@ pub(super) struct PullRebaseParams {
     repo_path: String,
     upstream_ref: String,
     keep_merges: bool,
+    /// Skips `pre-rebase` (#1360).
+    #[serde(default)]
+    no_verify: bool,
 }
 
 /// "Pull with rebase" (#1326); the signing program as for `start_rebase`.
@@ -71,6 +78,7 @@ pub(super) fn pull_rebase<W: std::io::Write + Send + 'static>(
     let result = worker_handle(repos, &params.repo_path)?.pull_rebase_reporting(
         params.upstream_ref,
         params.keep_merges,
+        params.no_verify,
         events,
     )?;
     serde_json::to_value(RebaseStepResultDto::from(result)).map_err(ErrorDto::from_error)
@@ -133,6 +141,9 @@ pub(super) fn get_edit_rest(params: RepoPathParams, repos: &Repos) -> Result<Val
 pub(super) struct FoldStagedParams {
     repo_path: String,
     commit_id: String,
+    /// Skips `pre-rebase` (#1360).
+    #[serde(default)]
+    no_verify: bool,
 }
 
 /// Folds the staged changes into `commitId` (#883); the signing program as for `start_rebase`.
@@ -142,8 +153,11 @@ pub(super) fn fold_staged_into<W: std::io::Write + Send + 'static>(
     out: &Arc<Mutex<W>>,
 ) -> Result<Value, ErrorDto> {
     let events = hook_relay(&params.repo_path, out);
-    let result =
-        worker_handle(repos, &params.repo_path)?.fold_staged_reporting(params.commit_id, events)?;
+    let result = worker_handle(repos, &params.repo_path)?.fold_staged_reporting(
+        params.commit_id,
+        params.no_verify,
+        events,
+    )?;
     serde_json::to_value(RebaseStepResultDto::from(result)).map_err(ErrorDto::from_error)
 }
 

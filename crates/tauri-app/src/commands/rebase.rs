@@ -28,15 +28,17 @@ pub async fn start_rebase(
     onto: String,
     plan: Vec<RebasePlanEntryDto>,
     edit: Option<HistoryEditTargetDto>,
+    no_verify: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RebaseStepResultDto, ErrorDto> {
     let plan = plan.into_iter().map(Into::into).collect();
     let edit = edit.map(Into::into);
+    let no_verify = no_verify.unwrap_or(false);
     let events = hook_event_channel(app, &repo_path);
     Ok(RebaseStepResultDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.start_rebase_reporting(onto, plan, edit, events))
+            .call(move |w| w.start_rebase_reporting(onto, plan, edit, no_verify, events))
             .await?,
     ))
 }
@@ -48,13 +50,15 @@ pub async fn pull_rebase(
     repo_path: String,
     upstream_ref: String,
     keep_merges: bool,
+    no_verify: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RebaseStepResultDto, ErrorDto> {
+    let no_verify = no_verify.unwrap_or(false);
     let events = hook_event_channel(app, &repo_path);
     Ok(RebaseStepResultDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.pull_rebase_reporting(upstream_ref, keep_merges, events))
+            .call(move |w| w.pull_rebase_reporting(upstream_ref, keep_merges, no_verify, events))
             .await?,
     ))
 }
@@ -110,13 +114,15 @@ pub async fn get_edit_rest(
 pub async fn fold_staged_into(
     repo_path: String,
     commit_id: String,
+    no_verify: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RebaseStepResultDto, ErrorDto> {
+    let no_verify = no_verify.unwrap_or(false);
     let events = hook_event_channel(app, &repo_path);
     Ok(RebaseStepResultDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.fold_staged_reporting(commit_id, events))
+            .call(move |w| w.fold_staged_reporting(commit_id, no_verify, events))
             .await?,
     ))
 }

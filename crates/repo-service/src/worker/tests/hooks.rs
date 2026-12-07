@@ -227,6 +227,41 @@ fn post_merge_runs_after_a_fast_forward_and_a_squash() {
     assert_eq!(std::fs::read_to_string(&record).unwrap(), "0\n1\n");
 }
 
+/// #1361: `git merge` into an unborn branch runs neither `post-merge` nor `post-checkout`.
+#[cfg(unix)]
+#[test]
+fn a_merge_into_an_unborn_branch_runs_no_hooks() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "first");
+    let first = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("feature", &first, false).unwrap();
+    repo.set_head("refs/heads/fresh").unwrap();
+    std::fs::remove_file(dir.path().join("a.txt")).unwrap();
+    let mut index = repo.index().unwrap();
+    index.clear().unwrap();
+    index.write().unwrap();
+    let log = log_hook(&repo, "post-merge");
+    log_hook(&repo, "post-checkout");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let merged = handle
+        .start_merge(
+            "feature".into(),
+            git_core::merge::MergeOptions::default(),
+            no_events(),
+        )
+        .unwrap();
+
+    assert_eq!(merged, MergeOutcome::FastForwarded);
+    assert_eq!(
+        repo.find_reference("refs/heads/fresh").unwrap().target(),
+        Some(first.id())
+    );
+    assert!(!log.exists(), "{:?}", std::fs::read_to_string(&log));
+}
+
 /// Collects a command's hook events on a thread; with `cancel_hook`, presses Cancel as soon
 /// as that hook starts.
 #[cfg(unix)]
@@ -1178,5 +1213,175 @@ fn post_checkout_runs_when_a_bisect_moves_head() {
     assert_eq!(
         std::fs::read_to_string(&record).unwrap(),
         format!("{} {tested} 1\n{tested} {} 1\n", ids[3], ids[3])
+    );
+}
+
+/// `base` (one commit) with `topic` one commit ahead of it, checked out, and `other`, another
+/// commit on `base`; returns `other`'s id.
+#[cfg(unix)]
+fn topic_and_other(dir: &Path, repo: &Repository) -> git2::Oid {
+    write_file(dir, "base.txt", "base\n");
+    commit_all(repo, "base");
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("topic", &base, false).unwrap();
+    repo.set_head("refs/heads/topic").unwrap();
+    write_file(dir, "t.txt", "t\n");
+    commit_all(repo, "t");
+    let signature = base.author();
+    repo.commit(
+        None,
+        &signature,
+        &signature,
+        "other",
+        &base.tree().unwrap(),
+        &[&base],
+    )
+    .unwrap()
+}
+
+/// #1360: a failing `pre-rebase` refuses the rebase with kind `HookFailed`, the hook's output as
+/// the message, and leaves no undo entry.
+#[cfg(unix)]
+#[test]
+fn a_failing_pre_rebase_replies_hook_failed_with_its_output() {
+    let (dir, repo) = init_repo();
+    let onto = topic_and_other(dir.path(), &repo);
+    let tip = repo.head().unwrap().target().unwrap();
+    install_hook(&repo, "pre-rebase", "echo \"no rebasing here: $1\"; exit 1");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let undo_before = handle.get_undo_state().unwrap().undo;
+    let plan = vec![git_core::rebase::RebasePlanEntry {
+        commit_id: tip.to_string(),
+        action: git_core::rebase::RebaseAction::Pick,
+        combined_message: None,
+    }];
+
+    let error = handle
+        .start_rebase(onto.to_string(), plan, None)
+        .unwrap_err();
+
+    assert_eq!(
+        serde_json::to_value(&error).unwrap(),
+        serde_json::json!({
+            "kind": "HookFailed",
+            "message": format!("no rebasing here: {onto}\n"),
+        })
+    );
+    assert_eq!(handle.get_undo_state().unwrap().undo, undo_before);
+    assert_eq!(repo.head().unwrap().target(), Some(tip));
+}
+
+/// #1360: "Rebase without hooks" (`no_verify`) skips the refusing `pre-rebase`, for a started
+/// rebase, a pull with rebase and a fold.
+#[cfg(unix)]
+#[test]
+fn no_verify_skips_a_refusing_pre_rebase() {
+    let (dir, repo) = init_repo();
+    let onto = topic_and_other(dir.path(), &repo);
+    let tip = repo.head().unwrap().target().unwrap();
+    repo.reference("refs/remotes/origin/topic", onto, true, "test")
+        .unwrap();
+    install_hook(&repo, "pre-rebase", "exit 1");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let plan = vec![git_core::rebase::RebasePlanEntry {
+        commit_id: tip.to_string(),
+        action: git_core::rebase::RebaseAction::Pick,
+        combined_message: None,
+    }];
+
+    let started = handle.start_rebase_reporting(onto.to_string(), plan, None, true, no_events());
+    assert_eq!(started, Ok(git_core::rebase::RebaseStepResult::Done));
+
+    let pulled =
+        handle.pull_rebase_reporting("refs/remotes/origin/topic".into(), false, true, no_events());
+    assert_eq!(pulled, Ok(git_core::rebase::RebaseStepResult::Done));
+
+    let first = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .parent(0)
+        .unwrap();
+    write_file(dir.path(), "u.txt", "u\n");
+    handle.stage_file("u.txt".into()).unwrap();
+    let folded = handle.fold_staged_reporting(first.id().to_string(), true, no_events());
+    assert_eq!(folded, Ok(git_core::rebase::RebaseStepResult::Done));
+    write_file(dir.path(), "v.txt", "v\n");
+    handle.stage_file("v.txt".into()).unwrap();
+    let first = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .parent(0)
+        .unwrap();
+    let refused = handle.fold_staged_reporting(first.id().to_string(), false, no_events());
+    assert_eq!(
+        refused.unwrap_err().kind,
+        crate::wire::ErrorKind::HookFailed
+    );
+}
+
+/// #1360: a pull with rebase passes the upstream's commit id to `pre-rebase`, as `git pull`
+/// does, not the ref's name.
+#[cfg(unix)]
+#[test]
+fn a_pull_with_rebase_passes_the_upstream_id_to_pre_rebase() {
+    let (dir, repo) = init_repo();
+    let upstream = topic_and_other(dir.path(), &repo);
+    repo.reference("refs/remotes/origin/topic", upstream, true, "test")
+        .unwrap();
+    let log = log_hook(&repo, "pre-rebase");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let step = handle
+        .pull_rebase("refs/remotes/origin/topic".into(), false)
+        .unwrap();
+
+    assert_eq!(step, git_core::rebase::RebaseStepResult::Done);
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        format!("pre-rebase {upstream}\n")
+    );
+}
+
+/// #1360: Add worktree runs `post-checkout <zero id> <new HEAD> 1` in the new worktree, as
+/// `git worktree add` does.
+#[cfg(unix)]
+#[test]
+fn adding_a_worktree_runs_post_checkout_in_it() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a");
+    commit_all(&repo, "first");
+    let head = repo.head().unwrap().target().unwrap();
+    let record = repo.path().join("post-checkout.txt");
+    install_hook(
+        &repo,
+        "post-checkout",
+        &format!(r#"echo "$@ $(pwd)" >> '{}'"#, record.display()),
+    );
+    let parent = TempDir::new().unwrap();
+    let linked = parent.path().join("linked");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    handle
+        .create_worktree(
+            "linked".into(),
+            linked.clone(),
+            "feature".into(),
+            Some("HEAD".into()),
+        )
+        .unwrap();
+
+    let zero = git2::Oid::ZERO_SHA1;
+    let linked = linked.canonicalize().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&record).unwrap(),
+        format!("{zero} {head} 1 {}\n", linked.display())
     );
 }
