@@ -439,3 +439,82 @@ fn a_missing_branch_is_an_error() {
     let (_dir, repo) = repo();
     assert!(merge_preview(&repo, "nope", BUDGET).is_err());
 }
+
+/// More incoming commits than the walk checks the time after (every 256): all of them count.
+#[test]
+fn many_incoming_commits_are_all_counted() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let path = dir.path();
+    let mut tip = repo.revparse_single("feature").unwrap().id();
+    let tree = repo.find_commit(tip).unwrap().tree().unwrap();
+    let signature = git2::Signature::now("Test User", "test@example.com").unwrap();
+    for index in 0..300 {
+        let parent = repo.find_commit(tip).unwrap();
+        tip = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                &format!("c{index}"),
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+    }
+    repo.reference("refs/heads/feature", tip, true, "test")
+        .unwrap();
+    git(path, &["commit", "-q", "--allow-empty", "-m", "ours"]);
+
+    let preview = preview(&repo, "feature");
+
+    let (incoming, _) = git_view(path, "feature");
+    assert_eq!(incoming, 300);
+    assert_eq!(preview.incoming, Some(300));
+}
+
+/// Unrelated histories have no merge base: the files are every file of theirs, as the merge
+/// brings them all in.
+#[test]
+fn unrelated_histories_preview_every_file_of_theirs() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let path = dir.path();
+    git(path, &["switch", "-q", "--orphan", "other"]);
+    commit_file(path, "x", "x\n");
+    commit_file(path, "y", "y\ny\n");
+    git(path, &["switch", "-q", "main"]);
+
+    let preview = preview(&repo, "other");
+
+    assert_eq!(preview.incoming, Some(2));
+    assert_eq!(
+        sorted_files(&preview),
+        vec![
+            PreviewFile {
+                path: "x".into(),
+                insertions: 1,
+                deletions: 0,
+                binary: false,
+            },
+            PreviewFile {
+                path: "y".into(),
+                insertions: 2,
+                deletions: 0,
+                binary: false,
+            },
+        ]
+    );
+}
+
+/// HEAD that can't be read is an error, not an unborn branch to fast-forward.
+#[test]
+fn an_unreadable_head_is_an_error() {
+    let (dir, repo) = repo();
+    std::fs::write(dir.path().join(".git/HEAD"), "not a ref\n").unwrap();
+    assert!(merge_preview(&repo, "feature", BUDGET).is_err());
+}
