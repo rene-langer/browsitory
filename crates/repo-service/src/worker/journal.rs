@@ -149,6 +149,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetCommitSignature { .. }
         | Command::GetTagSignature { .. }
         | Command::GetCommitDetails { .. }
+        | Command::GetNote { .. }
         | Command::GetBlame { .. }
         | Command::GetFileHistory { .. }
         | Command::GetLineHistory { .. }
@@ -433,6 +434,12 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             .flag("Annotated", message.is_some())
             .reply(),
         Command::DeleteTag { name, .. } => on("Delete tag", name).reply(),
+        Command::SetNote {
+            commit_id, message, ..
+        } => match message {
+            Some(_) => on("Set note", short(commit_id)).reply(),
+            None => on("Remove note", short(commit_id)).reply(),
+        },
         Command::SaveStash { options, .. } => {
             let start = entry("Stash changes")
                 .flag("Keep staged changes", options.keep_index)

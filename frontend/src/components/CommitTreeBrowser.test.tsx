@@ -5,6 +5,7 @@ import { CommitTreeBrowser, FILTER_DEBOUNCE_MS } from "./CommitTreeBrowser";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { describedByText } from "../test/describedBy";
 import { NO_BLAME } from "../test/blame";
+import { ForgeLinksContext, type ForgeLinks } from "../state/forgeLinksContext";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -491,5 +492,36 @@ describe("CommitTreeBrowser as an ARIA tree (#1240)", () => {
     focusRow(/^src\/main\.txt/);
     press("Enter");
     expect(await screen.findByRole("region", { name: "Content of src/main.txt" })).toBeInTheDocument();
+  });
+});
+
+describe("CommitTreeBrowser forge links (#1347)", () => {
+  it("opens the selected file at the commit on the forge and copies its link", async () => {
+    const forge: ForgeLinks = {
+      remotes: [],
+      web: { provider: "Gitea", url: "https://codeberg.org/ada/app" },
+      name: "Codeberg",
+      open: vi.fn(),
+      copy: vi.fn(),
+    };
+    render(
+      <ForgeLinksContext.Provider value={forge}>
+        <CommitTreeBrowser repoPath="/repo" client={fakeClient()} commitId={COMMIT} onSelectRow={vi.fn()} />
+      </ForgeLinksContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open on Codeberg" }));
+    const url = `https://codeberg.org/ada/app/src/commit/${COMMIT}/README.txt`;
+    expect(forge.open).toHaveBeenCalledWith(url);
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(forge.copy).toHaveBeenCalledWith(url, "link to file");
+  });
+
+  it("has no link buttons without a forge remote", async () => {
+    renderBrowser();
+    fireEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
+    await screen.findByRole("button", { name: "Save as…" });
+    expect(screen.queryByRole("button", { name: /^Open on/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
   });
 });

@@ -538,6 +538,28 @@ describe("vscodeRepoClient", () => {
     await expect(promise).resolves.toEqual(details);
   });
 
+  it("wires getNote and setNote (#1352)", async () => {
+    const note = vscodeRepoClient.getNote("/repo", "abc123");
+    expect(postMessage).toHaveBeenLastCalledWith({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "get_note",
+      params: { repoPath: "/repo", commitId: "abc123" },
+    });
+    respond(1, { notesRef: "refs/notes/commits", message: "LGTM" });
+    await expect(note).resolves.toEqual({ notesRef: "refs/notes/commits", message: "LGTM" });
+
+    const set = vscodeRepoClient.setNote("/repo", "abc123", null);
+    expect(postMessage).toHaveBeenLastCalledWith({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "set_note",
+      params: { repoPath: "/repo", commitId: "abc123", message: null },
+    });
+    respond(2, null);
+    await expect(set).resolves.toBeNull();
+  });
+
   it("wires countCommitsOnlyOnBranch (#996)", async () => {
     const count = vscodeRepoClient.countCommitsOnlyOnBranch("/repo", "feature");
     expect(postMessage).toHaveBeenLastCalledWith({

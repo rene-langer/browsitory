@@ -21,6 +21,8 @@ import { ReasonButton } from "./primitives/ReasonButton";
 import { ConfirmDialog } from "./primitives/ConfirmDialog";
 import { ContextMenu } from "./primitives/ContextMenu";
 import { InlineError } from "./primitives/InlineError";
+import { useForgeLinks } from "../state/forgeLinksContext";
+import { fileUrl } from "../lib/forgeLinks";
 
 /** How long the filter waits after the last keystroke before it searches the tree. */
 export const FILTER_DEBOUNCE_MS = 200;
@@ -430,6 +432,8 @@ export function CommitFileView({
 }) {
   const { path } = entry;
   const contentRef = useRef<HTMLDivElement>(null);
+  // The file at this commit on its forge (#1347).
+  const forgeLinks = useForgeLinks();
   const submodule = entry.kind === "Submodule";
   const [content, setContent] = useState<FileContent | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -550,6 +554,16 @@ export function CommitFileView({
           <button type="button" disabled={submodule} onClick={saveAs}>
             Save as…
           </button>
+          {forgeLinks !== null && !submodule && (
+            <>
+              <button type="button" onClick={() => forgeLinks.open(fileUrl(forgeLinks.web, commitId, path))}>
+                Open on {forgeLinks.name}
+              </button>
+              <button type="button" onClick={() => forgeLinks.copy(fileUrl(forgeLinks.web, commitId, path), "link to file")}>
+                Copy link
+              </button>
+            </>
+          )}
           {onRestoreFileVersion !== undefined &&
             (submodule ? (
               <button type="button" disabled>

@@ -161,6 +161,7 @@ function DiffPaneContent({
       restoreBlockedReason={restoreBlockedReason}
       issueForge={issueForge}
       tags={tags}
+      refreshGeneration={refreshGeneration}
     />
   );
 }

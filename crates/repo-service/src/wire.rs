@@ -389,6 +389,19 @@ pub struct RemoteInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub single_branch: bool,
+    /// The repository's page on its forge (#1347); `null` on another host.
+    pub web: Option<RemoteWebDto>,
+}
+
+/// See `git_core::web_link::WebRepository` (#1347).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "RemoteWeb"))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWebDto {
+    pub provider: git_core::web_link::WebProvider,
+    /// `https://<host>/<owner>/<name>`, without `.git` or credentials.
+    pub url: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -460,6 +473,10 @@ impl
             auth_username,
             prune: remote.prune,
             single_branch: remote.single_branch,
+            web: remote.web.map(|web| RemoteWebDto {
+                provider: web.provider,
+                url: web.url,
+            }),
         }
     }
 }
@@ -1317,6 +1334,25 @@ impl From<git_core::commit_details::Person> for CommitPersonDto {
 pub struct CommitNoteDto {
     pub notes_ref: String,
     pub message: String,
+}
+
+/// `getNote` (#1352): see `git_core::notes::EditableNote`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "EditableNote"))]
+#[serde(rename_all = "camelCase")]
+pub struct EditableNoteDto {
+    pub notes_ref: String,
+    pub message: Option<String>,
+}
+
+impl From<git_core::notes::EditableNote> for EditableNoteDto {
+    fn from(note: git_core::notes::EditableNote) -> Self {
+        EditableNoteDto {
+            notes_ref: note.notes_ref,
+            message: note.message,
+        }
+    }
 }
 
 /// `getCommitDetails` (#641): see `git_core::commit_details::CommitDetails`.
@@ -4811,6 +4847,7 @@ mod ts_bindings {
             git_core::tree::TreeEntryKind,
             git_core::archive::ArchiveFormat,
             git_core::user_command::Variable,
+            git_core::web_link::WebProvider,
             ErrorKind,
             ErrorDto,
             crate::worker::HookSource,
@@ -4829,6 +4866,7 @@ mod ts_bindings {
             SubmoduleInfoDto,
             ReflogEntryDto,
             RemoteInfoDto,
+            RemoteWebDto,
             RemoteAuthModeDto,
             TagInfoDto,
             UpstreamInfoDto,
@@ -4863,6 +4901,7 @@ mod ts_bindings {
             CommitPersonDto,
             CommitNoteDto,
             CommitDetailsDto,
+            EditableNoteDto,
             DescribeDto,
             HeadInfoDto,
             TerminalRebaseDto,

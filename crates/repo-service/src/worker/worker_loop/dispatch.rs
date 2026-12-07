@@ -8,8 +8,8 @@ use crate::credentials::CredentialStore;
 use crate::pull_requests::ForgeApi;
 use crate::worker::state_lock::StateGuard;
 use crate::worker::{
-    bisect, branch, fetch_all, forge, history, merge, patch, rebase, reflog, remote, stash, status,
-    submodule, tag, tools, tree, undo, worktree, Command,
+    bisect, branch, fetch_all, forge, history, merge, notes, patch, rebase, reflog, remote, stash,
+    status, submodule, tag, tools, tree, undo, worktree, Command,
 };
 
 impl<S, A> WorkerLoop<S, A>
@@ -48,6 +48,7 @@ where
             | Command::GetCommitSignature { .. }
             | Command::GetTagSignature { .. }
             | Command::GetCommitDetails { .. }
+            | Command::GetNote { .. }
             | Command::GetBlame { .. }
             | Command::GetFileHistory { .. }
             | Command::GetLineHistory { .. }
@@ -424,6 +425,11 @@ where
                 reply,
             } => tag::create(&self.repo, name, message, target, reply),
             Command::DeleteTag { name, reply } => tag::delete(&self.repo, name, reply),
+            Command::SetNote {
+                commit_id,
+                message,
+                reply,
+            } => notes::set(&self.repo, commit_id, message, reply),
             Command::SaveStash { options, reply } => stash::save(&mut self.repo, options, reply),
             Command::StashLines {
                 path,

@@ -94,6 +94,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         fixtures::commit_details(),
         repo_service::wire::CommitDetailsDto::from,
     );
+    s.add(
+        "EditableNote",
+        fixtures::editable_notes(),
+        repo_service::wire::EditableNoteDto::from,
+    );
     s.add("PatchContent", fixtures::patch_contents(), |bytes| {
         repo_service::wire::PatchContentDto::from_bytes(&bytes)
     });

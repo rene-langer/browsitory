@@ -886,6 +886,27 @@ pub fn commit_details() -> Cases<git_core::commit_details::CommitDetails> {
     ]
 }
 
+/// `getNote` answers (#1352): a note, and none.
+pub fn editable_notes() -> Cases<git_core::notes::EditableNote> {
+    use git_core::notes::EditableNote;
+    vec![
+        case(
+            "note",
+            EditableNote {
+                notes_ref: "refs/notes/commits".to_string(),
+                message: Some("Deployed to prod".to_string()),
+            },
+        ),
+        case(
+            "none",
+            EditableNote {
+                notes_ref: "refs/notes/review".to_string(),
+                message: None,
+            },
+        ),
+    ]
+}
+
 /// A patch's bytes (#448): text, and bytes that aren't UTF-8.
 pub fn patch_contents() -> Cases<Vec<u8>> {
     vec![
@@ -1621,14 +1642,16 @@ pub fn remotes() -> Cases<(
     Option<git_core::remote::RemoteAuthMode>,
 )> {
     use git_core::remote::{RemoteAuthMode, RemoteInfo};
+    use git_core::web_link::{WebProvider, WebRepository};
     let remote = |push_url: Option<String>, prune: bool| RemoteInfo {
         name: "origin".to_string(),
         fetch_url: "https://example.com/app.git".to_string(),
         push_url,
         prune,
         single_branch: false,
+        web: None,
     };
-    let cases = vec![
+    let mut cases = vec![
         case("no-auth", (remote(None, false), None)),
         case(
             "HttpsToken",
@@ -1650,6 +1673,23 @@ pub fn remotes() -> Cases<(
         Some(RemoteAuthMode::HttpsToken { .. }),
         Some(RemoteAuthMode::SshAgent),
     );
+    // A forge remote's page (#1347), one per provider.
+    for provider in every!(WebProvider {
+        GitHub,
+        GitLab,
+        Bitbucket,
+        Gitea
+    }) {
+        let web = RemoteInfo {
+            fetch_url: "ssh://forge.example.com/acme/app.git".to_string(),
+            web: Some(WebRepository {
+                provider,
+                url: "https://forge.example.com/acme/app".to_string(),
+            }),
+            ..remote(None, false)
+        };
+        cases.push((format!("web-{provider:?}"), (web, None)));
+    }
     cases
 }
 

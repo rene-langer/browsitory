@@ -302,6 +302,8 @@ pub struct RemoteInfo {
     /// The remote fetches one branch only, as `git clone --single-branch` sets it up (#1319): no
     /// fetch refspec takes every branch (`refs/heads/*`).
     pub single_branch: bool,
+    /// The repository's page on its forge (#1347), from the fetch URL; `None` on another host.
+    pub web: Option<crate::web_link::WebRepository>,
 }
 
 /// What [`fetch_history`] fetches beyond a plain fetch (#1319).
@@ -2351,6 +2353,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
             push_url: remote.pushurl()?.map(listed_url),
             prune: effective_prune(&config, name)?,
             single_branch: fetches_single_branch(&remote)?,
+            web: crate::web_link::web_repository(remote.url()?),
         });
     }
     Ok(remotes)

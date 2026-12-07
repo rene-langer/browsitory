@@ -23,6 +23,7 @@ mod forge;
 mod graph;
 mod history;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
 mod rebase;
@@ -68,6 +69,7 @@ pub use merge::{
     mark_resolved, resolve_add_delete_conflict, resolve_conflict, resolve_whole_file,
     set_merge_options, start_merge,
 };
+pub use notes::{get_note, set_note};
 pub use oplog::list_operations;
 pub use patch::{
     apply_commit_change, apply_patch, get_patch, open_patch_file, preview_patch, read_patch_file,

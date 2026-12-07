@@ -524,7 +524,7 @@ impl MessageCleanup {
 /// git's `strbuf_stripspace`: each line loses its trailing whitespace, lines starting with
 /// `comment` go, leading and trailing blank lines go and a run of them becomes one; every line
 /// ends with a newline.
-fn stripspace(message: &str, comment: Option<&str>) -> String {
+pub(crate) fn stripspace(message: &str, comment: Option<&str>) -> String {
     let mut out = String::with_capacity(message.len() + 1);
     let mut blank_lines = false;
     for line in message.split_inclusive('\n') {

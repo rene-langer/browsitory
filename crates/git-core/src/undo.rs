@@ -30,7 +30,7 @@ pub enum HeadState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoSnapshot {
     pub head: HeadState,
-    /// `refs/heads/*` and `refs/tags/*` -> oid.
+    /// `refs/heads/*`, `refs/tags/*` and `refs/notes/*` (#1352) -> oid.
     pub refs: BTreeMap<String, String>,
     /// `None` for a work-tree snapshot (#1147, [`capture_worktree`]): no index recorded.
     pub index_tree: Option<String>,
@@ -411,7 +411,10 @@ fn local_refs(repo: &Repository) -> Result<BTreeMap<String, String>, UndoError> 
         let Some(target) = reference.target() else {
             continue;
         };
-        if name.starts_with("refs/heads/") || name.starts_with("refs/tags/") {
+        if ["refs/heads/", "refs/tags/", "refs/notes/"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        {
             refs.insert(name.to_string(), target.to_string());
         }
     }

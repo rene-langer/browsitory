@@ -27,6 +27,7 @@ mod history;
 #[cfg(unix)]
 mod hooks;
 mod merge;
+mod notes;
 mod oplog;
 mod patch;
 mod pull_request_checkout;

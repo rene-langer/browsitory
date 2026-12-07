@@ -56,6 +56,7 @@ import type {
   CommitLocation,
   CommitStatsEntry,
   CommitDetails,
+  EditableNote,
   GraphSelection,
   CompareRange,
   SearchCount,
@@ -251,6 +252,9 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<CommitFiles>("get_commit_files", { repoPath, commitId }),
     getCommitDetails: (repoPath: string, commitId: string) =>
       call<CommitDetails>("get_commit_details", { repoPath, commitId }),
+    getNote: (repoPath: string, commitId: string) => call<EditableNote>("get_note", { repoPath, commitId }),
+    setNote: (repoPath: string, commitId: string, message: string | null) =>
+      call<void>("set_note", { repoPath, commitId, message }),
     getCommitStats: (repoPath: string, commitIds: string[], withFiles: boolean) =>
       call<CommitStatsEntry[]>("get_commit_stats", { repoPath, commitIds, withFiles }),
     getRangeFiles: (repoPath: string, fromId: string, toId: string) =>

@@ -45,6 +45,8 @@ CommitStatsEntry/counted {"commitId":"1111111111111111111111111111111111111111",
 CommitStatsEntry/capped {"commitId":"2222222222222222222222222222222222222222","stats":null}
 CommitDetails/on-refs {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Bob","email":"bob@example.com","timestamp":1700000600},"branches":["main"],"remoteBranches":["origin/main"],"tags":["v1.0"],"complete":true,"notes":[{"notesRef":"refs/notes/commits","message":"Reviewed by CI: green"}],"describe":null,"describeComplete":true}
 CommitDetails/incomplete {"author":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"committer":{"name":"Ada Lovelace","email":"ada@example.com","timestamp":1700000000},"branches":[],"remoteBranches":[],"tags":[],"complete":false,"notes":[],"describe":null,"describeComplete":true}
+EditableNote/note {"notesRef":"refs/notes/commits","message":"Deployed to prod"}
+EditableNote/none {"notesRef":"refs/notes/review","message":null}
 PatchContent/text {"base64":"ZGlmZiAtLWdpdCBhL2YgYi9mCg=="}
 PatchContent/latin-1 {"base64":"K+kK"}
 OpenRepoEntry/loose {"path":"/repos/app","workspaceId":null}
@@ -138,9 +140,13 @@ SubmoduleInfo/initialized {"path":"vendor/lib","url":"https://example.com/lib.gi
 SubmoduleInfo/unknown {"path":"vendor/other","url":null,"gitlinkId":null,"initialized":false,"headId":null,"workdir":null}
 ReflogEntry/with-summary {"reference":"HEAD","oldId":"7777777777777777777777777777777777777777","newId":"8888888888888888888888888888888888888888","committerName":"Ada Lovelace","committerEmail":"ada@example.com","timestamp":1700000100,"message":"commit: Add","summary":"Add"}
 ReflogEntry/no-summary {"reference":"HEAD","oldId":"7777777777777777777777777777777777777777","newId":"8888888888888888888888888888888888888888","committerName":"Ada Lovelace","committerEmail":"ada@example.com","timestamp":1700000100,"message":"commit: Add","summary":null}
-RemoteInfo/no-auth {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false}
-RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":"https://push.example.com/app.git","authMode":"HttpsToken","authUsername":"ada","prune":true}
-RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false}
+RemoteInfo/no-auth {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":null}
+RemoteInfo/HttpsToken {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":"https://push.example.com/app.git","authMode":"HttpsToken","authUsername":"ada","prune":true,"web":null}
+RemoteInfo/SshAgent {"name":"origin","fetchUrl":"https://example.com/app.git","pushUrl":null,"authMode":"SshAgent","authUsername":null,"prune":false,"web":null}
+RemoteInfo/web-GitHub {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"GitHub","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-GitLab {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"GitLab","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-Bitbucket {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"Bitbucket","url":"https://forge.example.com/acme/app"}}
+RemoteInfo/web-Gitea {"name":"origin","fetchUrl":"ssh://forge.example.com/acme/app.git","pushUrl":null,"authMode":null,"authUsername":null,"prune":false,"web":{"provider":"Gitea","url":"https://forge.example.com/acme/app"}}
 UpstreamInfo/known {"localBranch":"main","remoteName":"origin","remoteBranch":"main","ahead":1,"behind":3,"pushRemote":"origin","pushBranch":"main"}
 UpstreamInfo/unknown {"localBranch":"topic","remoteName":"origin","remoteBranch":"topic","ahead":null,"behind":null,"pushRemote":"origin","pushBranch":null}
 TagInfo/annotated {"name":"v1.0.0","targetId":"9999999999999999999999999999999999999999","commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","annotated":true,"message":"Release 1.0.0\n","taggerName":"Ada Lovelace","timestamp":1700000200,"creatorTimestamp":1700000200,"versionRank":1}
