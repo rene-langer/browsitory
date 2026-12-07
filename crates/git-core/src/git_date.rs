@@ -889,6 +889,15 @@ mod tests {
         ("12/10/2026 12:00:00 +0000", Some((1796904000, 0))),
         ("12/1/2026 12:00:00 +0000", Some((1796126400, 0))),
         ("1/12/2027 12:00:00 +0000", Some((1799755200, 0))),
+        ("@ +0100", None),
+        ("Apr 7 22:13:13 2100 05 +0000", Some((1112911993, 0))),
+        ("4-7- 22:13:13 +0000", None),
+        ("Apr 7 2005 22:13:13.50100", Some((1112911993, 0))),
+        ("12:00:00 12/18/2026 +0000", None),
+        ("12:00:00 12/16/2026 +0000", Some((1797422400, 0))),
+        ("12:00:00 12/1/2026 +0000", Some((1796126400, 0))),
+        ("12:00:00 1/12/2027 +0000", Some((1827662400, 0))),
+        ("12:00:00 2026-12-20 +0000", Some((1797768000, 0))),
     ];
 
     #[test]
@@ -899,6 +908,17 @@ mod tests {
             .map(|(date, git)| format!("{date:?}: ours {:?}, git {git:?}", utc(date)))
             .collect();
         assert!(mismatches.is_empty(), "{mismatches:#?}");
+    }
+
+    #[test]
+    fn a_date_exactly_ten_days_ahead_is_not_in_the_future() {
+        // git's `set_date` refuses a date only when `now + 10 days < specified` (the time must
+        // come first for it to apply); NOW + 10 days is 2026-12-17 12:00 UTC.
+        assert_eq!(
+            utc("12:00:00 12/17/2026 +0000"),
+            Some((NOW + 10 * 86_400, 0))
+        );
+        assert_eq!(utc("12:00:01 12/17/2026 +0000"), None);
     }
 
     #[test]
