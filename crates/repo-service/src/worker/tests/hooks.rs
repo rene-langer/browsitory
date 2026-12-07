@@ -575,6 +575,48 @@ fn a_pull_without_post_merge_reports_no_running_hook() {
             if progress.phase == git_core::remote::TransferPhase::RunningHook)));
 }
 
+/// #1366: a pull into a branch without commits creates it ("initial pull"), as `git pull` does,
+/// and runs neither `post-merge` nor `post-checkout`.
+#[cfg(unix)]
+#[test]
+fn a_pull_into_an_unborn_branch_creates_it_and_runs_no_hooks() {
+    let (upstream_dir, local_dir, local) = pull_fixture();
+    local.set_head("refs/heads/fresh").unwrap();
+    std::fs::remove_file(local_dir.path().join("a.txt")).unwrap();
+    let mut index = local.index().unwrap();
+    index.clear().unwrap();
+    index.write().unwrap();
+    let upstream = Repository::open(upstream_dir.path()).unwrap();
+    let upstream_head = upstream.head().unwrap();
+    {
+        let mut config = local.config().unwrap();
+        config.set_str("branch.fresh.remote", "origin").unwrap();
+        config
+            .set_str("branch.fresh.merge", upstream_head.name().unwrap())
+            .unwrap();
+    }
+    let log = log_hook(&local, "post-merge");
+    log_hook(&local, "post-checkout");
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).unwrap();
+    let (events_tx, _events_rx) = mpsc::channel();
+
+    let outcome = worker.handle().pull_current_upstream(events_tx);
+
+    assert!(
+        matches!(
+            outcome,
+            Ok(git_core::remote::PullOutcome::FastForwarded { .. })
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        local.find_reference("refs/heads/fresh").unwrap().target(),
+        upstream_head.target()
+    );
+    assert!(local_dir.path().join("b.txt").exists());
+    assert!(!log.exists(), "{:?}", std::fs::read_to_string(&log));
+}
+
 /// #183: a clean pick's hooks show in the "Hook status" strip (`HookSource::Pick`).
 #[cfg(unix)]
 #[test]
