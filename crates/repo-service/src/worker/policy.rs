@@ -593,6 +593,21 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::RevertMany { commit_ids, .. } => {
             P::recorded(count_label("Revert", commit_ids.len()), Full).gated(Refused)
         }
+        // Stages the change and writes the work tree (#1350): the whole work tree's entry, as a
+        // pick's, so Undo puts back the files it changed.
+        Command::ApplyWithoutCommit {
+            kind, commit_ids, ..
+        } => {
+            let verb = match kind {
+                git_core::pick::SequenceKind::CherryPick => "Cherry-pick",
+                git_core::pick::SequenceKind::Revert => "Revert",
+            };
+            let what = match commit_ids.as_slice() {
+                [id] => format!("{verb} {}", short(id)),
+                ids => count_label(verb, ids.len()),
+            };
+            P::recorded(fit(format!("{what} without committing")), Full).gated(Refused)
+        }
         Command::ContinueSequence { .. } => P::continuing(),
         Command::AbortSequence { .. } => P::aborting(),
 
@@ -806,6 +821,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         RevertCommit,
         CherryPickMany,
         RevertMany,
+        ApplyWithoutCommit,
         ContinueSequence,
         AbortSequence,
         ResetToCommit,

@@ -68,6 +68,7 @@ fn late_cancels_for_finished_commits_and_switches_leave_the_registry_empty() {
             no_verify: false,
             trailers: Vec::new(),
             sign_off: false,
+            options: Default::default(),
             operation_id,
             events: no_events(),
             reply,
@@ -105,6 +106,7 @@ fn late_cancels_for_commands_refused_during_a_sequence_leave_the_registry_empty(
         run_with_id(&handle, "pick", |operation_id, reply| Command::CherryPick {
             commit_id: ids[0].clone(),
             mainline: None,
+            options: Default::default(),
             operation_id,
             events: no_events(),
             reply,
@@ -116,6 +118,7 @@ fn late_cancels_for_commands_refused_during_a_sequence_leave_the_registry_empty(
             no_verify: false,
             trailers: Vec::new(),
             sign_off: false,
+            options: Default::default(),
             operation_id,
             events: no_events(),
             reply,

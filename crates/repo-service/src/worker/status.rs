@@ -742,11 +742,32 @@ impl WorkerHandle {
         sign_off: bool,
         events: Sender<super::HookEvent>,
     ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
+        self.commit_with_options(
+            message,
+            no_verify,
+            trailers,
+            sign_off,
+            Default::default(),
+            events,
+        )
+    }
+    /// [`Self::commit_with_sign_off`] with `options` (#1349): Commit all (staging and commit one
+    /// undo step; nothing stays staged when the commit fails) or a commit with no changes.
+    pub fn commit_with_options(
+        &self,
+        message: String,
+        no_verify: bool,
+        trailers: Vec<git_core::commit::Trailer>,
+        sign_off: bool,
+        options: git_core::commit::CommitOptions,
+        events: Sender<super::HookEvent>,
+    ) -> Result<git_core::commit::CommitOutcome, ErrorDto> {
         self.request(|tx| Command::Commit {
             message,
             no_verify,
             trailers,
             sign_off,
+            options,
             operation_id: self.cancelled.allocate("commit"),
             events,
             reply: tx,

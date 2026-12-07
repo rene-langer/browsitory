@@ -1226,6 +1226,7 @@ mod tests {
                 no_verify: false,
                 trailers: Vec::new(),
                 sign_off: false,
+                options: Default::default(),
                 operation_id: "commit-1".into(),
                 events: channel().0,
                 reply: tx
@@ -1346,6 +1347,7 @@ mod tests {
             no_verify: false,
             trailers: Vec::new(),
             sign_off: false,
+            options: Default::default(),
             operation_id: "commit-1".into(),
             events: channel().0,
             reply: tx,
@@ -1363,6 +1365,7 @@ mod tests {
                 operation_id: String::new().into(),
                 events: channel().0,
                 commit_ids: vec!["a".into(), "b".into(), "c".into()],
+                options: Default::default(),
                 reply: tx
             }),
             Some(("Cherry-pick 3 commits".into(), SnapshotScope::Full))

@@ -230,6 +230,7 @@ where
                 no_verify,
                 trailers,
                 sign_off,
+                options: _,
                 operation_id,
                 events,
                 reply,
@@ -546,6 +547,7 @@ where
             Command::CherryPick {
                 commit_id,
                 mainline,
+                options: _,
                 operation_id,
                 events,
                 reply,
@@ -575,6 +577,7 @@ where
             ),
             Command::CherryPickMany {
                 commit_ids,
+                options: _,
                 operation_id,
                 events,
                 reply,
@@ -609,6 +612,20 @@ where
                 undo::relabel_sequence(&mut self.undo_recorder, kind, &result);
                 let _ = reply.send(result);
             }
+            Command::ApplyWithoutCommit {
+                kind,
+                commit_ids,
+                mainline,
+                record_origin,
+                reply,
+            } => history::apply_without_commit(
+                &self.repo,
+                kind,
+                commit_ids,
+                mainline,
+                record_origin,
+                reply,
+            ),
             Command::ContinueSequence {
                 no_verify,
                 operation_id,

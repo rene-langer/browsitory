@@ -414,6 +414,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 no_verify: false,
                 trailers: vec![],
                 sign_off: false,
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -926,6 +927,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(CherryPick {
                 commit_id: s(ONTO),
                 mainline: None,
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -943,6 +945,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
         (
             cmd!(CherryPickMany {
                 commit_ids: vec![s(ONTO), s(ONTO)],
+                options: Default::default(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -955,6 +958,24 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 events: channel().0
             }),
             "undo(Full, Revert 1 commit) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(ApplyWithoutCommit {
+                kind: git_core::pick::SequenceKind::CherryPick,
+                commit_ids: vec![s(ONTO)],
+                mainline: None,
+                record_origin: true
+            }),
+            "undo(Full, Cherry-pick 707e824 without committing) lock busy=Repository hold gate",
+        ),
+        (
+            cmd!(ApplyWithoutCommit {
+                kind: git_core::pick::SequenceKind::Revert,
+                commit_ids: vec![s(ONTO), s(ONTO)],
+                mainline: None,
+                record_origin: false
+            }),
+            "undo(Full, Revert 2 commits without committing) lock busy=Repository hold gate",
         ),
         (
             cmd!(ContinueSequence {

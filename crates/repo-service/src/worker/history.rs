@@ -294,6 +294,18 @@ pub(super) fn pick_one(
     op.clear();
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
+/// Cherry-picks or reverts `commit_ids` (oldest first) without committing (#1350).
+pub(super) fn apply_without_commit(
+    _repo: &git2::Repository,
+    _kind: SequenceKind,
+    _commit_ids: Vec<String>,
+    _mainline: Option<u32>,
+    _record_origin: bool,
+    reply: Sender<Result<git_core::pick::StagedOutcome, ErrorDto>>,
+) {
+    let _ = reply.send(Err("not implemented yet".into()));
+}
+
 pub(super) fn reset(
     repo: &git2::Repository,
     commit_id: String,
@@ -386,9 +398,20 @@ impl WorkerHandle {
         mainline: Option<u32>,
         events: Sender<super::HookEvent>,
     ) -> Result<PickOutcome, ErrorDto> {
+        self.cherry_pick_with(commit_id, mainline, Default::default(), events)
+    }
+    /// [`Self::cherry_pick`] with `options` (#1350).
+    pub fn cherry_pick_with(
+        &self,
+        commit_id: String,
+        mainline: Option<u32>,
+        options: git_core::pick::PickOptions,
+        events: Sender<super::HookEvent>,
+    ) -> Result<PickOutcome, ErrorDto> {
         self.request(|reply| Command::CherryPick {
             commit_id,
             mainline,
+            options,
             operation_id: self.cancelled.allocate("pick"),
             events,
             reply,
@@ -417,10 +440,38 @@ impl WorkerHandle {
         commit_ids: Vec<String>,
         events: Sender<super::HookEvent>,
     ) -> Result<SequenceOutcome, ErrorDto> {
+        self.cherry_pick_many_with(commit_ids, Default::default(), events)
+    }
+    /// [`Self::cherry_pick_many`] with `options` (#1350), kept with a stopped sequence.
+    pub fn cherry_pick_many_with(
+        &self,
+        commit_ids: Vec<String>,
+        options: git_core::pick::PickOptions,
+        events: Sender<super::HookEvent>,
+    ) -> Result<SequenceOutcome, ErrorDto> {
         self.request(|reply| Command::CherryPickMany {
             commit_ids,
+            options,
             operation_id: self.cancelled.allocate("pick"),
             events,
+            reply,
+        })
+    }
+    /// Cherry-picks (`kind` `CherryPick`, oldest first) or reverts (newest first) `commit_ids`
+    /// without committing, as `git cherry-pick -n` / `git revert -n` (#1350): the combined
+    /// change is staged, `MERGE_MSG` pre-fills the commit box, HEAD stays. One undo step.
+    pub fn apply_without_commit(
+        &self,
+        kind: SequenceKind,
+        commit_ids: Vec<String>,
+        mainline: Option<u32>,
+        record_origin: bool,
+    ) -> Result<git_core::pick::StagedOutcome, ErrorDto> {
+        self.request(|reply| Command::ApplyWithoutCommit {
+            kind,
+            commit_ids,
+            mainline,
+            record_origin,
             reply,
         })
     }
