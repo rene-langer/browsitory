@@ -506,6 +506,11 @@ fn a_conflict_stops_at_that_commit_without_a_pick_in_progress() {
     assert!(!dir.path().join("h.txt").exists());
     assert!(common::read(dir.path(), "f.txt").contains("<<<<<<<"));
     assert!(merge_msg(dir.path()).unwrap().starts_with("side change\n"));
+    // git's list of the conflicts after one blank line, as `git cherry-pick -n` writes it.
+    assert_eq!(
+        merge_msg(dir.path()).as_deref(),
+        Some("side change\n\n# Conflicts:\n#\tf.txt\n")
+    );
 }
 
 #[test]

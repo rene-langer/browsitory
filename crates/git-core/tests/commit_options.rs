@@ -359,6 +359,25 @@ fn all_with_allow_empty_and_nothing_to_stage_commits_heads_tree() {
 }
 
 #[test]
+fn all_works_before_the_repository_has_an_index_file() {
+    let (dir, mut repo) = init_repo();
+    assert!(!dir.path().join(".git/index").exists());
+
+    commit_with_options(
+        &mut repo,
+        "start",
+        CommitOptions {
+            allow_empty: true,
+            all: true,
+        },
+        HookOptions::default(),
+    )
+    .unwrap();
+
+    assert_eq!(head_tree(&repo), EMPTY_TREE);
+}
+
+#[test]
 fn concluding_a_merge_whose_tree_is_heads_still_commits_without_allow_empty() {
     if !test_support::require_tool("git") {
         return;
