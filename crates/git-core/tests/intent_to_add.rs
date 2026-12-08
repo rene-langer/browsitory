@@ -39,6 +39,14 @@ fn intent_to_add_entry(path: &str, kind: StatusKind) -> StatusEntry {
     }
 }
 
+/// The entry of a tracked file whose index entry is a regular file, not executable (#1399).
+fn tracked_file(entry: StatusEntry) -> StatusEntry {
+    StatusEntry {
+        index_executable: Some(false),
+        ..entry
+    }
+}
+
 /// `a.txt` committed, then edited and staged; `new.txt` added with `git add -N`.
 fn intent_to_add() -> (tempfile::TempDir, git2::Repository) {
     let (dir, repo) = init_repo();
@@ -60,7 +68,7 @@ fn intent_to_add() -> (tempfile::TempDir, git2::Repository) {
 fn status_lists_an_intent_to_add_file_as_unstaged_new_only() {
     let (_dir, repo) = intent_to_add();
     let expected = vec![
-        entry("a.txt", true, StatusKind::Modified),
+        tracked_file(entry("a.txt", true, StatusKind::Modified)),
         intent_to_add_entry("new.txt", StatusKind::New),
     ];
 
@@ -83,7 +91,7 @@ fn status_lists_a_removed_intent_to_add_file_as_unstaged_deleted_only() {
     assert_eq!(
         git_core::status::status(&repo).unwrap(),
         vec![
-            entry("a.txt", true, StatusKind::Modified),
+            tracked_file(entry("a.txt", true, StatusKind::Modified)),
             intent_to_add_entry("new.txt", StatusKind::Deleted),
         ]
     );
