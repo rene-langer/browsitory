@@ -331,3 +331,176 @@ fn rebase_merges_refuses_a_merge_whose_side_the_upstream_already_has() {
     assert_eq!(common::head_id(&repo), before);
     let _ = dir;
 }
+
+/// `pull.rebase=merges` takes the committer by git's identity rules (#1372): with
+/// `committer.email` set apart from `user.email`, the replayed commits carry it, as
+/// `git rebase --rebase-merges` writes them.
+#[test]
+fn rebase_merges_takes_the_committer_by_git_s_identity_rules() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = local_merge();
+    git(dir.path(), &["config", "committer.email", "c@example.com"]);
+    let (twin_dir, twin) = common::twin(dir.path());
+
+    rebase_merges(&repo, "up", HookOptions::default()).unwrap();
+    git(twin_dir.path(), &["rebase", "-q", "--rebase-merges", "up"]);
+
+    let committer = |repo: &Repository| {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let email = head.committer().email().unwrap().to_string();
+        email
+    };
+    assert_eq!(committer(&twin), "c@example.com", "git");
+    assert_eq!(committer(&repo), "c@example.com");
+}
+
+/// A clone `a` of a bare `up.git` whose `main` was rewritten after `a` fetched it (#1400):
+/// `base`, then `A upstream` pushed from `a`, a local commit `L local` on top of it, and then,
+/// from another clone, `A upstream` amended to `A rewritten` and force-pushed. `a` has fetched
+/// the rewrite, so `refs/remotes/origin/main`'s reflog holds both tips. With `merge_on_top`,
+/// `a`'s branch also merges a local side branch (`S side`, from `A upstream`) after `L local`.
+fn force_pushed_upstream(merge_on_top: bool) -> (tempfile::TempDir, Repository) {
+    let root = tempfile::TempDir::new().unwrap();
+    let path = root.path();
+    git(path, &["init", "-q", "--bare", "-b", "main", "up.git"]);
+    git(path, &["clone", "-q", "up.git", "a"]);
+    let a = path.join("a");
+    let identity = |dir: &Path| {
+        git(dir, &["config", "user.name", "Test User"]);
+        git(dir, &["config", "user.email", "test@example.com"]);
+        git(dir, &["config", "commit.gpgSign", "false"]);
+        git(dir, &["config", "maintenance.auto", "false"]);
+    };
+    identity(&a);
+    commit_file(&a, "f", "one\n", "base");
+    git(&a, &["push", "-q", "origin", "main"]);
+    commit_file(&a, "f", "one\ntwo\n", "A upstream");
+    git(&a, &["push", "-q", "origin", "main"]);
+    commit_file(&a, "l", "L\n", "L local");
+    if merge_on_top {
+        git(&a, &["switch", "-q", "-c", "side", "HEAD~1"]);
+        commit_file(&a, "s", "S\n", "S side");
+        git(&a, &["switch", "-q", "main"]);
+        git(
+            &a,
+            &["merge", "-q", "--no-edit", "-m", "merge side", "side"],
+        );
+    }
+    git(path, &["clone", "-q", "up.git", "b"]);
+    let b = path.join("b");
+    identity(&b);
+    common::write_file(&b, "f", "one\ntwo\nthree\n");
+    git(&b, &["commit", "-q", "--amend", "-am", "A rewritten"]);
+    git(&b, &["push", "-q", "-f", "origin", "main"]);
+    git(&a, &["fetch", "-q"]);
+    let repo = Repository::open(&a).unwrap();
+    (root, repo)
+}
+
+/// HEAD's history in git's topological order, newest first: each commit's subject, its tree,
+/// and its parents' subjects.
+fn history(dir: &Path) -> Vec<String> {
+    let output = test_support::git(dir, &["log", "--topo-order", "--format=%H"]);
+    assert!(output.status.success(), "{output:?}");
+    let repo = Repository::open(dir).unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|id| {
+            let commit = repo.find_commit(Oid::from_str(id).unwrap()).unwrap();
+            let parents: Vec<String> = commit
+                .parents()
+                .map(|parent| format!("<{}>", subject(&parent)))
+                .collect();
+            format!(
+                "{} {} {}",
+                subject(&commit),
+                commit.tree_id(),
+                parents.join(" ")
+            )
+        })
+        .collect()
+}
+
+/// Pull with rebase after the upstream was force-pushed replays only the commits made on top of
+/// the old upstream, from its fork point, as `git pull --rebase` does (#1400).
+#[test]
+fn pull_rebase_replays_from_the_fork_point_after_a_force_push_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (root, repo) = force_pushed_upstream(false);
+    let a = root.path().join("a");
+    let (twin_dir, _twin) = common::twin(&a);
+
+    let plan = pull_rebase_plan(&repo, "refs/remotes/origin/main").unwrap();
+    let (_, step) = git_core::pull_rebase::start_pull_rebase(
+        &repo,
+        "refs/remotes/origin/main",
+        HookOptions::default(),
+    )
+    .unwrap();
+    let pulled = test_support::git(twin_dir.path(), &["pull", "-q", "--rebase"]);
+
+    assert!(pulled.status.success(), "git: {pulled:?}");
+    let subjects: Vec<String> = plan
+        .iter()
+        .map(|entry| {
+            let id = Oid::from_str(&entry.commit_id).unwrap();
+            subject(&repo.find_commit(id).unwrap())
+        })
+        .collect();
+    assert_eq!(subjects, ["L local"]);
+    assert_eq!(step, RebaseStepResult::Done);
+    let theirs = history(twin_dir.path());
+    assert_eq!(theirs.len(), 3, "git: {theirs:?}");
+    assert!(theirs[0].starts_with("L local "), "git: {theirs:?}");
+    assert_eq!(history(&a), theirs);
+}
+
+/// The same with `pull.rebase=merges`: the local merge is kept, and the old upstream commit is
+/// not replayed, as `git pull --rebase=merges` does (#1400).
+#[test]
+fn rebase_merges_replays_from_the_fork_point_after_a_force_push_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (root, repo) = force_pushed_upstream(true);
+    let a = root.path().join("a");
+    let (twin_dir, _twin) = common::twin(&a);
+
+    let step = rebase_merges(&repo, "refs/remotes/origin/main", HookOptions::default()).unwrap();
+    let pulled = test_support::git(twin_dir.path(), &["pull", "-q", "--rebase=merges"]);
+
+    assert!(pulled.status.success(), "git: {pulled:?}");
+    assert_eq!(step, RebaseStepResult::Done);
+    let theirs = history(twin_dir.path());
+    assert!(
+        theirs.iter().all(|line| !line.starts_with("A upstream ")),
+        "git: {theirs:?}"
+    );
+    assert_eq!(theirs.len(), 5, "git: {theirs:?}");
+    assert_eq!(history(&a), theirs);
+}
+
+/// Without a rewrite the fork point is on the upstream, and the plan is every local commit, as
+/// `git pull --rebase` replays.
+#[test]
+fn pull_rebase_plan_without_a_rewrite_replays_every_local_commit() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "c.txt", "c1\n", "c1");
+        commit_file(path, "c.txt", "c2\n", "c2");
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "b.txt", "b\n", "b");
+    });
+
+    let plan = pull_rebase_plan(&repo, "up").unwrap();
+
+    assert_eq!(plan.len(), 2);
+    let _ = dir;
+}
