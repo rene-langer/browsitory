@@ -127,6 +127,9 @@ pub fn list_branches_cached(
             }
             None => (None, None),
         };
+        let tracking_name = configured.as_ref().and_then(|(remote, remote_branch)| {
+            crate::remote::upstream_tracking_name(repo, remote, remote_branch)
+        });
         branches.push(BranchInfo {
             name: name.to_string(),
             is_current: branch.is_head(),
@@ -134,7 +137,7 @@ pub fn list_branches_cached(
             ahead,
             behind,
             upstream_gone,
-            tracking_name: None,
+            tracking_name,
         });
     }
     cache.retain(&pairs);
