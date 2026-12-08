@@ -44,6 +44,12 @@ export interface StatusEntry {
    * entry.
    */
   nonUtf8Path?: boolean;
+  /**
+   * A tracked file's index mode (#1399): `true` for 100755, `false` for 100644. Absent for an
+   * untracked file, a staged deletion, a conflict, a symbolic link, a submodule and an
+   * intent-to-add entry.
+   */
+  indexExecutable?: boolean;
 }
 
 export type DiffLineOrigin = "Add" | "Remove" | "Context";
@@ -590,6 +596,18 @@ export interface SequenceAbort {
 }
 /** Which side's whole file to keep: "Ours" = HEAD (stage 2), "Theirs" = the incoming commit. */
 export type ConflictSide = "Ours" | "Theirs";
+/** `resolveWholeFiles`' answer (#1395). */
+export interface BatchResolution {
+  /** The conflicts left as they are: symbolic links and submodules, which only git resolves. */
+  leftOut: string[];
+}
+/** Where an ignore pattern goes (#1394): `.gitignore` at the work tree root, or `.git/info/exclude`. */
+export type IgnoreFile = "Shared" | "Local";
+/** What `stopTracking` adds to an ignore file once the paths are out of the index (#1394). */
+export interface StopTrackingIgnore {
+  file: IgnoreFile;
+  patterns: string[];
+}
 /** `getChangeStamp`'s two parts (#650, #685). */
 export interface ChangeStamp {
   refs: string;
@@ -2086,6 +2104,24 @@ export interface RepoClient {
   ignorePath(repoPath: string, pattern: string): Promise<void>;
   /** Adds `patterns` to `.gitignore` in one write and one undo step (#528). */
   ignorePaths(repoPath: string, patterns: string[]): Promise<void>;
+  /**
+   * Adds `patterns` to `.git/info/exclude` (the common dir's, for a linked worktree), "ignore on
+   * this computer only" (#1394): one write and one undo step.
+   */
+  excludePaths(repoPath: string, patterns: string[]): Promise<void>;
+  /**
+   * `git rm --cached -r` (#1394): takes `paths` (files, or folders with everything below them)
+   * out of the index and leaves them on disk, then adds `ignore`'s patterns to its file. All or
+   * nothing, one undo step. Refuses an untracked path, a file whose staged content differs from
+   * both the file and HEAD, a file outside the sparse checkout and a conflicted file.
+   */
+  stopTracking(repoPath: string, paths: string[], ignore: StopTrackingIgnore | null): Promise<void>;
+  /**
+   * `git update-index --chmod=±x` (#1399): sets the index mode of `paths` to 100755 or 100644,
+   * keeping their staged content; with `core.fileMode` the work tree file's bit follows. One
+   * undo step. Refuses an untracked or conflicted path, a symbolic link and a submodule.
+   */
+  setExecutable(repoPath: string, paths: string[], executable: boolean): Promise<void>;
   getDiffSettings(): Promise<DiffSettings>;
   setDiffSettings(settings: DiffSettings): Promise<void>;
   /**
@@ -2429,6 +2465,12 @@ export interface RepoClient {
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;
   /** Takes one side's whole file for any conflict shape (`git checkout --ours/--theirs` + add). */
   resolveWholeFile(repoPath: string, path: string, side: ConflictSide): Promise<void>;
+  /**
+   * `resolveWholeFile` for each of `paths` (#1395), in one index write. A symbolic link or
+   * submodule conflict is left as it is and named in `leftOut`. Not an undo step, as no conflict
+   * resolution is: aborting the merge or rebase undoes it.
+   */
+  resolveWholeFiles(repoPath: string, paths: string[], side: ConflictSide): Promise<BatchResolution>;
   commitsSince(repoPath: string, onto: string): Promise<RebasePlanCommit[]>;
   /**
    * `edit` names a one-click history edit's Undo entry (#473); omitted for a planned rebase. A
@@ -2516,6 +2558,9 @@ export interface RepoClient {
   // With `force: false` a file that still has conflict markers is never staged
   // ("MarkersRemain"); the caller asks and retries with `force: true`.
   markResolved(repoPath: string, path: string, force: boolean): Promise<MarkResolvedOutcome>;
+  // `markResolved` for each of `paths` (#1395): resolves with the ones left conflicted because
+  // they still contain conflict markers (always none with `force: true`).
+  markResolvedPaths(repoPath: string, paths: string[], force: boolean): Promise<string[]>;
   getExternalToolSettings(): Promise<ExternalToolSettings>;
   setExternalToolSettings(settings: ExternalToolSettings): Promise<void>;
   getSshSettings(): Promise<SshSettings>;

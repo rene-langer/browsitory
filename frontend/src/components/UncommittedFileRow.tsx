@@ -21,6 +21,7 @@ import { statusLetter } from "../lib/statusLetter";
 import { unconvertible } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
 import { EditStagedDialog } from "./EditStagedDialog";
+import { StopTrackingDialog } from "./StopTrackingDialog";
 
 /**
  * One file in the working tree's list (#639): its status letter and path, its "⋯" menu and its
@@ -73,10 +74,21 @@ export function UncommittedFileRow({
   editorLine: () => number | null;
   rowRef: (el: HTMLElement | null) => void;
 }) {
-  const { onStageFile, onUnstageFile, onIgnorePath, externalTools, onMarkResolved, stagedEditor, patchActions } =
-    useWorkspaceActions();
+  const {
+    onStageFile,
+    onUnstageFile,
+    onIgnorePath,
+    externalTools,
+    onMarkResolved,
+    stagedEditor,
+    patchActions,
+    onExcludePaths,
+    onStopTracking,
+    onSetExecutable,
+  } = useWorkspaceActions();
   const onCopyPatch = patchActions?.onCopyPatch;
   const [editingStaged, setEditingStaged] = useState(false);
+  const [stoppingTracking, setStoppingTracking] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; returnFocusTo?: HTMLElement } | null>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const { markResolved, confirmDialog } = useMarkResolved(entry.path);
@@ -105,12 +117,25 @@ export function UncommittedFileRow({
         return setEditingStaged(true);
       case "copyDiff":
         return onCopyPatch?.({ kind: "Unstaged", paths: [entry.path] });
+      case "exclude":
+        return onExcludePaths?.([action.pattern]);
+      case "stopTracking":
+        return setStoppingTracking(true);
+      case "setExecutable":
+        return onSetExecutable?.([entry.path], action.executable);
       case "stageSelection":
       case "unstageSelection":
       case "discardSelection":
       case "ignoreSelection":
       case "stashSelection":
       case "copyDiffSelection":
+      case "excludeSelection":
+      case "stopTrackingSelection":
+      case "markExecutableSelection":
+      case "markNotExecutableSelection":
+      case "useOursSelection":
+      case "useTheirsSelection":
+      case "markResolvedSelection":
         return onSelectionAction(action.kind);
     }
   };
@@ -141,6 +166,11 @@ export function UncommittedFileRow({
             stashDisabledReason,
             stagedEditor !== undefined,
             onCopyPatch !== undefined,
+            {
+              exclude: onExcludePaths !== undefined,
+              stopTracking: onStopTracking !== undefined,
+              setExecutable: onSetExecutable !== undefined,
+            },
           ),
           ...(userCommands === null
             ? []
@@ -337,6 +367,17 @@ export function UncommittedFileRow({
           read={stagedEditor.read}
           save={stagedEditor.save}
           onClose={() => setEditingStaged(false)}
+        />
+      )}
+      {stoppingTracking && onStopTracking !== undefined && (
+        <StopTrackingDialog
+          targets={[{ path: entry.path, folder: false }]}
+          blockedReason={selectionBusyReason}
+          onConfirm={(paths, ignore) => {
+            setStoppingTracking(false);
+            onStopTracking(paths, ignore);
+          }}
+          onCancel={() => setStoppingTracking(false)}
         />
       )}
     </ListRow>

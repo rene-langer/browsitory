@@ -1,7 +1,7 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
-    ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto, MarkResolvedOutcomeDto,
-    MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
+    BatchResolutionDto, ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto,
+    MarkResolvedOutcomeDto, MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -32,6 +32,40 @@ pub(super) fn resolve_whole_file(
 ) -> Result<Value, ErrorDto> {
     worker_handle(repos, &params.repo_path)?.resolve_whole_file(params.path, params.side.into())?;
     Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ResolveWholeFilesParams {
+    repo_path: String,
+    paths: Vec<String>,
+    side: ConflictSideDto,
+}
+
+pub(super) fn resolve_whole_files(
+    params: ResolveWholeFilesParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let resolution = worker_handle(repos, &params.repo_path)?
+        .resolve_whole_files(params.paths, params.side.into())?;
+    serde_json::to_value(BatchResolutionDto::from(resolution)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MarkResolvedPathsParams {
+    repo_path: String,
+    paths: Vec<String>,
+    force: bool,
+}
+
+pub(super) fn mark_resolved_paths(
+    params: MarkResolvedPathsParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let remaining =
+        worker_handle(repos, &params.repo_path)?.mark_resolved_paths(params.paths, params.force)?;
+    serde_json::to_value(remaining).map_err(ErrorDto::from_error)
 }
 
 pub(super) fn mark_resolved(params: MarkResolvedParams, repos: &Repos) -> Result<Value, ErrorDto> {

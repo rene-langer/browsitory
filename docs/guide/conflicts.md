@@ -121,6 +121,22 @@ A conflicted file opens the **Resolve conflict** pane:
   work tree, or can't be found, or the repository uses a format Browsitory can't read (SHA-256,
   reftable). Stage such a folder with `git add <path>` in a terminal.
 
+**Several files at once.** When one side should win for many files (lockfiles, generated code, a vendored folder), select
+the conflicted files in the **Conflicts** group (**Ctrl+click**, **Shift+click**, or **Ctrl+A**
+with the list focused) and choose **Use ours for N files** or **Use theirs for N files** in the
+selection bar or a selected file's menu, or **Resolve all…** on the group's heading for every
+conflict. Browsitory asks once, listing the files, then does for each what **Use ours (whole
+file)** or **Use theirs (whole file)** does and stages it, as
+`git checkout --ours -- <files>` and `git add` do. **Mark N files resolved** stages the selected
+files as they are on disk; if some still contain conflict markers it names them and asks before
+staging those too.
+
+??? note "Details"
+    Resolving a conflict, one file or several, isn't a step for **Undo**: aborting the merge,
+    rebase, cherry-pick or revert undoes everything since it started. Symlink and submodule
+    conflicts are left out and named; resolve them with git. If a file is read-only or uses a
+    filter Browsitory can't run, nothing is changed and the error names it.
+
 When one side has a file and the other a folder of the same name (`c` and `c/g`), git can't
 keep both under that name. Like git, a merge, cherry-pick, revert, rebase step or stash apply
 then writes the folder's files and moves the file aside as a conflict: `c~HEAD` when the file

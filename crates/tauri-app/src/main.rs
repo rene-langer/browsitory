@@ -69,6 +69,11 @@ use commands::{
 };
 // Several paths as one undo step (#528).
 use commands::{ignore_paths, stage_paths, unstage_paths};
+// Index actions: stop tracking, ignore locally, the executable mark, batch resolution (#1394,
+// #1399, #1395).
+use commands::{
+    exclude_paths, mark_resolved_paths, resolve_whole_files, set_executable, stop_tracking,
+};
 // User-defined commands (#893).
 use commands::{
     cancel_user_command, check_user_command, list_user_commands, run_user_command,
@@ -175,6 +180,9 @@ commands![
     read_patch_file,
     ignore_path,
     ignore_paths,
+    exclude_paths,
+    stop_tracking,
+    set_executable,
     get_diff_settings,
     set_diff_settings,
     commit,
@@ -319,6 +327,8 @@ commands![
     open_merge_tool,
     mark_resolved,
     resolve_whole_file,
+    mark_resolved_paths,
+    resolve_whole_files,
     get_external_tool_settings,
     set_external_tool_settings,
     list_user_commands,

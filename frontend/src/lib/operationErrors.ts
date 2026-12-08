@@ -52,6 +52,7 @@ const op = (failed: string, next: string | null): FailedOperation => ({ failed, 
 
 /** One path by name, several by their number ("3 files"). */
 const paths = (list: readonly string[], noun = "files") => (list.length === 1 ? list[0] : `${list.length} ${noun}`);
+const itOrThem = (list: readonly string[]) => (list.length === 1 ? "it" : "them");
 
 // A hunk or line action fails mostly when the diff it was picked from is stale.
 const unchanged = (again: string) => `Check that the file hasn't changed since the diff was shown, then ${again}.`;
@@ -211,9 +212,27 @@ export const failedOperation = {
       `Couldn't ignore ${paths(patterns, "paths")}`,
       `Check that you can write to .gitignore, then ignore ${patterns.length === 1 ? "it" : "them"} again.`,
     ),
+  // The index (#1394, #1399).
+  exclude: (patterns: readonly string[]) =>
+    op(
+      `Couldn't ignore ${paths(patterns, "paths")} on this computer`,
+      `Check that you can write to .git/info/exclude, then ignore ${itOrThem(patterns)} again.`,
+    ),
+  // Its refusals (untracked, changed in the index, outside the sparse checkout) say why
+  // themselves; no one next step fits them all.
+  stopTracking: (files: readonly string[]) => op(`Couldn't stop tracking ${paths(files)}`, null),
+  setExecutable: (files: readonly string[], executable: boolean) =>
+    op(
+      `Couldn't mark ${paths(files)} as ${executable ? "executable" : "not executable"}`,
+      unlocked(`mark ${itOrThem(files)} again`),
+    ),
   // Conflicts (#1122).
   resolveConflict: (path: string) => op(`Couldn't resolve ${path}`, unlocked("resolve it again")),
   markResolved: (path: string) => op(`Couldn't mark ${path} as resolved`, unlocked("mark it again")),
+  resolveConflicts: (files: readonly string[]) =>
+    op(`Couldn't resolve ${paths(files)}`, unlocked(`resolve ${itOrThem(files)} again`)),
+  markResolvedPaths: (files: readonly string[]) =>
+    op(`Couldn't mark ${paths(files)} as resolved`, unlocked(`mark ${itOrThem(files)} again`)),
   // Remotes and the upstream (#1122).
   addRemote: (name: string) => op(`Couldn't add remote ${name}`, "Check the name and the URL, then add it again."),
   renameRemote: (oldName: string, newName: string) =>

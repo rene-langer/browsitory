@@ -223,6 +223,19 @@ where
             Command::IgnorePaths { patterns, reply } => {
                 status::ignore_paths(&self.repo, patterns, reply)
             }
+            Command::ExcludePaths { patterns, reply } => {
+                status::exclude_paths(&self.repo, patterns, reply)
+            }
+            Command::StopTracking {
+                paths,
+                ignore,
+                reply,
+            } => status::stop_tracking(&self.repo, paths, ignore, reply),
+            Command::SetExecutable {
+                paths,
+                executable,
+                reply,
+            } => status::set_executable(&self.repo, paths, executable, reply),
             Command::CreateRootFile { name, reply } => {
                 tools::create_root_file(&self.repo, name, reply)
             }
@@ -739,6 +752,14 @@ where
             Command::ResolveWholeFile { path, side, reply } => {
                 merge::resolve_whole_file(&self.repo, path, side, reply)
             }
+            Command::ResolveWholeFiles { paths, side, reply } => {
+                merge::resolve_whole_files(&self.repo, paths, side, reply)
+            }
+            Command::MarkResolvedPaths {
+                paths,
+                force,
+                reply,
+            } => merge::mark_resolved_paths(&self.repo, paths, force, reply),
             Command::PrepareMergeTool { path, reply } => {
                 tools::prepare_merge_tool(&self.repo, path, reply)
             }

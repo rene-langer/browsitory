@@ -44,6 +44,10 @@ pub struct StatusEntry {
     /// The path (or a rename's old path) isn't valid UTF-8 (#1354): `path` is only a name to
     /// show, git's quoting of the bytes (`caf\351.txt`), and no command can act on it.
     pub non_utf8_path: bool,
+    /// The stage-0 index entry's mode when it is a regular file (#1399): `Some(true)` for
+    /// 100755, `Some(false)` for 100644; `None` without one (untracked, deleted from the index,
+    /// conflicted) or for a symbolic link or submodule.
+    pub index_executable: Option<bool>,
 }
 
 /// An untracked folder with more files than this is listed as one entry (#845).
@@ -108,6 +112,7 @@ fn new_file(path: String) -> StatusEntry {
         intent_to_add: false,
         merge_driver: None,
         non_utf8_path: false,
+        index_executable: None,
     }
 }
 
@@ -239,6 +244,7 @@ pub(crate) fn entries(
                 staged: true,
                 kind,
                 non_utf8_path: sides.new_non_utf8 || (renamed && sides.old_non_utf8),
+                index_executable: index_executable(index, &sides.new_bytes),
                 ..new_file(sides.new)
             });
         }
@@ -253,6 +259,7 @@ pub(crate) fn entries(
             entries.push(StatusEntry {
                 kind,
                 non_utf8_path: sides.new_non_utf8,
+                index_executable: index_executable(index, &sides.new_bytes),
                 ..new_file(sides.new)
             });
         }
@@ -276,6 +283,16 @@ pub fn status_refreshing_index(repo: &git2::Repository) -> Result<Vec<StatusEntr
     crate::external_filter::annotate(repo, &mut entries);
     crate::merge_driver::annotate(repo, &mut entries);
     Ok(entries)
+}
+
+/// Whether the stage-0 index entry at the raw path `bytes` is executable (#1399); `None` when
+/// there is none or it isn't a regular file.
+fn index_executable(index: &git2::Index, bytes: &[u8]) -> Option<bool> {
+    match index.get_path(&crate::raw_path::to_path(bytes), 0)?.mode {
+        0o100755 => Some(true),
+        0o100644 => Some(false),
+        _ => None,
+    }
 }
 
 /// The extended flags of the stage-0 index entry at the raw path `bytes`, 0 when there is none.

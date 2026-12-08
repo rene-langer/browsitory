@@ -169,6 +169,7 @@ function DiffPaneContent({
       issueForge={issueForge}
       tags={tags}
       refreshGeneration={refreshGeneration}
+      headId={headInfo.headId}
     />
   );
 }

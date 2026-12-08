@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronRight, File, FileCode, Folder, FolderOpen, History, Link, Package } from "lucide-react";
 import { startTransition, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { FileContent, RepoClient, TreeEntry, TreeListing } from "../ipc/RepoClient";
+import type { FileContent, RepoClient, StopTrackingIgnore, TreeEntry, TreeListing } from "../ipc/RepoClient";
+import type { ContextMenuItem } from "./primitives/ContextMenu";
+import { StopTrackingDialog, type StopTrackingTarget } from "./StopTrackingDialog";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { HIGHLIGHT_LINE_LIMIT, highlightLines, logHighlightError, type Token } from "../lib/highlight";
 import { isAbortError } from "../lib/highlightWorkerProtocol";
@@ -39,7 +41,18 @@ interface EntryNode extends TreeKeyNode<EntryNode> {
 }
 /** A folder's rows, or the message shown instead (loading, an error, empty). */
 type FolderContent = { nodes: EntryNode[] } | { message: ReactNode };
-type RowMenu = { folder: string; x: number; y: number; returnFocusTo?: HTMLElement };
+type RowMenu = { entry: TreeEntry; x: number; y: number; returnFocusTo?: HTMLElement };
+
+/**
+ * "Stop tracking…" and the executable mark (#1394, #1399), offered on the tree's rows only while
+ * it shows HEAD (its files are the index's, unless staged otherwise).
+ */
+export interface TreeIndexActions {
+  onStopTracking?: (paths: string[], ignore: StopTrackingIgnore | null) => void;
+  onSetExecutable?: (paths: string[], executable: boolean) => void;
+  /** Why repository actions can't run now (`operationBlockers`), else `null`. */
+  blockedReason: string | null;
+}
 const MENU_KEYS = "Shift+F10 ContextMenu";
 
 /**
@@ -70,6 +83,8 @@ export interface CommitTreeBrowserProps {
   onRestoreFileVersion?: (commitId: string, path: string) => void | Promise<void>;
   /** Why Restore can't run now (`operationBlockers`), else `null`. */
   restoreBlockedReason?: string | null;
+  /** The rows' index actions (#1394, #1399): passed only for HEAD's tree. */
+  indexActions?: TreeIndexActions;
 }
 
 /**
@@ -91,6 +106,7 @@ export function CommitTreeBrowser({
   externalTools,
   onRestoreFileVersion,
   restoreBlockedReason = null,
+  indexActions,
 }: CommitTreeBrowserProps) {
   // Loaded folders by path ("" is the root); a requested folder not in the map is still loading.
   const [folders, setFolders] = useState<ReadonlyMap<string, Folder>>(new Map());
@@ -104,6 +120,40 @@ export function CommitTreeBrowser({
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Matches | null>(null);
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
+  const [stopTracking, setStopTracking] = useState<StopTrackingTarget | null>(null);
+
+  /** A row's menu: the folder's history and archive, then the index actions. */
+  const rowMenuItems = (entry: TreeEntry): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [];
+    const folder = entry.kind === "Folder";
+    if (folder && onOpenFolderHistory !== undefined) {
+      items.push({ label: `History of folder ${entry.path}`, onSelect: () => onOpenFolderHistory(entry.path) });
+    }
+    if (folder && onExportFolder !== undefined) {
+      items.push({ label: "Export folder as archive…", onSelect: () => onExportFolder(entry.path) });
+    }
+    if (indexActions === undefined || entry.kind === "Submodule") return items;
+    const blocked = { disabled: indexActions.blockedReason !== null, title: indexActions.blockedReason ?? undefined };
+    if (indexActions.onStopTracking !== undefined) {
+      items.push({
+        label: "Stop tracking…",
+        ...blocked,
+        onSelect: () => setStopTracking({ path: entry.path, folder }),
+        group: "index",
+      });
+    }
+    const { onSetExecutable } = indexActions;
+    if (onSetExecutable !== undefined && (entry.kind === "File" || entry.kind === "Executable")) {
+      const executable = entry.kind === "File";
+      items.push({
+        label: executable ? "Mark as executable" : "Mark as not executable",
+        ...blocked,
+        onSelect: () => onSetExecutable([entry.path], executable),
+        group: "index",
+      });
+    }
+    return items;
+  };
 
   useEffect(() => {
     const pending = [...requested].filter((dir) => !folders.has(dir));
@@ -170,15 +220,15 @@ export function CommitTreeBrowser({
     const key = entry.path;
     const label = showPath ? entry.path : entry.name;
     const indent = `calc(${level - 1} * var(--space-3) + var(--space-1))`;
+    // A row without menu items has no menu at all.
+    const openMenu =
+      rowMenuItems(entry).length === 0
+        ? undefined
+        : (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) => setRowMenu({ entry, ...anchor, returnFocusTo });
     if (entry.kind === "Folder") {
       const open = expanded.has(entry.path);
       const content = open ? folderContent(entry.path, level + 1, key) : null;
       const toggle = () => toggleFolder(entry.path);
-      const openMenu =
-        onOpenFolderHistory === undefined && onExportFolder === undefined
-          ? undefined
-          : (anchor: { x: number; y: number }, returnFocusTo?: HTMLElement) =>
-              setRowMenu({ folder: entry.path, ...anchor, returnFocusTo });
       return {
         key,
         label,
@@ -237,6 +287,7 @@ export function CommitTreeBrowser({
       label,
       parent,
       activate,
+      openMenu,
       children: [],
       render: () => (
         <li
@@ -244,10 +295,14 @@ export function CommitTreeBrowser({
           role="treeitem"
           aria-level={level}
           aria-selected={isSelected}
+          aria-keyshortcuts={openMenu === undefined ? undefined : MENU_KEYS}
           tabIndex={tabIndex(key)}
           data-tree-key={key}
           onClick={(event) => {
             if (onOwnLine(event)) activate();
+          }}
+          onContextMenu={(event) => {
+            if (openMenu !== undefined) openFromPointer(event, openMenu);
           }}
         >
           <div data-tree-line className={styles.row} style={{ paddingInlineStart: `calc(${indent} + 14px)` }}>
@@ -367,15 +422,19 @@ export function CommitTreeBrowser({
           x={rowMenu.x}
           y={rowMenu.y}
           returnFocusTo={rowMenu.returnFocusTo}
-          items={[
-            ...(onOpenFolderHistory === undefined
-              ? []
-              : [{ label: `History of folder ${rowMenu.folder}`, onSelect: () => onOpenFolderHistory(rowMenu.folder) }]),
-            ...(onExportFolder === undefined
-              ? []
-              : [{ label: "Export folder as archive…", onSelect: () => onExportFolder(rowMenu.folder) }]),
-          ]}
+          items={rowMenuItems(rowMenu.entry)}
           onClose={() => setRowMenu(null)}
+        />
+      )}
+      {stopTracking !== null && indexActions?.onStopTracking !== undefined && (
+        <StopTrackingDialog
+          targets={[stopTracking]}
+          blockedReason={indexActions.blockedReason}
+          onConfirm={(paths, ignore) => {
+            setStopTracking(null);
+            indexActions.onStopTracking?.(paths, ignore);
+          }}
+          onCancel={() => setStopTracking(null)}
         />
       )}
       {selected === null ? (

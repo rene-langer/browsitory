@@ -386,6 +386,23 @@ pub(crate) enum Command {
         patterns: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// #1394: patterns added to `$GIT_COMMON_DIR/info/exclude` (this computer only) in one write.
+    ExcludePaths {
+        patterns: Vec<String>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// #1394: `git rm --cached -r` of `paths`, then their patterns ignored, in one undo step.
+    StopTracking {
+        paths: Vec<String>,
+        ignore: Option<(git_core::index_actions::IgnoreFile, Vec<String>)>,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// #1399: the index entries of `paths` marked executable or not, in one undo step.
+    SetExecutable {
+        paths: Vec<String>,
+        executable: bool,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     /// Creates a missing `.gitignore` or `.gitattributes` at the work tree root, empty (#624).
     CreateRootFile {
         name: String,
@@ -727,6 +744,18 @@ pub(crate) enum Command {
         path: String,
         side: git_core::merge::ConflictSide,
         reply: Sender<Result<(), ErrorDto>>,
+    },
+    /// #1395: one side's whole file for several conflicted paths.
+    ResolveWholeFiles {
+        paths: Vec<String>,
+        side: git_core::merge::ConflictSide,
+        reply: Sender<Result<git_core::resolve_batch::BatchResolution, ErrorDto>>,
+    },
+    /// #1395: several conflicted paths staged as they are; answers those left with markers.
+    MarkResolvedPaths {
+        paths: Vec<String>,
+        force: bool,
+        reply: Sender<Result<Vec<String>, ErrorDto>>,
     },
     PrepareDiffTool {
         path: String,

@@ -1697,6 +1697,13 @@ certificate.
   and Undo of a delete brings them back; settings an unrecorded command changed (Set upstream) on
   a branch the entry doesn't create or delete are never touched. The recorder keeps them only for
   such branches (`changed_refs_only`) and compares before and after once trimmed.
+- **`info/exclude`** (#1394): every snapshot records the blob of
+  `$GIT_COMMON_DIR/info/exclude` (`RepoSnapshot::info_exclude`, `None` while it is missing or
+  not a regular file; the anchor pins it as `<n>-before-exclude`), so "Ignore on this computer
+  only" and Stop tracking with it are ordinary steps that scope `RefsAndIndex` covers. `restore`
+  writes the file (whole, renamed over it) or removes it only when the sides differ, after
+  checking it is still the expected side's or already the target's (else `RepositoryChanged`);
+  an entry saved before snapshots held it has neither side and never touches the file.
 - **Work-tree entries** (#1147): a `busy=Discard` command that runs while an operation is paused
   (a marker or a pending entry) or while the index has conflicts gets an entry of its own when it
   changes only the work tree (`DiscardPlan::worktree_only`: discards, Restore file version, a
@@ -3670,6 +3677,29 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   libgit2 can't reset them ("invalid entry mode"), and dropping them would discard a side of
   the merge. The pair's removals stay in memory (`reset_entries` works on the same repository
   index and writes it once); a failed reset re-reads the index from disk.
+- Index actions that keep the files (#1394, #1399, `index_actions`): `stop_tracking` is
+  `git rm --cached -r` (a folder path removes every entry below it) with git's refusals checked
+  for every entry first (no entry; staged content unlike both the file and HEAD, from one status
+  scan, an intent-to-add entry excepted; skip-worktree, as no file would stay on disk) plus
+  conflicts (the snapshot can't hold them), then the index is written and the patterns appended
+  to `.gitignore` (`ignore_paths`) or `info/exclude` (`exclude_paths`); a failed ignore write puts
+  the index back (`with_index_kept_on_error`). `exclude_paths` writes
+  `repo.commondir()/info/exclude`, the file `git rev-parse --git-path info/exclude` names (a
+  linked worktree shares its main repository's), creating `info/`, and replaces the file whole
+  (`write_git_file`: a temporary file renamed over it), so a link there is refused, not followed.
+  `set_executable` rewrites the stage-0 entry's mode with the same blob and stat data, as
+  `git update-index --cacheinfo` does: git's own `--chmod` first re-stages the work tree file,
+  which would fold unstaged edits into the index, so the app doesn't. Links, gitlinks, untracked
+  and conflicted paths are refused (git: "cannot chmod"). With `core.fileMode` on (Unix) the
+  work tree file's execute bits follow (`x` where it has `r`, as checkout sets them), so status
+  doesn't show the mode change back as unstaged; git leaves the file alone. `StatusEntry`'s
+  `index_executable` names the stage-0 mode of a tracked file's entries for the menus.
+- Several conflicts at once (#1395, `resolve_batch`): `resolve_whole_files` checks every path
+  first (a conflict, the chosen side's file not read-only, no external filter driver) and leaves
+  symbolic link and submodule conflicts out, naming them, then calls `resolve_whole_file` per
+  path; `mark_resolved_paths` checks every path is conflicted, then calls `mark_resolved` per
+  path and answers those that still hold markers. Like the per-file calls they hold the state
+  lock and record no undo entry: the paused operation's entry covers them.
 - Several paths at once (#528): `stage_paths` and `unstage_paths` keep a copy of `.git/index`
   first; when one path fails, the copy is written back and the repository's index object
   re-read, so nothing is staged or unstaged and the worker records no undo entry.
