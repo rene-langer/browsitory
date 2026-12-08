@@ -1221,9 +1221,13 @@ fn skipped_by_fetch_all(config: &git2::Config) -> Result<BTreeSet<String>, git2:
         if key != "skipfetchall" && key != "skipdefaultupdate" {
             continue;
         }
-        let skip = match entry.value() {
-            Ok(value) if entry.has_value() => git2::Config::parse_bool(value)?,
-            _ => true,
+        // A key without a value is true; git2's `value` panics on one.
+        let skip = match entry.has_value() {
+            true => match entry.value() {
+                Ok(value) => git2::Config::parse_bool(value)?,
+                Err(_) => continue,
+            },
+            false => true,
         };
         if skip {
             skipped.insert(remote.to_string());
