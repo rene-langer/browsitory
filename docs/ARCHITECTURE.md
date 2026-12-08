@@ -1168,8 +1168,26 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   as git. Undo snapshots ignore it (`change_stamp`). Compared with git in `tests/orig_head.rs`.
 - Fast-forward reflog messages (#1367) are git's: `merge <name>: Fast-forward` (the target as
   given, `origin/x` for a remote-tracking ref) and `pull: Fast-forward` (git's `pull` with no
-  arguments); a merge or pull into an unborn branch writes "initial pull". Compared with git in
-  `tests/fast_forward_reflog.rs`.
+  arguments; also "Pull → Merge", `MergeOptions::pull`, when it fast-forwards, #1406); a merge
+  or pull into an unborn branch writes "initial pull". Compared with git in
+  `tests/fast_forward_reflog.rs` and `tests/operation_reflog.rs`.
+- Merge messages (#1401, `merge_msg`): a merge that stops for its commit replaces libgit2's
+  `MERGE_MSG` with `git fmt-merge-msg`'s: `Merge branch 'x'` or `Merge remote-tracking branch
+  'origin/x'`, ` into <branch>` unless a `merge.suppressDest` pattern (wildmatch, an empty value
+  clears the list, `main`/`master` when unset) matches the branch (`HEAD` when detached), then
+  with `merge.log`/`merge.summary` the merged commits' subjects in git's walk order (date, a tie
+  in the order found; merge commits left out; `(n commits)` and `...` past the count). "Pull →
+  Merge" (`MergeOptions::pull`, the wire's optional `pull`) is named as `git pull` names it,
+  `Merge branch '<remote branch>' of <url>`, the branch found through the remote's fetch
+  refspecs and the URL as `FETCH_HEAD` writes it (`transport_anonymize_url`, trailing `/` and
+  one `.git` taken off). No `By`/`Via` lines: git writes them only for its editor. The message
+  is built before anything is written; the file/folder conflict path uses it too. Every paused
+  merge, cherry-pick, revert (with git's revert message, `-m`'s `reversing changes made to`
+  included), pick or revert without committing, file/folder step and rebase step ends its
+  `MERGE_MSG` with git's `append_conflicts_hint` (#1384): `# Conflicts:` and `#\t<path>` lines in
+  the `core.commentChar`/`core.commentString` prefix (`#` for `auto`), after git's scissors line
+  with `commit.cleanup=scissors`, right after the message (no line break added). Compared with
+  git in `tests/merge_message.rs` and `tests/conflict_message.rs`.
 - Pull into an unborn branch (#1366, git's `pull_into_void`): `pull_after_fetch` checks out the
   upstream's tree with the pull's safe checkout (`check_out_pulled_tree`, which names the files
   in the way) and creates the branch with "initial pull"; no `ORIG_HEAD`, autostash or
@@ -1879,7 +1897,14 @@ certificate.
     `commit_create_buffer` → signer → `commit_signed`.
   - It then moves HEAD with `reference_matching` against the expected current target, writing
     libgit2's own reflog message (`commit: …`, `commit (initial): …`, `commit (merge): …`,
-    `commit (amend): …`).
+    `commit (amend): …`), with git's operation where it names one (#1406): `cherry-pick: …` and
+    `revert: …` for a step's commit, `commit (cherry-pick): …` for a commit concluding a
+    cherry-pick (the commit box while `CHERRY_PICK_HEAD` is there, Continue of a pick
+    sequence). Fold writes `git commit --amend`'s `commit (amend): <subject>` and
+    `git commit --fixup`'s `commit: fixup! <subject>`; a new branch (also a worktree's)
+    `branch: Created from <start point>` (`branch::create_branch_at`; a full `refs/heads/` or
+    `refs/remotes/` start point is shortened to what one types for git), where libgit2 writes
+    the commit's id. Compared with git in `tests/operation_reflog.rs`.
   - The signer runs before any ref moves, so on failure HEAD and refs never move. Config errors
     (unsupported `gpg.format`, missing SSH key) are checked first and touch nothing, including for
     cherry-pick/revert, which validate before staging. A signer-program failure during
@@ -2412,7 +2437,8 @@ of a detached start, then git's `bisect_clean_state`).
   new commit is written in UTF-8 without the header, as git does with the default
   `i18n.commitEncoding`. Another encoding gets the Latin-1 reading (git converts it with
   iconv). After a paused cherry-pick or rebase step, libgit2's `MERGE_MSG` (the raw message) is
-  rewritten in UTF-8, as git writes it, for the commit box and `git commit`; `merge_message`
+  written again in UTF-8 (with git's conflict list), as git writes it, for the commit box and
+  `git commit`; `merge_message`
   reads the file's bytes, since git2's `Repository::message` panics on a byte that isn't UTF-8.
   Every subject and message shown or written from a commit reads it the same way (#1203): the
   graph, the commit header, the rebase planner, the reflog, a stopped or terminal sequence, a

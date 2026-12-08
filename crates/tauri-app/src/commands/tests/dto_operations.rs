@@ -291,7 +291,8 @@ fn merge_options_dto_round_trips_camel_case() {
         git_core::merge::MergeOptions::from(dto),
         git_core::merge::MergeOptions {
             fast_forward: git_core::merge::FastForward::Only,
-            squash: true
+            squash: true,
+            pull: false,
         }
     );
     assert_eq!(

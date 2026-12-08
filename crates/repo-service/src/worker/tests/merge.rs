@@ -28,6 +28,7 @@ fn squash_merge_round_trips_and_is_undoable_and_labelled() {
             git_core::merge::MergeOptions {
                 fast_forward: git_core::merge::FastForward::Allow,
                 squash: true,
+                pull: false,
             },
             no_events(),
         )
@@ -66,6 +67,7 @@ fn no_ff_merge_round_trips_through_the_worker() {
             git_core::merge::MergeOptions {
                 fast_forward: git_core::merge::FastForward::Never,
                 squash: false,
+                pull: false,
             },
             no_events(),
         )
@@ -397,6 +399,7 @@ fn a_fast_forward_only_merge_of_a_diverged_branch_answers_not_fast_forward() {
             git_core::merge::MergeOptions {
                 fast_forward: git_core::merge::FastForward::Only,
                 squash: false,
+                pull: false,
             },
             no_events(),
         )

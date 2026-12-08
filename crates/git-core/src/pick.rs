@@ -176,41 +176,6 @@ fn pick_message(target: &Commit<'_>, record_origin: bool) -> String {
     }
 }
 
-/// Rewrites the `MERGE_MSG` libgit2's pick of `target` wrote, which starts with the commit's
-/// raw message, to start with [`pick_message`] instead, as git writes it: re-encoded in UTF-8
-/// (#1149) and with the origin line (#1350); libgit2's `#Conflicts:` heading becomes git's
-/// `# Conflicts:`. The commit box and a terminal `git commit` take it from there. Left as it is
-/// when it doesn't start with the raw message.
-fn rewrite_merge_msg(
-    repo: &Repository,
-    target: &Commit<'_>,
-    record_origin: bool,
-) -> std::io::Result<()> {
-    const LIBGIT2_HEADING: &[u8] = b"\n#Conflicts:\n";
-    const GIT_HEADING: &[u8] = b"\n# Conflicts:\n";
-    let raw = target.message_bytes();
-    let message = pick_message(target, record_origin);
-    let path = repo.path().join("MERGE_MSG");
-    let Ok(stored) = std::fs::read(&path) else {
-        return Ok(());
-    };
-    let Some(rest) = stored.strip_prefix(raw) else {
-        return Ok(());
-    };
-    let mut rewritten = message.into_bytes();
-    match rest.strip_prefix(LIBGIT2_HEADING) {
-        Some(files) => {
-            rewritten.extend_from_slice(GIT_HEADING);
-            rewritten.extend_from_slice(files);
-        }
-        None => rewritten.extend_from_slice(rest),
-    }
-    if rewritten != stored {
-        std::fs::write(&path, rewritten)?;
-    }
-    Ok(())
-}
-
 /// Which operation a multi-commit sequence runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -793,10 +758,15 @@ fn apply_step_here(
         ));
     }
     crate::merge_driver::keep_ours(repo);
-    if let Kind::CherryPick { record_origin } = kind {
-        // A paused pick's `MERGE_MSG` as git writes it (#1149, #1350): the commit box offers
-        // it. Left as libgit2 wrote it if that fails.
-        let _ = rewrite_merge_msg(repo, target, record_origin);
+    // A paused step's `MERGE_MSG` as git writes it, which the commit box offers: the message in
+    // UTF-8 (#1149), with the origin line (#1350), git's revert message (#1384), then git's list
+    // of the conflicts. Left as libgit2 wrote it if that fails.
+    let message = match kind {
+        Kind::CherryPick { record_origin } => pick_message(target, record_origin),
+        Kind::Revert => revert_message(target, mainline),
+    };
+    if let Ok(index) = repo.index() {
+        let _ = crate::merge_msg::write(repo, &message, &index);
     }
     Ok(())
 }
@@ -853,12 +823,17 @@ fn commit_step(
         }
         Err(error) => return Err(error.into()),
     };
+    // git's sequencer names the operation (`GIT_REFLOG_ACTION`, #1406).
+    let reflog_operation = match kind {
+        Kind::CherryPick { .. } => "cherry-pick",
+        Kind::Revert => "revert",
+    };
     let oid = crate::commit::create_commit_reporting(
         repo,
         hooks,
         crate::signing::HeadUpdate {
             expected: Some(head.id()),
-            reflog_operation: "commit",
+            reflog_operation,
         },
         &author,
         &committer,
@@ -1044,7 +1019,7 @@ pub fn apply_without_commit(
     )?;
     refuse_overwriting_local_changes(repo, &head_tree, &result)?;
     let label = crate::file_folder::commit_label(target)?;
-    let (mut message, their_label) = match kind {
+    let (message, their_label) = match kind {
         Kind::CherryPick { record_origin } => (pick_message(target, record_origin), label),
         Kind::Revert => (
             revert_message(target, mainline),
@@ -1057,15 +1032,10 @@ pub fn apply_without_commit(
         return Ok(StagedOutcome::Staged);
     }
     let files = conflicted_paths(&fresh_index(repo)?)?;
-    // git's list of the conflicts, as `file_folder::write_step_state` writes it.
-    if !message.ends_with('\n') {
-        message.push('\n');
-    }
-    message.push_str("\n# Conflicts:\n");
-    for file in &files {
-        message.push_str(&format!("#\t{file}\n"));
-    }
-    write_merge_msg(repo, &message)?;
+    write_merge_msg(
+        repo,
+        &crate::merge_msg::with_conflicts(repo, &message, &files),
+    )?;
     Ok(StagedOutcome::Conflicted {
         files,
         conflicted_commit: target.id().to_string(),
@@ -1573,12 +1543,17 @@ fn finish_paused(
         }
     }
     let tree = repo.find_tree(crate::index_marks::committed_tree(repo, &mut index)?)?;
+    // As `git cherry-pick --continue` and `git revert --continue` write it (#1406).
+    let reflog_operation = match state.kind {
+        SequenceKind::CherryPick => "commit (cherry-pick)",
+        SequenceKind::Revert => "commit",
+    };
     crate::commit::create_commit_reporting(
         repo,
         hooks,
         crate::signing::HeadUpdate {
             expected: Some(head.id()),
-            reflog_operation: "commit",
+            reflog_operation,
         },
         &author,
         &committer,

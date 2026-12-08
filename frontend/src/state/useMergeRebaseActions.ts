@@ -149,8 +149,10 @@ export function useMergeRebaseActions(
     },
     [client, repoPath, runMerge],
   );
+  // Named as `git pull` names it: "Merge branch 'x' of <url>" (#1401).
   const mergePull = useCallback(
-    (upstreamRef: string, fastForward: FastForwardMode = "Allow") => runMerge(upstreamRef, { fastForward, squash: false }),
+    (upstreamRef: string, fastForward: FastForwardMode = "Allow") =>
+      runMerge(upstreamRef, { fastForward, squash: false, pull: true }),
     [runMerge],
   );
   // A refusing `pre-rebase` (#1360): the hook dialog, with `request` to retry without hooks.

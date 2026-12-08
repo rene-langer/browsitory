@@ -108,6 +108,7 @@ fn a_fast_forward_only_merge_fast_forwards_an_unborn_branch_as_git_does() {
     let options = MergeOptions {
         fast_forward: FastForward::Only,
         squash: false,
+        pull: false,
     };
     let merged = assert_as_git(
         dir.path(),
@@ -201,6 +202,7 @@ fn a_merge_commit_into_an_unborn_branch_is_refused_as_git_refuses_it() {
     let options = MergeOptions {
         fast_forward: FastForward::Never,
         squash: false,
+        pull: false,
     };
     let merged = assert_as_git(
         dir.path(),
@@ -227,6 +229,7 @@ fn a_squash_merge_into_an_unborn_branch_is_refused_as_git_refuses_it() {
     let options = MergeOptions {
         fast_forward: FastForward::Allow,
         squash: true,
+        pull: false,
     };
     let merged = assert_as_git(
         dir.path(),

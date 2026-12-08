@@ -413,6 +413,7 @@ fn a_merge_leaves_the_submodules_alone_as_git_merge_does() {
         MergeOptions {
             fast_forward: FastForward::Allow,
             squash: false,
+            pull: false,
         },
     )
     .unwrap();

@@ -208,6 +208,7 @@ fn a_merge_commit_where_a_fast_forward_was_possible_matches_git() {
     let options = MergeOptions {
         fast_forward: FastForward::Never,
         squash: false,
+        pull: false,
     };
 
     let outcome = start_merge(&open(ours.path()), "ahead", options).unwrap();
@@ -224,6 +225,7 @@ fn a_squash_merge_outside_the_cone_matches_git() {
     let options = MergeOptions {
         fast_forward: FastForward::Allow,
         squash: true,
+        pull: false,
     };
 
     let outcome = start_merge(&open(ours.path()), "side", options).unwrap();
