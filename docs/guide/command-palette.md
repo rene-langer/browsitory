@@ -110,6 +110,7 @@ palette, Ctrl+K closes the palette). The list names each as the command palette 
 | Shift+F5 | ⇧F5 | Fetch, as the toolbar's **Fetch** does |
 | Ctrl+Shift+L | ⇧⌘L | **Pull** the current branch |
 | Ctrl+Shift+K | ⇧⌘K | **Push current branch**, as the toolbar's **Push** does |
+| Ctrl+Shift+Y | ⇧⌘Y | **Sync** the current branch: pull, then push |
 | Ctrl+Shift+A | ⇧⌘A | Stage all changes (outside a text field) |
 | Alt+C | ⌥C | **Go to commit message**: show the working tree and its message (outside a text field) |
 | Ctrl+Z | ⌘Z | Undo the last Git operation (outside a text field) |
