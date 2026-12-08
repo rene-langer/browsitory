@@ -528,7 +528,7 @@ fn refuse_beyond_symlink(workdir: &Path, path: &str) -> Result<(), StageError> {
     Ok(())
 }
 
-fn checked_relative(path: &str) -> Result<&Path, StageError> {
+pub(crate) fn checked_relative(path: &str) -> Result<&Path, StageError> {
     let p = Path::new(path);
     if p.as_os_str().is_empty()
         || p.is_absolute()
@@ -926,7 +926,7 @@ pub fn unstage_paths(repo: &git2::Repository, paths: &[String]) -> Result<(), St
 /// Runs `change`; when it fails, writes back the index file as it was before and re-reads the
 /// repository's index object (the worker keeps one `Repository` open), so nothing of a
 /// part-way change stays.
-fn with_index_kept_on_error(
+pub(crate) fn with_index_kept_on_error(
     repo: &git2::Repository,
     change: impl FnOnce() -> Result<(), StageError>,
 ) -> Result<(), StageError> {
@@ -983,20 +983,7 @@ impl IndexSnapshot {
 /// Appends each of `patterns` to the repo-root `.gitignore` that isn't listed there yet, in one
 /// write (#528). Every pattern is checked first: an invalid one writes nothing.
 pub fn ignore_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), StageError> {
-    for pattern in patterns {
-        // Whitespace around the pattern is refused, not trimmed, except a trailing space git
-        // keeps because a backslash escapes it (`name\ `, #1168).
-        let trailing = pattern.trim_end() != pattern
-            && (pattern.trim_end_matches(' ').trim_end() != pattern.trim_end_matches(' ')
-                || without_trailing_spaces(pattern) != pattern);
-        if pattern.is_empty()
-            || pattern.contains(['\n', '\r'])
-            || pattern.trim_start() != pattern
-            || trailing
-        {
-            return Err(StageError::InvalidPattern);
-        }
-    }
+    check_patterns(patterns)?;
     if patterns.is_empty() {
         return Ok(());
     }
@@ -1014,29 +1001,9 @@ pub fn ignore_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), 
             _ => return Err(StageError::InvalidPath),
         },
     };
-    // Each line as git reads it (an escaped trailing space kept), and trimmed as before.
-    let mut listed: Vec<&str> = existing
-        .lines()
-        .flat_map(|line| [without_trailing_spaces(line), line.trim_end()])
-        .collect();
-    let mut added = Vec::new();
-    for pattern in patterns {
-        if !listed.contains(&pattern.as_str()) {
-            listed.push(pattern);
-            added.push(pattern);
-        }
-    }
-    if added.is_empty() {
+    let Some(next) = with_patterns(&existing, patterns) else {
         return Ok(());
-    }
-    let mut next = existing.clone();
-    if !next.is_empty() && !next.ends_with('\n') {
-        next.push('\n');
-    }
-    for pattern in added {
-        next.push_str(pattern);
-        next.push('\n');
-    }
+    };
     // A link swapped in meanwhile is removed, never written through.
     let written = crate::worktree_guard::write_beneath(workdir, ".gitignore", next.as_bytes())
         .map_err(|error| {
@@ -1054,11 +1021,93 @@ pub fn ignore_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), 
     Ok(())
 }
 
-/// Appends each of `patterns` to `$GIT_COMMON_DIR/info/exclude`, the file git reads for ignores
-/// on this computer only (#1394), as [`ignore_paths`] does to `.gitignore`.
+/// Refuses a pattern that is empty, spans several lines or has whitespace around it, except a
+/// trailing space git keeps because a backslash escapes it (`name\ `, #1168).
+pub(crate) fn check_patterns(patterns: &[String]) -> Result<(), StageError> {
+    for pattern in patterns {
+        let trailing = pattern.trim_end() != pattern
+            && (pattern.trim_end_matches(' ').trim_end() != pattern.trim_end_matches(' ')
+                || without_trailing_spaces(pattern) != pattern);
+        if pattern.is_empty()
+            || pattern.contains(['\n', '\r'])
+            || pattern.trim_start() != pattern
+            || trailing
+        {
+            return Err(StageError::InvalidPattern);
+        }
+    }
+    Ok(())
+}
+
+/// `existing` (an ignore file's text) with each of `patterns` it doesn't list yet appended, one
+/// per line; `None` when it lists them all.
+fn with_patterns(existing: &str, patterns: &[String]) -> Option<String> {
+    // Each line as git reads it (an escaped trailing space kept), and trimmed as before.
+    let mut listed: Vec<&str> = existing
+        .lines()
+        .flat_map(|line| [without_trailing_spaces(line), line.trim_end()])
+        .collect();
+    let mut added = Vec::new();
+    for pattern in patterns {
+        if !listed.contains(&pattern.as_str()) {
+            listed.push(pattern);
+            added.push(pattern);
+        }
+    }
+    if added.is_empty() {
+        return None;
+    }
+    let mut next = existing.to_string();
+    if !next.is_empty() && !next.ends_with('\n') {
+        next.push('\n');
+    }
+    for pattern in added {
+        next.push_str(pattern);
+        next.push('\n');
+    }
+    Some(next)
+}
+
+/// The file git reads for ignores on this computer only: `$GIT_COMMON_DIR/info/exclude`, so a
+/// linked worktree shares its main repository's (`git rev-parse --git-path info/exclude`).
+pub fn info_exclude_path(repo: &git2::Repository) -> std::path::PathBuf {
+    repo.commondir().join("info").join("exclude")
+}
+
+/// Appends each of `patterns` to `$GIT_COMMON_DIR/info/exclude` ([`info_exclude_path`]), the
+/// file git reads for ignores on this computer only (#1394), as [`ignore_paths`] does to
+/// `.gitignore`: each pattern checked first, each written once, `info/` created when missing.
+/// The file is replaced whole (written beside it, then renamed over it), so a link there is
+/// refused, never written through.
 pub fn exclude_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), StageError> {
-    let _ = (repo, patterns);
-    unimplemented!()
+    check_patterns(patterns)?;
+    if patterns.is_empty() {
+        return Ok(());
+    }
+    let path = info_exclude_path(repo);
+    let existing = match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_file() => String::from_utf8(std::fs::read(&path)?)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?,
+        Ok(_) => return Err(StageError::InvalidPath),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(next) = with_patterns(&existing, patterns) else {
+        return Ok(());
+    };
+    write_git_file(&path, next.as_bytes())
+}
+
+/// Writes `bytes` as the git dir file `path` whole: into a new file beside it, renamed over it,
+/// so a reader never sees half of it and a link at `path` is replaced, not followed. Creates the
+/// folder when missing.
+pub(crate) fn write_git_file(path: &Path, bytes: &[u8]) -> Result<(), StageError> {
+    let folder = path.parent().ok_or(StageError::InvalidPath)?;
+    std::fs::create_dir_all(folder)?;
+    let mut temp = tempfile::NamedTempFile::new_in(folder)?;
+    std::io::Write::write_all(&mut temp, bytes)?;
+    temp.persist(path).map_err(|e| StageError::Io(e.error))?;
+    Ok(())
 }
 
 /// `line` as git reads a `.gitignore` line: its trailing spaces dropped, except one a

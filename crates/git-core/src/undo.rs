@@ -52,6 +52,9 @@ pub struct RepoSnapshot {
     /// files costs each snapshot an object id in memory and in `undo.json`, and identical lists
     /// share one object.
     pub unsaved_untracked: Option<String>,
+    /// The blob of `$GIT_COMMON_DIR/info/exclude` (#1394), `None` while it is missing (or not a
+    /// regular file). Restored only when an entry changed it, like the branch settings.
+    pub info_exclude: Option<String>,
 }
 
 /// The largest work-tree file a `SnapshotScope::Full` snapshot stores (#1065).
@@ -381,7 +384,27 @@ fn snapshot_with(
         worktree_tree,
         skipped,
         unsaved_untracked,
+        info_exclude: info_exclude(repo, true)?,
     })
+}
+
+/// The id of `info/exclude`'s blob ([`crate::stage::info_exclude_path`]); `None` while it is
+/// missing or isn't a regular file. `write` stores the blob, else only its id is computed.
+fn info_exclude(repo: &Repository, write: bool) -> Result<Option<String>, UndoError> {
+    let path = crate::stage::info_exclude_path(repo);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    let bytes = fs::read(&path)?;
+    let id = if write {
+        repo.blob(&bytes)?
+    } else {
+        Oid::hash_object(ObjectType::Blob, &bytes)?
+    };
+    Ok(Some(id.to_string()))
 }
 
 /// The intent-to-add paths of `index` (#1174).
@@ -501,6 +524,13 @@ fn write_branch_settings(
 pub(crate) struct WorktreeConfig {
     filemode: bool,
     pub(crate) symlinks: bool,
+}
+
+impl WorktreeConfig {
+    /// `core.fileMode`: whether the work tree's executable bits count.
+    pub(crate) fn filemode(&self) -> bool {
+        self.filemode
+    }
 }
 
 pub(crate) fn worktree_config(repo: &Repository) -> Result<WorktreeConfig, UndoError> {
@@ -978,6 +1008,14 @@ pub fn restore(
     if let Some(change) = &worktree {
         verify_worktree(repo, change, target)?;
     }
+    // Like a ref: still the expected side's, or already the target's (a retried restore).
+    let exclude_differs = expected.info_exclude != target.info_exclude;
+    if exclude_differs {
+        let current = info_exclude(repo, false)?;
+        if current != expected.info_exclude && current != target.info_exclude {
+            return Err(UndoError::RepositoryChanged);
+        }
+    }
 
     // 2. Write: worktree first (most likely to fail), then index, refs, HEAD.
     if let Some(change) = &worktree {
@@ -1023,6 +1061,9 @@ pub fn restore(
             )?;
         }
     }
+    if exclude_differs {
+        write_info_exclude(repo, target.info_exclude.as_deref())?;
+    }
     if head_differs {
         match &target.head {
             HeadState::Branch(name) => {
@@ -1036,6 +1077,24 @@ pub fn restore(
     // Undoing (or redoing) moves away from whatever a pending squash merge staged.
     crate::merge::clear_squash_message(repo)?;
     Ok(())
+}
+
+/// Puts `info/exclude` back to the blob `id`, or removes it for `None` (#1394).
+fn write_info_exclude(repo: &Repository, id: Option<&str>) -> Result<(), UndoError> {
+    let path = crate::stage::info_exclude_path(repo);
+    match id {
+        Some(id) => {
+            let blob = repo.find_blob(Oid::from_str(id)?)?;
+            crate::stage::write_git_file(&path, blob.content()).map_err(|error| match error {
+                crate::stage::StageError::Io(error) => UndoError::Io(error),
+                other => UndoError::Io(io::Error::other(other.to_string())),
+            })
+        }
+        None => match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        },
+    }
 }
 
 /// The branches whose settings a restore from `expected` to `target` writes (#1151): those it

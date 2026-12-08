@@ -242,6 +242,7 @@ pub(crate) fn entries(
                 staged: true,
                 kind,
                 non_utf8_path: sides.new_non_utf8 || (renamed && sides.old_non_utf8),
+                index_executable: index_executable(index, &sides.new_bytes),
                 ..new_file(sides.new)
             });
         }
@@ -256,6 +257,7 @@ pub(crate) fn entries(
             entries.push(StatusEntry {
                 kind,
                 non_utf8_path: sides.new_non_utf8,
+                index_executable: index_executable(index, &sides.new_bytes),
                 ..new_file(sides.new)
             });
         }
@@ -279,6 +281,16 @@ pub fn status_refreshing_index(repo: &git2::Repository) -> Result<Vec<StatusEntr
     crate::external_filter::annotate(repo, &mut entries);
     crate::merge_driver::annotate(repo, &mut entries);
     Ok(entries)
+}
+
+/// Whether the stage-0 index entry at the raw path `bytes` is executable (#1399); `None` when
+/// there is none or it isn't a regular file.
+fn index_executable(index: &git2::Index, bytes: &[u8]) -> Option<bool> {
+    match index.get_path(&crate::raw_path::to_path(bytes), 0)?.mode {
+        0o100755 => Some(true),
+        0o100644 => Some(false),
+        _ => None,
+    }
 }
 
 /// The extended flags of the stage-0 index entry at the raw path `bytes`, 0 when there is none.
