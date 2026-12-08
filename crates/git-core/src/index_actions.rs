@@ -91,10 +91,8 @@ fn staged_and_local_changes(repo: &git2::Repository) -> Result<HashMap<Vec<u8>, 
         .include_ignored(false)
         .renames_head_to_index(false)
         .renames_index_to_workdir(false);
-    let staged = git2::Status::INDEX_NEW
-        | git2::Status::INDEX_MODIFIED
-        | git2::Status::INDEX_TYPECHANGE
-        | git2::Status::INDEX_RENAMED;
+    let staged =
+        git2::Status::INDEX_NEW | git2::Status::INDEX_MODIFIED | git2::Status::INDEX_TYPECHANGE;
     let local = git2::Status::WT_MODIFIED | git2::Status::WT_TYPECHANGE;
     let statuses = repo.statuses(Some(&mut options))?;
     Ok(statuses
