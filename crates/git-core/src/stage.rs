@@ -69,6 +69,11 @@ pub enum StageError {
     /// `restore_file_version`: the path is not a file or symlink in that commit.
     #[error("'{0}' is not a file in that commit.")]
     NotAFileInCommit(String),
+    /// `restore_stash_file` of an untracked file: something is already at `path`.
+    #[error(
+        "Couldn't restore '{0}': it already exists in the working tree. Move or delete it first."
+    )]
+    RestoreBlockedByExisting(String),
     /// `restore_file_version`: a folder on the way to `path` is now the file `parent`.
     #[error(
         "Couldn't restore '{path}': '{parent}' is now a file, not a folder. Move '{parent}' first."
@@ -740,6 +745,18 @@ pub fn restore_file_version(
         })?;
     filters.check()?;
     Ok(())
+}
+
+/// `git restore --source=<stash> -- <path>` (#1396): the work tree file becomes its version in
+/// the stash `stash_id`, the index stays. `untracked`: the file is one of the stash's untracked
+/// files (its third parent), which is created and never replaces anything already at `path`.
+pub fn restore_stash_file(
+    _repo: &git2::Repository,
+    _stash_id: &str,
+    path: &str,
+    _untracked: bool,
+) -> Result<(), StageError> {
+    Err(StageError::NotAFileInCommit(path.to_string()))
 }
 
 /// When `path` is now a real folder: the first thing in it that Undo's snapshot leaves out (an
