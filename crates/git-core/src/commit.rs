@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 
 use thiserror::Error;
 
-use crate::hooks::{self, HookInvocation, HookLookup, HookOptions};
+use crate::hooks::{self, HookInvocation, HookOptions};
 
 /// What a commit or amend produced, as it crosses IPC: a hook failure is an expected outcome,
 /// not an error, like `pick::PickOutcome::Conflicted`.
@@ -767,10 +767,7 @@ fn gate(
 }
 
 fn installed(repo: &git2::Repository, name: &str) -> Result<bool, CommitError> {
-    Ok(matches!(
-        hooks::find_hook(repo, name)?,
-        HookLookup::Found(_)
-    ))
+    Ok(hooks::will_run(repo, name)?)
 }
 
 /// The file the message hooks get the message in.

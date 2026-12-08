@@ -8,7 +8,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use git2::Repository;
 use thiserror::Error;
@@ -136,11 +136,24 @@ pub fn find_hook(repo: &Repository, name: &str) -> Result<HookLookup, git2::Erro
     Ok(HookLookup::Found(path))
 }
 
+/// Whether running hook `name` would start anything: an executable hooks-folder hook or an
+/// enabled hook from git config (#1402). Also true when the config's hooks can't be read, so
+/// the run reports git's error.
+pub fn will_run(repo: &Repository, name: &str) -> Result<bool, git2::Error> {
+    if matches!(find_hook(repo, name)?, HookLookup::Found(_)) {
+        return Ok(true);
+    }
+    Ok(!matches!(
+        crate::hook_config::configured_hooks(repo, name),
+        Ok(hooks) if hooks.is_empty()
+    ))
+}
+
 /// The subset of `names` that is installed and would run.
 pub fn installed_hooks(repo: &Repository, names: &[&str]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| matches!(find_hook(repo, name), Ok(HookLookup::Found(_))))
+        .filter(|name| will_run(repo, name).unwrap_or(false))
         .map(|name| name.to_string())
         .collect()
 }
@@ -207,7 +220,82 @@ fn captured_outcome(
 
 /// Runs hook `invocation.name` if it is installed: cwd = worktree root (no `GIT_DIR`), combined
 /// output capped at `OUTPUT_LIMIT`, killed after `timeout` or when `cancel` returns true.
+///
+/// As git does, the hooks git config defines for the event run first, each given the same
+/// arguments and input, then the hooks-folder hook (#1402). All of them run; the outcome is a
+/// failure when one failed, with their output in order. A hook that times out ends the run.
 pub fn run_hook(
+    repo: &Repository,
+    invocation: &HookInvocation<'_>,
+    cancel: &dyn Fn() -> bool,
+    timeout: Duration,
+) -> Result<HookOutcome, HookError> {
+    let configured =
+        crate::hook_config::configured_hooks(repo, invocation.name).map_err(|message| {
+            HookError::Spawn {
+                hook: invocation.name.to_string(),
+                message,
+            }
+        })?;
+    if configured.is_empty() {
+        return run_folder_hook(repo, invocation, cancel, timeout);
+    }
+    let started = Instant::now();
+    let mut combined = HookRun {
+        success: true,
+        output: String::new(),
+        timed_out: false,
+    };
+    for hook in &configured {
+        let Some(mut command) = configured_command(&hook.command) else {
+            return Ok(HookOutcome::NoShell);
+        };
+        configure(&mut command, repo, invocation);
+        let left = timeout.saturating_sub(started.elapsed());
+        let result = run_captured(command, invocation.stdin, cancel, left, OUTPUT_LIMIT);
+        if let HookOutcome::Ran(run) = captured_outcome(invocation.name, result)? {
+            add_run(&mut combined, run);
+        }
+        if combined.timed_out {
+            return Ok(HookOutcome::Ran(combined));
+        }
+    }
+    let left = timeout.saturating_sub(started.elapsed());
+    if let HookOutcome::Ran(run) = run_folder_hook(repo, invocation, cancel, left)? {
+        add_run(&mut combined, run);
+    }
+    Ok(HookOutcome::Ran(combined))
+}
+
+/// `run` after the runs in `combined`, keeping the last `OUTPUT_LIMIT` bytes of their output.
+fn add_run(combined: &mut HookRun, run: HookRun) {
+    combined.success &= run.success;
+    combined.timed_out |= run.timed_out;
+    combined.output.push_str(&run.output);
+    if combined.output.len() > OUTPUT_LIMIT {
+        let start = combined
+            .output
+            .ceil_char_boundary(combined.output.len() - OUTPUT_LIMIT);
+        combined.output.drain(..start);
+    }
+}
+
+/// A configured hook's command as git runs it: `sh -c '<command> "$@"' '<command>'`, the
+/// arguments appended by `configure`.
+fn configured_command(command: &str) -> Option<Command> {
+    #[cfg(unix)]
+    let mut shell = Command::new("sh");
+    #[cfg(windows)]
+    let mut shell = Command::new(find_sh()?);
+    shell
+        .arg("-c")
+        .arg(format!("{command} \"$@\""))
+        .arg(command);
+    Some(shell)
+}
+
+/// The hooks-folder part of [`run_hook`].
+fn run_folder_hook(
     repo: &Repository,
     invocation: &HookInvocation<'_>,
     cancel: &dyn Fn() -> bool,
@@ -259,7 +347,7 @@ pub fn run_reported(
         Some(cancel) => cancel,
         None => &never,
     };
-    let found = matches!(find_hook(repo, invocation.name), Ok(HookLookup::Found(_)));
+    let found = will_run(repo, invocation.name).unwrap_or(false);
     if found {
         if let Some(reporter) = options.reporter.as_deref_mut() {
             reporter.started(invocation.name);

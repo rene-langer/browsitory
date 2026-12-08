@@ -197,6 +197,21 @@ impl From<git2::Error> for SubmoduleError {
     }
 }
 
+/// `submodule.recurse` is on and a submodule a switch or checkout would move has local changes in
+/// the way: staged ones, or changed files the move would overwrite (#1403). Nothing changed.
+#[derive(Debug, Error)]
+#[error("Submodule '{path}' has local changes that moving it to the recorded commit would overwrite (submodule.recurse is on). Commit or stash them in the submodule first; nothing was changed.")]
+pub struct SubmoduleChanges {
+    /// From the top superproject's work tree, nested ones included.
+    pub path: String,
+}
+
+/// `submodule.recurse` is on: the switch, checkout, reset or pull is done, but not every
+/// submodule could be moved to its recorded commit (#1403).
+#[derive(Debug, Error)]
+#[error("Done, but submodule.recurse couldn't move every submodule to its recorded commit. {0}")]
+pub struct SubmodulesNotUpdated(#[source] pub SubmoduleError);
+
 /// The submodules Sync, Initialize all or Update all couldn't do, each with its error. The first
 /// one is the error's source, so its kind (a file held open, say) reaches the caller.
 #[derive(Debug)]
@@ -811,6 +826,38 @@ fn reborrow<'s>(credentials: &'s mut Credentials<'_>) -> Credentials<'s> {
         Some(credentials) => Some(&mut **credentials),
         None => None,
     }
+}
+
+/// Checks out the submodule at `path` at the commit the superproject's index records, detached,
+/// whatever `submodule.<name>.update` says (git's `--checkout`), with Update's guards. For
+/// `submodule.recurse` (#1403); a fresh, initialized one is cloned first.
+pub(crate) fn check_out_recorded(repo: &Repository, path: &str) -> Result<(), SubmoduleError> {
+    let mut submodule = find_submodule(repo, path)?;
+    if let Ok(url) = repo
+        .config()?
+        .get_string(&format!("submodule.{}.url", submodule.name()?))
+    {
+        validate_remote_url_scheme(&url)?;
+    }
+    if let Some(workdir) = repo.workdir() {
+        crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
+    }
+    guarded_update(
+        repo,
+        &mut submodule,
+        UpdateMode::Checkout,
+        CasePolicy::FromRepo,
+        None,
+    )
+}
+
+/// The paths of `repo`'s initialized submodules (a URL in its config), in listing order.
+pub(crate) fn initialized_paths(repo: &Repository) -> Result<Vec<String>, SubmoduleError> {
+    Ok(list_submodules(repo)?
+        .into_iter()
+        .filter(|submodule| submodule.initialized)
+        .map(|submodule| submodule.path)
+        .collect())
 }
 
 /// [`update_submodule`] with the case-collision policy as a parameter (tests force it on Linux).

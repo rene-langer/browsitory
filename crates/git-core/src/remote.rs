@@ -997,6 +997,10 @@ pub enum RemoteError {
     /// back, failed (#1332).
     #[error(transparent)]
     Stash(#[from] crate::stash::StashError),
+    /// `submodule.recurse` is on: the pull is done, but a submodule wasn't moved to its recorded
+    /// commit (#1403).
+    #[error(transparent)]
+    SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
 }
 
 impl RemoteError {
@@ -2137,6 +2141,24 @@ pub fn pull_after_fetch(
     remote_name: &str,
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
+    let outcome = pull_fetched(repo, remote_name, remote_branch)?;
+    // `git pull` then runs `git submodule update --recursive --checkout` with
+    // `submodule.recurse`, also when up to date (#1403).
+    if matches!(
+        outcome,
+        PullOutcome::UpToDate | PullOutcome::FastForwarded { .. }
+    ) {
+        crate::submodule_recurse::update_after_pull(repo)?;
+    }
+    Ok(outcome)
+}
+
+/// [`pull_after_fetch`] before its submodules.
+fn pull_fetched(
+    repo: &Repository,
+    remote_name: &str,
+    remote_branch: &str,
+) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
     let upstream_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
     let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
@@ -2862,11 +2884,8 @@ fn push_refs(
         Some(request.remote_name),
         &push_url,
     )?;
-    let run_pre_push = !request.no_verify
-        && matches!(
-            crate::hooks::find_hook(repo, "pre-push"),
-            Ok(crate::hooks::HookLookup::Found(_))
-        );
+    let run_pre_push =
+        !request.no_verify && crate::hooks::will_run(repo, "pre-push").unwrap_or(false);
     let state = PushState::default();
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);

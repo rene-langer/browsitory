@@ -22,7 +22,7 @@ use std::path::{Component, Path};
 
 use thiserror::Error;
 
-use crate::hooks::{self, HookInvocation, HookLookup, HookOptions};
+use crate::hooks::{self, HookInvocation, HookOptions};
 
 use crate::diff::{DiffOptions, HunkOptions};
 use crate::line_patch::{self, Direction, FileRef, HunkRef, PatchLine};
@@ -648,12 +648,7 @@ fn run_applypatch_msg(
     options: &mut HookOptions<'_>,
 ) -> Result<String, PatchError> {
     let message = mail.message();
-    if options.no_verify
-        || !matches!(
-            hooks::find_hook(repo, "applypatch-msg")?,
-            HookLookup::Found(_)
-        )
-    {
+    if options.no_verify || !hooks::will_run(repo, "applypatch-msg")? {
         return Ok(message);
     }
     let path = repo.path().join("COMMIT_EDITMSG");

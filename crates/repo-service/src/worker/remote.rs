@@ -508,10 +508,7 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
     // stop the pull is dropped first, so post-merge only honours a Cancel pressed while it runs.
     if !unborn && matches!(result, Ok(PullOutcome::FastForwarded { .. })) {
         op.clear();
-        let installed = matches!(
-            git_core::hooks::find_hook(host.repo(), "post-merge"),
-            Ok(git_core::hooks::HookLookup::Found(_))
-        );
+        let installed = git_core::hooks::will_run(host.repo(), "post-merge").unwrap_or(false);
         if installed {
             let _ = events.send(TransferEvent::Progress(
                 git_core::remote::TransferProgress {
@@ -640,6 +637,8 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
         | git_core::remote::RemoteError::UnbornWithStagedChanges
         // A file another program holds open; the pull was rolled back (#321).
         | git_core::remote::RemoteError::HeldOpen(_)
+        // The submodules' paths and errors, as Update all says them (#1403).
+        | git_core::remote::RemoteError::SubmodulesNotUpdated(_)
         // Static, secret-free text: the user asked for this by pressing Cancel.
         | git_core::remote::RemoteError::Cancelled => ErrorDto::from_error(error),
         _ => ErrorDto::pull_failed(),
