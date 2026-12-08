@@ -59,7 +59,14 @@ export type SelectionActionKind =
   | "discardSelection"
   | "ignoreSelection"
   | "stashSelection"
-  | "copyDiffSelection";
+  | "copyDiffSelection"
+  | "excludeSelection"
+  | "stopTrackingSelection"
+  | "markExecutableSelection"
+  | "markNotExecutableSelection"
+  | "useOursSelection"
+  | "useTheirsSelection"
+  | "markResolvedSelection";
 
 /** The file whose history the graph is showing, at the selected commit. */
 export type FileHistoryFocus = { path: string; oldPath: string | null };

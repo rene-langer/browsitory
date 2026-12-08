@@ -30,6 +30,19 @@ export type FileAction =
   | { kind: "copyFilePatch" }
   | { kind: "copyDiff" }
   | { kind: "copyDiffSelection" }
+  // "Ignore on this computer only" (#1394): the pattern goes to `.git/info/exclude`.
+  | { kind: "exclude"; pattern: string }
+  // A tracked file's "Stop tracking…" (#1394) and its executable mark (#1399).
+  | { kind: "stopTracking" }
+  | { kind: "setExecutable"; executable: boolean }
+  // A selection's index actions (#1394, #1399) and its conflicts' (#1395).
+  | { kind: "excludeSelection" }
+  | { kind: "stopTrackingSelection" }
+  | { kind: "markExecutableSelection" }
+  | { kind: "markNotExecutableSelection" }
+  | { kind: "useOursSelection" }
+  | { kind: "useTheirsSelection" }
+  | { kind: "markResolvedSelection" }
   // The history of the file's folder (#1023): in the read-only file menu, not a header button.
   | { kind: "folderHistory" };
 
@@ -49,11 +62,37 @@ export function ignorePatterns(path: string): Array<{ label: string; pattern: st
   return out;
 }
 
+/** Which index actions a file's menu offers (#1394, #1399): the ones whose action exists. */
+export interface FileIndexActions {
+  /** "Ignore on this computer only" on an untracked file or folder. */
+  exclude?: boolean;
+  /** "Stop tracking…" on a tracked file. */
+  stopTracking?: boolean;
+  /** "Mark as executable" / "Mark as not executable" by the index mode. */
+  setExecutable?: boolean;
+}
+
+/**
+ * A tracked file `git rm --cached` can take out of the index (#1394): not untracked, not added
+ * with `git add -N`, not staged as deleted (already out of it), not conflicted.
+ */
+export function canStopTracking(entry: StatusEntry): boolean {
+  return (
+    !isUntracked(entry) &&
+    entry.untrackedFolder !== true &&
+    entry.intentToAdd !== true &&
+    entry.nonUtf8Path !== true &&
+    entry.kind !== "Conflicted" &&
+    !(entry.staged && entry.kind === "Deleted")
+  );
+}
+
 /**
  * The per-file actions menu. Conflicted files have no repo actions; staged files only
  * "Stash file…"; unstaged files also discard, and untracked ones ignore. With `tools` (external
  * tools are available), every entry also gets editor/file manager items plus its diff tool, or
- * for a conflicted file its merge tool (disabled while that tool is open).
+ * for a conflicted file its merge tool (disabled while that tool is open). `index` adds the
+ * index actions whose workspace action exists.
  */
 export function fileMenuItems(
   entry: StatusEntry,
@@ -65,16 +104,25 @@ export function fileMenuItems(
   canEditStaged = false,
   /** Offers "Copy diff" on an unstaged file (#1321). */
   canCopyDiff = false,
+  index: FileIndexActions = {},
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (entry.untrackedFolder === true) {
     // An untracked folder listed as one entry (#845): its files are staged, ignored or deleted
     // together; no editor or diff tool for a folder.
+    const pattern = `/${escapeIgnorePattern(entry.path)}`;
     items.push(
       { label: "Stage folder", onSelect: () => onPick({ kind: "stage" }), group: "file" },
-      { label: "Ignore folder", onSelect: () => onPick({ kind: "ignore", pattern: `/${escapeIgnorePattern(entry.path)}` }), group: "file" },
-      { label: "Delete folder…", destructive: true, onSelect: () => onPick({ kind: "discard" }), group: "discard" },
+      { label: "Ignore folder", onSelect: () => onPick({ kind: "ignore", pattern }), group: "file" },
     );
+    if (index.exclude === true) {
+      items.push({
+        label: "Ignore folder on this computer only",
+        onSelect: () => onPick({ kind: "exclude", pattern }),
+        group: "file",
+      });
+    }
+    items.push({ label: "Delete folder…", destructive: true, onSelect: () => onPick({ kind: "discard" }), group: "discard" });
     if (tools !== undefined) {
       items.push({ label: "Reveal in file manager", onSelect: () => onPick({ kind: "reveal" }), group: "tools" });
     }
@@ -107,10 +155,30 @@ export function fileMenuItems(
       );
       if (canCopyDiff) items.push({ label: "Copy diff", onSelect: () => onPick({ kind: "copyDiff" }), group: "file" });
       if (isUntracked(entry)) {
-        for (const { label, pattern } of ignorePatterns(entry.path)) {
+        const patterns = ignorePatterns(entry.path);
+        for (const { label, pattern } of patterns) {
           items.push({ label, onSelect: () => onPick({ kind: "ignore", pattern }), group: "file" });
         }
+        if (index.exclude === true) {
+          items.push({
+            label: "Ignore on this computer only",
+            onSelect: () => {},
+            submenu: patterns.map(({ label, pattern }) => ({ label, onSelect: () => onPick({ kind: "exclude", pattern }) })),
+            group: "file",
+          });
+        }
       }
+    }
+    if (index.stopTracking === true && canStopTracking(entry)) {
+      items.push({ label: "Stop tracking…", onSelect: () => onPick({ kind: "stopTracking" }), group: "file" });
+    }
+    if (index.setExecutable === true && entry.indexExecutable !== undefined) {
+      const executable = !entry.indexExecutable;
+      items.push({
+        label: executable ? "Mark as executable" : "Mark as not executable",
+        onSelect: () => onPick({ kind: "setExecutable", executable }),
+        group: "file",
+      });
     }
   }
   if (tools !== undefined) items.push(...fileToolItems(entry, onPick, tools));
@@ -160,6 +228,19 @@ export interface SelectionSummary {
    * leave out (#1107); `null` (or absent) when there are none.
    */
   leftOut?: string | null;
+  // The counts below are absent (or 0) where the workspace has no such action; each action
+  // shows only for a count above zero.
+  /** Selected untracked files, for "Ignore … on this computer only" (#1394). */
+  excludable?: number;
+  /** Selected files `canStopTracking` allows (#1394). */
+  stopTrackable?: number;
+  /** Selected files whose index mode is 100644 (#1399), and 100755. */
+  notExecutable?: number;
+  executable?: number;
+  /** Selected conflicted files, for "Use ours/theirs for N files" (#1395). */
+  resolvable?: number;
+  /** Selected conflicted files, for "Mark N files resolved" (#1395). */
+  markable?: number;
 }
 
 function files(n: number): string {
@@ -217,6 +298,21 @@ export function selectionMenuItems(
       });
     }
   }
+  // These act on exactly the files they count, so they name no left-out ones.
+  const busy = { disabled: busyReason !== null, title: busyReason ?? undefined };
+  const counted = (count: number | undefined, label: (count: number) => string, action: FileAction, group = "file") => {
+    if (count !== undefined && count > 0) items.push({ label: label(count), ...busy, onSelect: () => onPick(action), group });
+  };
+  if (!summary.staged) {
+    counted(
+      summary.excludable,
+      (count) => `Ignore ${count} untracked ${count === 1 ? "file" : "files"} on this computer only`,
+      { kind: "excludeSelection" },
+    );
+  }
+  counted(summary.stopTrackable, (count) => `Stop tracking ${files(count)}…`, { kind: "stopTrackingSelection" });
+  counted(summary.notExecutable, (count) => `Mark ${files(count)} as executable`, { kind: "markExecutableSelection" });
+  counted(summary.executable, (count) => `Mark ${files(count)} as not executable`, { kind: "markNotExecutableSelection" });
   items.push({
     label: `Stash ${files(n)}…`,
     ...blocked(n === 0, stashReason ?? busyReason),
@@ -227,6 +323,9 @@ export function selectionMenuItems(
   if (canCopyDiff && !summary.staged) {
     items.push({ label: "Copy diff", onSelect: () => onPick({ kind: "copyDiffSelection" }), group: "file" });
   }
+  counted(summary.resolvable, (count) => `Use ours for ${files(count)}`, { kind: "useOursSelection" }, "conflict");
+  counted(summary.resolvable, (count) => `Use theirs for ${files(count)}`, { kind: "useTheirsSelection" }, "conflict");
+  counted(summary.markable, (count) => `Mark ${files(count)} resolved`, { kind: "markResolvedSelection" }, "conflict");
   return items;
 }
 
