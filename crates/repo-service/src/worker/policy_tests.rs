@@ -403,6 +403,50 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "undo(Full, Ignore 2 patterns) lock busy=Repository hold",
         ),
         (
+            cmd!(ExcludePaths {
+                patterns: vec![s("/scratch/")]
+            }),
+            "undo(RefsAndIndex, Ignore locally /scratch/) lock busy=Repository hold",
+        ),
+        (
+            cmd!(StopTracking {
+                paths: vec![s(".env")],
+                ignore: None
+            }),
+            "undo(RefsAndIndex, Stop tracking .env) lock busy=Repository hold",
+        ),
+        (
+            cmd!(StopTracking {
+                paths: vec![s(".env"), s("out/")],
+                ignore: Some((
+                    git_core::index_actions::IgnoreFile::Shared,
+                    vec![s("/.env"), s("/out/")]
+                ))
+            }),
+            "undo(Full, Stop tracking 2 files) lock busy=Repository hold",
+        ),
+        (
+            cmd!(StopTracking {
+                paths: vec![s(".env")],
+                ignore: Some((git_core::index_actions::IgnoreFile::Local, vec![s("/.env")]))
+            }),
+            "undo(RefsAndIndex, Stop tracking .env) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetExecutable {
+                paths: vec![s("run.sh")],
+                executable: true
+            }),
+            "undo(Full, Mark executable run.sh) lock busy=Repository hold",
+        ),
+        (
+            cmd!(SetExecutable {
+                paths: vec![s("a.sh"), s("b.sh")],
+                executable: false
+            }),
+            "undo(Full, Mark not executable 2 files) lock busy=Repository hold",
+        ),
+        (
             cmd!(CreateRootFile {
                 name: s(".gitignore")
             }),
@@ -766,6 +810,20 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(ResolveWholeFile {
                 path: s("a.txt"),
                 side: git_core::merge::ConflictSide::Ours
+            }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(ResolveWholeFiles {
+                paths: vec![s("a.txt"), s("b.txt")],
+                side: git_core::merge::ConflictSide::Theirs
+            }),
+            "lock busy=Repository",
+        ),
+        (
+            cmd!(MarkResolvedPaths {
+                paths: vec![s("a.txt"), s("b.txt")],
+                force: false
             }),
             "lock busy=Repository",
         ),

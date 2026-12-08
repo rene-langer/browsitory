@@ -7,13 +7,17 @@ import { NO_HEAD_INFO, type DiscardRequest, type SelectionActionKind } from "./d
 import { stashBlockReason } from "../lib/operationStatus";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useVirtualRows } from "./useVirtualRows";
-import type { GraphCommit, HeadInfo, HunkOptions, RepoClient, StatusEntry } from "../ipc/RepoClient";
+import type { ConflictSide, GraphCommit, HeadInfo, HunkOptions, RepoClient, StatusEntry } from "../ipc/RepoClient";
+import { StopTrackingDialog } from "./StopTrackingDialog";
+import { ResolveConflictsDialog } from "./ResolveConflictsDialog";
+import { leftOutConflictsNotice } from "../lib/resolveConflicts";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useWorkspaceActions } from "../state/useWorkspaceActions";
 import type { CommitDraft } from "./CommitBox";
 import styles from "./DiffPane.module.css";
 import {
   DELETE_UNTRACKED_PREVIEW,
+  canStopTracking,
   deleteUntrackedConfirmMessage,
   discardAllConfirmMessage,
   discardConfirmMessage,
@@ -260,6 +264,16 @@ export function UncommittedDiffPane({
   const onDiscardFiles = actions.onDiscardFiles ?? onDiscardAllUnstaged;
   const onDeleteUntracked = actions.onDeleteUntracked ?? onDiscardFiles;
   const onIgnorePaths = actions.onIgnorePaths ?? ((patterns: string[]) => patterns.forEach(actions.onIgnorePath));
+  const { onExcludePaths, onStopTracking, onSetExecutable, onResolveWholeFiles, onMarkResolvedPaths } = actions;
+  // A selection's "Stop tracking N files…" (#1394): the paths its dialog names.
+  const [stopTrackingPaths, setStopTrackingPaths] = useState<string[] | null>(null);
+  // Whole-file resolution of several conflicts (#1395): a selection's one side, or "Resolve
+  // all…"'s two; then the files it left out, and the files still holding markers.
+  const [resolveRequest, setResolveRequest] = useState<{ paths: string[]; sides: ConflictSide[]; all: boolean } | null>(
+    null,
+  );
+  const [resolveNotice, setResolveNotice] = useState<string | null>(null);
+  const [markersRemain, setMarkersRemain] = useState<string[] | null>(null);
   const [current, setCurrent] = useState<{ path: string; staged: boolean } | null>(null);
   // The files selected for a multi-file action (#449), within one group. The current file is
   // always part of it; a plain click or arrow key makes it the only one.
@@ -639,16 +653,26 @@ export function UncommittedDiffPane({
     );
   // The selection's actions skip conflicted files, as "Stage all" and "Discard all…" do: staging a
   // conflicted file marks it resolved with whatever is in the working tree. They leave out files
-  // Browsitory can't filter or convert too, and say so (#1107).
+  // Browsitory can't filter or convert too, and say so (#1107). Only the conflict actions (#1395)
+  // act on the conflicted files.
   const summaryOf = (staged: boolean): SelectionSummary | null => {
     const entries = selectedEntries(staged);
     if (entries.length < 2) return null;
     const left = leftOut(entries).filter((entry) => entry.kind !== "Conflicted");
+    const untracked = entries.filter(isUntracked).length;
+    const conflicted = entries.filter((entry) => entry.kind === "Conflicted").length;
+    const count = (offered: unknown, n: number) => (offered === undefined ? undefined : n);
     return {
       staged,
       actionable: entries.filter((entry) => entry.kind !== "Conflicted" && !isLeftOut(entry)).length,
-      untracked: entries.filter(isUntracked).length,
+      untracked,
       leftOut: left.length === 0 ? null : leftOutNotice(left),
+      excludable: count(onExcludePaths, untracked),
+      stopTrackable: count(onStopTracking, entries.filter(canStopTracking).length),
+      notExecutable: count(onSetExecutable, entries.filter((entry) => entry.indexExecutable === false).length),
+      executable: count(onSetExecutable, entries.filter((entry) => entry.indexExecutable === true).length),
+      resolvable: count(onResolveWholeFiles, conflicted),
+      markable: count(onMarkResolvedPaths, conflicted),
     };
   };
   const unstagedSummary = summaryOf(false);
@@ -685,6 +709,21 @@ export function UncommittedDiffPane({
     focusEntry(next, extendFileSelection(base, next.staged, entries.map((entry) => entry.path), next.path));
   };
 
+  // "Mark N files resolved" (#1395): the files that still hold conflict markers are asked about
+  // once, then marked with `force`.
+  const markResolved = async (paths: string[], force: boolean) => {
+    if (onMarkResolvedPaths === undefined) return;
+    const remaining = await onMarkResolvedPaths(paths, force);
+    if (remaining !== null && remaining.length > 0) setMarkersRemain(remaining);
+  };
+  const resolveConflicts = async (paths: string[], side: ConflictSide) => {
+    setResolveRequest(null);
+    setSelection(EMPTY_FILE_SELECTION);
+    if (onResolveWholeFiles === undefined) return;
+    const resolution = await onResolveWholeFiles(paths, side);
+    setResolveNotice(resolution === null || resolution.leftOut.length === 0 ? null : leftOutConflictsNotice(resolution.leftOut));
+  };
+
   const runSelectionAction = (staged: boolean, kind: SelectionActionKind) => {
     const entries = selectedEntries(staged);
     const paths = entries.filter((entry) => entry.kind !== "Conflicted").map((entry) => entry.path);
@@ -719,6 +758,40 @@ export function UncommittedDiffPane({
         const patterns = entries.filter(isUntracked).map((entry) => `/${escapeIgnorePattern(entry.path)}`);
         if (patterns.length === 0) return;
         onIgnorePaths(patterns);
+        break;
+      }
+      case "excludeSelection": {
+        const patterns = entries.filter(isUntracked).map((entry) => `/${escapeIgnorePattern(entry.path)}`);
+        if (patterns.length === 0 || onExcludePaths === undefined) return;
+        onExcludePaths(patterns);
+        break;
+      }
+      case "stopTrackingSelection": {
+        // Opens the dialog; nothing changes until it is confirmed.
+        const tracked = entries.filter(canStopTracking).map((entry) => entry.path);
+        if (tracked.length > 0) setStopTrackingPaths(tracked);
+        return;
+      }
+      case "markExecutableSelection":
+      case "markNotExecutableSelection": {
+        // The files stay in their group (only the mode changes), and so does the selection.
+        const executable = kind === "markExecutableSelection";
+        const marked = entries.filter((entry) => entry.indexExecutable === !executable).map((entry) => entry.path);
+        if (marked.length > 0) onSetExecutable?.(marked, executable);
+        return;
+      }
+      case "useOursSelection":
+      case "useTheirsSelection": {
+        const conflicted = entries.filter((entry) => entry.kind === "Conflicted").map((entry) => entry.path);
+        if (conflicted.length > 0) {
+          setResolveRequest({ paths: conflicted, sides: [kind === "useOursSelection" ? "Ours" : "Theirs"], all: false });
+        }
+        return;
+      }
+      case "markResolvedSelection": {
+        const conflicted = entries.filter((entry) => entry.kind === "Conflicted").map((entry) => entry.path);
+        if (conflicted.length === 0) return;
+        void markResolved(conflicted, false);
         break;
       }
     }
@@ -1218,9 +1291,30 @@ export function UncommittedDiffPane({
               // Conflicts first, in a group of their own (#665); the keys move through both.
               <>
                 <li role="group" aria-labelledby={`${rowIdPrefix}-conflicts`} className={styles.subgroup}>
-                  <span id={`${rowIdPrefix}-conflicts`} className={styles.subgroupHeading}>
-                    Conflicts ({conflictEntries.length}) · resolve these first
-                  </span>
+                  <div className={styles.subgroupHeadingRow}>
+                    <span id={`${rowIdPrefix}-conflicts`} className={styles.subgroupHeading}>
+                      Conflicts ({conflictEntries.length}) · resolve these first
+                    </span>
+                    {onResolveWholeFiles !== undefined && (
+                      <button
+                        type="button"
+                        disabled={selectionBusyReason !== null}
+                        title={selectionBusyReason ?? undefined}
+                        // Its keys are its own, not the list's (`s` would stage).
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setResolveRequest({
+                            paths: conflictEntries.map((entry) => entry.path),
+                            sides: ["Ours", "Theirs"],
+                            all: true,
+                          });
+                        }}
+                      >
+                        Resolve all…
+                      </button>
+                    )}
+                  </div>
                   <ul role="none" className={styles.fileList}>
                     {conflictEntries.map((entry, index) => renderRow(entry, index))}
                   </ul>
@@ -1273,6 +1367,11 @@ export function UncommittedDiffPane({
         {selectionAnnouncement}
       </span>
       {commitBoxPosition === "top" && commitDock}
+      {resolveNotice !== null && (
+        <div className={styles.filterNotice}>
+          <GoToNotice notice={{ message: resolveNotice, action: null }} onDismiss={() => setResolveNotice(null)} />
+        </div>
+      )}
       {externalFilters.length + workingTreeEncodings.length > 0 && filtersKey !== dismissedFilters && (
         <div className={styles.filterNotice}>
           <GoToNotice
@@ -1624,6 +1723,44 @@ export function UncommittedDiffPane({
             wrapFileAction(onDiscardFile)(discardFileEntry.path);
           }}
           onCancel={() => setDiscardRequest(null)}
+        />
+      )}
+      {stopTrackingPaths !== null && onStopTracking !== undefined && (
+        <StopTrackingDialog
+          targets={stopTrackingPaths.map((path) => ({ path, folder: false }))}
+          blockedReason={selectionBusyReason}
+          onConfirm={(paths, ignore) => {
+            setStopTrackingPaths(null);
+            setSelection(EMPTY_FILE_SELECTION);
+            onStopTracking(paths, ignore);
+          }}
+          onCancel={() => setStopTrackingPaths(null)}
+        />
+      )}
+      {resolveRequest !== null && (
+        <ResolveConflictsDialog
+          paths={resolveRequest.paths}
+          sides={resolveRequest.sides}
+          all={resolveRequest.all}
+          blockedReason={selectionBusyReason}
+          onResolve={(side) => void resolveConflicts(resolveRequest.paths, side)}
+          onCancel={() => setResolveRequest(null)}
+        />
+      )}
+      {markersRemain !== null && (
+        <ConfirmDialog
+          title="Mark resolved"
+          message={
+            `${markersRemain.length} ${markersRemain.length === 1 ? "file still contains" : "files still contain"} ` +
+            `conflict markers: ${markersRemain.join(", ")}. Mark ${markersRemain.length === 1 ? "it" : "them"} resolved anyway?`
+          }
+          confirmLabel="Mark resolved"
+          onConfirm={() => {
+            const paths = markersRemain;
+            setMarkersRemain(null);
+            void markResolved(paths, true);
+          }}
+          onCancel={() => setMarkersRemain(null)}
         />
       )}
       {commitBoxPosition === "bottom" && commitDock}

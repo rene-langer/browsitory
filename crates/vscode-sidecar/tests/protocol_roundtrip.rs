@@ -4319,7 +4319,7 @@ fn amend_commit_message_only_rewords_head_and_keeps_the_staged_change_out() {
     let status = sidecar.call(4, "get_status", serde_json::json!({"repoPath": repo_path}));
     assert_eq!(
         status["result"],
-        serde_json::json!([{"path": "a.txt", "oldPath": null, "staged": true, "kind": "Modified"}])
+        serde_json::json!([{"path": "a.txt", "oldPath": null, "staged": true, "kind": "Modified", "indexExecutable": false}])
     );
 }
 
@@ -4342,7 +4342,7 @@ fn a_staged_rename_round_trips_its_old_path() {
     let status = sidecar.call(2, "get_status", serde_json::json!({"repoPath": repo_path}));
     assert_eq!(
         status["result"],
-        serde_json::json!([{"path": "new.txt", "oldPath": "old.txt", "staged": true, "kind": "Renamed"}])
+        serde_json::json!([{"path": "new.txt", "oldPath": "old.txt", "staged": true, "kind": "Renamed", "indexExecutable": false}])
     );
 
     let diff = sidecar.call(

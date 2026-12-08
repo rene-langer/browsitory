@@ -819,6 +819,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     vi.mocked(invoke).mockResolvedValue(null);
     await tauriRepoClient.resolveWholeFile("/r", "a.txt", "Ours");
     expect(invoke).toHaveBeenLastCalledWith("resolve_whole_file", { repoPath: "/r", path: "a.txt", side: "Ours" });
+    vi.mocked(invoke).mockResolvedValueOnce({ leftOut: ["link"] });
+    await expect(tauriRepoClient.resolveWholeFiles("/r", ["a.txt", "link"], "Theirs")).resolves.toEqual({ leftOut: ["link"] });
+    expect(invoke).toHaveBeenLastCalledWith("resolve_whole_files", { repoPath: "/r", paths: ["a.txt", "link"], side: "Theirs" });
   });
 
   it("invokes the history-rewrite commands with camelCase args", async () => {
@@ -942,6 +945,18 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("ignore_path", { repoPath: "/repo", pattern: "*.log" });
     await tauriRepoClient.ignorePaths("/repo", ["*.log", "/out/"]);
     expect(invoke).toHaveBeenLastCalledWith("ignore_paths", { repoPath: "/repo", patterns: ["*.log", "/out/"] });
+    await tauriRepoClient.excludePaths("/repo", ["/scratch.txt"]);
+    expect(invoke).toHaveBeenLastCalledWith("exclude_paths", { repoPath: "/repo", patterns: ["/scratch.txt"] });
+    await tauriRepoClient.stopTracking("/repo", [".env", "build"], { file: "Local", patterns: ["/.env", "/build/"] });
+    expect(invoke).toHaveBeenLastCalledWith("stop_tracking", {
+      repoPath: "/repo",
+      paths: [".env", "build"],
+      ignore: { file: "Local", patterns: ["/.env", "/build/"] },
+    });
+    await tauriRepoClient.stopTracking("/repo", [".env"], null);
+    expect(invoke).toHaveBeenLastCalledWith("stop_tracking", { repoPath: "/repo", paths: [".env"], ignore: null });
+    await tauriRepoClient.setExecutable("/repo", ["run.sh"], true);
+    expect(invoke).toHaveBeenLastCalledWith("set_executable", { repoPath: "/repo", paths: ["run.sh"], executable: true });
     await tauriRepoClient.stagePaths("/repo", ["a.txt", "b.txt"]);
     expect(invoke).toHaveBeenLastCalledWith("stage_paths", { repoPath: "/repo", paths: ["a.txt", "b.txt"] });
     await tauriRepoClient.unstagePaths("/repo", ["a.txt", "b.txt"]);
@@ -1086,6 +1101,9 @@ describe("tauriRepoClient external tools", () => {
     vi.mocked(invoke).mockResolvedValueOnce("MarkersRemain");
     await expect(tauriRepoClient.markResolved("/repo", "a.ts", false)).resolves.toBe("MarkersRemain");
     expect(invoke).toHaveBeenLastCalledWith("mark_resolved", { repoPath: "/repo", path: "a.ts", force: false });
+    vi.mocked(invoke).mockResolvedValueOnce(["b.ts"]);
+    await expect(tauriRepoClient.markResolvedPaths("/repo", ["a.ts", "b.ts"], false)).resolves.toEqual(["b.ts"]);
+    expect(invoke).toHaveBeenLastCalledWith("mark_resolved_paths", { repoPath: "/repo", paths: ["a.ts", "b.ts"], force: false });
     await tauriRepoClient.getExternalToolSettings();
     expect(invoke).toHaveBeenLastCalledWith("get_external_tool_settings", undefined);
     await tauriRepoClient.setExternalToolSettings({ editor: "code", terminal: null });

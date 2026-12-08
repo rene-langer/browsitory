@@ -4,6 +4,7 @@ use repo_service::wire::CommitFilesDto;
 use repo_service::wire::CommitStatsEntryDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StatusWithStampDto;
+use repo_service::wire::StopTrackingIgnoreDto;
 use repo_service::wire::{
     to_trailers, BlameDto, CommitLocationDto, CommitOutcomeDto, CommitSignatureDto, DiffHunkDto,
     DiffOptionsDto, FileHistoryPageDto, GraphPageDto, GraphSelectionDto, LineHistoryDto,
@@ -538,6 +539,41 @@ pub(super) struct IgnorePathsParams {
 }
 
 /// Adds `patterns` to `.gitignore` in one write and one undo step (#528).
+pub(super) fn exclude_paths(params: IgnorePathsParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.exclude_paths(params.patterns)?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StopTrackingParams {
+    repo_path: String,
+    paths: Vec<String>,
+    ignore: Option<StopTrackingIgnoreDto>,
+}
+
+pub(super) fn stop_tracking(params: StopTrackingParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?
+        .stop_tracking(params.paths, params.ignore.map(Into::into))?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SetExecutableParams {
+    repo_path: String,
+    paths: Vec<String>,
+    executable: bool,
+}
+
+pub(super) fn set_executable(
+    params: SetExecutableParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.set_executable(params.paths, params.executable)?;
+    Ok(Value::Null)
+}
+
 pub(super) fn ignore_paths(params: IgnorePathsParams, repos: &Repos) -> Result<Value, ErrorDto> {
     worker_handle(repos, &params.repo_path)?.ignore_paths(params.patterns)?;
     Ok(Value::Null)

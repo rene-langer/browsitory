@@ -33,6 +33,7 @@ type Loosen<T, K extends keyof T> = Flat<Omit<T, K> & Partial<Pick<T, K>>>;
 //   by `extension/src/frontendTypes.contract.test.ts`.
 
 export type DtoContract = [
+  Expect<Equal<Hand.BatchResolution, Wire.BatchResolution>>,
   Expect<Equal<Hand.BisectInfo, Wire.BisectInfo>>,
   Expect<Equal<Hand.BisectProgress, Wire.BisectProgress>>,
   Expect<Equal<Hand.BisectMark, Wire.BisectMark>>,
@@ -132,6 +133,7 @@ export type DtoContract = [
   Expect<Equal<Hand.RepoWatch, Wire.RepoWatch>>,
   Expect<Equal<Hand.RepoWatchKind, Wire.RepoWatchKind>>,
   Expect<Equal<Hand.HookSource, Wire.HookSource>>,
+  Expect<Equal<Hand.IgnoreFile, Wire.IgnoreFile>>,
   Expect<Equal<Hand.MarkResolvedOutcome, Wire.MarkResolvedOutcome>>,
   Expect<Equal<Hand.MergeOptions, Wire.MergeOptions>>,
   Expect<Equal<Hand.MergeOutcome, Wire.MergeOutcome>>,
@@ -213,6 +215,7 @@ export type DtoContract = [
   Expect<Equal<Hand.UndoState, Wire.UndoState>>,
   Expect<Equal<Hand.ChangeStamp, Wire.ChangeStamp>>,
   Expect<Equal<Hand.StatusWithStamp, Wire.StatusWithStamp>>,
+  Expect<Equal<Hand.StopTrackingIgnore, Wire.StopTrackingIgnore>>,
   Expect<Equal<Hand.UpstreamInfo, Loosen<Wire.UpstreamInfo, "ahead" | "behind" | "pushRemote" | "pushBranch">>>,
   Expect<Equal<Hand.WordWrap, Wire.WordWrap>>,
   Expect<Equal<Hand.Workspace, Wire.Workspace>>,

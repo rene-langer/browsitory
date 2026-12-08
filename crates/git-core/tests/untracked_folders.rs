@@ -72,6 +72,7 @@ fn folder_entry(path: &str) -> StatusEntry {
         merge_driver: None,
         reused_resolution: false,
         non_utf8_path: false,
+        index_executable: None,
     }
 }
 

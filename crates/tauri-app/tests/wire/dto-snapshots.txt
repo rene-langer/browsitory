@@ -14,6 +14,8 @@ StatusEntry/intent-to-add {"path":"new.txt","oldPath":null,"staged":false,"kind"
 StatusEntry/merge-driver {"path":"version.txt","oldPath":null,"staged":false,"kind":"Conflicted","mergeDriver":"ours"}
 StatusEntry/reused-resolution {"path":"src/lib.rs","oldPath":null,"staged":false,"kind":"Conflicted","reusedResolution":true}
 StatusEntry/non-utf8-path {"path":"caf\\351.txt","oldPath":null,"staged":false,"kind":"New","nonUtf8Path":true}
+StatusEntry/index-executable {"path":"run.sh","oldPath":null,"staged":false,"kind":"Modified","indexExecutable":true}
+StatusEntry/index-not-executable {"path":"run.sh","oldPath":null,"staged":false,"kind":"Modified","indexExecutable":false}
 GraphCommit/plain {"id":"0123456789abcdef0123456789abcdef01234567","shortId":"0123456","summary":"Add the graph","authorName":"Ada Lovelace","authorEmail":"ada@example.com","timestamp":1700000000,"authorTimestamp":1699999000,"parentIds":["89abcdef0123456789abcdef0123456789abcdef"],"branchRefs":["main"],"remoteBranchRefs":["origin/main"],"tags":["v1.0.0"]}
 GraphCommit/escapes {"id":"0123456789abcdef0123456789abcdef01234567","shortId":"0123456","summary":"Say \"hi\" \\ tab\there, café 😀\u0001","authorName":"Ada Lovelace","authorEmail":"ada@example.com","timestamp":1700000000,"authorTimestamp":1699999000,"parentIds":["89abcdef0123456789abcdef0123456789abcdef"],"branchRefs":["main"],"remoteBranchRefs":["origin/main"],"tags":["v1.0.0"]}
 GraphCommit/root-commit {"id":"0123456789abcdef0123456789abcdef01234567","shortId":"0123456","summary":"Initial commit","authorName":"Ada Lovelace","authorEmail":"ada@example.com","timestamp":-1,"authorTimestamp":1699999000,"parentIds":[],"branchRefs":[],"remoteBranchRefs":[],"tags":[]}
@@ -99,6 +101,8 @@ GitTools/merge-tool-minimal {"diffTool":null,"mergeTool":{"name":"vimdiff","comm
 GitTools/none {"diffTool":null,"mergeTool":null}
 MarkResolvedOutcome/Resolved "Resolved"
 MarkResolvedOutcome/MarkersRemain "MarkersRemain"
+BatchResolution/all-resolved {"leftOut":[]}
+BatchResolution/links-left-out {"leftOut":["link","vendor/lib"]}
 FileSides/old-Missing {"old":{"kind":"Missing"},"new":{"kind":"Missing"}}
 FileSides/old-TooLarge {"old":{"kind":"TooLarge","size":99000000},"new":{"kind":"Missing"}}
 FileSides/old-Loaded-png {"old":{"kind":"Loaded","size":10,"base64":"iVBORw0KGgoAAA==","mime":"image/png"},"new":{"kind":"Missing"}}

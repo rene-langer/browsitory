@@ -108,6 +108,8 @@ import type {
   RebaseAbort,
   SequenceOutcome,
   ConflictSide,
+  BatchResolution,
+  StopTrackingIgnore,
   UndoOutcome,
   UndoState,
   ResetMode,
@@ -310,6 +312,11 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     readPatchFile: (path: string) => call<PatchContent>("read_patch_file", { path }),
     ignorePath: (repoPath: string, pattern: string) => call<void>("ignore_path", { repoPath, pattern }),
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
+    excludePaths: (repoPath: string, patterns: string[]) => call<void>("exclude_paths", { repoPath, patterns }),
+    stopTracking: (repoPath: string, paths: string[], ignore: StopTrackingIgnore | null) =>
+      call<void>("stop_tracking", { repoPath, paths, ignore }),
+    setExecutable: (repoPath: string, paths: string[], executable: boolean) =>
+      call<void>("set_executable", { repoPath, paths, executable }),
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
     commit: (
@@ -555,6 +562,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<SequenceAbort>("abort_sequence", { repoPath, confirmed: confirmed ?? null }),
     resolveWholeFile: (repoPath: string, path: string, side: ConflictSide) =>
       call<void>("resolve_whole_file", { repoPath, path, side }),
+    resolveWholeFiles: (repoPath: string, paths: string[], side: ConflictSide) =>
+      call<BatchResolution>("resolve_whole_files", { repoPath, paths, side }),
     resetToCommit: (repoPath: string, commitId: string, mode: ResetMode) =>
       call<void>("reset_to_commit", { repoPath, commitId, mode }),
     checkoutCommit: (repoPath: string, commitId: string) => call<void>("checkout_commit", { repoPath, commitId }),
@@ -630,6 +639,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<MergeToolOutcome>("open_merge_tool", { repoPath, path }),
     markResolved: (repoPath: string, path: string, force: boolean) =>
       call<MarkResolvedOutcome>("mark_resolved", { repoPath, path, force }),
+    markResolvedPaths: (repoPath: string, paths: string[], force: boolean) =>
+      call<string[]>("mark_resolved_paths", { repoPath, paths, force }),
     getExternalToolSettings: () => call<ExternalToolSettings>("get_external_tool_settings"),
     setExternalToolSettings: (settings: ExternalToolSettings) =>
       call<void>("set_external_tool_settings", { settings }),

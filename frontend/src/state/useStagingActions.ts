@@ -1,5 +1,13 @@
 import { useCallback } from "react";
-import { errorKind, type HunkOptions, type RepoClient, type StatusEntry, type StatusKind, type Trailer } from "../ipc/RepoClient";
+import {
+  errorKind,
+  type HunkOptions,
+  type RepoClient,
+  type StatusEntry,
+  type StatusKind,
+  type StopTrackingIgnore,
+  type Trailer,
+} from "../ipc/RepoClient";
 import type { AppState, SelectedRow } from "./useAppState";
 import { failureError, type RunMutation, type RunMutationWithOutcome, type RunOptimisticMutation } from "./useMutationRunner";
 import { hookFailedMessage } from "../lib/hookFailure";
@@ -39,6 +47,12 @@ export interface StagingActions {
   // A multi-file selection's "Ignore" (#449): every pattern in one backend call, one undo step
   // (#528).
   ignorePaths(patterns: string[]): Promise<void>;
+  /** "Ignore on this computer only" (#1394): every pattern into `.git/info/exclude`, one undo step. */
+  excludePaths(patterns: string[]): Promise<void>;
+  /** "Stop tracking…" (#1394): `paths` leave the index (not the disk), `ignore`'s patterns are added. */
+  stopTracking(paths: string[], ignore: StopTrackingIgnore | null): Promise<void>;
+  /** "Mark as (not) executable" (#1399): the index mode of `paths`, one undo step. */
+  setExecutable(paths: string[], executable: boolean): Promise<void>;
   // Resolves `true` once committed; `false` on any failure (a hook failure also stores
   // `hookFailure`), so CommitBox only clears the message after a commit that landed. `noVerify`
   // skips the `pre-commit` and `commit-msg` hooks. `onCommitted` gets the new commit's id once
@@ -204,6 +218,20 @@ export function useStagingActions(
     (patterns: string[]) => runMutation(() => client.ignorePaths(repoPath, patterns), failedOperation.ignore(patterns)),
     [client, runMutation, repoPath],
   );
+  const excludePaths = useCallback(
+    (patterns: string[]) => runMutation(() => client.excludePaths(repoPath, patterns), failedOperation.exclude(patterns)),
+    [client, runMutation, repoPath],
+  );
+  const stopTracking = useCallback(
+    (paths: string[], ignore: StopTrackingIgnore | null) =>
+      runMutation(() => client.stopTracking(repoPath, paths, ignore), failedOperation.stopTracking(paths)),
+    [client, runMutation, repoPath],
+  );
+  const setExecutable = useCallback(
+    (paths: string[], executable: boolean) =>
+      runMutation(() => client.setExecutable(repoPath, paths, executable), failedOperation.setExecutable(paths, executable)),
+    [client, runMutation, repoPath],
+  );
   const commit = useCallback(
     async (
       message: string,
@@ -286,6 +314,9 @@ export function useStagingActions(
     discardAllUnstaged,
     ignorePath,
     ignorePaths,
+    excludePaths,
+    stopTracking,
+    setExecutable,
     commit,
   };
 }

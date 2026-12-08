@@ -75,6 +75,11 @@ struct StoredSnapshot {
     /// absent when there are none. Pinned by the anchor like the trees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unsaved_untracked: Option<String>,
+    /// The blob of `info/exclude` (#1394); absent while it is missing, and in entries saved
+    /// before snapshots held it (both sides absent: the entry never touches the file). Pinned by
+    /// the anchor like the trees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    info_exclude: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -148,6 +153,7 @@ impl From<&RepoSnapshot> for StoredSnapshot {
             branch_config: snapshot.branch_config.clone(),
             worktree_tree: snapshot.worktree_tree.clone(),
             unsaved_untracked: snapshot.unsaved_untracked.clone(),
+            info_exclude: snapshot.info_exclude.clone(),
             skipped: snapshot
                 .skipped
                 .iter()
@@ -170,6 +176,7 @@ impl From<StoredSnapshot> for RepoSnapshot {
             branch_config: stored.branch_config,
             worktree_tree: stored.worktree_tree,
             unsaved_untracked: stored.unsaved_untracked,
+            info_exclude: stored.info_exclude,
             skipped: stored
                 .skipped
                 .into_iter()
@@ -337,6 +344,9 @@ impl UndoStore {
             }
             if let Some(list) = &snapshot.unsaved_untracked {
                 builder.insert(format!("{name}-untracked"), Oid::from_str(list)?, 0o100644)?;
+            }
+            if let Some(exclude) = &snapshot.info_exclude {
+                builder.insert(format!("{name}-exclude"), Oid::from_str(exclude)?, 0o100644)?;
             }
             if let HeadState::Detached(oid) = &snapshot.head {
                 referenced.insert(Oid::from_str(oid)?);
@@ -981,6 +991,45 @@ mod tests {
         }
         let reopened = Repository::open(dir.path()).unwrap();
         assert!(reopened.find_blob(list).is_ok(), "unsaved list pruned");
+    }
+
+    /// #1394: a snapshot's `info/exclude` blob survives a save and reload, is absent from
+    /// `undo.json` while there is none, and is pinned by the anchor across gc.
+    #[test]
+    fn saves_reloads_and_pins_the_info_exclude_blob() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let (dir, repo) = repo_with_commit();
+        let exclude = repo.blob(b"/only-this-snapshot/\n").unwrap();
+        let mut with_exclude = entry(&repo, "Ignore locally /only-this-snapshot/");
+        with_exclude.before.info_exclude = None;
+        with_exclude.after.info_exclude = Some(exclude.to_string());
+        let (mut store, mut stacks) = UndoStore::open(&repo);
+        stacks.undo.push(with_exclude);
+        store.save(&repo, &stacks).unwrap();
+
+        let (_, reloaded) = UndoStore::open(&repo);
+        assert_eq!(reloaded.undo, stacks.undo);
+        let json = undo_json(&repo);
+        assert_eq!(json["undo"][0]["after"]["infoExclude"], exclude.to_string());
+        assert!(json["undo"][0]["before"].get("infoExclude").is_none());
+
+        for args in [
+            &["reflog", "expire", "--all", "--expire=now"][..],
+            &["gc", "--prune=now", "--quiet"][..],
+        ] {
+            assert!(test_support::git_command(dir.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let reopened = Repository::open(dir.path()).unwrap();
+        assert!(
+            reopened.find_blob(exclude).is_ok(),
+            "info/exclude blob pruned"
+        );
     }
 
     fn pending(repo: &Repository, label: &str) -> PendingEntry {

@@ -1,10 +1,12 @@
 import { createContext, useContext } from "react";
 import type {
   AmendOptions,
+  BatchResolution,
   ConflictSide,
   FileConflictChoice,
   HunkOptions,
   MarkResolvedOutcome,
+  StopTrackingIgnore,
   Trailer,
 } from "../ipc/RepoClient";
 import type { CommitDraft } from "../components/CommitBox";
@@ -73,6 +75,14 @@ export interface WorkspaceActions {
   // A multi-file selection's "Ignore": one `/path` pattern per untracked file. Defaults to one
   // `onIgnorePath` per pattern.
   onIgnorePaths?: (patterns: string[]) => void;
+  // "Ignore on this computer only" (#1394): the patterns go to `.git/info/exclude`, one undo
+  // step. Omitted, those items don't show.
+  onExcludePaths?: (patterns: string[]) => void;
+  // "Stop tracking…" (#1394): the confirmed paths leave the index, and `ignore`'s patterns go to
+  // its file. Omitted, the items don't show.
+  onStopTracking?: (paths: string[], ignore: StopTrackingIgnore | null) => void;
+  // "Mark as executable" / "Mark as not executable" (#1399). Omitted, the items don't show.
+  onSetExecutable?: (paths: string[], executable: boolean) => void;
 
   // Conflicts.
   onResolveConflict: (path: string, resolvedContent: string) => void;
@@ -81,6 +91,13 @@ export interface WorkspaceActions {
   onMarkResolved?: (path: string, force: boolean) => Promise<MarkResolvedOutcome | null>;
   // The conflict pane's "Use ours/theirs (whole file)".
   onResolveWholeFile?: (path: string, side: ConflictSide) => void;
+  // A selection's "Use ours/theirs for N files" and the conflicts' "Resolve all…" (#1395):
+  // resolves with the files left out (a symbolic link or submodule conflict), `null` when it
+  // failed (the error is shown).
+  onResolveWholeFiles?: (paths: string[], side: ConflictSide) => Promise<BatchResolution | null>;
+  // A selection's "Mark N files resolved" (#1395): resolves with the files still holding
+  // conflict markers (none with `force`), `null` when it failed.
+  onMarkResolvedPaths?: (paths: string[], force: boolean) => Promise<string[] | null>;
 
   // The commit dock. `onCommit`/`onAmendCommit` resolve `true` once committed/amended;
   // CommitBox keeps the message otherwise.

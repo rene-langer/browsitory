@@ -188,6 +188,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         fixtures::mark_resolved_outcomes(),
         MarkResolvedOutcomeDto::from,
     );
+    s.add(
+        "BatchResolution",
+        fixtures::batch_resolutions(),
+        BatchResolutionDto::from,
+    );
     s.add("FileSides", fixtures::file_sides(), FileSidesDto::from);
     s.add(
         "TreeListing",
