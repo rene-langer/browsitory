@@ -178,3 +178,21 @@ fn a_remote_with_skip_fetch_all_is_still_fetched_by_name() {
 
     assert_eq!(fetched_remotes(dir.path()), ["b"]);
 }
+
+/// `skipFetchAll` written without a value is true, as git reads a boolean.
+#[test]
+fn a_skip_fetch_all_without_a_value_is_true_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_up, dir, repo) = repo_with_remotes(&["a", "b"], &[]);
+    let config = repo.path().join("config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("[remote \"b\"]\n\tskipFetchAll\n");
+    std::fs::write(&config, text).unwrap();
+
+    let (ours, theirs) = fetch_all_and_git(dir.path(), &repo);
+
+    assert_eq!(theirs, ["a"], "git");
+    assert_eq!(ours, theirs);
+}
