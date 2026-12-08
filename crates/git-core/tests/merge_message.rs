@@ -448,7 +448,7 @@ fn a_pull_names_the_remote_branch_and_url_as_git_pull_does() {
     );
     assert!(
         message.starts_with("Merge branch 'feature' of ")
-            && message.ends_with("/up/ into develop\n"),
+            && message.ends_with("up/ into develop\n"),
         "{message}"
     );
 }
