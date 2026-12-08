@@ -170,6 +170,7 @@ impl From<StoredSnapshot> for RepoSnapshot {
             branch_config: stored.branch_config,
             worktree_tree: stored.worktree_tree,
             unsaved_untracked: stored.unsaved_untracked,
+            info_exclude: None,
             skipped: stored
                 .skipped
                 .into_iter()
@@ -981,6 +982,45 @@ mod tests {
         }
         let reopened = Repository::open(dir.path()).unwrap();
         assert!(reopened.find_blob(list).is_ok(), "unsaved list pruned");
+    }
+
+    /// #1394: a snapshot's `info/exclude` blob survives a save and reload, is absent from
+    /// `undo.json` while there is none, and is pinned by the anchor across gc.
+    #[test]
+    fn saves_reloads_and_pins_the_info_exclude_blob() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let (dir, repo) = repo_with_commit();
+        let exclude = repo.blob(b"/only-this-snapshot/\n").unwrap();
+        let mut with_exclude = entry(&repo, "Ignore locally /only-this-snapshot/");
+        with_exclude.before.info_exclude = None;
+        with_exclude.after.info_exclude = Some(exclude.to_string());
+        let (mut store, mut stacks) = UndoStore::open(&repo);
+        stacks.undo.push(with_exclude);
+        store.save(&repo, &stacks).unwrap();
+
+        let (_, reloaded) = UndoStore::open(&repo);
+        assert_eq!(reloaded.undo, stacks.undo);
+        let json = undo_json(&repo);
+        assert_eq!(json["undo"][0]["after"]["infoExclude"], exclude.to_string());
+        assert!(json["undo"][0]["before"].get("infoExclude").is_none());
+
+        for args in [
+            &["reflog", "expire", "--all", "--expire=now"][..],
+            &["gc", "--prune=now", "--quiet"][..],
+        ] {
+            assert!(test_support::git_command(dir.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let reopened = Repository::open(dir.path()).unwrap();
+        assert!(
+            reopened.find_blob(exclude).is_ok(),
+            "info/exclude blob pruned"
+        );
     }
 
     fn pending(repo: &Repository, label: &str) -> PendingEntry {

@@ -458,6 +458,44 @@ pub(super) fn ignore_paths(
         reply.send(git_core::stage::ignore_paths(repo, &patterns).map_err(ErrorDto::from_error));
 }
 
+pub(super) fn exclude_paths(
+    repo: &git2::Repository,
+    patterns: Vec<String>,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = repo;
+    let _ = reply.send(Err(ErrorDto::from_error(std::io::Error::other(
+        "not implemented",
+    ))));
+}
+
+pub(super) fn stop_tracking(
+    repo: &git2::Repository,
+    paths: Vec<String>,
+    ignore: Option<(git_core::index_actions::IgnoreFile, Vec<String>)>,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = (repo, &ignore);
+    let ignore = ignore
+        .as_ref()
+        .map(|(file, patterns)| (*file, patterns.as_slice()));
+    let _ = reply.send(Err(ErrorDto::from_error(std::io::Error::other(
+        "not implemented",
+    ))));
+}
+
+pub(super) fn set_executable(
+    repo: &git2::Repository,
+    paths: Vec<String>,
+    executable: bool,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = (repo, executable);
+    let _ = reply.send(Err(ErrorDto::from_error(std::io::Error::other(
+        "not implemented",
+    ))));
+}
+
 /// The reply both commit and amend send: a hook failure is an outcome the UI renders, every
 /// other failure stays an error message.
 pub(super) fn commit_reply(
@@ -746,6 +784,37 @@ impl WorkerHandle {
     pub fn ignore_paths(&self, patterns: Vec<String>) -> Result<(), ErrorDto> {
         self.request(|tx| Command::IgnorePaths {
             patterns,
+            reply: tx,
+        })
+    }
+
+    /// Adds `patterns` to `$GIT_COMMON_DIR/info/exclude` in one write, one undo step (#1394).
+    pub fn exclude_paths(&self, patterns: Vec<String>) -> Result<(), ErrorDto> {
+        self.request(|tx| Command::ExcludePaths {
+            patterns,
+            reply: tx,
+        })
+    }
+
+    /// Removes `paths` from the index, keeping the files, and adds `ignore`'s patterns to its
+    /// file: one undo step (#1394).
+    pub fn stop_tracking(
+        &self,
+        paths: Vec<String>,
+        ignore: Option<(git_core::index_actions::IgnoreFile, Vec<String>)>,
+    ) -> Result<(), ErrorDto> {
+        self.request(|tx| Command::StopTracking {
+            paths,
+            ignore,
+            reply: tx,
+        })
+    }
+
+    /// Marks the index entries of `paths` executable or not: one undo step (#1399).
+    pub fn set_executable(&self, paths: Vec<String>, executable: bool) -> Result<(), ErrorDto> {
+        self.request(|tx| Command::SetExecutable {
+            paths,
+            executable,
             reply: tx,
         })
     }

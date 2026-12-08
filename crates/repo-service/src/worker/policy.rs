@@ -341,7 +341,12 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::DeleteRemoteTag { .. }
         | Command::SaveForgeToken { .. }
         | Command::ForgetForgeToken { .. }
-        | Command::CreatePullRequest { .. } => P::free(),
+        | Command::CreatePullRequest { .. }
+        | Command::ExcludePaths { .. }
+        | Command::StopTracking { .. }
+        | Command::SetExecutable { .. }
+        | Command::ResolveWholeFiles { .. }
+        | Command::MarkResolvedPaths { .. } => P::free(),
 
         // Staging: recorded, and allowed during a paused operation.
         Command::StageFile { path, .. } => P::recorded(with_path("Stage ", path, ""), RefsAndIndex),
@@ -739,6 +744,9 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         PreviewPatch,
         IgnorePath,
         IgnorePaths,
+        ExcludePaths,
+        StopTracking,
+        SetExecutable,
         CreateRootFile,
         Commit,
         ListBranches,
@@ -805,6 +813,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ResolveAddDeleteConflict,
         MarkResolved,
         ResolveWholeFile,
+        ResolveWholeFiles,
+        MarkResolvedPaths,
         PrepareDiffTool,
         PrepareMergeTool,
         GetGitTools,
