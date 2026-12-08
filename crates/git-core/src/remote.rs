@@ -1124,15 +1124,7 @@ pub fn fetch_all_as<'c>(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<FetchAllOutcome, RemoteError> {
-    let skipped = skipped_by_fetch_all(&repo.config()?.snapshot()?)?;
-    let names: Vec<String> = repo
-        .remotes()?
-        .iter()
-        .flatten()
-        .flatten()
-        .filter(|name| !skipped.contains(*name))
-        .map(str::to_string)
-        .collect();
+    let names = fetch_all_remote_names(repo)?;
     let mut outcome = FetchAllOutcome::default();
     for name in names {
         if cancel() {
@@ -1159,6 +1151,20 @@ pub fn fetch_all_as<'c>(
         }
     }
     Ok(outcome)
+}
+
+/// The remotes Fetch all and the background fetch fetch, in `repo.remotes()` order: every one
+/// but those `git fetch --all` leaves out (#1408).
+pub fn fetch_all_remote_names(repo: &Repository) -> Result<Vec<String>, git2::Error> {
+    let skipped = skipped_by_fetch_all(&repo.config()?.snapshot()?)?;
+    Ok(repo
+        .remotes()?
+        .iter()
+        .flatten()
+        .flatten()
+        .filter(|name| !skipped.contains(*name))
+        .map(str::to_string)
+        .collect())
 }
 
 /// The remotes `git fetch --all` leaves out (#1408): those whose `remote.<name>.skipFetchAll`
