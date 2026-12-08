@@ -412,6 +412,25 @@ mod tests {
         }
     }
 
+    /// A temporary-file cleaner that took the kept files doesn't lose the settings.
+    #[test]
+    fn kept_files_that_vanished_are_written_again() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, _work) = repo_with_work_include(dir.path());
+        config(&repo).unwrap();
+        REBUILT.with(|cache| {
+            let cache = cache.borrow();
+            let (_, folder) = cache.as_ref().unwrap();
+            for entry in std::fs::read_dir(folder.path()).unwrap() {
+                std::fs::remove_file(entry.unwrap().path()).unwrap();
+            }
+        });
+
+        let rebuilt = config(&repo).unwrap();
+
+        assert_eq!(rebuilt.get_string("user.email").unwrap(), "one@example.com");
+    }
+
     #[test]
     fn include_paths_resolve_as_in_git() {
         let origin = Path::new("/home/me/.gitconfig");
