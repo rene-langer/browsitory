@@ -1645,8 +1645,18 @@ certificate.
   disables Clean up branches then). Its candidates (`branch::branch_cleanup`) are the branches
   `git branch --merged <target>` lists (`reach::count_unreachable_from(tip, {target}) == 0`, git's
   rev-list stopping rule, so each check walks only back to the branch's own commits) and those
-  whose upstream is gone (`BranchInfo::upstream_gone`, git's `[gone]`: the tracking ref
-  `refs/remotes/<remote>/<branch>`, or `refs/heads/<branch>` for `remote = .`, doesn't exist).
+  whose upstream is gone (`BranchInfo::upstream_gone`, git's `[gone]`: the upstream's tracking
+  ref doesn't exist).
+- **Upstream tracking ref** (#1407, `remote::upstream_tracking_ref`): the ref a branch's upstream
+  is read from, as git's `branch_get_upstream` finds it: the local branch `refs/heads/<merge>`
+  for `branch.<name>.remote = .`, else the ref the remote's fetch refspecs map
+  `branch.<name>.merge` to (`+refs/heads/*:refs/remotes/mirror/*` gives
+  `refs/remotes/mirror/<branch>`), never an assumed `refs/remotes/<remote>/<branch>` (kept only
+  for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
+  it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
+  `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
+  it). Pull fetches nothing for `remote = .`. The displayed upstream stays `<remote>/<branch>`
+  from the config. Compared with git in `tests/upstream_tracking.rs`.
 - **Branch settings** (#1151): the snapshot records every `branch.<name>.<variable>` of the
   repository's own config file (`ConfigLevel::Local`) by branch name, split at the last dot, in
   file order (`RepoSnapshot::branch_config`). `restore` writes a branch's settings only when it

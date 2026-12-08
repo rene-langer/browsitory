@@ -560,16 +560,12 @@ pub struct BranchTipTime {
     pub time: i64,
 }
 
-/// Whether the tracking ref of an upstream is missing, as git's `[gone]`: `refs/heads/<branch>`
-/// for an upstream in this repository (`branch.<name>.remote = .`), else
-/// `refs/remotes/<remote>/<branch>`.
+/// Whether the tracking ref of an upstream is missing, as git's `[gone]`: the ref
+/// `remote::upstream_tracking_ref` finds (#1407). An upstream no fetch refspec maps has none,
+/// and git shows no `[gone]` for it.
 fn upstream_is_gone(repo: &Repository, remote: &str, remote_branch: &str) -> bool {
-    let tracking = if remote == "." {
-        format!("refs/heads/{remote_branch}")
-    } else {
-        format!("refs/remotes/{remote}/{remote_branch}")
-    };
-    repo.find_reference(&tracking).is_err()
+    crate::remote::upstream_tracking_ref(repo, remote, remote_branch)
+        .is_some_and(|tracking| repo.find_reference(&tracking).is_err())
 }
 
 /// The default branch: the branch a remote's HEAD points at (`origin` first, then the other

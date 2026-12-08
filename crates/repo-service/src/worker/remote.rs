@@ -473,27 +473,30 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
         let upstream = git_core::remote::current_upstream(host.repo())?
             .ok_or(git_core::remote::RemoteError::NoUpstream)?;
         // The fetch runs on a helper thread a cancel abandons while it connects (#547); the
-        // merge then runs here, on the worker, as before.
-        let name = upstream.remote_name.clone();
-        let operation_id = op.id.clone();
-        on_helper(
-            host,
-            credentials,
-            &upstream.remote_name,
-            &op,
-            &events,
-            move |repo, provider, reporter, cancel| {
-                git_core::remote::fetch_remote(
-                    repo,
-                    &name,
-                    None,
-                    operation_id,
-                    provider,
-                    reporter,
-                    cancel,
-                )
-            },
-        )?;
+        // merge then runs here, on the worker, as before. An upstream in this repository
+        // (`remote = .`, #1407) has nothing to fetch.
+        if upstream.remote_name != "." {
+            let name = upstream.remote_name.clone();
+            let operation_id = op.id.clone();
+            on_helper(
+                host,
+                credentials,
+                &upstream.remote_name,
+                &op,
+                &events,
+                move |repo, provider, reporter, cancel| {
+                    git_core::remote::fetch_remote(
+                        repo,
+                        &name,
+                        None,
+                        operation_id,
+                        provider,
+                        reporter,
+                        cancel,
+                    )
+                },
+            )?;
+        }
         let upstream = git_core::remote::current_upstream(host.repo())?
             .ok_or(git_core::remote::RemoteError::NoUpstream)?;
         git_core::remote::pull_after_fetch(
@@ -631,6 +634,8 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
     match error {
         git_core::remote::RemoteError::DirtyWorktree { .. }
         | git_core::remote::RemoteError::NoUpstream
+        // Names only the remote and the branch (#1407).
+        | git_core::remote::RemoteError::UpstreamNotTracked { .. }
         | git_core::remote::RemoteError::CheckoutConflict
         | git_core::remote::RemoteError::LinkedFolder(_)
         | git_core::remote::RemoteError::CaseCollision(_)

@@ -759,8 +759,31 @@ pub(crate) fn configured_upstream(
     Ok(Some((remote, branch)))
 }
 
-/// The tips of `local_branch` and of `refs/remotes/<remote>/<remote_branch>`, or `None` when
-/// either cannot be resolved.
+/// The ref that tracks the upstream `remote_branch` of `remote_name` (as [`configured_upstream`]
+/// gives them), as git's `branch_get_upstream` finds it (#1407): the local branch itself for
+/// `remote = .`, else the ref the remote's fetch refspecs map `refs/heads/<remote_branch>` to;
+/// `None` when none maps it (git: "upstream branch not stored as a remote-tracking branch").
+/// For a remote that isn't configured, `refs/remotes/<remote>/<remote_branch>`.
+pub(crate) fn upstream_tracking_ref(
+    repo: &Repository,
+    remote_name: &str,
+    remote_branch: &str,
+) -> Option<String> {
+    let source = match remote_branch.starts_with("refs/") {
+        true => remote_branch.to_string(),
+        false => format!("refs/heads/{remote_branch}"),
+    };
+    if remote_name == "." {
+        return Some(source);
+    }
+    if repo.find_remote(remote_name).is_err() {
+        return Some(format!("refs/remotes/{remote_name}/{remote_branch}"));
+    }
+    tracking_ref_of(repo, remote_name, &source).ok().flatten()
+}
+
+/// The tips of `local_branch` and of its [`upstream_tracking_ref`], or `None` when either
+/// cannot be resolved.
 pub(crate) fn tracking_pair(
     repo: &Repository,
     local_branch: &str,
@@ -771,14 +794,15 @@ pub(crate) fn tracking_pair(
         .find_reference(&format!("refs/heads/{local_branch}"))
         .ok()
         .and_then(|r| r.target())?;
+    let tracking = upstream_tracking_ref(repo, remote_name, remote_branch)?;
     let remote = repo
-        .find_reference(&format!("refs/remotes/{remote_name}/{remote_branch}"))
+        .find_reference(&tracking)
         .ok()
         .and_then(|r| r.target())?;
     Some((local, remote))
 }
 
-/// Ahead/behind of `local_branch` against `refs/remotes/<remote>/<remote_branch>`, or
+/// Ahead/behind of `local_branch` against its [`upstream_tracking_ref`], or
 /// `(None, None)` when either side cannot be resolved; counted once per pair of tips in `cache`.
 pub(crate) fn ahead_behind(
     repo: &Repository,
@@ -936,6 +960,13 @@ pub enum RemoteError {
     HeldOpen(#[from] crate::HeldOpen),
     #[error("current branch has no upstream")]
     NoUpstream,
+    /// No fetch refspec of `remote` maps the upstream branch `branch` to a local ref (#1407):
+    /// git's "upstream branch not stored as a remote-tracking branch". Nothing changed.
+    #[error(
+        "the upstream branch '{branch}' isn't stored as a remote-tracking branch: no fetch \
+         refspec of remote '{remote}' maps it"
+    )]
+    UpstreamNotTracked { remote: String, branch: String },
     #[error("push was rejected because it was not a fast-forward")]
     NonFastForward,
     #[error("the remote rejected a pushed reference")]
@@ -2180,7 +2211,13 @@ pub fn pull_after_fetch(
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
-    let upstream_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
+    let upstream_ref =
+        upstream_tracking_ref(repo, remote_name, remote_branch).ok_or_else(|| {
+            RemoteError::UpstreamNotTracked {
+                remote: remote_name.to_string(),
+                branch: remote_branch.to_string(),
+            }
+        })?;
     let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
     let rebases = matches!(
         pull_defaults(repo),
