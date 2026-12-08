@@ -268,3 +268,27 @@ fn a_configured_hook_comes_from_a_hasconfig_include() {
         "{result:?}"
     );
 }
+
+/// `merge.suppressDest` from an included file leaves ` into <branch>` out of `MERGE_MSG`.
+#[test]
+fn merge_suppress_dest_comes_from_a_hasconfig_include() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, _files, repo) = repo_including(URL, PATTERN, "[merge]\n\tsuppressDest = topic\n");
+    let path = dir.path();
+    common::git_ok(path, &["checkout", "-q", "-b", "topic"]);
+    common::git_ok(path, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    common::git_ok(path, &["branch", "feature"]);
+    common::git_ok(path, &["commit", "-q", "--allow-empty", "-m", "on topic"]);
+    common::git_ok(path, &["switch", "-q", "feature"]);
+    common::git_ok(path, &["commit", "-q", "--allow-empty", "-m", "on feature"]);
+    common::git_ok(path, &["switch", "-q", "topic"]);
+
+    git_core::merge::start_merge(&repo, "feature", git_core::merge::MergeOptions::default())
+        .unwrap();
+
+    assert_eq!(git_config(path, "merge.suppressDest"), "topic", "git");
+    let message = std::fs::read_to_string(repo.path().join("MERGE_MSG")).unwrap();
+    assert_eq!(message.trim_end(), "Merge branch 'feature'");
+}
