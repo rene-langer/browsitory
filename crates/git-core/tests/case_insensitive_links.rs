@@ -562,6 +562,7 @@ fn run_rows(order: Order, ignore_case: IgnoreCase, rows: &mut Vec<Row>) {
             MergeOptions {
                 fast_forward,
                 squash: false,
+                pull: false,
             },
         );
         record(name, show(result), dir.path());
@@ -652,6 +653,7 @@ fn run_rows(order: Order, ignore_case: IgnoreCase, rows: &mut Vec<Row>) {
     let no_ff = MergeOptions {
         fast_forward: FastForward::Never,
         squash: false,
+        pull: false,
     };
     {
         let (dir, repo) = head_on_pair(&fx, ignore_case);

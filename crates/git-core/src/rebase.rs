@@ -1271,10 +1271,12 @@ fn advance(
         crate::outside_cone::around(repo, crate::outside_cone::Outcome::Index(&merged), || {
             pick_step(repo, &commit, &merged)
         })?;
-        // A commit made from the pause's `MERGE_MSG` (`git commit` in a terminal) gets the
-        // message in UTF-8, as after git's pick (#1149). Left as libgit2 wrote it if that fails:
-        // the step itself lands with the decoded message.
-        let _ = crate::message_text::reencode_merge_msg(repo, &commit);
+        // The pause's `MERGE_MSG` as git writes it, for a commit made from it (`git commit` in a
+        // terminal): the message in UTF-8 (#1149), then git's list of the conflicts (#1384).
+        // Left as libgit2 wrote it if that fails: the step itself lands with the decoded message.
+        if let Ok(index) = repo.index() {
+            let _ = crate::merge_msg::write(repo, &crate::message_text::message(&commit), &index);
+        }
 
         if repo.index()?.has_conflicts() {
             state.stop = RebaseStop::Conflict;

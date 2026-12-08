@@ -216,7 +216,8 @@ fn refuse_unsafe_merge(
 /// git does: `merged` is rewritten into libgit2's own file/folder conflict shape
 /// (`file_folder::record_as_conflicts`), written as the index and checked out (HEAD's file
 /// becomes `c~HEAD`, the folder's files are written), and the merge state is left as
-/// libgit2's `merge` does. Returns the conflicted files.
+/// libgit2's `merge` does, with `merge_head`'s message (`merge_msg::merge_message`) and git's
+/// list of the conflicts as `MERGE_MSG`. Returns the conflicted files.
 fn merge_with_file_folder_conflict(
     repo: &Repository,
     merged: git2::Index,
@@ -232,16 +233,11 @@ fn merge_with_file_folder_conflict(
     };
     let index = crate::file_folder::check_out_as_conflicts::<MergeError>(repo, merged, how)?;
     let files = conflicted_files(&index)?;
-    if let Some((their_id, label)) = merge_head {
+    if let Some((their_id, message)) = merge_head {
         let git_dir = repo.path();
         std::fs::write(git_dir.join("MERGE_HEAD"), format!("{their_id}\n"))?;
         std::fs::write(git_dir.join("MERGE_MODE"), "")?;
-        let mut message = format!("{label}\n");
-        message.push_str("\n# Conflicts:\n");
-        for file in &files {
-            message.push_str(&format!("#\t{file}\n"));
-        }
-        std::fs::write(git_dir.join("MERGE_MSG"), message)?;
+        crate::merge_msg::write(repo, message, &index)?;
     }
     Ok(files)
 }
@@ -276,6 +272,9 @@ pub struct MergeOptions {
     /// Stage the combined changes without committing or recording a merge (`--squash`).
     /// Ignores `fast_forward`.
     pub squash: bool,
+    /// The merge of "Pull → Merge" (#1401): `target` is the upstream's remote-tracking branch,
+    /// and the merge is named as `git pull` names it, by the remote's branch and URL.
+    pub pull: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -403,8 +402,13 @@ fn start_clean_merge(
             Ok::<_, MergeError>(filters.check()?)
         })?;
         let mut head_ref = repo.head()?;
-        // git names what was merged as it was given: `merge feature`, `merge origin/x`.
-        let message = format!("merge {}: Fast-forward", short_ref_name(target));
+        // git names what was merged as it was given: `merge feature`, `merge origin/x`; a pull
+        // says `pull`.
+        let message = if opts.pull {
+            "pull: Fast-forward".to_string()
+        } else {
+            format!("merge {}: Fast-forward", short_ref_name(target))
+        };
         head_ref.set_target(their_commit.id(), &message)?;
         return Ok(MergeOutcome::FastForwarded);
     }
@@ -417,12 +421,13 @@ fn start_clean_merge(
 
     refuse_case_pair_held(repo)?;
     let merged = merged.ok_or_else(|| git2::Error::from_str("the merge has no merged index"))?;
+    // Before anything is written, so a failure leaves the repository as it was.
+    let message = crate::merge_msg::merge_message(repo, target, their_commit.id(), opts.pull)?;
     if crate::file_folder::find_file_folder_conflict(&merged).is_some() {
-        let label = merge_subject(target);
         let files = merge_with_file_folder_conflict(
             repo,
             merged,
-            Some((their_commit.id(), &label)),
+            Some((their_commit.id(), &message)),
             short_ref_name(target),
         )?;
         record_merge_mode(repo, opts.fast_forward)?;
@@ -432,7 +437,11 @@ fn start_clean_merge(
     merge_outside_cone(repo, &merged, &their_annotated)?;
     record_merge_mode(repo, opts.fast_forward)?;
 
-    let files = conflicted_files(&repo.index()?)?;
+    let index = repo.index()?;
+    // git's message in place of libgit2's (#1401). Left as libgit2 wrote it if that fails: the
+    // merge itself is done.
+    let _ = crate::merge_msg::write(repo, &message, &index);
+    let files = conflicted_files(&index)?;
     if files.is_empty() {
         Ok(MergeOutcome::Merged)
     } else {
@@ -628,16 +637,6 @@ pub(crate) fn clear_squash_message(repo: &Repository) -> std::io::Result<()> {
     match std::fs::remove_file(repo.path().join("SQUASH_MSG")) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
-    }
-}
-
-/// The subject of a merge commit, as git's: `Merge branch 'x'`, `Merge remote-tracking branch
-/// 'origin/x'`.
-fn merge_subject(target: &str) -> String {
-    if target.starts_with("refs/remotes/") {
-        format!("Merge remote-tracking branch '{}'", short_ref_name(target))
-    } else {
-        format!("Merge branch '{}'", short_ref_name(target))
     }
 }
 
@@ -873,6 +872,7 @@ pub fn merge_defaults(repo: &Repository) -> MergeOptions {
     MergeOptions {
         fast_forward: fast_forward_from_merge_ff(value.as_deref()),
         squash: false,
+        pull: false,
     }
 }
 

@@ -105,7 +105,7 @@ describe("a pull git config wants as a merge commit (#740)", () => {
     fireEvent.click(pull);
 
     await waitFor(() =>
-      expect(mergeBranch).toHaveBeenCalledWith("/repos/a", "refs/remotes/origin/main", { fastForward: "Never", squash: false }),
+      expect(mergeBranch).toHaveBeenCalledWith("/repos/a", "refs/remotes/origin/main", { fastForward: "Never", squash: false, pull: true }),
     );
     expect(mergeBranch).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog", { name: "main and origin/main have diverged" })).toBeNull();

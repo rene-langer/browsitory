@@ -425,7 +425,7 @@ pub fn commit_template(repo: &git2::Repository) -> Option<String> {
 /// The comment lines' prefix: `core.commentString` or `core.commentChar` (`#` when unset).
 /// `None` for `auto`, where git picks a character no line of the message starts with, so none
 /// of the template's lines is a comment.
-fn comment_prefix(config: &git2::Config) -> Option<String> {
+pub(crate) fn comment_prefix(config: &git2::Config) -> Option<String> {
     let value = config
         .get_string("core.commentString")
         .or_else(|_| config.get_string("core.commentChar"))
@@ -435,9 +435,14 @@ fn comment_prefix(config: &git2::Config) -> Option<String> {
     (value != "auto").then_some(value)
 }
 
+/// git's scissors line, with its line break.
+pub(crate) fn cut_line(comment: &str) -> String {
+    format!("{comment} ------------------------ >8 ------------------------\n")
+}
+
 /// `text` up to git's scissors line (`wt_status_truncate_message_at_cut_line`).
 fn before_scissors<'t>(text: &'t str, comment: &str) -> &'t str {
-    let cut = format!("{comment} ------------------------ >8 ------------------------\n");
+    let cut = cut_line(comment);
     if text.starts_with(&cut) {
         return "";
     }
@@ -1373,12 +1378,22 @@ fn write_commit(
         parents = reduce_heads(repo, parents);
     }
 
+    // `git commit` concluding a cherry-pick says so (#1406); during a terminal rebase it is the
+    // rebase's step.
+    let picking = matches!(
+        repo.state(),
+        git2::RepositoryState::CherryPick | git2::RepositoryState::CherryPickSequence
+    );
     create_commit_reporting(
         repo,
         hooks,
         crate::signing::HeadUpdate {
             expected: head_parent.as_ref().map(|commit| commit.id()),
-            reflog_operation: "commit",
+            reflog_operation: if picking {
+                "commit (cherry-pick)"
+            } else {
+                "commit"
+            },
         },
         pick_author.unwrap_or(&author),
         &committer,

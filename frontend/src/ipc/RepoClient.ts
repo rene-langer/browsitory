@@ -1313,6 +1313,8 @@ export interface MergeOptions {
   fastForward: FastForwardMode;
   /** Stage the combined changes without committing; ignores `fastForward`. */
   squash: boolean;
+  /** "Pull → Merge": named as `git pull` names it, by the remote's branch and URL (#1401). */
+  pull?: boolean;
 }
 
 /**

@@ -3156,6 +3156,10 @@ pub enum FastForwardDto {
 pub struct MergeOptionsDto {
     pub fast_forward: FastForwardDto,
     pub squash: bool,
+    /// The merge of "Pull → Merge", named as `git pull` names it (#1401). Absent is `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub pull: Option<bool>,
 }
 
 impl From<MergeOptionsDto> for git_core::merge::MergeOptions {
@@ -3168,6 +3172,7 @@ impl From<MergeOptionsDto> for git_core::merge::MergeOptions {
                 FastForwardDto::Only => FastForward::Only,
             },
             squash: dto.squash,
+            pull: dto.pull.unwrap_or(false),
         }
     }
 }
@@ -3182,6 +3187,7 @@ impl From<git_core::merge::MergeOptions> for MergeOptionsDto {
                 FastForward::Only => FastForwardDto::Only,
             },
             squash: options.squash,
+            pull: options.pull.then_some(true),
         }
     }
 }
@@ -3195,6 +3201,7 @@ impl From<config::MergePreference> for MergeOptionsDto {
                 config::MergeFastForward::Only => FastForwardDto::Only,
             },
             squash: preference.squash,
+            pull: None,
         }
     }
 }
@@ -5562,5 +5569,29 @@ mod error_kinds {
         );
         // Shown as its message alone, as the old `String` errors were.
         assert_eq!(error.to_string(), WORKER_STOPPED);
+    }
+}
+
+/// #1401: a merge's options reach git-core as sent; `pull` is optional on the wire.
+#[cfg(test)]
+mod merge_options_conversion {
+    use super::MergeOptionsDto;
+    use git_core::merge::{FastForward, MergeOptions};
+
+    fn options(json: serde_json::Value) -> MergeOptions {
+        MergeOptions::from(serde_json::from_value::<MergeOptionsDto>(json).unwrap())
+    }
+
+    #[test]
+    fn a_pull_s_merge_reaches_git_core_as_a_pull() {
+        assert_eq!(
+            options(serde_json::json!({"fastForward": "Only", "squash": true, "pull": true})),
+            MergeOptions {
+                fast_forward: FastForward::Only,
+                squash: true,
+                pull: true,
+            }
+        );
+        assert!(!options(serde_json::json!({"fastForward": "Allow", "squash": false})).pull);
     }
 }

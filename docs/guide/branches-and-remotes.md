@@ -167,6 +167,13 @@ changes anything and never holds up **Merge**: it says "Checking…" while it ru
     starts (for example because it would write a file under a filter driver), the preview says
     why instead. On a large repository a part that takes too long shows "couldn't check in time".
 
+    The commit box offers the message `git merge` writes: "Merge branch 'feature' into
+    develop", "Merge remote-tracking branch 'origin/feature' into develop" ("into …" is left out
+    for `main` and `master`, or for the branches your `merge.suppressDest` names), and for a pull
+    that merges "Merge branch 'feature' of <url> into develop", as `git pull` writes it. With
+    `merge.log` the merged commits' subjects follow, and after conflicts git's `# Conflicts:`
+    list (in your `core.commentChar`).
+
     The dialog remembers your last choice per repository; until then it follows your git
     `merge.ff` (`false` = always a merge commit, `only` = fast-forward only). A pull that merges
     (see [Pulling](#pulling)) always allows a fast-forward and does not ask.

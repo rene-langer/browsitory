@@ -389,7 +389,7 @@ fn begin_worktree_with(
         path,
         branch,
         existing,
-        &commit,
+        (&commit, start_point.unwrap_or("HEAD")),
         &mut created_branch,
     );
     let made = Made {
@@ -580,20 +580,22 @@ fn refuse_unsafe_tree(
 }
 
 /// Adds the worktree `name` at `path` on `branch`: the existing branch, or a new one at
-/// `commit` (then `created_branch` is set, so a failure can delete it again).
+/// `start`'s commit, which its start point names (then `created_branch` is set, so a failure
+/// can delete it again).
 fn add_worktree(
     repo: &Repository,
     name: &str,
     path: &Path,
     branch: &str,
     existing: Option<git2::Branch<'_>>,
-    commit: &git2::Commit<'_>,
+    start: (&git2::Commit<'_>, &str),
     created_branch: &mut bool,
 ) -> Result<(), WorktreeError> {
     let reference = match existing {
         Some(branch) => branch.into_reference(),
         None => {
-            let new_branch = repo.branch(branch, commit, false)?;
+            let (commit, start_point) = start;
+            let new_branch = crate::branch::create_branch_at(repo, branch, commit, start_point)?;
             *created_branch = true;
             new_branch.into_reference()
         }
