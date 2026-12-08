@@ -397,8 +397,7 @@ fn valid_author(author: &SignatureInput) -> Option<(&str, &str)> {
 /// what git's cleanup takes out of an edited message again, since the commit box commits its
 /// text as typed. `None` without a setting, a readable file or any text left.
 pub fn commit_template(repo: &git2::Repository) -> Option<String> {
-    let config = repo
-        .config()
+    let config = crate::remote_url_includes::config(repo)
         .and_then(|mut config| config.snapshot())
         .ok()?;
     // An absolute path replaces the work tree's in `join`.
@@ -480,7 +479,9 @@ impl MessageCleanup {
     /// `git commit -m`'s: `commit.cleanup` for a message not edited in the editor, where
     /// `default` and `scissors` are `whitespace` (an unknown mode too, which git refuses).
     pub(crate) fn for_commit(repo: &git2::Repository) -> Self {
-        let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+        let Ok(config) =
+            crate::remote_url_includes::config(repo).and_then(|mut config| config.snapshot())
+        else {
             return Self {
                 mode: CleanupMode::Whitespace,
                 comment: Some("#".to_string()),
@@ -506,8 +507,7 @@ impl MessageCleanup {
 
     /// `git tag -a -m`'s: `strip`, whatever `commit.cleanup` says; `auto` is `#` here.
     pub(crate) fn for_tag(repo: &git2::Repository) -> Self {
-        let comment = repo
-            .config()
+        let comment = crate::remote_url_includes::config(repo)
             .and_then(|mut config| config.snapshot())
             .ok()
             .and_then(|config| comment_prefix(&config))

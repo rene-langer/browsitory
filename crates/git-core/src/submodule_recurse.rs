@@ -22,7 +22,7 @@ use crate::submodule::{
 
 /// `submodule.recurse`, off when unset or unreadable.
 pub(crate) fn enabled(repo: &Repository) -> bool {
-    repo.config()
+    crate::remote_url_includes::config(repo)
         .and_then(|config| config.get_bool("submodule.recurse"))
         .unwrap_or(false)
 }

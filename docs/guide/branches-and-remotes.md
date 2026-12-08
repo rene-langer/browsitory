@@ -284,6 +284,15 @@ its tooltip names the upstream ("origin/feature-x was deleted on the remote").
     instead. The pull request client follows the proxy environment variables, not
     `http.proxy`.
 
+    **Extra HTTP headers.** Fetch, pull, push, clone and submodule transfers over `http://` and
+    `https://` send the headers `http.extraHeader` and `http.<url>.extraHeader` set, as git
+    does: every value is sent, an empty one clears those before it, and a `http.<url>` entry
+    applies to the remotes its URL matches. This is how header-based authentication works
+    (an `Authorization: Bearer …` header for Azure DevOps or a CI token). A clone uses the ones
+    in your global git config, as `git clone` does. A header libgit2 sets itself
+    (`User-Agent`, `Host`, `Accept`, `Content-Type`, `Transfer-Encoding`, `Content-Length`) or
+    one without a `name:` isn't sent.
+
 ## Fetching
 
 **Fetch** is in the repository toolbar. The chevron next to it opens **Fetch all remotes** and a
@@ -308,7 +317,9 @@ again."; **Details** shows the cause in the operation log.
     included, as `git fetch` does; the operation log names the deleted tags, and **Undo**
     doesn't bring them back. If a remote fails during
     Fetch all (unreachable, missing credentials), the others are still fetched and the error
-    names the ones that failed.
+    names the ones that failed. Fetch all and the background fetch leave out a remote with
+    `remote.<name>.skipFetchAll` (or `skipDefaultUpdate`) set, as `git fetch --all` does;
+    **Fetch** on that remote still fetches it.
 
     While a transfer runs, the window stays usable: you can scroll the history, open the
     sidebar, and open a commit, a diff, blame, file history or a search, which show at once.

@@ -383,7 +383,20 @@ per level to a temporary file, added at the level's own `ConfigLevel` and snapsh
 pattern is `wildmatch`ed (`WM_PATHNAME`) against every `remote.*.url` value (git reads them from
 the whole config first). The level stays the including file's, so a signing program included
 from the user's config is trusted as theirs (#1121). A remote URL inside such a file is refused
-with git's message. Other readers (`http.proxy`, `push.default` …) still see libgit2's view.
+with git's message. Since #1373 the settings Browsitory reads itself go through it too: the
+network ones (proxy, TLS, `http.extraHeader`; the proxy is then passed to libgit2 explicitly,
+found as libgit2's automatic lookup finds it, `network::proxy_options`), push and pull
+(`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`/`remote`/`merge`/`rebase`/
+`mergeoptions`, `push.autoSetupRemote`, `push.followTags`, `pull.rebase`, `pull.ff`, `merge.ff`),
+fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branch.autoSetupMerge`/
+`autoSetupRebase`, `init.defaultBranch`, `rebase.autoStash`, `merge.autoStash`,
+`rebase.updateRefs`, `commit.template`, `commit.cleanup`, `core.commentChar`, `core.hooksPath`,
+`hook.<name>.*`, `submodule.recurse`, `merge.log`, `merge.suppressDest`,
+`status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
+`mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
+driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
+`core.autocrlf`, `core.ignorecase`, `core.attributesFile`, `core.excludesFile`,
+`http.followRedirects` …) still sees libgit2's view (#1409).
 
 ## The `RepoClient` IPC boundary
 
@@ -1663,8 +1676,18 @@ certificate.
   disables Clean up branches then). Its candidates (`branch::branch_cleanup`) are the branches
   `git branch --merged <target>` lists (`reach::count_unreachable_from(tip, {target}) == 0`, git's
   rev-list stopping rule, so each check walks only back to the branch's own commits) and those
-  whose upstream is gone (`BranchInfo::upstream_gone`, git's `[gone]`: the tracking ref
-  `refs/remotes/<remote>/<branch>`, or `refs/heads/<branch>` for `remote = .`, doesn't exist).
+  whose upstream is gone (`BranchInfo::upstream_gone`, git's `[gone]`: the upstream's tracking
+  ref doesn't exist).
+- **Upstream tracking ref** (#1407, `remote::upstream_tracking_ref`): the ref a branch's upstream
+  is read from, as git's `branch_get_upstream` finds it: the local branch `refs/heads/<merge>`
+  for `branch.<name>.remote = .`, else the ref the remote's fetch refspecs map
+  `branch.<name>.merge` to (`+refs/heads/*:refs/remotes/mirror/*` gives
+  `refs/remotes/mirror/<branch>`), never an assumed `refs/remotes/<remote>/<branch>` (kept only
+  for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
+  it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
+  `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
+  it). Pull fetches nothing for `remote = .`. The displayed upstream stays `<remote>/<branch>`
+  from the config. Compared with git in `tests/upstream_tracking.rs`.
 - **Branch settings** (#1151): the snapshot records every `branch.<name>.<variable>` of the
   repository's own config file (`ConfigLevel::Local`) by branch name, split at the last dot, in
   file order (`RepoSnapshot::branch_config`). `restore` writes a branch's settings only when it
@@ -2408,17 +2431,23 @@ of a detached start, then git's `bisect_clean_state`).
   `tests/rebase_upstream.rs`.
 - **Pull with rebase** (#1326, `pull_rebase`, the `PullRebase` command): the plan is not the
   planner's first-parent `commits_since` (which keeps a merge commit in, and `validate_plan`
-  refuses it) but what `git rebase <upstream>` replays: the commits reachable from HEAD and not
-  from the upstream, merges left out, in the order of git's `rev-list --reverse --topo-order`
-  (reimplemented: of a merge's parents the first one's line is replayed first). `pull.rebase=
+  refuses it) but what `git pull --rebase` replays (`git rebase --onto <upstream> <fork point>`):
+  the commits reachable from HEAD and not from the upstream or its fork point, merges left out,
+  in the order of git's `rev-list --reverse --topo-order` (reimplemented: of a merge's parents
+  the first one's line is replayed first). The fork point is `git merge-base --fork-point`
+  (#1400, reimplemented: of the commits the upstream's reflog names, the one that is the only
+  best common ancestor of HEAD and all of them), so after a force-push of the upstream the old
+  upstream commits the branch still has are not replayed; both rebases use it. The committer of
+  `rebase_merges` follows git's identity rules (`identity::committer`, #1372). `pull.rebase=
   merges` (`PullStrategy::RebaseMerges`, from git config only) is `git rebase --rebase-merges`
   for a pull: since the rebase engine replays a line of picks and can't pause inside a merge,
   `rebase_merges` builds the whole new history in memory (picks with `cherrypick_commit`, each
   merge merged again from its replayed parents with its message and author, cherry-picked and
   emptied commits left out, signed as a rebase signs), then checks out the new tip and moves the
   branch. A step that conflicts, a merge of a commit the upstream already has, or an octopus
-  merge refuses the pull with nothing changed. Twinned with `git rebase` and
-  `git rebase --rebase-merges` in `tests/pull_rebase.rs`.
+  merge refuses the pull with nothing changed. Twinned with `git rebase`,
+  `git rebase --rebase-merges` and (after a force-push) `git pull --rebase[=merges]` in
+  `tests/pull_rebase.rs`.
 - **Autostash** (#1332, `autostash`): with `rebase.autoStash` (a rebase, `rebase_merges`, a
   fast-forward pull that rebases) or `merge.autoStash` (a merge, a fast-forward pull), when
   nothing is paused and tracked files have changes, the operation stashes them first like
@@ -4049,7 +4078,8 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
 
 - `git-core::remote::fetch_all` fetches every remote in `repo.remotes()` order under one
   operation id (`TransferOperation::FetchAll`), building each remote's credential provider
-  through a `credentials_for` callback. A failing remote is recorded, not fatal; a cancel stops
+  through a `credentials_for` callback. It leaves out a remote `git fetch --all` skips (#1408):
+  `remote.<name>.skipFetchAll` or `skipDefaultUpdate`, one flag in git, the last key deciding. A failing remote is recorded, not fatal; a cancel stops
   the loop.
 - The worker turns each failure into `TransferEvent::RemoteFailed` (wire: phase `RemoteFailed`
   plus `remoteName`) before `Completed`, which fails only when no remote succeeded.
@@ -4183,6 +4213,18 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   Not on Windows, where libgit2's HTTP is WinHTTP, which proxies `http://` itself. A real fix is
   libgit2's (connect to the proxy for `http://` too); a custom socket stream can't do it, since
   libssh2's transport takes any registered stream for libgit2's own socket stream.
+- **Extra HTTP headers (#1405).** `network::extra_headers` collects `http.extraHeader` and the
+  matching `http.<url>.extraHeader` values for the remote's URL (the push URL for a push) as
+  git's `http.c` does with `urlmatch_config_entry`: config order, an entry less specific than
+  one counted before skipped (host length, then path length, then user, `cmp_matches`), an
+  empty value clearing the list. libgit2 refuses a whole transfer over a header it can't send,
+  quoting it (a credential) in its error, so those (`validate_custom_headers`'s rules) are left
+  out first. Every fetch, push, clone and submodule fetch passes them as `custom_headers`; the
+  connects before them go through `network::connect`, which calls `git_remote_connect` with the
+  headers, since git2 0.21's `connect_auth` passes none. A clone reads the user's config, a
+  submodule fetch the submodule's. Compared with `git fetch` against `test_support::HttpGitServer`
+  (`git http-backend` behind a header check) in `tests/transfer_extra_header.rs` and
+  `tests/clone_extra_header.rs`.
   `core.sshCommand` stays unread (#1307).
 
 ## Shallow history (#1319)

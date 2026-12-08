@@ -1,9 +1,12 @@
 //! Pull with rebase (#1326): the plan `git pull --rebase` replays, and `pull.rebase=merges`.
 //!
-//! `git pull --rebase` runs `git rebase <upstream>`, which replays the commits of
-//! `git rev-list --reverse --topo-order --no-merges --right-only --cherry-pick upstream...HEAD`:
-//! both sides of a local merge, the merge itself dropped. [`pull_rebase_plan`] gives that list
-//! for the ordinary rebase (`rebase::start_rebase`, which leaves out the cherry-picked ones).
+//! `git pull --rebase` runs `git rebase --onto <upstream> <fork point>`, which replays the
+//! commits of `git rev-list --reverse --topo-order --no-merges --right-only --cherry-pick
+//! upstream...HEAD` that the fork point doesn't have either: both sides of a local merge, the
+//! merge itself dropped. The fork point (`git merge-base --fork-point`, from the upstream's
+//! reflog) keeps the commits of an upstream that was since rewritten (force-pushed) out of the
+//! replay (#1400). [`pull_rebase_plan`] gives that list for the ordinary rebase
+//! (`rebase::start_rebase`, which leaves out the cherry-picked ones).
 //!
 //! `pull.rebase=merges` runs `git rebase --rebase-merges`, which keeps the merges. The rebase
 //! engine replays a line of picks and can't pause in a merge, so [`rebase_merges`] builds the
@@ -34,15 +37,17 @@ pub fn start_pull_rebase(
 }
 
 /// The commits `git pull --rebase` replays onto `onto`, oldest first, every one a pick: those
-/// reachable from HEAD and not from `onto`, merges left out, in git's order.
+/// reachable from HEAD and not from `onto` or its [`fork_point`], merges left out, in git's
+/// order.
 pub fn pull_rebase_plan(
     repo: &Repository,
     onto: &str,
 ) -> Result<Vec<RebasePlanEntry>, RebaseError> {
-    let onto = repo.revparse_single(onto)?.peel_to_commit()?.id();
+    let onto_id = repo.revparse_single(onto)?.peel_to_commit()?.id();
     let head = repo.head()?.peel_to_commit()?.id();
+    let fork = fork_point(repo, onto, head)?;
     let mut plan = Vec::new();
-    for id in replay_order(repo, head, onto)? {
+    for id in replay_order(repo, head, onto_id, fork)? {
         if repo.find_commit(id)?.parent_count() > 1 {
             continue;
         }
@@ -55,14 +60,91 @@ pub fn pull_rebase_plan(
     Ok(plan)
 }
 
-/// The commits reachable from `head` and not from `onto`, oldest first, in the order of git's
-/// `rev-list --reverse --topo-order` (`sort_in_topological_order` with `REV_SORT_IN_GRAPH_ORDER`):
-/// a commit is listed once all its children are, and of a merge's parents the last one's line
-/// comes first, so after `--reverse` the first parent's line is replayed first.
-fn replay_order(repo: &Repository, head: Oid, onto: Oid) -> Result<Vec<Oid>, git2::Error> {
+/// git's `merge-base --fork-point <upstream> HEAD` (`commit.c` `get_fork_point`), which
+/// `git pull --rebase` replays from: of the commits `upstream`'s reflog names (the first entry's
+/// old one and each entry's new one; the tip without a reflog), the one that is the only best
+/// common ancestor of `head` and all of them. `None` when there is none, or `upstream` isn't a
+/// ref: the replay then starts from the merge base, as git's does.
+fn fork_point(repo: &Repository, upstream: &str, head: Oid) -> Result<Option<Oid>, git2::Error> {
+    let Ok(reference) = repo.resolve_reference_from_short_name(upstream) else {
+        return Ok(None);
+    };
+    let Ok(name) = reference.name().map(str::to_string) else {
+        return Ok(None);
+    };
+    let mut named = Vec::new();
+    let reflog = repo.reflog(&name)?;
+    // libgit2 lists the newest entry first.
+    for (index, entry) in reflog
+        .iter()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .enumerate()
+    {
+        if index == 0 {
+            named.push(entry.id_old());
+        }
+        named.push(entry.id_new());
+    }
+    if named.is_empty() {
+        named.push(reference.peel_to_commit()?.id());
+    }
+    let mut entries: Vec<Oid> = Vec::new();
+    for id in named {
+        if !id.is_zero() && !entries.contains(&id) && repo.find_commit(id).is_ok() {
+            entries.push(id);
+        }
+    }
+    let mut bases: Vec<Oid> = Vec::new();
+    for entry in &entries {
+        let found = match repo.merge_bases(head, *entry) {
+            Ok(found) => found,
+            Err(error) if error.code() == git2::ErrorCode::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for base in found.iter() {
+            if !bases.contains(base) {
+                bases.push(*base);
+            }
+        }
+    }
+    let mut best = Vec::new();
+    for base in &bases {
+        let mut redundant = false;
+        for other in &bases {
+            if other != base && repo.graph_descendant_of(*other, *base)? {
+                redundant = true;
+                break;
+            }
+        }
+        if !redundant {
+            best.push(*base);
+        }
+    }
+    Ok(match best.as_slice() {
+        [only] if entries.contains(only) => Some(*only),
+        _ => None,
+    })
+}
+
+/// The commits reachable from `head` and not from `onto` (nor from `fork`), oldest first, in
+/// the order of git's `rev-list --reverse --topo-order` (`sort_in_topological_order` with
+/// `REV_SORT_IN_GRAPH_ORDER`): a commit is listed once all its children are, and of a merge's
+/// parents the last one's line comes first, so after `--reverse` the first parent's line is
+/// replayed first.
+fn replay_order(
+    repo: &Repository,
+    head: Oid,
+    onto: Oid,
+    fork: Option<Oid>,
+) -> Result<Vec<Oid>, git2::Error> {
     let mut walk = repo.revwalk()?;
     walk.push(head)?;
     walk.hide(onto)?;
+    if let Some(fork) = fork {
+        walk.hide(fork)?;
+    }
     let mut parents: HashMap<Oid, Vec<Oid>> = HashMap::new();
     for id in walk {
         let id = id?;
@@ -97,10 +179,10 @@ fn replay_order(repo: &Repository, head: Oid, onto: Oid) -> Result<Vec<Oid>, git
 }
 
 /// `git pull --rebase=merges`: replays the branch onto `onto` keeping its merge commits, as
-/// `git rebase --rebase-merges` does: each commit reachable from HEAD and not from `onto` is
-/// replayed on its replayed parents (`onto` for a parent outside), a merge is merged again from
-/// its replayed parents with its own message and author, and a commit `onto` already has (a
-/// cherry-pick) or that becomes empty is left out. Commits whose parents didn't change are kept.
+/// `git rebase --rebase-merges --onto <onto> <fork point>` does: each commit reachable from HEAD
+/// and not from `onto` or its fork point (#1400) is replayed on its replayed parents (`onto` for
+/// a parent outside), a merge is merged again from its replayed parents with its own message and
+/// author, and a commit `onto` already has (a cherry-pick) or that becomes empty is left out. Commits whose parents didn't change are kept.
 ///
 /// Every new commit is made before anything else changes; the branch then moves to the new tip
 /// and the work tree is checked out from it. Refuses, changing nothing: a step that conflicts
@@ -162,10 +244,11 @@ fn rebase_merges_clean(
     // The branch tip, as `git rebase` writes it when it starts (#1355).
     crate::orig_head::record(repo)?;
 
-    let order = replay_order(repo, original_tip, onto_id)?;
+    let fork = fork_point(repo, onto, original_tip)?;
+    let order = replay_order(repo, original_tip, onto_id, fork)?;
     let replayed: HashSet<Oid> = order.iter().copied().collect();
     let dropped = cherry_picked(repo, &order, onto_id, original_tip)?;
-    let committer = repo.signature()?;
+    let committer = crate::identity::committer(repo)?;
     // Each replayed commit's new id (for one left out: what stands in its place).
     let mut new_ids: HashMap<Oid, Oid> = HashMap::new();
     // The commits that became empty and were left out: `post-rewrite` doesn't list them.

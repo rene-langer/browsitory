@@ -454,7 +454,9 @@ fn display_notes_refs(repo: &Repository) -> Vec<String> {
     let mut refs = vec![repo
         .note_default_ref()
         .unwrap_or_else(|_| "refs/notes/commits".to_string())];
-    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+    let Ok(config) =
+        crate::remote_url_includes::config(repo).and_then(|mut config| config.snapshot())
+    else {
         return refs;
     };
     // libgit2 lists a multivar's values in git's order: system, global, then local.

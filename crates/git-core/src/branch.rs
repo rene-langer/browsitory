@@ -102,7 +102,7 @@ pub fn list_branches_cached(
     repo: &Repository,
     cache: &mut crate::ahead_behind::AheadBehindCache,
 ) -> Result<Vec<BranchInfo>, BranchError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     cache.begin(repo);
     let mut pairs = Vec::new();
     let mut branches = Vec::new();
@@ -633,16 +633,12 @@ pub struct BranchTipTime {
     pub time: i64,
 }
 
-/// Whether the tracking ref of an upstream is missing, as git's `[gone]`: `refs/heads/<branch>`
-/// for an upstream in this repository (`branch.<name>.remote = .`), else
-/// `refs/remotes/<remote>/<branch>`.
+/// Whether the tracking ref of an upstream is missing, as git's `[gone]`: the ref
+/// `remote::upstream_tracking_ref` finds (#1407). An upstream no fetch refspec maps has none,
+/// and git shows no `[gone]` for it.
 fn upstream_is_gone(repo: &Repository, remote: &str, remote_branch: &str) -> bool {
-    let tracking = if remote == "." {
-        format!("refs/heads/{remote_branch}")
-    } else {
-        format!("refs/remotes/{remote}/{remote_branch}")
-    };
-    repo.find_reference(&tracking).is_err()
+    crate::remote::upstream_tracking_ref(repo, remote, remote_branch)
+        .is_some_and(|tracking| repo.find_reference(&tracking).is_err())
 }
 
 /// The default branch: the branch a remote's HEAD points at (`origin` first, then the other
@@ -652,8 +648,7 @@ fn default_branch_ref(repo: &Repository) -> Result<Option<String>, BranchError> 
     if let Some(head) = remote_heads(repo)?.into_iter().next() {
         return Ok(Some(head));
     }
-    let configured = repo
-        .config()?
+    let configured = crate::remote_url_includes::config(repo)?
         .get_string("init.defaultBranch")
         .ok()
         .filter(|name| !name.is_empty());
@@ -764,7 +759,7 @@ pub fn branch_cleanup(
         }
         None => None,
     };
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let mut merged = Vec::new();
     let mut gone = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {

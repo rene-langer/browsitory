@@ -66,7 +66,7 @@ pub(crate) fn merge_message(
     their: git2::Oid,
     pull: bool,
 ) -> Result<String, git2::Error> {
-    let config = repo.config()?.snapshot()?;
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
     let source = Source::of(repo, target, pull);
     let mut message = source.title();
     let current = current_branch(repo)?;
@@ -316,7 +316,9 @@ pub(crate) fn with_conflicts(repo: &Repository, message: &str, files: &[String])
     if files.is_empty() {
         return out;
     }
-    let config = repo.config().and_then(|mut config| config.snapshot()).ok();
+    let config = crate::remote_url_includes::config(repo)
+        .and_then(|mut config| config.snapshot())
+        .ok();
     let comment = config
         .as_ref()
         .and_then(crate::commit::comment_prefix)

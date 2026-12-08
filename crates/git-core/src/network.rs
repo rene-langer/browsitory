@@ -1,4 +1,5 @@
-//! Proxy and TLS settings for every transfer (#1294); libgit2 reads neither on its own.
+//! Proxy, TLS and extra HTTP header settings for every transfer (#1294, #1405); libgit2 reads
+//! none of them on its own.
 //!
 //! The proxy is libgit2's automatic lookup (`ProxyOptions::auto`), in git's order:
 //! `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then `https_proxy`/`http_proxy`
@@ -15,10 +16,29 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The proxy options every connect, fetch and push passes.
-pub(crate) fn proxy_options() -> git2::ProxyOptions<'static> {
+/// The proxy options every connect, fetch and push to `url` (of the remote `remote_name`)
+/// passes: the proxy `config` sets for it, found as libgit2's automatic lookup finds it, given
+/// explicitly, since `config` may hold settings libgit2's own lookup can't see (a file a
+/// `hasconfig:remote.*.url` include adds, #1373); an empty value means no proxy. Without one in
+/// `config`, libgit2's automatic lookup, for the proxy environment variables.
+pub(crate) fn proxy_options(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+) -> git2::ProxyOptions<'static> {
     let mut options = git2::ProxyOptions::new();
-    options.auto();
+    let configured = url::Url::parse(url)
+        .ok()
+        .and_then(|parsed| configured_proxy(config, remote_name, &parsed));
+    match configured {
+        Some(proxy) if proxy.is_empty() => {}
+        Some(proxy) => {
+            options.url(&proxy);
+        }
+        None => {
+            options.auto();
+        }
+    }
     options
 }
 
@@ -247,6 +267,213 @@ impl TlsSettings {
     }
 }
 
+/// The headers every request of a transfer to `url` carries (#1405): `http.extraHeader` and the
+/// `http.<url>.extraHeader` entries whose URL matches, as git's `http.c` collects them through
+/// `urlmatch_config_entry`. Entries count in config order; one less specific than an earlier
+/// counted entry (a plain one after a matching `<url>` one, a host after a path) is skipped, an
+/// empty value clears the headers counted so far. Only for `http:` and `https:` URLs. A header
+/// libgit2 refuses to send (see [`libgit2_sends`]) is left out rather than failing the transfer.
+/// The values are credentials: they never go into a message.
+pub(crate) fn extra_headers(config: &git2::Config, url: &str) -> Vec<String> {
+    let Ok(url) = url::Url::parse(url) else {
+        return Vec::new();
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return Vec::new();
+    }
+    let Ok(mut entries) = config.entries(None) else {
+        return Vec::new();
+    };
+    let mut headers: Vec<String> = Vec::new();
+    let mut best: Option<UrlMatch> = None;
+    while let Some(Ok(entry)) = entries.next() {
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix("http.") else {
+            continue;
+        };
+        let matched = match rest.strip_suffix(".extraheader") {
+            Some(pattern) => match url_match(pattern, &url) {
+                Some(matched) => matched,
+                None => continue,
+            },
+            None if rest == "extraheader" => UrlMatch::default(),
+            None => continue,
+        };
+        if best.is_some_and(|best| matched < best) {
+            continue;
+        }
+        best = Some(matched);
+        // git refuses a key without a value; it adds nothing here.
+        if !entry.has_value() {
+            continue;
+        }
+        match entry.value() {
+            Ok("") => headers.clear(),
+            Ok(value) => headers.push(value.to_string()),
+            Err(_) => {}
+        }
+    }
+    headers.retain(|header| libgit2_sends(header));
+    headers
+}
+
+/// How closely a `http.<url>.*` URL matches, ordered as git's `urlmatch.c` `cmp_matches` orders
+/// them: by the length of the host it names, then of the path, then whether it names the user.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct UrlMatch {
+    host: usize,
+    path: usize,
+    user: bool,
+}
+
+/// Whether the config URL `pattern` matches `url`, as git's `match_urls`: the same scheme and
+/// port, the host label by label (`*` matching any one label), the user when it names one, and
+/// its path a prefix of `url`'s ending at a `/`.
+fn url_match(pattern: &str, url: &url::Url) -> Option<UrlMatch> {
+    let pattern_url = url::Url::parse(pattern).ok()?;
+    if pattern_url.scheme() != url.scheme()
+        || pattern_url.port_or_known_default() != url.port_or_known_default()
+    {
+        return None;
+    }
+    let user = !pattern_url.username().is_empty();
+    if user && pattern_url.username() != url.username() {
+        return None;
+    }
+    let pattern_host = pattern_url.host_str()?;
+    let host = url.host_str()?;
+    let pattern_labels: Vec<&str> = pattern_host.split('.').collect();
+    let labels: Vec<&str> = host.split('.').collect();
+    if pattern_labels.len() != labels.len()
+        || pattern_labels
+            .iter()
+            .zip(&labels)
+            .any(|(pattern, label)| *pattern != "*" && pattern != label)
+    {
+        return None;
+    }
+    let pattern_path = pattern_url.path().trim_end_matches('/');
+    let path = url.path();
+    let prefix = pattern_path.is_empty()
+        || path == pattern_path
+        || path
+            .strip_prefix(pattern_path)
+            .is_some_and(|rest| rest.starts_with('/'));
+    prefix.then_some(UrlMatch {
+        host: pattern_host.len(),
+        path: pattern_path.len(),
+        user,
+    })
+}
+
+/// Whether libgit2 sends `header` (`remote.c` `validate_custom_headers`): a name before a `:`,
+/// no line break, and not one of the headers libgit2 sets itself (compared over the name's
+/// length, case-sensitively, as libgit2 compares them). It refuses the whole transfer for any
+/// other, with the header's text in its message.
+fn libgit2_sends(header: &str) -> bool {
+    const SET_BY_LIBGIT2: [&str; 6] = [
+        "User-Agent",
+        "Host",
+        "Accept",
+        "Content-Type",
+        "Transfer-Encoding",
+        "Content-Length",
+    ];
+    if header.contains(['\r', '\n', '\0']) {
+        return false;
+    }
+    let Some(name_length) = header.find(':').filter(|length| *length > 0) else {
+        return false;
+    };
+    !SET_BY_LIBGIT2.iter().any(|set| {
+        set.len() >= name_length
+            && set.as_bytes()[..name_length] == header.as_bytes()[..name_length]
+    })
+}
+
+/// A connection to a remote whose requests carry `headers` (#1405), for what git2's
+/// `Remote::connect_auth` does without them. Disconnects when dropped.
+pub(crate) struct Connection<'remote, 'repo, 'cb> {
+    remote: &'remote mut git2::Remote<'repo>,
+    // libgit2 keeps pointers to both until the remote disconnects.
+    _callbacks: Box<git2::RemoteCallbacks<'cb>>,
+    _proxy: git2::ProxyOptions<'cb>,
+}
+
+impl<'repo> Connection<'_, 'repo, '_> {
+    pub(crate) fn remote(&mut self) -> &mut git2::Remote<'repo> {
+        self.remote
+    }
+
+    pub(crate) fn list(&self) -> Result<&[git2::RemoteHead<'_>], git2::Error> {
+        self.remote.list()
+    }
+
+    pub(crate) fn default_branch(&self) -> Result<git2::Buf, git2::Error> {
+        self.remote.default_branch()
+    }
+}
+
+impl Drop for Connection<'_, '_, '_> {
+    fn drop(&mut self) {
+        let _ = self.remote.disconnect();
+    }
+}
+
+/// Connects `remote` as `Remote::connect_auth` does, every request carrying `headers` (git2
+/// 0.21 passes libgit2 none).
+pub(crate) fn connect<'remote, 'repo, 'cb>(
+    remote: &'remote mut git2::Remote<'repo>,
+    direction: git2::Direction,
+    callbacks: git2::RemoteCallbacks<'cb>,
+    proxy: git2::ProxyOptions<'cb>,
+    headers: &[String],
+) -> Result<Connection<'remote, 'repo, 'cb>, git2::Error> {
+    use git2::Binding;
+    let callbacks = Box::new(callbacks);
+    let strings = headers
+        .iter()
+        .map(|header| std::ffi::CString::new(header.as_str()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| git2::Error::from_str("an http.extraHeader value holds a NUL byte"))?;
+    let mut pointers: Vec<*mut std::ffi::c_char> = strings
+        .iter()
+        .map(|string| string.as_ptr().cast_mut())
+        .collect();
+    let array = libgit2_sys::git_strarray {
+        strings: pointers.as_mut_ptr(),
+        count: pointers.len(),
+    };
+    let raw_callbacks = callbacks.raw();
+    let raw_proxy = proxy.raw();
+    let raw_direction = match direction {
+        git2::Direction::Fetch => libgit2_sys::GIT_DIRECTION_FETCH,
+        git2::Direction::Push => libgit2_sys::GIT_DIRECTION_PUSH,
+    };
+    // SAFETY: every pointer is live for the call: the remote, the callbacks (boxed, so their
+    // address, which libgit2 keeps as the payload, stays put until the connection is dropped),
+    // the proxy options and the header strings (libgit2 copies those).
+    let code = unsafe {
+        libgit2_sys::git_remote_connect(
+            remote.raw(),
+            raw_direction,
+            &raw_callbacks,
+            &raw_proxy,
+            &array,
+        )
+    };
+    if code < 0 {
+        return Err(git2::Error::last_error(code));
+    }
+    Ok(Connection {
+        remote,
+        _callbacks: callbacks,
+        _proxy: proxy,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +665,113 @@ mod tests {
                 ca_path: None,
             }
         );
+    }
+
+    fn matched(pattern: &str, url: &str) -> Option<UrlMatch> {
+        url_match(pattern, &url::Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn a_config_url_matches_scheme_port_and_user_as_git_s_urlmatch() {
+        let url = "https://me@example.com/team/repo.git";
+        assert!(matched("https://example.com", url).is_some());
+        assert!(matched("https://example.com:443/", url).is_some());
+        assert_eq!(matched("http://example.com", url), None, "scheme");
+        assert_eq!(matched("https://example.com:8443", url), None, "port");
+        assert_eq!(matched("https://you@example.com", url), None, "user");
+        assert_eq!(
+            matched("https://me@example.com", url),
+            Some(UrlMatch {
+                host: "example.com".len(),
+                path: 0,
+                user: true,
+            })
+        );
+        assert_eq!(
+            matched("https://example.com", url),
+            Some(UrlMatch {
+                host: "example.com".len(),
+                path: 0,
+                user: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_config_host_matches_label_by_label_with_wildcards() {
+        let url = "https://git.example.com/repo.git";
+        assert!(matched("https://*.example.com", url).is_some());
+        assert!(matched("https://git.*.com", url).is_some());
+        assert_eq!(matched("https://*.git.example.com", url), None);
+        assert_eq!(matched("https://example.com", url), None);
+        assert_eq!(matched("https://other.example.com", url), None);
+        assert_eq!(matched("https://*.example.org", url), None);
+    }
+
+    #[test]
+    fn a_config_path_matches_a_prefix_ending_at_a_slash() {
+        let url = "https://example.com/team/repo.git";
+        assert_eq!(
+            matched("https://example.com/team", url).map(|found| found.path),
+            Some("/team".len())
+        );
+        assert!(matched("https://example.com/team/", url).is_some());
+        assert!(matched("https://example.com/team/repo.git", url).is_some());
+        assert_eq!(matched("https://example.com/tea", url), None);
+        assert_eq!(matched("https://example.com/other", url), None);
+    }
+
+    #[test]
+    fn only_extra_header_entries_are_headers() {
+        let (_dir, config) = config(
+            "[http]\n\tproxy = http://proxy:1\n\textraHeader = X-A: 1\n\
+             [http \"https://example.com\"]\n\tsslVerify = false\n\textraHeader = X-B: 2\n",
+        );
+        assert_eq!(
+            extra_headers(&config, "https://example.com/repo.git"),
+            ["X-A: 1", "X-B: 2"]
+        );
+        assert_eq!(
+            extra_headers(&config, "ssh://example.com/repo.git"),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Entries as specific as the best so far count; a less specific one after it doesn't.
+    #[test]
+    fn a_less_specific_extra_header_after_a_more_specific_one_is_skipped() {
+        let (_dir, config) = config(
+            "[http]\n\textraHeader = X-A: 1\n\textraHeader = X-B: 2\n\
+             [http \"https://example.com\"]\n\textraHeader = X-C: 3\n\
+             [http]\n\textraHeader = X-D: 4\n\
+             [http \"https://example.com\"]\n\textraHeader = X-E: 5\n",
+        );
+        assert_eq!(
+            extra_headers(&config, "https://example.com/repo.git"),
+            ["X-A: 1", "X-B: 2", "X-C: 3", "X-E: 5"]
+        );
+    }
+
+    #[test]
+    fn libgit2_s_own_headers_and_malformed_ones_are_not_sent() {
+        for header in [
+            "Host: x",
+            "User-Agent: x",
+            "Content-Length: 1",
+            "Ho: x",
+            ": x",
+            "no colon",
+            "X-A: a\r\nX-B: b",
+        ] {
+            assert!(!libgit2_sends(header), "{header:?}");
+        }
+        for header in [
+            "X-A: 1",
+            "Hostname: x",
+            "host: x",
+            "Authorization: Bearer t",
+        ] {
+            assert!(libgit2_sends(header), "{header:?}");
+        }
     }
 }
