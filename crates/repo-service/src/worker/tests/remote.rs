@@ -1745,3 +1745,47 @@ fn fetch_all_and_the_background_fetch_leave_out_a_remote_with_skip_fetch_all() {
         (TransferOperation::BackgroundFetch, None)
     );
 }
+
+/// Pull on a branch whose upstream is a local branch (`branch.<name>.remote = .`, #1407) fetches
+/// nothing and fast-forwards to that branch, as `git pull` does; libgit2 has no remote `.`.
+#[test]
+fn pull_from_a_local_upstream_fast_forwards_without_a_fetch() {
+    let (local_dir, repo) = init_repo();
+    write_file(local_dir.path(), "README.md", "initial commit\n");
+    commit_all(&repo, "initial commit");
+    {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("feature", &head, false).unwrap();
+    }
+    write_file(local_dir.path(), "README.md", "second\n");
+    commit_all(&repo, "second");
+    let tip = common_head(&repo);
+    let mut config = repo.config().unwrap();
+    config.set_str("branch.feature.remote", ".").unwrap();
+    let main = repo.head().unwrap().name().unwrap().to_string();
+    config.set_str("branch.feature.merge", &main).unwrap();
+    drop(config);
+    repo.set_head("refs/heads/feature").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    drop(repo);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+
+    let outcome = worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect("pull from the local upstream");
+
+    assert_eq!(
+        outcome,
+        git_core::remote::PullOutcome::FastForwarded { upstream_ref: main }
+    );
+    let repo = Repository::open(local_dir.path()).unwrap();
+    assert_eq!(common_head(&repo), tip);
+}
+
+fn common_head(repo: &Repository) -> git2::Oid {
+    repo.head().unwrap().peel_to_commit().unwrap().id()
+}
