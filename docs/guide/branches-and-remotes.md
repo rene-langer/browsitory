@@ -301,7 +301,9 @@ again."; **Details** shows the cause in the operation log.
     included, as `git fetch` does; the operation log names the deleted tags, and **Undo**
     doesn't bring them back. If a remote fails during
     Fetch all (unreachable, missing credentials), the others are still fetched and the error
-    names the ones that failed.
+    names the ones that failed. Fetch all and the background fetch leave out a remote with
+    `remote.<name>.skipFetchAll` (or `skipDefaultUpdate`) set, as `git fetch --all` does;
+    **Fetch** on that remote still fetches it.
 
     While a transfer runs, the window stays usable: you can scroll the history, open the
     sidebar, and open a commit, a diff, blame, file history or a search, which show at once.

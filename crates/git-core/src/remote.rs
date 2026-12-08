@@ -1089,8 +1089,9 @@ pub fn fetch_remote_as(
     )
 }
 
-/// Fetches every remote in `repo.remotes()` order under one `operation_id`, reporting progress
-/// as `TransferOperation::FetchAll`. A remote that fails (transport, credentials) is recorded in
+/// Fetches every remote in `repo.remotes()` order under one `operation_id`, but those
+/// `git fetch --all` leaves out (`remote.<name>.skipFetchAll`, #1408), reporting progress as
+/// `TransferOperation::FetchAll`. A remote that fails (transport, credentials) is recorded in
 /// `failed` and the next one is tried; a cancel stops the loop with `Cancelled` (remotes fetched
 /// so far stay fetched). `credentials_for` builds each remote's credential provider.
 pub fn fetch_all<'c>(
@@ -1123,11 +1124,13 @@ pub fn fetch_all_as<'c>(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<FetchAllOutcome, RemoteError> {
+    let skipped = skipped_by_fetch_all(&repo.config()?.snapshot()?)?;
     let names: Vec<String> = repo
         .remotes()?
         .iter()
         .flatten()
         .flatten()
+        .filter(|name| !skipped.contains(*name))
         .map(str::to_string)
         .collect();
     let mut outcome = FetchAllOutcome::default();
@@ -1156,6 +1159,39 @@ pub fn fetch_all_as<'c>(
         }
     }
     Ok(outcome)
+}
+
+/// The remotes `git fetch --all` leaves out (#1408): those whose `remote.<name>.skipFetchAll`
+/// or `remote.<name>.skipDefaultUpdate` is true. git's `remote.c` reads both keys into one flag,
+/// so the last of them in the config decides; a key without a value is true.
+fn skipped_by_fetch_all(config: &git2::Config) -> Result<BTreeSet<String>, git2::Error> {
+    let mut skipped = BTreeSet::new();
+    let mut entries = config.entries(None)?;
+    while let Some(entry) = entries.next() {
+        let entry = entry?;
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix("remote.") else {
+            continue;
+        };
+        let Some((remote, key)) = rest.rsplit_once('.') else {
+            continue;
+        };
+        if key != "skipfetchall" && key != "skipdefaultupdate" {
+            continue;
+        }
+        let skip = match entry.value() {
+            Ok(value) if entry.has_value() => git2::Config::parse_bool(value)?,
+            _ => true,
+        };
+        if skip {
+            skipped.insert(remote.to_string());
+        } else {
+            skipped.remove(remote);
+        }
+    }
+    Ok(skipped)
 }
 
 /// Fetches `remote_name` with more history than a plain fetch (#1319): see [`HistoryFetch`].

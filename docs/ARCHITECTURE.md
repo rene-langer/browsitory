@@ -3968,7 +3968,8 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
 
 - `git-core::remote::fetch_all` fetches every remote in `repo.remotes()` order under one
   operation id (`TransferOperation::FetchAll`), building each remote's credential provider
-  through a `credentials_for` callback. A failing remote is recorded, not fatal; a cancel stops
+  through a `credentials_for` callback. It leaves out a remote `git fetch --all` skips (#1408):
+  `remote.<name>.skipFetchAll` or `skipDefaultUpdate`, one flag in git, the last key deciding. A failing remote is recorded, not fatal; a cancel stops
   the loop.
 - The worker turns each failure into `TransferEvent::RemoteFailed` (wire: phase `RemoteFailed`
   plus `remoteName`) before `Completed`, which fails only when no remote succeeded.
