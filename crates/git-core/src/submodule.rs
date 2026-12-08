@@ -514,7 +514,11 @@ fn clone_new_submodule<'c>(
     let mut options = git2::SubmoduleUpdateOptions::new();
     let user_config = git2::Config::open_default()?;
     crate::network::refuse_plain_http_through_proxy(&user_config, Some("origin"), &resolved)?;
-    options.fetch(fetch_options(&user_config, Some(&mut *credentials))?);
+    options.fetch(fetch_options(
+        &user_config,
+        &resolved,
+        Some(&mut *credentials),
+    )?);
     options.checkout(no_checkout);
     let sub = submodule.clone(Some(&mut options))?;
 
@@ -799,10 +803,11 @@ pub fn update_submodule_with_credentials(
 type Credentials<'a> = Option<&'a mut dyn crate::remote::CredentialProvider>;
 
 /// Fetch options whose credential callback asks `credentials`, with the proxy and TLS settings
-/// of `config` (#1294): the submodule's own, or, for a clone, the user's (`git clone` reads no
-/// superproject's settings either).
+/// of `config` (#1294) and the extra headers it sets for `url` (#1405): the submodule's own, or,
+/// for a clone, the user's (`git clone` reads no superproject's settings either).
 fn fetch_options<'a>(
     config: &git2::Config,
+    url: &str,
     credentials: Credentials<'a>,
 ) -> Result<git2::FetchOptions<'a>, git2::Error> {
     let tls = crate::network::TlsSettings::prepare(config)?;
@@ -813,10 +818,13 @@ fn fetch_options<'a>(
         });
     }
     tls.check_certificates(&mut callbacks);
+    let headers = crate::network::extra_headers(config, url);
+    let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut fetch = git2::FetchOptions::new();
     fetch
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options());
+        .proxy_options(crate::network::proxy_options(config, Some("origin"), url))
+        .custom_headers(&header_refs);
     Ok(fetch)
 }
 
@@ -1001,6 +1009,7 @@ fn guarded_update(
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
             let mut options = git2::SubmoduleUpdateOptions::new();
             options.checkout(checkout);
+            let mut origin_url = String::new();
             if let Ok(origin) = sub.find_remote("origin") {
                 if let Ok(url) = origin.url() {
                     crate::network::refuse_plain_http_through_proxy(
@@ -1008,9 +1017,14 @@ fn guarded_update(
                         Some("origin"),
                         url,
                     )?;
+                    origin_url = url.to_string();
                 }
             }
-            options.fetch(fetch_options(&sub.config()?, credentials)?);
+            options.fetch(fetch_options(
+                &crate::remote_url_includes::config(&sub)?,
+                &origin_url,
+                credentials,
+            )?);
             submodule
                 .update(false, Some(&mut options))
                 .map_err(held())?;
@@ -1025,10 +1039,14 @@ fn guarded_update(
     let mut options = git2::SubmoduleUpdateOptions::new();
     options.checkout(no_checkout);
     let user_config = git2::Config::open_default()?;
-    if let Ok(Some(url)) = submodule.url() {
-        crate::network::refuse_plain_http_through_proxy(&user_config, Some("origin"), url)?;
-    }
-    options.fetch(fetch_options(&user_config, credentials)?);
+    let url = submodule
+        .url()
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .to_string();
+    crate::network::refuse_plain_http_through_proxy(&user_config, Some("origin"), &url)?;
+    options.fetch(fetch_options(&user_config, &url, credentials)?);
     submodule.update(false, Some(&mut options))?;
     let sub = submodule.open()?;
     let tree = sub.head()?.peel_to_tree()?;
@@ -1237,10 +1255,10 @@ fn download_target_from_origin(
 ) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
         let mut origin = repo.find_remote("origin")?;
-        if let Ok(url) = origin.url() {
-            crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some("origin"), url)?;
-        }
-        let mut options = fetch_options(&repo.config()?, credentials)?;
+        let url = origin.url().unwrap_or_default().to_string();
+        crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some("origin"), &url)?;
+        let config = crate::remote_url_includes::config(repo)?;
+        let mut options = fetch_options(&config, &url, credentials)?;
         origin.download::<&str>(&[], Some(&mut options))?;
     }
     repo.find_commit(target_id)?;
@@ -1257,7 +1275,8 @@ fn download_target_from_url(
         validate_remote_url_scheme(url)?;
         let mut remote = repo.remote_anonymous(url)?;
         crate::network::refuse_plain_http_through_proxy(&repo.config()?, None, url)?;
-        let mut options = fetch_options(&repo.config()?, credentials)?;
+        let config = crate::remote_url_includes::config(repo)?;
+        let mut options = fetch_options(&config, url, credentials)?;
         remote.download(
             &["+refs/heads/*:refs/remotes/browsitory-preflight/*"],
             Some(&mut options),

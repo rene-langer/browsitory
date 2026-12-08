@@ -866,8 +866,7 @@ fn preview_files(
 
 /// The dialog's first default: `merge.ff` from the repository's (layered) git config.
 pub fn merge_defaults(repo: &Repository) -> MergeOptions {
-    let value = repo
-        .config()
+    let value = crate::remote_url_includes::config(repo)
         .ok()
         .and_then(|config| config.get_string("merge.ff").ok());
     MergeOptions {

@@ -622,7 +622,7 @@ pub fn git_tools_from(config: &Config) -> Result<GitTools, ToolError> {
 }
 
 pub fn git_tools(repo: &Repository) -> Result<GitTools, ToolError> {
-    git_tools_from(&repo.config()?)
+    git_tools_from(&crate::remote_url_includes::config(repo)?)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1002,7 +1002,8 @@ pub fn prepare_diff_tool(
     path: &str,
     source: &DiffSource,
 ) -> Result<PreparedDiffTool, ToolError> {
-    prepare_diff_tool_with(repo, &repo.config()?, path, source, &tool_temp_root())
+    let config = crate::remote_url_includes::config(repo)?;
+    prepare_diff_tool_with(repo, &config, path, source, &tool_temp_root())
 }
 
 /// `prepare_diff_tool` with the git config and temp root given (tests).
@@ -1134,7 +1135,8 @@ pub fn check_merge_target(repo: &Repository, path: &str) -> Result<MergeTarget, 
 }
 
 pub fn prepare_merge_tool(repo: &Repository, path: &str) -> Result<PreparedMergeTool, ToolError> {
-    prepare_merge_tool_with(repo, &repo.config()?, path, &tool_temp_root())
+    let config = crate::remote_url_includes::config(repo)?;
+    prepare_merge_tool_with(repo, &config, path, &tool_temp_root())
 }
 
 /// `prepare_merge_tool` with the git config and temp root given (tests).

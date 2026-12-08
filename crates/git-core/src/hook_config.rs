@@ -53,7 +53,8 @@ pub(crate) fn configured_hooks(
     repo: &Repository,
     event: &str,
 ) -> Result<Vec<ConfiguredHook>, String> {
-    let config = repo.config().map_err(|error| error.message().to_string())?;
+    let config =
+        crate::remote_url_includes::config(repo).map_err(|error| error.message().to_string())?;
     let mut entries = config
         .entries(Some(r"^hook\."))
         .map_err(|error| error.message().to_string())?;

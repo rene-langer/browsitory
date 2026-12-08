@@ -165,7 +165,9 @@ fn is_c_space(c: char) -> bool {
 
 /// The mailmap texts of `repo`, as git finds them (see the module docs).
 pub(crate) fn sources(repo: &Repository) -> Sources {
-    let config = repo.config().and_then(|mut config| config.snapshot()).ok();
+    let config = crate::remote_url_includes::config(repo)
+        .and_then(|mut config| config.snapshot())
+        .ok();
     let blob = config
         .as_ref()
         .and_then(|config| config.get_string("mailmap.blob").ok())

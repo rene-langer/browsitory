@@ -105,7 +105,7 @@ unsafe extern "C" fn apply(
 /// The names of the drivers `merge.<name>.driver` sets, at any config level, to anything (git
 /// refuses a driver without a command too).
 fn configured_names(repo: &Repository) -> Result<BTreeSet<Vec<u8>>, git2::Error> {
-    let config = repo.config()?.snapshot()?;
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
     let mut names = BTreeSet::new();
     let mut entries = config.entries(Some(r"^merge\..+\.driver$"))?;
     while let Some(entry) = entries.next() {
@@ -141,7 +141,7 @@ fn driver(repo: &Repository, path: &std::path::Path) -> Option<Driver> {
         AttrValue::Bytes(name) => Driver::Named(name.to_vec()),
         AttrValue::String(name) => Driver::Named(name.as_bytes().to_vec()),
         AttrValue::Unspecified => Driver::Named(
-            repo.config()
+            crate::remote_url_includes::config(repo)
                 .ok()?
                 .snapshot()
                 .ok()?

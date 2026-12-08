@@ -59,7 +59,7 @@ fn auto_rebase(config: &Config) -> AutoRebase {
 
 /// Writes the upstream of the branch `name`, just created at `start_point`, as git would.
 pub(crate) fn set_up(repo: &Repository, name: &str, start_point: &str) -> Result<(), git2::Error> {
-    let config = repo.config()?.snapshot()?;
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
     let track = track(&config);
     if track == Track::Never {
         return Ok(());

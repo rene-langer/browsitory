@@ -349,7 +349,10 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     An `includeIf "hasconfig:remote.*.url:⟨pattern⟩"` file is read when the pattern matches
     the URL of any remote of the repository (`*` doesn't match a `/`, `**` does), at the place
     of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
-    sets a remote's URL itself.
+    sets a remote's URL itself. The other settings Browsitory reads come from such a file too
+    (proxy and certificates, `http.extraHeader`, push, pull and fetch settings, the commit
+    template, hooks folder …); settings that libgit2, the Git library Browsitory uses, applies
+    by itself, such as `url.<base>.insteadOf` and `core.autocrlf`, don't.
 
     Without any email setting, the `EMAIL` environment variable gives the email, unless
     `user.useConfigOnly` is set. Where git guesses a missing name or email from your system,

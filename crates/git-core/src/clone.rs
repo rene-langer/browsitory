@@ -204,9 +204,16 @@ pub(crate) fn clone_repo_with(
         .and_then(|config| {
             // The new repository's remote is `origin`, which libgit2 looks the proxy up for.
             crate::network::refuse_plain_http_through_proxy(&config, Some("origin"), url)?;
-            crate::network::TlsSettings::prepare(&config)
+            let headers = crate::network::extra_headers(&config, url);
+            Ok((
+                crate::network::TlsSettings::prepare(&config)?,
+                headers,
+                config,
+            ))
         })
-        .and_then(|tls| {
+        .and_then(|(tls, headers, config)| {
+            let proxy = || crate::network::proxy_options(&config, Some("origin"), url);
+            let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
             let mut callbacks = RemoteCallbacks::new();
             callbacks.credentials(|url, username, allowed| {
                 credentials.borrow_mut().credential(url, username, allowed)
@@ -230,13 +237,14 @@ pub(crate) fn clone_repo_with(
             if opts.single_branch {
                 single_branch = match branch {
                     Some(branch) => Some(branch.to_string()),
-                    None => remote_default_branch(url, &credentials, &tls)?,
+                    None => remote_default_branch(url, &credentials, &tls, &headers, proxy())?,
                 };
             }
             let mut fetch = FetchOptions::new();
             fetch
                 .remote_callbacks(callbacks)
-                .proxy_options(crate::network::proxy_options());
+                .proxy_options(proxy())
+                .custom_headers(&header_refs);
             if let Some(depth) = opts.depth {
                 // A depth past `i32::MAX` (libgit2's "unshallow") and 0 both clone everything.
                 fetch.depth(i32::try_from(depth).unwrap_or(i32::MAX));
@@ -341,12 +349,14 @@ fn drop_tags_outside(repo: &git2::Repository, branch: &str) -> Result<(), git2::
 
 /// The branch the remote's `HEAD` names, as `git clone --single-branch` without `--branch`
 /// takes it: a connection of its own before the clone, with the clone's credentials, TLS and
-/// proxy settings. `None` for a remote without one (an empty repository): the clone then
-/// fetches every branch.
+/// proxy settings and extra headers. `None` for a remote without one (an empty repository): the
+/// clone then fetches every branch.
 fn remote_default_branch(
     url: &str,
     credentials: &RefCell<&mut dyn CredentialProvider>,
     tls: &crate::network::TlsSettings,
+    headers: &[String],
+    proxy: git2::ProxyOptions<'static>,
 ) -> Result<Option<String>, git2::Error> {
     let mut remote = git2::Remote::create_detached(url)?;
     let mut callbacks = RemoteCallbacks::new();
@@ -354,10 +364,12 @@ fn remote_default_branch(
         credentials.borrow_mut().credential(url, username, allowed)
     });
     tls.check_certificates(&mut callbacks);
-    let connection = remote.connect_auth(
+    let connection = crate::network::connect(
+        &mut remote,
         git2::Direction::Fetch,
-        Some(callbacks),
-        Some(crate::network::proxy_options()),
+        callbacks,
+        proxy,
+        headers,
     )?;
     let Ok(head) = connection.default_branch() else {
         return Ok(None);

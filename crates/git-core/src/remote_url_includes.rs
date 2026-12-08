@@ -1,7 +1,8 @@
 //! `[includeIf "hasconfig:remote.*.url:<pattern>"]` (git 2.36), which libgit2 1.9 skips without
-//! a word (#1358). It is the usual way to pick a work identity or signing key by remote host, so
-//! the identity (`identity`) and the signing settings (`signing`) read the config through
-//! [`config`], which adds such a file where git would.
+//! a word (#1358). It is the usual way to pick a work identity, signing key, proxy or other
+//! settings by remote host, so the settings Browsitory reads itself (the identity, signing,
+//! network, push, pull and fetch settings and more, #1373) read the config through [`config`],
+//! which adds such a file where git would. Writes go to `repo.config()`.
 //!
 //! git's rule: the pattern is matched (`wildmatch` with `WM_PATHNAME`) against every
 //! `remote.*.url` value of the whole config, read without these includes; a match includes the
@@ -57,7 +58,7 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
         return Ok(config);
     }
 
-    let mut levels: Vec<(ConfigLevel, Vec<u8>)> = Vec::new();
+    let mut levels: Levels = Vec::new();
     for entry in &entries {
         if !levels
             .last()
@@ -68,17 +69,45 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
         let (_, text) = levels.last_mut().expect("pushed above");
         add(repo, text, entry, &matches, 0)?;
     }
-    let folder = tempfile::TempDir::new()
-        .map_err(|error| git2::Error::from_str(&format!("could not read git config: {error}")))?;
-    let mut rebuilt = Config::new()?;
-    for (index, (level, text)) in levels.iter().enumerate() {
-        let path = folder.path().join(format!("{index}.gitconfig"));
-        std::fs::write(&path, text).map_err(|error| {
-            git2::Error::from_str(&format!("could not read git config: {error}"))
-        })?;
-        rebuilt.add_file(&path, *level, false)?;
-    }
-    rebuilt.snapshot()
+    // Settings are read many times per refresh (#1373): the files of the last rebuild are kept
+    // per thread and written again only when the rebuilt text changes.
+    REBUILT.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        // A temporary-file cleaner may have taken the files.
+        let stale = cache.as_ref().is_none_or(|(cached, folder)| {
+            *cached != levels
+                || (0..cached.len())
+                    .any(|index| !folder.path().join(format!("{index}.gitconfig")).is_file())
+        });
+        if stale {
+            let folder = tempfile::TempDir::new().map_err(|error| {
+                git2::Error::from_str(&format!("could not read git config: {error}"))
+            })?;
+            for (index, (_, text)) in levels.iter().enumerate() {
+                let path = folder.path().join(format!("{index}.gitconfig"));
+                std::fs::write(&path, text).map_err(|error| {
+                    git2::Error::from_str(&format!("could not read git config: {error}"))
+                })?;
+            }
+            *cache = Some((levels, folder));
+        }
+        let (levels, folder) = cache.as_ref().expect("filled above");
+        let mut rebuilt = Config::new()?;
+        for (index, (level, _)) in levels.iter().enumerate() {
+            let path = folder.path().join(format!("{index}.gitconfig"));
+            rebuilt.add_file(&path, *level, false)?;
+        }
+        rebuilt.snapshot()
+    })
+}
+
+/// Each level of a rebuilt config and its text.
+type Levels = Vec<(ConfigLevel, Vec<u8>)>;
+
+thread_local! {
+    /// The levels of the last rebuilt config and the folder holding their files.
+    static REBUILT: std::cell::RefCell<Option<(Levels, tempfile::TempDir)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Writes `entry` to `text`, or for a matching include the included file's entries in its
@@ -328,6 +357,78 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 1);
+    }
+
+    /// A repository whose `origin` matches an include of `work.inc`, which sets `user.email`.
+    fn repo_with_work_include(dir: &Path) -> (Repository, PathBuf) {
+        let repo = Repository::init(dir).unwrap();
+        let work = dir.join("work.inc");
+        std::fs::write(&work, "[user]\n\temail = one@example.com\n").unwrap();
+        let mut local = repo
+            .config()
+            .unwrap()
+            .open_level(ConfigLevel::Local)
+            .unwrap();
+        local
+            .set_str("remote.origin.url", "https://example.com/work/x.git")
+            .unwrap();
+        local
+            .set_str(
+                "includeIf.hasconfig:remote.*.url:https://example.com/work/**.path",
+                work.to_str().unwrap(),
+            )
+            .unwrap();
+        (repo, work)
+    }
+
+    /// Settings are read again and again: a change to the included file shows in the next read.
+    #[test]
+    fn a_changed_included_file_shows_in_the_next_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, work) = repo_with_work_include(dir.path());
+
+        let first = config(&repo).unwrap().get_string("user.email").unwrap();
+        std::fs::write(&work, "[user]\n\temail = two@example.com\n").unwrap();
+        let second = config(&repo).unwrap().get_string("user.email").unwrap();
+
+        assert_eq!(first, "one@example.com");
+        assert_eq!(second, "two@example.com");
+    }
+
+    /// The same config read twice in a row, and in another repository with the same text, reads
+    /// the same.
+    #[test]
+    fn repeated_reads_give_the_same_settings() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, _work) = repo_with_work_include(dir.path());
+
+        for _ in 0..3 {
+            let rebuilt = config(&repo).unwrap();
+            assert_eq!(rebuilt.get_string("user.email").unwrap(), "one@example.com");
+            assert_eq!(
+                rebuilt.get_string("remote.origin.url").unwrap(),
+                "https://example.com/work/x.git"
+            );
+        }
+    }
+
+    /// A temporary-file cleaner that took the kept files doesn't lose the settings.
+    #[test]
+    fn kept_files_that_vanished_are_written_again() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, _work) = repo_with_work_include(dir.path());
+        config(&repo).unwrap();
+        REBUILT.with(|cache| {
+            let cache = cache.borrow();
+            let (_, folder) = cache.as_ref().unwrap();
+            for entry in std::fs::read_dir(folder.path()).unwrap() {
+                std::fs::remove_file(entry.unwrap().path()).unwrap();
+            }
+        });
+
+        let rebuilt = config(&repo).unwrap();
+
+        assert_eq!(rebuilt.get_string("user.email").unwrap(), "one@example.com");
     }
 
     #[test]
