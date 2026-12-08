@@ -68,6 +68,29 @@ pub(super) fn get_branch_compare_range(
         .send(git_core::diff::branch_compare_range(repo, &ref_name).map_err(ErrorDto::from_error));
 }
 
+/// The commits on each side of `left...right` (#1397), with the badges kept in `cache`.
+pub(super) fn get_compare_commits(
+    repo: &git2::Repository,
+    cache: &mut git_core::graph::WalkCache,
+    left: String,
+    right: String,
+    cherry_mark: bool,
+    limit: usize,
+    reply: Sender<Result<CommitComparison, ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::compare_commits::compare_commits_cached(
+            repo,
+            cache,
+            &left,
+            &right,
+            cherry_mark,
+            limit,
+        )
+        .map_err(ErrorDto::from_error),
+    );
+}
+
 impl ReadHandle {
     pub fn get_range_files(
         &self,

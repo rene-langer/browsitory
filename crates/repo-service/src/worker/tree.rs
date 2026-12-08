@@ -63,6 +63,19 @@ pub(super) fn restore_file_version(
     );
 }
 
+pub(super) fn restore_stash_file(
+    repo: &git2::Repository,
+    stash_id: String,
+    path: String,
+    untracked: bool,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::stage::restore_stash_file(repo, &stash_id, &path, untracked)
+            .map_err(ErrorDto::from_error),
+    );
+}
+
 impl WorkerHandle {
     /// Restores `path` as it is in `commit_id` to the work tree (one undo entry).
     pub fn restore_file_version(&self, commit_id: String, path: String) -> Result<(), ErrorDto> {

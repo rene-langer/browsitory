@@ -61,7 +61,6 @@ where
             | Command::GetWorkingTreeCompareDiff { .. }
             | Command::GetBranchCompareRange { .. }
             | Command::GetCompareCommits { .. }
-            | Command::RestoreStashFile { .. }
             | Command::GetPatch { .. }
             | Command::PreviewPatch { .. }
             | Command::ListBranches { .. }
@@ -770,6 +769,12 @@ where
                 path,
                 reply,
             } => tree::restore_file_version(&self.repo, commit_id, path, reply),
+            Command::RestoreStashFile {
+                stash_id,
+                path,
+                untracked,
+                reply,
+            } => tree::restore_stash_file(&self.repo, stash_id, path, untracked, reply),
             Command::StartRebase {
                 onto,
                 plan,
