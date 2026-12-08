@@ -191,6 +191,8 @@ TransferProgress/Progress-FetchAll-Receiving key-order
 TransferProgress/Progress-ForcePushBranch-Receiving key-order
 TransferProgress/Progress-Pull-Receiving key-order
 TransferProgress/Progress-PushBranch-Receiving key-order
+TransferProgress/Progress-PushCommit-Receiving key-order
+TransferProgress/Progress-PushNotes-Receiving key-order
 TransferProgress/Progress-PushTags-Receiving key-order
 TransferProgress/RemoteFailed-Cancelled key-order
 TransferProgress/RemoteFailed-CredentialStoreFailure key-order
@@ -212,6 +214,8 @@ TransferProgress/Started-FetchAll key-order
 TransferProgress/Started-ForcePushBranch key-order
 TransferProgress/Started-Pull key-order
 TransferProgress/Started-PushBranch key-order
+TransferProgress/Started-PushCommit key-order
+TransferProgress/Started-PushNotes key-order
 TransferProgress/Started-PushTags key-order
 TreeListing/folder key-order
 UndoState/both key-order

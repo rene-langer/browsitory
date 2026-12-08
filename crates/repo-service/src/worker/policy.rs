@@ -336,6 +336,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ForcePushCurrentBranch { .. }
         | Command::PushCurrentBranch { .. }
         | Command::PushTags { .. }
+        | Command::PushCommit { .. }
+        | Command::PushNotes { .. }
         | Command::PushBranch { .. }
         | Command::DeleteRemoteBranch { .. }
         | Command::DeleteRemoteTag { .. }
@@ -849,6 +851,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ForcePushCurrentBranch,
         PushCurrentBranch,
         PushTags,
+        PushCommit,
+        PushNotes,
         FetchAllRemotes,
         PushBranch,
         DeleteRemoteBranch,

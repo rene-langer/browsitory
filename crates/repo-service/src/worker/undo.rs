@@ -115,7 +115,11 @@ pub(super) fn merge_label(branch_name: &str, squash: bool) -> String {
     let name = branch_name
         .strip_prefix("refs/heads/")
         .or_else(|| branch_name.strip_prefix("refs/remotes/"))
+        .or_else(|| branch_name.strip_prefix("refs/tags/"))
         .unwrap_or(branch_name);
+    // A commit merged by its id (#1393), shortened like every other label's.
+    let is_id = matches!(name.len(), 40 | 64) && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let name = if is_id { short(name) } else { name.to_string() };
     fit(format!("{verb} {name}"))
 }
 

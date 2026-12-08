@@ -219,6 +219,8 @@ const FAMILY: Record<TransferOperation, OperationFamily> = {
   Pull: "pull",
   PushBranch: "push",
   PushTags: "push",
+  PushCommit: "push",
+  PushNotes: "push",
   ForcePushBranch: "forcePush",
   DeleteRemoteBranch: "deleteRemoteBranch",
   DeleteRemoteTag: "deleteRemoteTag",

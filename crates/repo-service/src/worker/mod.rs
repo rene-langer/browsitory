@@ -1017,6 +1017,24 @@ pub(crate) enum Command {
         events: Sender<TransferEvent>,
         reply: Sender<Result<String, ErrorDto>>,
     },
+    /// Push up to a commit (#1398).
+    PushCommit {
+        remote_name: String,
+        commit_id: String,
+        remote_branch: Option<String>,
+        no_verify: bool,
+        operation_id: cancel::OperationId,
+        events: Sender<TransferEvent>,
+        reply: Sender<Result<String, ErrorDto>>,
+    },
+    /// Push notes (#1377).
+    PushNotes {
+        remote_name: String,
+        no_verify: bool,
+        operation_id: cancel::OperationId,
+        events: Sender<TransferEvent>,
+        reply: Sender<Result<String, ErrorDto>>,
+    },
     FetchAllRemotes {
         prune: Option<bool>,
         /// `None` for the user's Fetch all; `Some` for the "Fetch automatically" tick (see

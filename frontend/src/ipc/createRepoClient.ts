@@ -436,6 +436,10 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<string>("push_current_branch", { repoPath, remoteName, noVerify }),
     pushTags: (repoPath: string, remoteName: string, names: string[], noVerify: boolean) =>
       call<string>("push_tags", { repoPath, remoteName, names, noVerify }),
+    pushCommit: (repoPath: string, remoteName: string, commitId: string, remoteBranch: string | null, noVerify: boolean) =>
+      call<string>("push_commit", { repoPath, remoteName, commitId, remoteBranch, noVerify }),
+    pushNotes: (repoPath: string, remoteName: string, noVerify: boolean) =>
+      call<string>("push_notes", { repoPath, remoteName, noVerify }),
     pullCurrentUpstream: (repoPath: string) =>
       call<PullOutcome>("pull_current_upstream", { repoPath }),
     getPullStrategy: (repoPath: string) => call<PullStrategy | null>("get_pull_strategy", { repoPath }),

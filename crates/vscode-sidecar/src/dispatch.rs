@@ -412,6 +412,8 @@ methods!(|params, repos, stdout, route| {
     "bisect_mark" => main bisect_mark(BisectMarkParams, repos, stdout),
     "bisect_reset" => main bisect_reset(RepoPathParams, repos, stdout),
     "push_tags" => main push_tags(PushTagsParams, repos, stdout),
+    "push_commit" => main push_commit(PushCommitParams, repos, stdout),
+    "push_notes" => main push_notes(PushNotesParams, repos, stdout),
     "fetch_all_remotes" => main fetch_all_remotes(FetchAllRemotesParams, repos, stdout),
     "background_fetch" => main background_fetch(BackgroundFetchParams, repos, stdout),
     "push_branch" => main push_branch(PushBranchParams, repos, stdout),
