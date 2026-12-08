@@ -631,12 +631,19 @@ mod tests {
         assert_eq!(parse_address("<>"), None);
     }
 
+    /// The time of a mail whose `Date:` header is `date`.
+    fn date_of(date: &str) -> Option<(i64, i32)> {
+        let mail = format!("From: A <a@example.com>\nDate: {date}\nSubject: s\n\n---\n");
+        parse(mail.as_bytes()).unwrap().time
+    }
+
     #[test]
     fn reads_dates() {
-        assert_eq!(parse_date("Thu, 1 Jan 1970 00:00:00 +0000"), Some((0, 0)));
-        assert_eq!(parse_date("1 Jan 1970 01:00:00 -0130"), Some((9000, -90)));
-        assert_eq!(parse_date("not a date"), None);
-        assert_eq!(parse_date("Thu, 1 Jan 1970 25:00:00 +0000"), None);
+        assert_eq!(date_of("Thu, 1 Jan 1970 00:00:00 +0000"), Some((0, 0)));
+        assert_eq!(date_of("1 Jan 1970 01:00:00 -0130"), Some((9000, -90)));
+        assert_eq!(date_of("not a date"), None);
+        // git skips a time it can't read (`GIT_AUTHOR_DATE` gives `0 +0000` here).
+        assert_eq!(date_of("Thu, 1 Jan 1970 25:00:00 +0000"), Some((0, 0)));
     }
 
     #[test]
