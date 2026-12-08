@@ -60,7 +60,8 @@ fn mirror_refspec() -> (tempfile::TempDir, Repository) {
     }
     git(&up, &["commit", "-q", "--allow-empty", "-m", "i"]);
     git(&up, &["branch", "feature"]);
-    git(&loc, &["remote", "add", "origin", "../up"]);
+    // Absolute, so a twin copied elsewhere fetches from it too.
+    git(&loc, &["remote", "add", "origin", up.to_str().unwrap()]);
     git(
         &loc,
         &[
@@ -217,8 +218,9 @@ fn pull_from_a_local_upstream_behind_it_fast_forwards_as_git_pull_does() {
 }
 
 /// A merge ref no fetch refspec of the remote maps has no upstream tracking ref: git shows no
-/// `[gone]` and `git pull` refuses; Browsitory shows no counts, offers no cleanup, and its Pull
-/// says why in words, not with libgit2's "reference not found".
+/// `[gone]`; Browsitory shows no counts, offers no cleanup, and its Pull refuses, saying why in
+/// words, not with libgit2's "reference not found". (`git pull` fetches the merge ref into
+/// `FETCH_HEAD` and merges that, which Browsitory's Pull doesn't do.)
 #[test]
 fn an_upstream_no_refspec_maps_is_not_gone_and_pull_says_why() {
     if !test_support::require_tool("git") {
@@ -234,14 +236,11 @@ fn an_upstream_no_refspec_maps_is_not_gone_and_pull_says_why() {
             "+refs/heads/main:refs/remotes/mirror/main",
         ],
     );
-    let (twin_dir, _twin) = common::twin(&loc);
 
     let branches = list_branches(&repo).unwrap();
     let error = pull_after_fetch(&repo, "origin", "feature").unwrap_err();
-    let pulled = test_support::git(twin_dir.path(), &["pull", "-q"]);
 
     assert_eq!(track(&loc, "feature"), "", "git");
-    assert!(!pulled.status.success(), "git: {pulled:?}");
     let feature = branch(&branches, "feature");
     assert!(!feature.upstream_gone);
     assert_eq!((feature.ahead, feature.behind), (None, None));
