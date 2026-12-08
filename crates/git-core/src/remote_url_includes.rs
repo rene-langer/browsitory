@@ -58,7 +58,7 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
         return Ok(config);
     }
 
-    let mut levels: Vec<(ConfigLevel, Vec<u8>)> = Vec::new();
+    let mut levels: Levels = Vec::new();
     for entry in &entries {
         if !levels
             .last()
@@ -69,17 +69,45 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
         let (_, text) = levels.last_mut().expect("pushed above");
         add(repo, text, entry, &matches, 0)?;
     }
-    let folder = tempfile::TempDir::new()
-        .map_err(|error| git2::Error::from_str(&format!("could not read git config: {error}")))?;
-    let mut rebuilt = Config::new()?;
-    for (index, (level, text)) in levels.iter().enumerate() {
-        let path = folder.path().join(format!("{index}.gitconfig"));
-        std::fs::write(&path, text).map_err(|error| {
-            git2::Error::from_str(&format!("could not read git config: {error}"))
-        })?;
-        rebuilt.add_file(&path, *level, false)?;
-    }
-    rebuilt.snapshot()
+    // Settings are read many times per refresh (#1373): the files of the last rebuild are kept
+    // per thread and written again only when the rebuilt text changes.
+    REBUILT.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        // A temporary-file cleaner may have taken the files.
+        let stale = cache.as_ref().is_none_or(|(cached, folder)| {
+            *cached != levels
+                || (0..cached.len())
+                    .any(|index| !folder.path().join(format!("{index}.gitconfig")).is_file())
+        });
+        if stale {
+            let folder = tempfile::TempDir::new().map_err(|error| {
+                git2::Error::from_str(&format!("could not read git config: {error}"))
+            })?;
+            for (index, (_, text)) in levels.iter().enumerate() {
+                let path = folder.path().join(format!("{index}.gitconfig"));
+                std::fs::write(&path, text).map_err(|error| {
+                    git2::Error::from_str(&format!("could not read git config: {error}"))
+                })?;
+            }
+            *cache = Some((levels, folder));
+        }
+        let (levels, folder) = cache.as_ref().expect("filled above");
+        let mut rebuilt = Config::new()?;
+        for (index, (level, _)) in levels.iter().enumerate() {
+            let path = folder.path().join(format!("{index}.gitconfig"));
+            rebuilt.add_file(&path, *level, false)?;
+        }
+        rebuilt.snapshot()
+    })
+}
+
+/// Each level of a rebuilt config and its text.
+type Levels = Vec<(ConfigLevel, Vec<u8>)>;
+
+thread_local! {
+    /// The levels of the last rebuilt config and the folder holding their files.
+    static REBUILT: std::cell::RefCell<Option<(Levels, tempfile::TempDir)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Writes `entry` to `text`, or for a matching include the included file's entries in its
