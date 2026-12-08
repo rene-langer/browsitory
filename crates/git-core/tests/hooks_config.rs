@@ -34,7 +34,7 @@ fn hooked() -> (tempfile::TempDir, git2::Repository) {
     append_config(
         &repo,
         "[hook \"one\"]\n\
-         \tcommand = echo ONE \"$@\"; exit 1\n\
+         \tcommand = \"echo ONE \\\"$@\\\"; false\"\n\
          \tevent = pre-commit\n\
          [hook \"two\"]\n\
          \tcommand = echo TWO\n\
@@ -86,7 +86,7 @@ fn configured_hooks_run_in_git_s_order_before_the_folder_hook() {
         return;
     }
     let (dir, repo) = hooked();
-    let expected = (false, "ONE a b\nTWO\nFOLDER\n".to_string());
+    let expected = (false, "ONE a b\nTWO a b\nFOLDER\n".to_string());
     assert_eq!(ran(ours(&repo, "pre-commit", &["a", "b"], None)), expected);
     assert_eq!(gits(dir.path(), "pre-commit", &["a", "b"], None), expected);
 
@@ -171,7 +171,7 @@ fn a_configured_hook_gets_the_arguments_after_its_command_and_the_input() {
     append_config(
         &repo,
         "[hook \"show\"]\n\
-         \tcommand = printf '<%s>' \"$@\"; echo; pwd; cat; :\n\
+         \tcommand = \"printf '<%s>' \\\"$@\\\"; echo; pwd; cat; :\"\n\
          \tevent = pre-push\n",
     );
     let input = b"refs/heads/main 1 refs/heads/main 2\n";
@@ -281,7 +281,7 @@ fn a_failing_configured_pre_commit_blocks_the_commit_as_git_commit_does() {
     assert!(repo.head().is_err(), "no commit may be created");
     let output = test_support::git(dir.path(), &["commit", "-qm", "x"]);
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stdout).contains("CONFIG-HOOK-RAN"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("CONFIG-HOOK-RAN"));
     assert!(repo.head().is_err(), "git made no commit either");
 }
 
@@ -316,7 +316,7 @@ fn a_failing_configured_pre_push_blocks_the_push() {
         .unwrap();
     append_config(
         &repo,
-        "[hook \"tests\"]\n\tcommand = cat >/dev/null; echo 'tests failed' >&2; exit 1\n\
+        "[hook \"tests\"]\n\tcommand = \"cat >/dev/null; echo 'tests failed' >&2; false\"\n\
          \tevent = pre-push\n",
     );
 
