@@ -179,7 +179,7 @@ fn an_untracked_file_is_refused_as_git_refuses_it_and_nothing_changes() {
     write_file(dir.path(), "new.sh", "#!/bin/sh\n");
     let before = state(dir.path());
     git_fails(
-        &twin(dir.path()).0.path().to_path_buf(),
+        twin(dir.path()).0.path(),
         &["update-index", "--chmod=+x", "--", "new.sh"],
     );
 

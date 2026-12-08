@@ -200,10 +200,7 @@ fn staged_content_unlike_both_the_file_and_head_is_refused_as_git_refuses_it() {
     git_ok(dir.path(), &["add", ".env"]);
     write_file(dir.path(), ".env", "SECRET=3\n");
     let before = state(dir.path());
-    git_fails(
-        &twin(dir.path()).0.path().to_path_buf(),
-        &["rm", "--cached", "--", ".env"],
-    );
+    git_fails(twin(dir.path()).0.path(), &["rm", "--cached", "--", ".env"]);
 
     let error = stop_tracking(&repo, &[".env".into()], None).unwrap_err();
 
@@ -223,7 +220,7 @@ fn an_untracked_path_is_refused_and_nothing_changes() {
     write_file(dir.path(), "new.txt", "n\n");
     let before = state(dir.path());
     git_fails(
-        &twin(dir.path()).0.path().to_path_buf(),
+        twin(dir.path()).0.path(),
         &["rm", "--cached", "--", "new.txt"],
     );
 
@@ -308,7 +305,7 @@ fn a_file_outside_the_sparse_checkout_is_refused_as_git_refuses_it() {
     assert!(!dir.path().join("build/out.bin").exists());
     let before = state(dir.path());
     git_fails(
-        &twin(dir.path()).0.path().to_path_buf(),
+        twin(dir.path()).0.path(),
         &["rm", "--cached", "--", "build/out.bin"],
     );
 
