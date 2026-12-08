@@ -21,6 +21,7 @@ pub mod graph;
 mod hardlink;
 pub mod held_lock;
 pub mod history;
+mod hook_config;
 pub mod hooks;
 pub mod identity;
 mod index_marks;

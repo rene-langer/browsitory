@@ -2862,11 +2862,8 @@ fn push_refs(
         Some(request.remote_name),
         &push_url,
     )?;
-    let run_pre_push = !request.no_verify
-        && matches!(
-            crate::hooks::find_hook(repo, "pre-push"),
-            Ok(crate::hooks::HookLookup::Found(_))
-        );
+    let run_pre_push =
+        !request.no_verify && crate::hooks::will_run(repo, "pre-push").unwrap_or(false);
     let state = PushState::default();
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
