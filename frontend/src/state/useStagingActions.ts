@@ -286,6 +286,10 @@ export function useStagingActions(
     discardAllUnstaged,
     ignorePath,
     ignorePaths,
+    // Stubs until the implementation commit.
+    excludePaths: async () => {},
+    stopTracking: async () => {},
+    setExecutable: async () => {},
     commit,
   };
 }

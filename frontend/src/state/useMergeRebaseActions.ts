@@ -388,6 +388,9 @@ export function useMergeRebaseActions(
     resolveAddDeleteConflict,
     resolveWholeFile,
     markResolved,
+    // Stubs until the implementation commit.
+    resolveWholeFiles: async () => null,
+    markResolvedPaths: async () => null,
     abortMerge,
     openRebasePlanner,
     openRebaseSelection,

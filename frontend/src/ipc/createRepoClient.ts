@@ -310,6 +310,12 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     readPatchFile: (path: string) => call<PatchContent>("read_patch_file", { path }),
     ignorePath: (repoPath: string, pattern: string) => call<void>("ignore_path", { repoPath, pattern }),
     ignorePaths: (repoPath: string, patterns: string[]) => call<void>("ignore_paths", { repoPath, patterns }),
+    // Stubs until the implementation commit.
+    excludePaths: async () => {},
+    stopTracking: async () => {},
+    setExecutable: async () => {},
+    resolveWholeFiles: async () => ({ leftOut: [] }),
+    markResolvedPaths: async () => [],
     getDiffSettings: () => call<DiffSettings>("get_diff_settings"),
     setDiffSettings: (settings: DiffSettings) => call<void>("set_diff_settings", { settings }),
     commit: (

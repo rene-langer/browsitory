@@ -334,6 +334,44 @@ describe("a failed operation's banner (#1032)", () => {
         "Check that you can write to .gitignore, then ignore them again.",
       ],
       [
+        "ignore a path on this computer only (#1394)",
+        { excludePaths: rejects() },
+        (app) => app.excludePaths(["/scratch.txt"]),
+        "Couldn't ignore /scratch.txt on this computer",
+        "Check that you can write to .git/info/exclude, then ignore it again.",
+      ],
+      [
+        "ignore paths on this computer only (#1394)",
+        { excludePaths: rejects() },
+        (app) => app.excludePaths(["/a.log", "/b.log"]),
+        "Couldn't ignore 2 paths on this computer",
+        "Check that you can write to .git/info/exclude, then ignore them again.",
+      ],
+      // The refusals (untracked, changed in the index, outside the sparse checkout) say why in
+      // git's text; no guess fits all of them.
+      ["stop tracking a file (#1394)", { stopTracking: rejects() }, (app) => app.stopTracking([".env"], null), "Couldn't stop tracking .env", null],
+      [
+        "stop tracking files (#1394)",
+        { stopTracking: rejects() },
+        (app) => app.stopTracking(["a.env", "build"], { file: "Shared", patterns: ["/a.env", "/build/"] }),
+        "Couldn't stop tracking 2 files",
+        null,
+      ],
+      [
+        "mark a file executable (#1399)",
+        { setExecutable: rejects() },
+        (app) => app.setExecutable(["run.sh"], true),
+        "Couldn't mark run.sh as executable",
+        `${LOCKED}, then mark it again.`,
+      ],
+      [
+        "mark files not executable (#1399)",
+        { setExecutable: rejects() },
+        (app) => app.setExecutable(["a.sh", "b.sh"], false),
+        "Couldn't mark 2 files as not executable",
+        `${LOCKED}, then mark them again.`,
+      ],
+      [
         "resolve a conflict",
         { resolveConflict: rejects() },
         (app) => app.resolveConflict("a.ts", "x\n"),
@@ -360,6 +398,20 @@ describe("a failed operation's banner (#1032)", () => {
         (app) => app.markResolved("a.ts", false),
         "Couldn't mark a.ts as resolved",
         `${LOCKED}, then mark it again.`,
+      ],
+      [
+        "resolve several files with one side (#1395)",
+        { resolveWholeFiles: rejects() },
+        (app) => app.resolveWholeFiles(["a.ts", "b.ts"], "Ours"),
+        "Couldn't resolve 2 files",
+        `${LOCKED}, then resolve them again.`,
+      ],
+      [
+        "mark several files resolved (#1395)",
+        { markResolvedPaths: rejects() },
+        (app) => app.markResolvedPaths(["a.ts", "b.ts"], false),
+        "Couldn't mark 2 files as resolved",
+        `${LOCKED}, then mark them again.`,
       ],
       [
         "add a remote",

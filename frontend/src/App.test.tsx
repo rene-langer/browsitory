@@ -4076,6 +4076,47 @@ describe("App", () => {
       await waitFor(() => expect(undo).toHaveBeenCalledWith("/repo"));
     });
 
+    it("ignoring on this computer, stopping tracking and the executable mark toast with Undo (#1394, #1399)", async () => {
+      const excludePaths = vi.fn(async () => {});
+      const stopTracking = vi.fn(async () => {});
+      const setExecutable = vi.fn(async () => {});
+      render(
+        <App
+          client={undoClient({
+            getStatus: async () => [
+              { path: "logs/a.log", oldPath: null, staged: false, kind: "New" },
+              { path: "run.sh", oldPath: null, staged: false, kind: "Modified", indexExecutable: false },
+              { path: ".env", oldPath: null, staged: false, kind: "Modified" },
+            ],
+            getUndoState: async () => ({ undo: "Last step", redo: null }),
+            excludePaths,
+            stopTracking,
+            setExecutable,
+          })}
+        />,
+      );
+      const toasts = () => screen.getByRole("status", { name: "Notifications" });
+      const menuOf = async (path: string) => {
+        fireEvent.click(await screen.findByRole("button", { name: `Actions for ${path}` }));
+        return screen.getByRole("menu");
+      };
+
+      fireEvent.click(within(await menuOf("logs/a.log")).getByRole("menuitem", { name: "Ignore on this computer only" }));
+      fireEvent.click(within(screen.getByRole("menu", { name: "Ignore on this computer only" })).getByRole("menuitem", { name: "Ignore file" }));
+      await waitFor(() => expect(excludePaths).toHaveBeenCalledWith("/repo", ["/logs/a.log"]));
+      const excluded = await within(toasts()).findByText("Added /logs/a.log to .git/info/exclude");
+      expect(within(excluded.closest<HTMLElement>('[data-testid="toast"]')!).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+
+      fireEvent.click(within(await menuOf("run.sh")).getByRole("menuitem", { name: "Mark as executable" }));
+      await waitFor(() => expect(setExecutable).toHaveBeenCalledWith("/repo", ["run.sh"], true));
+      await within(toasts()).findByText("Marked run.sh as executable");
+
+      fireEvent.click(within(await menuOf(".env")).getByRole("menuitem", { name: "Stop tracking…" }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Stop tracking .env" })).getByRole("button", { name: "Stop tracking" }));
+      await waitFor(() => expect(stopTracking).toHaveBeenCalledWith("/repo", [".env"], { file: "Shared", patterns: ["/.env"] }));
+      await within(toasts()).findByText("Stopped tracking .env");
+    });
+
     it("re-reads the undo state when the window regains focus", async () => {
       const getUndoState = vi.fn(async () => ({ undo: null, redo: null }));
       render(<App client={undoClient({ getUndoState })} />);
