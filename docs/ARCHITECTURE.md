@@ -391,7 +391,7 @@ found as libgit2's automatic lookup finds it, `network::proxy_options`), push an
 fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branch.autoSetupMerge`/
 `autoSetupRebase`, `init.defaultBranch`, `rebase.autoStash`, `merge.autoStash`,
 `rebase.updateRefs`, `commit.template`, `commit.cleanup`, `core.commentChar`, `core.hooksPath`,
-`hook.<name>.*`, `submodule.recurse`,
+`hook.<name>.*`, `submodule.recurse`, `merge.log`, `merge.suppressDest`,
 `status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
 `mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
 driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
