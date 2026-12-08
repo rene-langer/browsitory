@@ -1694,3 +1694,54 @@ fn push_and_force_push_refuse_up_front_when_no_push_refspec_pushes_the_branch() 
     let bare = Repository::open_bare(remote_dir.path()).expect("open bare");
     assert_eq!(bare.references().expect("refs").count(), 1);
 }
+
+/// Fetch all and the background fetch leave out a remote with `remote.<name>.skipFetchAll`, as
+/// `git fetch --all` does (#1408): an unreachable one is not even tried, so it never fails.
+#[test]
+fn fetch_all_and_the_background_fetch_leave_out_a_remote_with_skip_fetch_all() {
+    let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();
+    let missing = TempDir::new().expect("missing dir");
+    let local = Repository::open(local_dir.path()).expect("open local");
+    local
+        .remote(
+            "skipped",
+            missing.path().join("nope").to_str().expect("path"),
+        )
+        .expect("add skipped remote");
+    local
+        .config()
+        .expect("config")
+        .set_bool("remote.skipped.skipFetchAll", true)
+        .expect("set skipFetchAll");
+    drop(local);
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let handle = worker.handle();
+
+    let (event_tx, event_rx) = mpsc::channel();
+    handle
+        .fetch_all_remotes(None, event_tx)
+        .expect("start fetch all");
+    let fetch_all: Vec<_> = event_rx.iter().collect();
+    let (event_tx, event_rx) = mpsc::channel();
+    handle
+        .background_fetch(None, 5, event_tx)
+        .expect("start background fetch")
+        .expect("started");
+    let background: Vec<_> = event_rx.iter().collect();
+
+    for events in [&fetch_all, &background] {
+        let failed: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                TransferEvent::RemoteFailed { remote_name, .. } => Some(remote_name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(failed, Vec::<String>::new(), "{events:?}");
+    }
+    assert_eq!(completed(&fetch_all), (TransferOperation::FetchAll, None));
+    assert_eq!(
+        completed(&background),
+        (TransferOperation::BackgroundFetch, None)
+    );
+}
