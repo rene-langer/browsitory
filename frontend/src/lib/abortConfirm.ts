@@ -85,19 +85,24 @@ export function abortConfirm(target: AbortTarget, work: AbortWork): AbortConfirm
 }
 
 /**
- * The paths git lists as conflicted in `MERGE_MSG` ("# Conflicts:" then "#\t<path>" lines, or the
- * older "Conflicts:" then "\t<path>"): the files the operation stopped on, also after a restart.
+ * The paths git lists as conflicted in `MERGE_MSG` ("# Conflicts:" then "#\t<path>" lines, in the
+ * comment character `core.commentChar` sets, or the older "Conflicts:" then "\t<path>"): the
+ * files the operation stopped on, also after a restart.
  */
 export function mergeMessageConflicts(mergeMessage: string | null): string[] {
   if (mergeMessage === null) return [];
   const lines = mergeMessage.split("\n");
-  const start = lines.findIndex((line) => /^#?\s*Conflicts:\s*$/.test(line));
+  let comment = "";
+  const start = lines.findIndex((line) => {
+    const heading = /^([^\sA-Za-z0-9]*)\s*Conflicts:\s*$/.exec(line);
+    if (heading !== null) comment = heading[1];
+    return heading !== null;
+  });
   if (start < 0) return [];
   const paths: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    const match = /^#?\t(.+)$/.exec(line);
-    if (match === null) break;
-    paths.push(match[1]);
+    if (!line.startsWith(`${comment}\t`) || line.length <= comment.length + 1) break;
+    paths.push(line.slice(comment.length + 1));
   }
   return paths;
 }

@@ -241,14 +241,7 @@ pub(crate) fn write_step_state(
     message: &str,
     files: &[String],
 ) -> std::io::Result<()> {
-    let mut message = message.to_string();
-    if !message.ends_with('\n') {
-        message.push('\n');
-    }
-    message.push_str("\n# Conflicts:\n");
-    for file in files {
-        message.push_str(&format!("#\t{file}\n"));
-    }
+    let message = crate::merge_msg::with_conflicts(repo, message, files);
     let git_dir = repo.path();
     std::fs::write(git_dir.join(head_file), format!("{target}\n"))?;
     std::fs::write(git_dir.join("MERGE_MSG"), message)

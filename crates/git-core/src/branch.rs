@@ -155,9 +155,40 @@ pub fn create_branch_only(
     start_point: &str,
 ) -> Result<(), BranchError> {
     let commit = resolve_start_point(repo, start_point)?;
-    repo.branch(name, &commit, false)?;
+    create_branch_at(repo, name, &commit, start_point)?;
     crate::branch_tracking::set_up(repo, name, start_point)?;
     Ok(())
+}
+
+/// Creates the branch `name` at `commit`, which `start_point` names, refusing an existing one,
+/// with git's reflog message `branch: Created from <start point>` (#1406), where libgit2's
+/// `git_branch_create` writes the commit's id. A full `refs/heads/` or `refs/remotes/` name,
+/// which the app passes so that a tag of the same name can't win (#1331), is shortened to what
+/// one types for git.
+pub(crate) fn create_branch_at<'r>(
+    repo: &'r Repository,
+    name: &str,
+    commit: &git2::Commit<'_>,
+    start_point: &str,
+) -> Result<git2::Branch<'r>, git2::Error> {
+    if !git2::Branch::name_is_valid(name)? {
+        return Err(git2::Error::new(
+            git2::ErrorCode::InvalidSpec,
+            git2::ErrorClass::Reference,
+            format!("'{name}' is not a valid branch name"),
+        ));
+    }
+    let shown = start_point
+        .strip_prefix("refs/heads/")
+        .or_else(|| start_point.strip_prefix("refs/remotes/"))
+        .unwrap_or(start_point);
+    let reference = repo.reference(
+        &format!("refs/heads/{name}"),
+        commit.id(),
+        false,
+        &format!("branch: Created from {shown}"),
+    )?;
+    Ok(git2::Branch::wrap(reference))
 }
 
 /// Creates `name` at `start_point` and switches to it, like `git switch -c <name> <start>`,
@@ -169,7 +200,7 @@ pub fn create_branch(repo: &Repository, name: &str, start_point: &str) -> Result
     // Before the branch is created: a start point whose tree brings in a case pair would only
     // leave a branch the switch below refuses (#532).
     refuse_case_pair_brought_in(repo, &commit.tree()?)?;
-    repo.branch(name, &commit, false)?;
+    create_branch_at(repo, name, &commit, start_point)?;
     // With the branch, so a switch refused below leaves it tracking as git would (#1359).
     crate::branch_tracking::set_up(repo, name, start_point)?;
     // The branch ref above is created regardless of what happens next — if switch_branch

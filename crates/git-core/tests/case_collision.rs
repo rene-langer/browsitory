@@ -138,6 +138,7 @@ fn merge_commit_with_a_case_collision_is_refused() {
         MergeOptions {
             fast_forward: FastForward::Allow,
             squash: false,
+            pull: false,
         },
     )
     .unwrap_err();
@@ -440,6 +441,7 @@ fn diverged_on_pair(fx: &Fixture) -> Oid {
 const NON_FF: MergeOptions = MergeOptions {
     fast_forward: FastForward::Allow,
     squash: false,
+    pull: false,
 };
 
 #[test]

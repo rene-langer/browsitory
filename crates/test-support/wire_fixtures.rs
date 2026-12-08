@@ -2651,6 +2651,7 @@ pub fn merge_options() -> Cases<git_core::merge::MergeOptions> {
                 git_core::merge::MergeOptions {
                     fast_forward,
                     squash,
+                    pull: false,
                 },
             )
         })

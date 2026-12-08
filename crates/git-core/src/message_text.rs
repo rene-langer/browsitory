@@ -56,30 +56,6 @@ pub(crate) fn text(bytes: &[u8]) -> String {
     out
 }
 
-/// After libgit2 paused a pick of `commit`: its `MERGE_MSG` starts with the commit's message as
-/// stored. git writes it re-encoded, so a commit made from it (the commit box, `git commit` in a
-/// terminal) gets the text; this rewrites it so. Nothing changes for a UTF-8 message.
-pub(crate) fn reencode_merge_msg(
-    repo: &git2::Repository,
-    commit: &Commit<'_>,
-) -> std::io::Result<()> {
-    let raw = commit.message_bytes();
-    let decoded = message(commit);
-    if decoded.as_bytes() == raw {
-        return Ok(());
-    }
-    let path = repo.path().join("MERGE_MSG");
-    let Ok(stored) = std::fs::read(&path) else {
-        return Ok(());
-    };
-    if let Some(rest) = stored.strip_prefix(raw) {
-        let mut rewritten = decoded.into_bytes();
-        rewritten.extend_from_slice(rest);
-        std::fs::write(&path, rewritten)?;
-    }
-    Ok(())
-}
-
 fn encoding(commit: &Commit<'_>) -> Option<String> {
     commit
         .message_encoding()

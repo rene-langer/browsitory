@@ -425,7 +425,11 @@ export type LoadedGraph = { walk: string, badges: string, rows: number, };
 
 export type MarkResolvedOutcome = "Resolved" | "MarkersRemain";
 
-export type MergeOptions = { fastForward: FastForwardMode, squash: boolean, };
+export type MergeOptions = { fastForward: FastForwardMode, squash: boolean, 
+/**
+ * The merge of "Pull → Merge", named as `git pull` names it (#1401). Absent is `false`.
+ */
+pull?: boolean, };
 
 export type MergeOutcome = { "kind": "UpToDate" } | { "kind": "FastForwarded" } | { "kind": "Merged" } | { "kind": "Squashed" } | { "kind": "Conflicted", files: Array<string>, };
 

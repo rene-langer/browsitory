@@ -570,6 +570,7 @@ fn a_squash_merge_of_a_latin1_commit_offers_gits_message() {
         git_core::merge::MergeOptions {
             fast_forward: git_core::merge::FastForward::Allow,
             squash: true,
+            pull: false,
         },
     )
     .unwrap();
