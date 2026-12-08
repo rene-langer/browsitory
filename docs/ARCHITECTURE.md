@@ -4113,6 +4113,18 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   Not on Windows, where libgit2's HTTP is WinHTTP, which proxies `http://` itself. A real fix is
   libgit2's (connect to the proxy for `http://` too); a custom socket stream can't do it, since
   libssh2's transport takes any registered stream for libgit2's own socket stream.
+- **Extra HTTP headers (#1405).** `network::extra_headers` collects `http.extraHeader` and the
+  matching `http.<url>.extraHeader` values for the remote's URL (the push URL for a push) as
+  git's `http.c` does with `urlmatch_config_entry`: config order, an entry less specific than
+  one counted before skipped (host length, then path length, then user, `cmp_matches`), an
+  empty value clearing the list. libgit2 refuses a whole transfer over a header it can't send,
+  quoting it (a credential) in its error, so those (`validate_custom_headers`'s rules) are left
+  out first. Every fetch, push, clone and submodule fetch passes them as `custom_headers`; the
+  connects before them go through `network::connect`, which calls `git_remote_connect` with the
+  headers, since git2 0.21's `connect_auth` passes none. A clone reads the user's config, a
+  submodule fetch the submodule's. Compared with `git fetch` against `test_support::HttpGitServer`
+  (`git http-backend` behind a header check) in `tests/transfer_extra_header.rs` and
+  `tests/clone_extra_header.rs`.
   `core.sshCommand` stays unread (#1307).
 
 ## Shallow history (#1319)

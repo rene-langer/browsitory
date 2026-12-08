@@ -1398,19 +1398,25 @@ fn fetch_with(
     // remote answered (`TransferReporter::connected`), and a network-level connect failure is
     // told apart from a failure later in the transfer (#462).
     let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
+    let headers = crate::network::extra_headers(
+        &crate::remote_url_includes::config(repo)?,
+        remote.url().unwrap_or_default(),
+    );
+    let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
     tls.check_certificates(&mut connect_callbacks);
     let local = !remote.url().is_ok_and(|url| !is_local_url(url));
-    let mut connection = remote
-        .connect_auth(
-            Direction::Fetch,
-            Some(connect_callbacks),
-            Some(crate::network::proxy_options()),
-        )
-        .map_err(|error| connect_error(cancel, error, local))?;
+    let mut connection = crate::network::connect(
+        &mut remote,
+        Direction::Fetch,
+        connect_callbacks,
+        crate::network::proxy_options(),
+        &headers,
+    )
+    .map_err(|error| connect_error(cancel, error, local))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
@@ -1471,6 +1477,7 @@ fn fetch_with(
     options
         .remote_callbacks(callbacks)
         .proxy_options(crate::network::proxy_options())
+        .custom_headers(&header_refs)
         .depth(depth);
 
     // libgit2's `git_remote_fetch`, step by step, so the caller is asked between downloading
@@ -2954,18 +2961,22 @@ fn push_refs(
     // connection (libgit2's `connect_or_reset_options`), and the caller learns when the remote
     // answered (`TransferReporter::connected`) before anything is sent or written (#547).
     let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
+    let headers =
+        crate::network::extra_headers(&crate::remote_url_includes::config(repo)?, &push_url);
+    let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
     tls.check_certificates(&mut connect_callbacks);
-    let mut connection = remote
-        .connect_auth(
-            Direction::Push,
-            Some(connect_callbacks),
-            Some(crate::network::proxy_options()),
-        )
-        .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
+    let mut connection = crate::network::connect(
+        &mut remote,
+        Direction::Push,
+        connect_callbacks,
+        crate::network::proxy_options(),
+        &headers,
+    )
+    .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
@@ -3037,7 +3048,8 @@ fn push_refs(
     let mut options = PushOptions::new();
     options
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options());
+        .proxy_options(crate::network::proxy_options())
+        .custom_headers(&header_refs);
     let pushed = connection.remote().push(&refspecs, Some(&mut options));
     push_outcome(pushed, &state)
 }
