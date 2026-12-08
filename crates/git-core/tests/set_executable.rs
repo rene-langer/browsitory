@@ -275,7 +275,10 @@ fn status_reports_the_index_mode_of_tracked_files() {
             ("tool.py", true, Some(false)),
         ]
     );
-    git_ok(d, &["update-index", "--chmod=+x", "run.sh"]);
+    // The mode alone: `--chmod` would stage the edited file too.
+    let staged = git_out(d, &["rev-parse", ":run.sh"]);
+    let cacheinfo = format!("100755,{},run.sh", staged.trim_end());
+    git_ok(d, &["update-index", "--cacheinfo", &cacheinfo]);
     let entries = git_core::status::status(&repo).unwrap();
     let run: Vec<Option<bool>> = entries
         .iter()
