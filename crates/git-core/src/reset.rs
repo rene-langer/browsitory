@@ -42,6 +42,9 @@ pub enum ResetError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// `submodule.recurse` is on: the hard reset is done, but a submodule wasn't moved (#1403).
+    #[error(transparent)]
+    SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
 }
 
 /// Moves the current branch (or detached HEAD) to `commit_id`. Soft keeps index + working tree,
@@ -62,6 +65,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
         return Err(ResetError::OperationInProgress);
     }
     let target = repo.find_commit(Oid::from_str(commit_id)?)?;
+    let mut recursion = None;
     if mode == ResetMode::Soft {
         // A soft reset only moves HEAD; libgit2 cleans no state for it.
         crate::orig_head::record(repo)?;
@@ -73,6 +77,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
         // Read before the checkout, which rewrites the entries it writes without the mark.
         let mut marks = crate::index_marks::marks_after(repo, &index, &tree)?;
         if mode == ResetMode::Hard {
+            recursion = crate::submodule_recurse::Recursion::plan(repo, &tree)?;
             let mut left =
                 crate::index_marks::left_alone::<ResetError>(repo, &index, &tree, &marks)?;
             if let Some(name) = left.edited {
@@ -104,6 +109,9 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
     }
     // Like git's `remove_branch_state`: a reset abandons a pending squash merge's message.
     crate::merge::clear_squash_message(repo)?;
+    if let Some(recursion) = recursion {
+        recursion.check_out(repo)?;
+    }
     Ok(())
 }
 

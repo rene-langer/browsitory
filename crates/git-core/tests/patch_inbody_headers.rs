@@ -175,3 +175,35 @@ fn a_second_in_body_author_and_patch_lines_are_read_as_git_reads_them() {
         assert_eq!(ours, git, "{start:?}");
     }
 }
+
+/// A `Date:` header in a format git's `parse_date` reads besides RFC 2822 (#1374): `git am`
+/// hands it to that parser, so the commit is dated by the header, not now.
+#[test]
+fn a_date_header_in_another_git_format_dates_the_commit_as_git_am_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for (date, expected) in [
+        ("2005-04-07T22:13:13Z", "1112911993 +0000"),
+        ("@1112911993 +0200", "1112911993 +0200"),
+        ("Thu, 7 Apr 2005 22:13:13 CEST", "1112904793 +0200"),
+        ("2005-04-07 22:13:13 -0130", "1112917393 -0130"),
+    ] {
+        let (dir, repo, gits) = mail_of_change("add x", &[]);
+        let mail = format!(
+            "From: Real Author <real@example.com>\n\
+             Date: {date}\n\
+             Subject: [PATCH] add x\n\
+             \n\
+             ---\n{}",
+            diff_of(&gits)
+        );
+        let (ours, git) = both(dir.path(), &repo, &mail);
+        assert_eq!(
+            ours,
+            format!("Real Author <real@example.com>|{expected}|add x\n\n"),
+            "{date}"
+        );
+        assert_eq!(ours, git, "{date}");
+    }
+}

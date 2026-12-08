@@ -91,7 +91,8 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
     };
     let (author_name, author_email) = parse_address(&header("from")?)?;
     let subject = strip_prefix(&header("subject").unwrap_or_default());
-    let time = header("date").and_then(|d| parse_date(&d));
+    // `git am` hands the header to git's `parse_date` (#1374).
+    let time = header("date").and_then(|d| crate::git_date::parse(&d));
     while body.last().is_some_and(|l| l.trim().is_empty()) {
         body.pop();
     }
@@ -522,56 +523,6 @@ fn decode_base64(payload: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// An RFC 2822 date (`Tue, 10 Nov 2026 12:34:56 +0100`): seconds since the epoch and the
-/// offset in minutes.
-fn parse_date(value: &str) -> Option<(i64, i32)> {
-    let value = match value.split_once(',') {
-        Some((_, rest)) => rest,
-        None => value,
-    };
-    let mut parts = value.split_whitespace();
-    let day: i64 = parts.next()?.parse().ok()?;
-    let month = parts.next()?.to_ascii_lowercase();
-    let month = [
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
-    ]
-    .iter()
-    .position(|m| month.starts_with(m))? as i64
-        + 1;
-    let year: i64 = parts.next()?.parse().ok()?;
-    let mut clock = parts.next()?.split(':');
-    let hour: i64 = clock.next()?.parse().ok()?;
-    let minute: i64 = clock.next()?.parse().ok()?;
-    let second: i64 = clock.next().map_or(Some(0), |s| s.parse().ok())?;
-    let zone = parts.next().unwrap_or("+0000");
-    let (sign, digits) = match zone.as_bytes().first()? {
-        b'+' => (1, &zone[1..]),
-        b'-' => (-1, &zone[1..]),
-        _ => (1, "0000"),
-    };
-    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let offset =
-        sign * (digits[..2].parse::<i32>().ok()? * 60 + digits[2..].parse::<i32>().ok()?);
-    if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-    let local = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    Some((local - i64::from(offset) * 60, offset))
-}
-
-/// Days from 1970-01-01 to the given date in the proleptic Gregorian calendar.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,12 +582,19 @@ mod tests {
         assert_eq!(parse_address("<>"), None);
     }
 
+    /// The time of a mail whose `Date:` header is `date`.
+    fn date_of(date: &str) -> Option<(i64, i32)> {
+        let mail = format!("From: A <a@example.com>\nDate: {date}\nSubject: s\n\n---\n");
+        parse(mail.as_bytes()).unwrap().time
+    }
+
     #[test]
     fn reads_dates() {
-        assert_eq!(parse_date("Thu, 1 Jan 1970 00:00:00 +0000"), Some((0, 0)));
-        assert_eq!(parse_date("1 Jan 1970 01:00:00 -0130"), Some((9000, -90)));
-        assert_eq!(parse_date("not a date"), None);
-        assert_eq!(parse_date("Thu, 1 Jan 1970 25:00:00 +0000"), None);
+        assert_eq!(date_of("Thu, 1 Jan 1970 00:00:00 +0000"), Some((0, 0)));
+        assert_eq!(date_of("1 Jan 1970 01:00:00 -0130"), Some((9000, -90)));
+        assert_eq!(date_of("not a date"), None);
+        // git skips a time it can't read (`GIT_AUTHOR_DATE` gives `0 +0000` here).
+        assert_eq!(date_of("Thu, 1 Jan 1970 25:00:00 +0000"), Some((0, 0)));
     }
 
     #[test]
