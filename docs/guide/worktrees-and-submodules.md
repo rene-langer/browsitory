@@ -68,7 +68,25 @@ recorded commit is left alone, on its branch.
     branch with commits the recorded commit lacks (or, for `rebase`, merges it would flatten) is
     refused with a message naming the setting; do it in the submodule. A command as the update
     setting (`!⟨command⟩`) is refused and never run, from `.gitmodules` (where git refuses it
-    too) and from the repository's settings (where git would run it).
+    too) and from the repository's settings (where git would run it). A command in `.gitmodules`
+    also keeps the Submodules section from listing any submodule, and every Update is refused,
+    as `git submodule status` and `git submodule update` refuse then.
+
+With `submodule.recurse` set to `true` (git config), Browsitory moves submodules along as git
+does: switching branches, checking out a commit and a hard reset check out each initialized
+submodule whose recorded commit changes at that commit (detached, whatever its `update`
+setting says), and the same inside it; a pull checks out every initialized submodule at its
+recorded commit, also when the branch was up to date. A merge doesn't, as `git merge` doesn't. A
+switch or checkout is refused before anything changes when such a submodule has staged changes
+or changed files the move would overwrite; commit or stash them in the submodule first.
+
+??? note "Details"
+    A submodule that can't be moved after the switch, checkout, reset or pull is named in the
+    message; the rest is done. Unlike `git reset --hard`, which drops a submodule's local
+    changes, Browsitory keeps them and says that submodule wasn't moved. A submodule that isn't
+    checked out stays as it is (git checks out one that was deinitialized if its repository is
+    still stored and `submodule.active` still matches it). A pull that has to merge or rebase
+    (after the "Pull has diverged" dialog) doesn't move submodules yet.
 
 To add a submodule, choose **+** in the section's header (or **Add submodule…** in the command
 palette). Enter the repository's URL and the folder to put it in, from the repository's root;
