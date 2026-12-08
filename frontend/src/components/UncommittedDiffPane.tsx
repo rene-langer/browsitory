@@ -41,6 +41,7 @@ import { ChevronDown, ChevronRight, Minus, Plus } from "lucide-react";
 import { GoToNotice } from "./GoToNotice";
 import { externalFiltersNotice, isLeftOut, leftOut, leftOutNotice } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
+import { reusedResolutionReason } from "../lib/reusedResolution";
 import { hasNonUtf8Path, nonUtf8Notice } from "../lib/nonUtf8Paths";
 import { stableMemo } from "../lib/stableMemo";
 
@@ -1124,7 +1125,7 @@ export function UncommittedDiffPane({
   );
 
   // Why a file's diff may not be what staging it would do: a filter, an encoding or a merge
-  // driver Browsitory can't run.
+  // driver Browsitory can't run; and a conflict git's rerere resolved.
   const renderEntryNotes = (entry: StatusEntry) => (
     <>
       {entry.externalFilter !== undefined && (
@@ -1144,6 +1145,11 @@ export function UncommittedDiffPane({
       {entry.mergeDriver !== undefined && (
         <p className={styles.filterNote} role="note">
           {mergeDriverReason(entry.mergeDriver)}
+        </p>
+      )}
+      {entry.reusedResolution === true && (
+        <p className={styles.filterNote} role="note">
+          {reusedResolutionReason}
         </p>
       )}
     </>

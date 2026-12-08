@@ -828,6 +828,8 @@ fn continue_resumed(
 ) -> Result<RebaseStepResult, RebaseError> {
     let result = match resume {
         Resume::Land => land_or_close_split(repo, state, message, hooks).and_then(|()| {
+            // As the `git commit` of `git rebase --continue` records the resolution (#1404).
+            crate::rerere::run(repo);
             state.cursor += 1;
             advance(repo, state, hooks)
         }),
@@ -1280,9 +1282,10 @@ fn advance(
 
         if repo.index()?.has_conflicts() {
             state.stop = RebaseStop::Conflict;
-            return Ok(RebaseStepResult::Conflicted {
-                files: conflicted_paths(repo)?,
-            });
+            let files = conflicted_paths(repo)?;
+            // git's rerere once the step stopped (#1404), after the list of what conflicted.
+            crate::rerere::run(repo);
+            return Ok(RebaseStepResult::Conflicted { files });
         }
 
         if matches!(entry.action, RebaseAction::Edit) {
@@ -1359,6 +1362,7 @@ fn stop_at_file_folder_conflict(
     let message = crate::message_text::message(commit);
     crate::file_folder::write_step_state(repo, "CHERRY_PICK_HEAD", commit.id(), &message, &files)?;
     state.stop = RebaseStop::Conflict;
+    crate::rerere::run(repo);
     Ok(RebaseStepResult::Conflicted { files })
 }
 
@@ -1637,6 +1641,8 @@ pub struct RebaseAbort {
 ///   `restored: false`.
 pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbort, RebaseError> {
     crate::valueless_setting::refuse_for_checkout::<RebaseError>(repo)?;
+    // `git rebase --abort` first drops the preimages nobody resolved (#1404).
+    crate::rerere::clear(repo);
     let own_pick = is_own_paused_step(repo, state);
     let other_operation = !crate::repo::no_operation(repo) && !own_pick;
     let at_expected = head_at_expected(repo, state)?;

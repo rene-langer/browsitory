@@ -1,27 +1,364 @@
-//! git's rerere, "reuse recorded resolution" (#1404). Scaffold: nothing is recorded or replayed
-//! yet.
+//! git's rerere, "reuse recorded resolution" (#1404), ported from git 2.56's `rerere.c` so the
+//! git CLI and Browsitory share one cache: a resolution recorded by either is replayed by both.
+//!
+//! - **On** with `rerere.enabled`, or, without the setting, when the `rr-cache` folder exists
+//!   (in the repository's common git folder, so every worktree shares it). `rerere.enabled=true`
+//!   creates the folder.
+//! - **After an operation stops with conflicts** ([`run`]: a merge, cherry-pick, revert, rebase
+//!   step or stash apply, as git runs it there): each conflicted text file (both sides a regular
+//!   file) whose conflict a recorded resolution resolves cleanly gets that resolution in the
+//!   work tree, staged too with `rerere.autoUpdate`; every other one has its conflict recorded
+//!   as a `preimage` and is listed in the worktree's `MERGE_RR`. The operation still stops, as
+//!   git's does, and its list of conflicted files is the one from before.
+//! - **After a commit** ([`run`] again, as `git commit` and `git rebase --continue` run it):
+//!   each file `MERGE_RR` lists that no longer has conflict markers has its content recorded as
+//!   the `postimage`, the resolution later conflicts reuse.
+//! - **Abort** forgets the session (`MERGE_RR`, [`forget_session`]), as git's `reset --merge`
+//!   does; a rebase's abort also removes the preimages nobody resolved ([`clear`]).
+//!
+//! A conflict is known by its id: the SHA-1 of its conflict hunks, each normalized as git does
+//! (the common ancestor's lines of a diff3 conflict dropped, the two sides in byte order, the
+//! marker labels dropped). A resolution is replayed with a three-way text merge of the
+//! normalized conflict (`thisimage`) with the recorded `preimage` as the base and the
+//! `postimage` as the other side; a conflict id with several resolutions keeps them as
+//! variants (`preimage.1`, …). Browsitory has no `git rerere gc`: `git gc` prunes the cache
+//! (`gc.rerereResolved`, `gc.rerereUnresolved`), and a replay marks its `postimage` as used as
+//! git does. Everything here is best effort: a failure leaves the conflict as the operation
+//! left it and never fails the operation.
+//!
+//! [`annotate`] marks a conflicted file whose work-tree file a recorded resolution resolved
+//! (by the app or by git), so the app can say so.
 
-#![allow(dead_code)]
+use std::collections::{BTreeMap, HashMap};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
-use std::collections::BTreeMap;
+use git2::{AttrCheckFlags, Repository};
 
-use git2::Repository;
+use crate::status::{StatusEntry, StatusKind};
 
-use crate::status::StatusEntry;
+/// git's conflict marker length, without a `conflict-marker-size` attribute.
+const DEFAULT_MARKER_SIZE: usize = 7;
+/// Variants numbered above this are left alone: git would grow its table to every number up to
+/// one it finds in a file name.
+const MAX_VARIANT: usize = 1000;
+/// The bytes git reads to tell a binary file (`buffer_is_binary`).
+const BINARY_PEEK: usize = 8000;
+
+const HAS_POSTIMAGE: u8 = 1;
+const HAS_PREIMAGE: u8 = 2;
+const HAS_BOTH: u8 = HAS_POSTIMAGE | HAS_PREIMAGE;
 
 /// git's rerere pass (`repo_rerere`): after an operation stopped with conflicts, and after a
-/// commit.
-pub(crate) fn run(_repo: &Repository) {}
+/// commit. See the module docs.
+pub(crate) fn run(repo: &Repository) {
+    let _ = pass(repo);
+}
 
-/// Forgets the conflict session (`MERGE_RR`), as git's `remove_branch_state` does.
-pub(crate) fn forget_session(_repo: &Repository) {}
+/// Forgets the conflict session (`MERGE_RR`), as git's `remove_branch_state` does when a merge,
+/// cherry-pick or revert is aborted or the branch reset. Whatever rerere recorded stays.
+pub(crate) fn forget_session(repo: &Repository) {
+    let _ = std::fs::remove_file(merge_rr_path(repo));
+}
 
-/// git's `rerere clear`, which `git rebase --abort` runs.
-pub(crate) fn clear(_repo: &Repository) {}
+/// git's `rerere clear`, which `git rebase --abort` runs: the preimages of the session's
+/// conflicts that were never resolved are removed with their folder, then `MERGE_RR`.
+pub(crate) fn clear(repo: &Repository) {
+    let _ = clear_session(repo);
+}
 
 /// Sets `StatusEntry::reused_resolution` on each conflicted entry whose file a recorded
-/// resolution resolved.
-pub(crate) fn annotate(_repo: &Repository, _entries: &mut [StatusEntry]) {}
+/// resolution resolved: rerere is on, the session (`MERGE_RR`) doesn't list the file (rerere
+/// lists the conflicts it couldn't resolve), the work-tree file has no conflict hunks, and the
+/// cache holds a resolution for the conflict its stages make (computed as `git rerere forget`
+/// does).
+pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {
+    if !entries
+        .iter()
+        .any(|entry| entry.kind == StatusKind::Conflicted && !entry.non_utf8_path)
+    {
+        return;
+    }
+    let Some(workdir) = repo.workdir() else {
+        return;
+    };
+    if settings(repo, false).is_none() {
+        return;
+    }
+    let Some(session) = read_merge_rr(repo) else {
+        return;
+    };
+    let Ok(index) = repo.index() else {
+        return;
+    };
+    let mut cache = Cache::new(repo);
+    for entry in entries
+        .iter_mut()
+        .filter(|entry| entry.kind == StatusKind::Conflicted && !entry.non_utf8_path)
+    {
+        if session.contains_key(entry.path.as_bytes()) {
+            continue;
+        }
+        let size = marker_size(repo, &entry.path);
+        let resolved = read_file(workdir, &entry.path)
+            .is_some_and(|bytes| normalize(&bytes, size).scan == Scan::Clean);
+        if !resolved {
+            continue;
+        }
+        if let Some(id) = staged_conflict_id(repo, &index, &entry.path, size) {
+            let hex = to_hex(&id);
+            entry.reused_resolution = cache
+                .status(&hex)
+                .iter()
+                .any(|&status| status & HAS_BOTH == HAS_BOTH);
+        }
+    }
+}
+
+/// rerere's settings: `Some(auto_update)` when it is on. `create`: make the `rr-cache` folder
+/// that `rerere.enabled=true` asks for, as git's rerere does when it runs (never on a read).
+fn settings(repo: &Repository, create: bool) -> Option<bool> {
+    let config = repo.config().ok()?.snapshot().ok()?;
+    let enabled = match config.get_bool("rerere.enabled") {
+        Ok(enabled) => Some(enabled),
+        Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+        // git refuses to go on with a value it can't read; the cache stays untouched.
+        Err(_) => return None,
+    };
+    let cache = cache_path(repo);
+    match enabled {
+        Some(false) => return None,
+        None if !cache.is_dir() => return None,
+        Some(true) if create && !cache.is_dir() => std::fs::create_dir(&cache).ok()?,
+        _ => {}
+    }
+    Some(config.get_bool("rerere.autoupdate").unwrap_or(false))
+}
+
+fn cache_path(repo: &Repository) -> PathBuf {
+    repo.commondir().join("rr-cache")
+}
+
+fn merge_rr_path(repo: &Repository) -> PathBuf {
+    repo.path().join("MERGE_RR")
+}
+
+/// `MERGE_RR.lock`, held while rerere works, as git holds it; dropped without committing, it is
+/// removed and `MERGE_RR` stays as it was.
+struct Lock {
+    path: PathBuf,
+    file: Option<std::fs::File>,
+}
+
+impl Lock {
+    /// `None` when another rerere (git's) holds it: this pass is skipped.
+    fn take(repo: &Repository) -> Option<Lock> {
+        let path = repo.path().join("MERGE_RR.lock");
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .ok()?;
+        Some(Lock {
+            path,
+            file: Some(file),
+        })
+    }
+
+    /// Writes `bytes` as the new `MERGE_RR`.
+    fn commit(mut self, repo: &Repository, bytes: &[u8]) -> std::io::Result<()> {
+        let mut file = self.file.take().expect("an open lock");
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&self.path, merge_rr_path(repo))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        if self.file.take().is_some() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// A conflict id with its variant: `None` until one is assigned (git's `-1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Id {
+    hex: String,
+    variant: Option<usize>,
+}
+
+/// The session as `MERGE_RR` lists it, by path. `None`: the file is corrupt (git stops).
+fn read_merge_rr(repo: &Repository) -> Option<BTreeMap<Vec<u8>, Id>> {
+    match std::fs::read(merge_rr_path(repo)) {
+        Ok(bytes) => parse_merge_rr(&bytes),
+        Err(_) => Some(BTreeMap::new()),
+    }
+}
+
+/// `MERGE_RR`'s records: `<id>[.<variant>]`, a tab and the path, each ended by a NUL. A later
+/// record of a path replaces an earlier one, as in git.
+fn parse_merge_rr(bytes: &[u8]) -> Option<BTreeMap<Vec<u8>, Id>> {
+    const HEX: usize = 40;
+    let mut session = BTreeMap::new();
+    for record in bytes.split_inclusive(|&byte| byte == 0) {
+        let record = record.strip_suffix(&[0]).unwrap_or(record);
+        if record.len() < HEX + 2 || !record[..HEX].iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        let hex = String::from_utf8(record[..HEX].to_vec()).ok()?;
+        let mut rest = &record[HEX..];
+        let mut variant = 0;
+        if let Some(after) = rest.strip_prefix(b".") {
+            let digits = after
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            if digits > 0 {
+                variant = std::str::from_utf8(&after[..digits]).ok()?.parse().ok()?;
+            }
+            if variant > MAX_VARIANT {
+                return None;
+            }
+            rest = &after[digits..];
+        }
+        let path = rest.strip_prefix(b"\t")?;
+        session.insert(
+            path.to_vec(),
+            Id {
+                hex,
+                variant: Some(variant),
+            },
+        );
+    }
+    Some(session)
+}
+
+/// `MERGE_RR` as git writes it, by path; a conflict without a variant isn't listed.
+fn merge_rr_bytes(session: &BTreeMap<Vec<u8>, Id>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (path, id) in session {
+        let Some(variant) = id.variant else {
+            continue;
+        };
+        bytes.extend_from_slice(id.hex.as_bytes());
+        if variant > 0 {
+            bytes.extend_from_slice(format!(".{variant}").as_bytes());
+        }
+        bytes.push(b'\t');
+        bytes.extend_from_slice(path);
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// The `rr-cache` folder, with what each conflict id's folder holds per variant
+/// (`HAS_PREIMAGE`, `HAS_POSTIMAGE`), read once per id.
+struct Cache {
+    root: PathBuf,
+    dirs: HashMap<String, Vec<u8>>,
+}
+
+impl Cache {
+    fn new(repo: &Repository) -> Self {
+        Cache {
+            root: cache_path(repo),
+            dirs: HashMap::new(),
+        }
+    }
+
+    fn status(&mut self, hex: &str) -> &mut Vec<u8> {
+        let root = &self.root;
+        self.dirs
+            .entry(hex.to_string())
+            .or_insert_with(|| scan(&root.join(hex)))
+    }
+
+    /// Makes room for `variant` in `hex`'s table.
+    fn fit(&mut self, hex: &str, variant: usize) {
+        let status = self.status(hex);
+        if status.len() <= variant {
+            status.resize(variant + 1, 0);
+        }
+    }
+
+    /// `file` (`preimage`, `postimage`, `thisimage`) of `variant`: `file` for 0, else
+    /// `file.<variant>`.
+    fn path(&self, hex: &str, variant: usize, file: &str) -> PathBuf {
+        let name = if variant == 0 {
+            file.to_string()
+        } else {
+            format!("{file}.{variant}")
+        };
+        self.root.join(hex).join(name)
+    }
+
+    /// The first free variant of `id` (git's `assign_variant`), or the one it has.
+    fn assign(&mut self, id: &Id) -> usize {
+        let variant = id.variant.unwrap_or_else(|| {
+            let status = self.status(&id.hex);
+            status
+                .iter()
+                .position(|&bits| bits == 0)
+                .unwrap_or(status.len())
+        });
+        self.fit(&id.hex, variant);
+        variant
+    }
+
+    /// Removes a variant's preimage and postimage.
+    fn remove_variant(&mut self, hex: &str, variant: usize) {
+        let _ = std::fs::remove_file(self.path(hex, variant, "postimage"));
+        let _ = std::fs::remove_file(self.path(hex, variant, "preimage"));
+        self.fit(hex, variant);
+        self.status(hex)[variant] = 0;
+    }
+}
+
+/// What a conflict id's folder holds, per variant.
+fn scan(dir: &Path) -> Vec<u8> {
+    let mut status = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return status;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        for (file, bit) in [("postimage", HAS_POSTIMAGE), ("preimage", HAS_PREIMAGE)] {
+            if let Some(variant) = rr_file_variant(name, file) {
+                if status.len() <= variant {
+                    status.resize(variant + 1, 0);
+                }
+                status[variant] |= bit;
+            }
+        }
+    }
+    status
+}
+
+/// The variant `name` is `file` of: `file` is 0, `file.<n>` is n (`file.` too is 0, as git's
+/// `strtol` reads it).
+fn rr_file_variant(name: &str, file: &str) -> Option<usize> {
+    let rest = name.strip_prefix(file)?;
+    if rest.is_empty() {
+        return Some(0);
+    }
+    let digits = rest.strip_prefix('.')?;
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if digits.is_empty() {
+        return Some(0);
+    }
+    digits
+        .parse()
+        .ok()
+        .filter(|&variant| variant <= MAX_VARIANT)
+}
 
 /// git's `handle_path` result: no conflict hunk, conflict hunks, or hunks it can't read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,52 +376,538 @@ struct Normalized {
     id: [u8; 20],
 }
 
-fn normalize(_content: &[u8], _marker_size: usize) -> Normalized {
+/// git's `handle_path`: every conflict hunk rewritten as `<<<<<<<`, the side that sorts first,
+/// `=======`, the other side, `>>>>>>>` (labels and a diff3 ancestor dropped, a nested conflict
+/// normalized into its side), while the id hashes each hunk's two sides, each followed by a
+/// NUL. The scan is that of the last hunk, `Broken` at the first that doesn't end properly.
+fn normalize(content: &[u8], marker_size: usize) -> Normalized {
+    let mut lines = content.split_inclusive(|&byte| byte == b'\n');
+    let mut text = Vec::with_capacity(content.len());
+    let mut hasher = Sha1::new();
+    let mut scan = Scan::Clean;
+    while let Some(line) = lines.next() {
+        if marker(line, marker_size) == Some(b'<') {
+            let mut hunk = Vec::new();
+            scan = conflict(&mut lines, marker_size, &mut hunk, Some(&mut hasher));
+            if scan == Scan::Broken {
+                break;
+            }
+            text.extend_from_slice(&hunk);
+        } else {
+            text.extend_from_slice(line);
+        }
+    }
     Normalized {
-        scan: Scan::Clean,
-        text: Vec::new(),
-        id: [0; 20],
+        scan,
+        text,
+        id: hasher.finish(),
     }
 }
 
-fn marker(_line: &[u8], _size: usize) -> Option<u8> {
-    None
+/// git's `handle_conflict`: reads one conflict hunk after its `<<<<<<<` line into `out`.
+fn conflict<'a>(
+    lines: &mut impl Iterator<Item = &'a [u8]>,
+    marker_size: usize,
+    out: &mut Vec<u8>,
+    hasher: Option<&mut Sha1>,
+) -> Scan {
+    #[derive(PartialEq)]
+    enum Side {
+        One,
+        Original,
+        Two,
+    }
+    let mut side = Side::One;
+    let mut one = Vec::new();
+    let mut two = Vec::new();
+    while let Some(line) = lines.next() {
+        match marker(line, marker_size) {
+            Some(b'<') => {
+                let mut nested = Vec::new();
+                if conflict(lines, marker_size, &mut nested, None) == Scan::Broken {
+                    break;
+                }
+                if side == Side::One {
+                    one.extend_from_slice(&nested);
+                } else {
+                    two.extend_from_slice(&nested);
+                }
+            }
+            Some(b'|') => {
+                if side != Side::One {
+                    break;
+                }
+                side = Side::Original;
+            }
+            Some(b'=') => {
+                if side == Side::Two {
+                    break;
+                }
+                side = Side::Two;
+            }
+            Some(_) => {
+                if side != Side::Two {
+                    break;
+                }
+                if one > two {
+                    std::mem::swap(&mut one, &mut two);
+                }
+                put_marker(out, b'<', marker_size);
+                out.extend_from_slice(&one);
+                put_marker(out, b'=', marker_size);
+                out.extend_from_slice(&two);
+                put_marker(out, b'>', marker_size);
+                if let Some(hasher) = hasher {
+                    hasher.update(&one);
+                    hasher.update(&[0]);
+                    hasher.update(&two);
+                    hasher.update(&[0]);
+                }
+                return Scan::Conflicts;
+            }
+            None => match side {
+                Side::One => one.extend_from_slice(line),
+                Side::Original => {}
+                Side::Two => two.extend_from_slice(line),
+            },
+        }
+    }
+    Scan::Broken
 }
 
-/// A conflict id with its variant: `None` until one is assigned (git's `-1`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Id {
-    hex: String,
-    variant: Option<usize>,
+fn put_marker(out: &mut Vec<u8>, marker: u8, size: usize) {
+    out.extend(std::iter::repeat_n(marker, size));
+    out.push(b'\n');
 }
 
-fn parse_merge_rr(_bytes: &[u8]) -> Option<BTreeMap<Vec<u8>, Id>> {
-    Some(BTreeMap::new())
+/// git's `is_conflict_marker_line`: `size` times one of `<`, `|`, `=`, `>`, then white space
+/// (a space after `<` and `>`). The line keeps its newline; one without any character after the
+/// marker isn't one.
+fn marker(line: &[u8], size: usize) -> Option<u8> {
+    let first = *line.first()?;
+    if line.len() < size + 1 || !matches!(first, b'<' | b'|' | b'=' | b'>') {
+        return None;
+    }
+    if line[1..size].iter().any(|&byte| byte != first) {
+        return None;
+    }
+    let next = line[size];
+    if matches!(first, b'<' | b'>') && next != b' ' {
+        return None;
+    }
+    // git's own `isspace`: space, tab, newline and carriage return.
+    matches!(next, b' ' | b'\t' | b'\n' | b'\r').then_some(first)
 }
 
-fn merge_rr_bytes(_session: &BTreeMap<Vec<u8>, Id>) -> Vec<u8> {
-    Vec::new()
+/// The `conflict-marker-size` attribute of `path`, else git's 7.
+fn marker_size(repo: &Repository, path: &str) -> usize {
+    repo.get_attr(
+        Path::new(path),
+        "conflict-marker-size",
+        AttrCheckFlags::FILE_THEN_INDEX,
+    )
+    .ok()
+    .flatten()
+    .and_then(|value| value.trim_start().parse::<i64>().ok())
+    .and_then(|size| usize::try_from(size).ok())
+    .filter(|&size| size > 0 && size <= u16::MAX as usize)
+    .unwrap_or(DEFAULT_MARKER_SIZE)
 }
 
-fn rr_file_variant(_name: &str, _file: &str) -> Option<usize> {
-    None
+/// The work-tree file `rel`, never through a link; `None` when there is no file.
+fn read_file(workdir: &Path, rel: &str) -> Option<Vec<u8>> {
+    match crate::worktree_guard::read_beneath(workdir, rel).ok()?? {
+        crate::worktree_guard::Leaf::File { bytes, .. } => Some(bytes),
+        crate::worktree_guard::Leaf::Link { .. } => None,
+    }
 }
 
-fn to_hex(_id: &[u8; 20]) -> String {
-    String::new()
+/// The paths rerere handles (git's `find_conflict`): a conflict with both our and their side a
+/// regular file, in index order.
+fn conflicted_files(index: &git2::Index) -> Vec<Vec<u8>> {
+    let Ok(conflicts) = index.conflicts() else {
+        return Vec::new();
+    };
+    conflicts
+        .flatten()
+        .filter_map(|conflict| match (conflict.our, conflict.their) {
+            (Some(our), Some(their)) if is_file(our.mode) && is_file(their.mode) => Some(our.path),
+            _ => None,
+        })
+        .collect()
 }
 
-struct Sha1;
+fn is_file(mode: u32) -> bool {
+    mode & 0o170000 == 0o100000
+}
+
+/// The pass: see [`run`].
+fn pass(repo: &Repository) -> Option<()> {
+    let workdir = repo.workdir()?;
+    let auto_update = settings(repo, true)?;
+    let lock = Lock::take(repo)?;
+    let mut session = read_merge_rr(repo)?;
+    let mut cache = Cache::new(repo);
+    for id in session.values() {
+        cache.fit(&id.hex, id.variant.unwrap_or(0));
+    }
+    let mut index = repo.index().ok()?;
+    index.read(false).ok()?;
+    // The conflicts as the operation left them. A file of the session that still (or again)
+    // has conflict hunks is recorded afresh; one resolved by hand since the operation stopped
+    // keeps the preimage recorded then, and its resolution is recorded below.
+    for path in conflicted_files(&index) {
+        let Ok(rel) = std::str::from_utf8(&path) else {
+            continue;
+        };
+        let normalized =
+            read_file(workdir, rel).map(|bytes| normalize(&bytes, marker_size(repo, rel)));
+        let scan = normalized.as_ref().map_or(Scan::Broken, |found| found.scan);
+        if scan != Scan::Clean {
+            if let Some(old) = session.remove(&path) {
+                cache.remove_variant(&old.hex, old.variant.unwrap_or(0));
+            }
+        }
+        let Some(normalized) = normalized.filter(|found| found.scan == Scan::Conflicts) else {
+            continue;
+        };
+        let hex = to_hex(&normalized.id);
+        match std::fs::create_dir(cache.root.join(&hex)) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => continue,
+            _ => {}
+        }
+        session.insert(path, Id { hex, variant: None });
+    }
+    let mut update = Vec::new();
+    let paths: Vec<Vec<u8>> = session.keys().cloned().collect();
+    for path in paths {
+        let Ok(rel) = String::from_utf8(path.clone()) else {
+            continue;
+        };
+        let id = session[&path].clone();
+        match one_path(repo, workdir, &mut cache, &id, &rel) {
+            Done::Recorded => {
+                session.remove(&path);
+            }
+            Done::Replayed => {
+                session.remove(&path);
+                if auto_update {
+                    update.push(rel);
+                }
+            }
+            Done::Preimage(variant) => {
+                session.insert(
+                    path,
+                    Id {
+                        hex: id.hex,
+                        variant: Some(variant),
+                    },
+                );
+            }
+        }
+    }
+    // `rerere.autoUpdate`: staged as `git add` would, which clears the conflict.
+    for rel in &update {
+        let _ = crate::merge::mark_resolved(repo, rel, true);
+    }
+    lock.commit(repo, &merge_rr_bytes(&session)).ok()
+}
+
+/// What [`one_path`] did with a file of the session.
+#[derive(Debug, PartialEq, Eq)]
+enum Done {
+    /// Resolved by hand: its content is now the variant's postimage.
+    Recorded,
+    /// A recorded resolution resolved it in the work tree.
+    Replayed,
+    /// Still conflicted: its conflict is now this variant's preimage.
+    Preimage(usize),
+}
+
+/// git's `do_rerere_one_path` for the file `rel` of the session, whose conflict is `id`.
+fn one_path(repo: &Repository, workdir: &Path, cache: &mut Cache, id: &Id, rel: &str) -> Done {
+    let size = marker_size(repo, rel);
+    let current = read_file(workdir, rel);
+    if let Some(variant) = id.variant {
+        if let Some(bytes) = current.as_deref() {
+            if normalize(bytes, size).scan == Scan::Clean {
+                // git copies it only when there is no postimage yet (`copy_file`'s O_EXCL).
+                let _ = write_new(&cache.path(&id.hex, variant, "postimage"), bytes);
+                cache.fit(&id.hex, variant);
+                cache.status(&id.hex)[variant] |= HAS_POSTIMAGE;
+                return Done::Recorded;
+            }
+        }
+    }
+    let count = cache.status(&id.hex).len();
+    for variant in 0..count {
+        if cache.status(&id.hex)[variant] & HAS_BOTH != HAS_BOTH {
+            continue;
+        }
+        if !replay(workdir, cache, &id.hex, variant, rel, size) {
+            continue;
+        }
+        // Another variant resolves it: this file's own one is no longer needed.
+        if let Some(own) = id.variant.filter(|&own| own != variant) {
+            cache.remove_variant(&id.hex, own);
+        }
+        return Done::Replayed;
+    }
+    let variant = cache.assign(id);
+    let preimage = cache.path(&id.hex, variant, "preimage");
+    match current.map(|bytes| normalize(&bytes, size)) {
+        Some(normalized) if normalized.scan != Scan::Broken => {
+            let _ = std::fs::write(&preimage, &normalized.text);
+        }
+        Some(_) => {
+            let _ = std::fs::remove_file(&preimage);
+        }
+        None => {}
+    }
+    if cache.status(&id.hex)[variant] & HAS_POSTIMAGE != 0 {
+        let _ = std::fs::remove_file(cache.path(&id.hex, variant, "postimage"));
+        cache.status(&id.hex)[variant] &= !HAS_POSTIMAGE;
+    }
+    cache.status(&id.hex)[variant] |= HAS_PREIMAGE;
+    Done::Preimage(variant)
+}
+
+/// git's `merge`: tries the resolution `variant` of `hex` on the file `rel`. Its normalized
+/// conflict is written as `thisimage`, merged with the preimage as base and the postimage as
+/// the other side; a clean merge replaces the file and marks the postimage as used (its
+/// modification time, which `git rerere gc` reads).
+fn replay(
+    workdir: &Path,
+    cache: &Cache,
+    hex: &str,
+    variant: usize,
+    rel: &str,
+    size: usize,
+) -> bool {
+    let Some(bytes) = read_file(workdir, rel) else {
+        return false;
+    };
+    let this = normalize(&bytes, size);
+    let thisimage = cache.path(hex, variant, "thisimage");
+    if this.scan == Scan::Broken {
+        let _ = std::fs::remove_file(&thisimage);
+        return false;
+    }
+    if std::fs::write(&thisimage, &this.text).is_err() {
+        return false;
+    }
+    let postimage = cache.path(hex, variant, "postimage");
+    let (Ok(base), Ok(other)) = (
+        std::fs::read(cache.path(hex, variant, "preimage")),
+        std::fs::read(&postimage),
+    ) else {
+        return false;
+    };
+    let Some(merged) = merge_text(&base, &this.text, &other, rel) else {
+        return false;
+    };
+    touch(&postimage);
+    matches!(
+        crate::worktree_guard::write_beneath(workdir, rel, &merged),
+        Ok(true)
+    )
+}
+
+/// A three-way text merge of `ours` and `theirs` from `base`; `None` on a conflict, or when one
+/// of them is binary (git's text driver merges no binary file).
+fn merge_text(base: &[u8], ours: &[u8], theirs: &[u8], path: &str) -> Option<Vec<u8>> {
+    if [base, ours, theirs].iter().any(|bytes| is_binary(bytes)) {
+        return None;
+    }
+    let mut base_input = git2::MergeFileInput::new();
+    base_input.content(base).path(path);
+    let mut ours_input = git2::MergeFileInput::new();
+    ours_input.content(ours).path(path);
+    let mut theirs_input = git2::MergeFileInput::new();
+    theirs_input.content(theirs).path(path);
+    let result = git2::merge_file(&base_input, &ours_input, &theirs_input, None).ok()?;
+    result.is_automergeable().then(|| result.content().to_vec())
+}
+
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(BINARY_PEEK)].contains(&0)
+}
+
+/// Sets a file's access and modification times to now (git's `utime(path, NULL)`).
+fn touch(path: &Path) {
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let now = std::time::SystemTime::now();
+        let _ = file.set_times(
+            std::fs::FileTimes::new()
+                .set_accessed(now)
+                .set_modified(now),
+        );
+    }
+}
+
+/// Writes `bytes` to a new file; an existing one is left alone (an error).
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(bytes)
+}
+
+/// `rerere clear`: see [`clear`].
+fn clear_session(repo: &Repository) -> Option<()> {
+    settings(repo, true)?;
+    let _lock = Lock::take(repo)?;
+    let session = read_merge_rr(repo)?;
+    let mut cache = Cache::new(repo);
+    for id in session.values() {
+        let variant = id.variant.unwrap_or(0);
+        cache.fit(&id.hex, variant);
+        if cache.status(&id.hex)[variant] & HAS_BOTH != HAS_BOTH {
+            let _ = std::fs::remove_file(cache.path(&id.hex, variant, "thisimage"));
+            cache.remove_variant(&id.hex, variant);
+            // Only once the folder is empty, as git's `rmdir`.
+            let _ = std::fs::remove_dir(cache.root.join(&id.hex));
+        }
+    }
+    let _ = std::fs::remove_file(merge_rr_path(repo));
+    Some(())
+}
+
+/// The conflict id git's `rerere forget` computes for `path` from its stages: their text merge
+/// (an add/add conflict against an empty base), normalized. `None` when it isn't a conflict of
+/// two regular text files.
+fn staged_conflict_id(
+    repo: &Repository,
+    index: &git2::Index,
+    path: &str,
+    size: usize,
+) -> Option<[u8; 20]> {
+    let conflict = index.conflicts().ok()?.flatten().find(|conflict| {
+        conflict
+            .our
+            .as_ref()
+            .is_some_and(|our| our.path == path.as_bytes())
+    })?;
+    let (our, their) = (conflict.our?, conflict.their?);
+    if !is_file(our.mode) || !is_file(their.mode) {
+        return None;
+    }
+    let base = match &conflict.ancestor {
+        Some(ancestor) => repo.find_blob(ancestor.id).ok()?.content().to_vec(),
+        None => Vec::new(),
+    };
+    let ours = repo.find_blob(our.id).ok()?;
+    let theirs = repo.find_blob(their.id).ok()?;
+    if [base.as_slice(), ours.content(), theirs.content()]
+        .iter()
+        .any(|bytes| is_binary(bytes))
+    {
+        return None;
+    }
+    let mut base_input = git2::MergeFileInput::new();
+    base_input.content(&base).path(path);
+    let mut ours_input = git2::MergeFileInput::new();
+    ours_input.content(ours.content()).path(path);
+    let mut theirs_input = git2::MergeFileInput::new();
+    theirs_input.content(theirs.content()).path(path);
+    let mut options = git2::MergeFileOptions::new();
+    options.marker_size(u16::try_from(size).unwrap_or(u16::MAX));
+    let merged =
+        git2::merge_file(&base_input, &ours_input, &theirs_input, Some(&mut options)).ok()?;
+    let normalized = normalize(merged.content(), size);
+    (normalized.scan == Scan::Conflicts).then_some(normalized.id)
+}
+
+fn to_hex(id: &[u8; 20]) -> String {
+    id.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// SHA-1, which names a conflict (git's `the_hash_algo` of a SHA-1 repository, the only kind
+/// libgit2 opens).
+struct Sha1 {
+    state: [u32; 5],
+    block: Vec<u8>,
+    length: u64,
+}
 
 impl Sha1 {
     fn new() -> Self {
-        Sha1
+        Sha1 {
+            state: [
+                0x6745_2301,
+                0xEFCD_AB89,
+                0x98BA_DCFE,
+                0x1032_5476,
+                0xC3D2_E1F0,
+            ],
+            block: Vec::with_capacity(64),
+            length: 0,
+        }
     }
 
-    fn update(&mut self, _data: &[u8]) {}
+    fn update(&mut self, mut data: &[u8]) {
+        self.length = self.length.wrapping_add(data.len() as u64);
+        while !data.is_empty() {
+            let take = (64 - self.block.len()).min(data.len());
+            self.block.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.block.len() == 64 {
+                compress(&mut self.state, &self.block);
+                self.block.clear();
+            }
+        }
+    }
 
-    fn finish(self) -> [u8; 20] {
-        [0; 20]
+    fn finish(mut self) -> [u8; 20] {
+        let bits = self.length.wrapping_mul(8);
+        let mut tail = std::mem::take(&mut self.block);
+        tail.push(0x80);
+        while tail.len() % 64 != 56 {
+            tail.push(0);
+        }
+        tail.extend_from_slice(&bits.to_be_bytes());
+        for block in tail.chunks(64) {
+            compress(&mut self.state, block);
+        }
+        let mut id = [0; 20];
+        for (bytes, word) in id.chunks_mut(4).zip(self.state) {
+            bytes.copy_from_slice(&word.to_be_bytes());
+        }
+        id
+    }
+}
+
+fn compress(state: &mut [u32; 5], block: &[u8]) {
+    let mut w = [0u32; 80];
+    for (i, word) in block.chunks(4).enumerate() {
+        w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+    }
+    for i in 16..80 {
+        w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e] = *state;
+    for (i, word) in w.iter().enumerate() {
+        let (f, k) = match i {
+            0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+            20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+            40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+            _ => (b ^ c ^ d, 0xCA62_C1D6),
+        };
+        let next = a
+            .rotate_left(5)
+            .wrapping_add(f)
+            .wrapping_add(e)
+            .wrapping_add(k)
+            .wrapping_add(*word);
+        e = d;
+        d = c;
+        c = b.rotate_left(30);
+        b = a;
+        a = next;
+    }
+    for (value, added) in state.iter_mut().zip([a, b, c, d, e]) {
+        *value = value.wrapping_add(added);
     }
 }
 

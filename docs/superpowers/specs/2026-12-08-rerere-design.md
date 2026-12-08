@@ -32,7 +32,7 @@ A port of git's `rerere.c` in `crates/git-core/src/rerere.rs`:
 
 ## Out of scope (follow-up issues)
 
-- `git rerere forget`, `diff`, `status`, `remaining` and a UI for the cache.
-- `git rerere gc` (Browsitory runs no gc; `git gc` prunes the shared cache).
-- A note naming files `rerere.autoUpdate` staged (they show as staged changes, as in git).
+- `git rerere forget`, `diff`, `status`, `remaining`, a UI for the cache and `git rerere gc`
+  (Browsitory runs no gc; `git gc` prunes the shared cache): #1420.
+- A note naming files `rerere.autoUpdate` staged (they show as staged changes): #1421.
 - `--rerere-autoupdate` per operation; replay through a custom merge driver (text merge only).

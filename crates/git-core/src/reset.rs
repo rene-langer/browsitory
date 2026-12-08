@@ -106,6 +106,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
         crate::orig_head::record(repo)?;
         move_head(repo, target.id())?;
         crate::commit::clear_operation_files(repo)?;
+        crate::rerere::forget_session(repo);
     }
     // Like git's `remove_branch_state`: a reset abandons a pending squash merge's message.
     crate::merge::clear_squash_message(repo)?;

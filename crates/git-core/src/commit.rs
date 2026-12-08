@@ -1431,6 +1431,8 @@ fn finish_commit(
             "browsitory: the commit was created, but SQUASH_MSG could not be removed: {error}"
         );
     }
+    // `git commit` records the resolutions of the conflicts rerere saw (#1404).
+    crate::rerere::run(repo);
 
     if !merge_hooks {
         run_post_commit(repo, hooks);

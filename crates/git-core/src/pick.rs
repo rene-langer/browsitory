@@ -681,7 +681,10 @@ fn step(
 
     let mut index = repo.index()?;
     if index.has_conflicts() {
-        return Ok(StepResult::Conflicted(conflicted_paths(&index)?));
+        let files = conflicted_paths(&index)?;
+        // git's rerere once the step stopped (#1404), after the list of what conflicted.
+        crate::rerere::run(repo);
+        return Ok(StepResult::Conflicted(files));
     }
 
     let tree_id = crate::index_marks::committed_tree(repo, &mut index)?;
@@ -885,6 +888,7 @@ fn stop_at_file_folder_conflict(
     let files = crate::file_folder::conflicted_files(&index)?;
     crate::file_folder::write_step_state(repo, head_file, target.id(), &message, &files)
         .map_err(|error| PickError::Commit(crate::commit::CommitError::Io(error)))?;
+    crate::rerere::run(repo);
     Ok(StepResult::Conflicted(files))
 }
 
@@ -1036,6 +1040,7 @@ pub fn apply_without_commit(
         repo,
         &crate::merge_msg::with_conflicts(repo, &message, &files),
     )?;
+    crate::rerere::run(repo);
     Ok(StagedOutcome::Conflicted {
         files,
         conflicted_commit: target.id().to_string(),
@@ -1563,6 +1568,8 @@ fn finish_paused(
     )?;
     // The step landed: a leftover pick state is logged, not an error (#183).
     crate::commit::cleanup_after_commit(repo);
+    // As the `git commit` of `git cherry-pick --continue` records the resolution (#1404).
+    crate::rerere::run(repo);
     crate::commit::run_post_commit(repo, hooks);
     state.next += 1;
     Ok(Paused::Done)
@@ -1795,6 +1802,7 @@ pub fn abort_sequence(
         // Only the pick's own files: a terminal bisect or cherry-pick list goes on (#249).
         crate::commit::clear_operation_files(repo)
             .map_err(|error| PickError::Commit(crate::commit::CommitError::Io(error)))?;
+        crate::rerere::forget_session(repo);
     } else if crate::repo::no_operation(repo)
         && head_id == state.expected_head
         && fresh_index(repo)?.has_conflicts()
