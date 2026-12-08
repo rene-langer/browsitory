@@ -382,6 +382,25 @@ fn an_uninitialized_submodule_stays_as_it_is() {
 }
 
 #[test]
+fn an_initialized_submodule_that_isn_t_checked_out_stays_as_it_is() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let ours = fixture.clone_with("ours", "other", false);
+    git_ok(&ours, &["submodule", "init", "-q"]);
+    switch_branch(&open(&ours), "main").unwrap();
+    // git 2.56.1 refuses this switch instead ("could not reset submodule index") and leaves a
+    // `.git` file pointing nowhere in the submodule's folder; Browsitory switches and leaves the
+    // submodule as it is, as `git switch` without the setting does.
+    assert!(
+        state(&ours).starts_with("HEAD main; sub not checked out, 0 entries"),
+        "{}",
+        state(&ours)
+    );
+}
+
+#[test]
 fn a_merge_leaves_the_submodules_alone_as_git_merge_does() {
     if !test_support::require_tool("git") {
         return;
@@ -598,4 +617,34 @@ fn stash_and_switch_puts_the_changes_back_before_it_reports_such_a_submodule() {
         "note\n"
     );
     assert_eq!(git_ok(&clone, &["stash", "list"]), "");
+}
+
+/// Toward a commit the submodule doesn't have yet, which files the move changes is unknown: any
+/// changed file refuses the switch, an untracked one doesn't.
+#[test]
+fn toward_a_commit_the_submodule_lacks_any_changed_file_refuses_the_switch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let clone = broken_clone(&fixture);
+    std::fs::write(clone.join("sub/t"), "dirty\n").unwrap();
+
+    let error = switch_branch(&open(&clone), "broken").unwrap_err();
+
+    assert!(
+        error.to_string().contains("'sub' has local changes"),
+        "{error}"
+    );
+    assert!(state(&clone).starts_with("HEAD main;"), "{}", state(&clone));
+
+    std::fs::write(clone.join("sub/t"), "1\n").unwrap();
+    std::fs::write(clone.join("sub/u"), "u\n").unwrap();
+    let error = switch_branch(&open(&clone), "broken").unwrap_err();
+    assert!(!error.to_string().contains("has local changes"), "{error}");
+    assert!(
+        state(&clone).starts_with("HEAD broken;"),
+        "{}",
+        state(&clone)
+    );
 }

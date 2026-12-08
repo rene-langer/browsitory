@@ -370,3 +370,58 @@ fn a_failing_configured_pre_push_blocks_the_push() {
     let remote = git2::Repository::open_bare(remote.path()).unwrap();
     assert!(remote.refname_to_id("refs/heads/main").is_err());
 }
+
+/// The hooks' output is joined and only its last `OUTPUT_LIMIT` bytes kept, cut where a
+/// character starts.
+#[test]
+fn the_joined_output_keeps_its_last_64_kib() {
+    let (_dir, repo) = common::init_repo();
+    // 20000 two-byte characters, then 40001 `b`s: the cut falls inside an `é`.
+    append_config(
+        &repo,
+        "[hook \"wide\"]\n\
+         \tcommand = \"printf 'é%.0s' $(seq 20000); :\"\n\
+         \tevent = pre-commit\n\
+         [hook \"narrow\"]\n\
+         \tcommand = \"printf '%040001d' 0 | tr 0 b; :\"\n\
+         \tevent = pre-commit\n",
+    );
+    let (success, output) = ran(ours(&repo, "pre-commit", &[], None));
+    assert!(success);
+    assert_eq!(output.len(), git_core::hooks::OUTPUT_LIMIT - 1);
+    assert!(output.starts_with('é'), "{:?}", &output[..10]);
+    assert!(output.ends_with(&"b".repeat(40001)));
+    assert_eq!(output.matches('é').count(), (65535 - 40001) / 2);
+}
+
+/// A configured hook that runs out of time fails the event and ends the run: the hooks-folder
+/// hook doesn't start.
+#[test]
+fn a_configured_hook_that_times_out_ends_the_run() {
+    let (_dir, repo) = common::init_repo();
+    append_config(
+        &repo,
+        "[hook \"slow\"]\n\tcommand = sleep 30\n\tevent = pre-commit\n",
+    );
+    common::install_hook(&hooks_dir(&repo).unwrap(), "pre-commit", "echo FOLDER");
+    let outcome = run_hook(
+        &repo,
+        &HookInvocation {
+            name: "pre-commit",
+            args: &[],
+            stdin: None,
+            env: &[],
+        },
+        &|| false,
+        Duration::from_millis(500),
+    )
+    .unwrap();
+    match outcome {
+        HookOutcome::Ran(run) => {
+            assert!(run.timed_out);
+            assert!(!run.success);
+            assert!(!run.output.contains("FOLDER"), "{}", run.output);
+        }
+        other => panic!("expected a run, got {other:?}"),
+    }
+}
