@@ -5,7 +5,7 @@
 // git's full text.
 
 import type { HistoryEditKind, SequenceKind } from "../ipc/RepoClient";
-import { shortRefName } from "./shortRefName";
+import { mergeTargetName, shortRefName } from "./shortRefName";
 
 /** A mutation that failed: what the banner starts with, and the next step it ends with. */
 export interface FailedOperation {
@@ -121,7 +121,7 @@ export const failedOperation = {
   commit: () => op("Couldn't commit", "Check the message and the staged changes, then commit again."),
   amend: () => op("Couldn't amend the last commit", "Check the message, then amend again."),
   /** A fast-forward-only merge of a diverged branch has its own kind (`NotFastForward`, #1033). */
-  merge: (ref: string) => op(`Couldn't merge ${shortRefName(ref)}`, unlocked("merge again")),
+  merge: (ref: string) => op(`Couldn't merge ${mergeTargetName(ref)}`, unlocked("merge again")),
   rebaseOnto: (ref: string) => op(`Couldn't rebase onto ${shortRefName(ref)}`, unlocked("rebase again")),
   historyEdit: (kind: HistoryEditKind, commitId: string) => op(HISTORY_EDIT[kind](short(commitId)), unlocked("try again")),
   foldStaged: (commitId: string) =>

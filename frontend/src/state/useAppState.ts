@@ -46,6 +46,11 @@ import {
   type NavigationHistory,
 } from "../lib/navigationHistory";
 import type { HookFailure, HookRetry } from "../lib/hookFailure";
+import { shortRefName } from "../lib/shortRefName";
+import type { FastForwardMode } from "../ipc/RepoClient";
+
+/** Why a sync's merge or rebase of a diverged pull pushed nothing: it failed (#1392). */
+const SYNC_PULL_FAILED = "Sync stopped: the pull didn't finish, so nothing was pushed.";
 import type { TransferSubject } from "../lib/transferCopy";
 import type { PresetAction } from "../lib/rebaseSelection";
 import { type BranchActions, useBranchActions } from "./useBranchActions";
@@ -190,6 +195,8 @@ export interface AppState {
    */
   pendingPull: { upstreamRef: string; noFastForward?: true } | null;
   pullOutcome: PullOutcome | null;
+  /** A Sync that stopped after (or during) its pull without pushing, for its toast (#1392). */
+  syncNotice: { message: string } | null;
   // A switch that local changes refused, with the files in the way, for the Stash and switch
   // dialog (#653).
   switchConflict: { branchName: string; files: string[] } | null;
@@ -402,6 +409,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     patchOutcome: null,
     pendingPull: null,
     pullOutcome: null,
+    syncNotice: null,
     switchConflict: null,
     editRest: null,
     splitting: null,
@@ -992,9 +1000,37 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
   // the actions, so it stays as stable as they are.
   const { commit } = staging;
   const { amendCommit, rewordHead, continueSequence } = history;
-  const { pushCurrentBranch, forcePushCurrentBranch, pushTags, pushBranch, deleteRemoteBranch, deleteRemoteTag } =
+  const { pushCurrentBranch, forcePushCurrentBranch, pushTags, pushCommit, pushNotes, pushBranch, deleteRemoteBranch, deleteRemoteTag } =
     remoteTransfer;
-  const { startRebase, editHistory, rebasePull, foldStaged } = mergeRebase;
+  const { startRebase, editHistory, foldStaged } = mergeRebase;
+  // A diverged pull goes on as a merge or rebase; a sync waiting on it pushes once it landed
+  // (#1392). The merge of a pull is left to commit unless it fast-forwarded.
+  const { continueSync } = remoteTransfer;
+  const mergePullOf = mergeRebase.mergePull;
+  const rebasePullOf = mergeRebase.rebasePull;
+  const mergePull = useCallback(
+    async (upstreamRef: string, fastForward?: FastForwardMode) => {
+      const outcome = await mergePullOf(upstreamRef, fastForward);
+      const name = shortRefName(upstreamRef);
+      if (outcome === null) await continueSync({ stopped: SYNC_PULL_FAILED });
+      else if (outcome.kind === "FastForwarded" || outcome.kind === "UpToDate") await continueSync({ pulled: `Pulled ${name}` });
+      else if (outcome.kind === "Conflicted")
+        await continueSync({ stopped: "Sync stopped: resolve the conflicts and commit the merge, then push. Nothing was pushed." });
+      else await continueSync({ stopped: "Sync stopped: commit the merge, then push. Nothing was pushed." });
+      return outcome;
+    },
+    [continueSync, mergePullOf],
+  );
+  const rebasePull = useCallback(
+    async (upstreamRef: string, keepMerges?: boolean, noVerify?: boolean) => {
+      const step = await rebasePullOf(upstreamRef, keepMerges, noVerify);
+      if (step === null) await continueSync({ stopped: SYNC_PULL_FAILED });
+      else if (step.kind === "Done") await continueSync({ pulled: `Rebased onto ${shortRefName(upstreamRef)}` });
+      else await continueSync({ stopped: "Sync stopped: finish the rebase, then push. Nothing was pushed." });
+      return step;
+    },
+    [continueSync, rebasePullOf],
+  );
   const retryWithoutHooks = useCallback(
     async (retry: HookRetry) => {
       setState((prev) => ({ ...prev, hookFailure: null, error: null }));
@@ -1024,6 +1060,8 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
       if (push.operation === "PushBranch") await pushCurrentBranch(push.remoteName, true);
       else if (push.operation === "ForcePushBranch") await forcePushCurrentBranch(push.remoteName, true);
       else if (push.operation === "PushTags") await pushTags(push.remoteName, push.names, true);
+      else if (push.operation === "PushCommit") await pushCommit(push.remoteName, push.commitId, push.remoteBranch, true);
+      else if (push.operation === "PushNotes") await pushNotes(push.remoteName, true);
       else if (push.operation === "PushBranchTo")
         await pushBranch(push.remoteName, push.localBranch, push.remoteBranch, push.setUpstream, true);
       else if (push.operation === "DeleteRemoteTag")
@@ -1031,7 +1069,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
       else await deleteRemoteBranch(push.remoteName, push.branchName, true);
       return true;
     },
-    [commit, amendCommit, rewordHead, continueSequence, pushCurrentBranch, forcePushCurrentBranch, pushTags, pushBranch, deleteRemoteBranch, deleteRemoteTag, startRebase, editHistory, rebasePull, foldStaged, setState],
+    [commit, amendCommit, rewordHead, continueSequence, pushCurrentBranch, forcePushCurrentBranch, pushTags, pushCommit, pushNotes, pushBranch, deleteRemoteBranch, deleteRemoteTag, startRebase, editHistory, rebasePull, foldStaged, setState],
   );
 
   const undoActions = useUndoActions(client, repoPath, runMutationWithOutcome, setState, afterUndoStep);
@@ -1083,6 +1121,8 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
     ...remoteTransfer,
     ...stash,
     ...mergeRebase,
+    mergePull,
+    rebasePull,
     ...history,
     ...hooks,
     ...undoActions,

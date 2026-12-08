@@ -46,6 +46,7 @@ export type ShortcutId =
   | "fetch"
   | "pull"
   | "push"
+  | "sync"
   | "stage-all"
   | "focus-commit-message"
   | "next-tab"
@@ -91,6 +92,8 @@ export const GLOBAL_SHORTCUTS: readonly GlobalShortcut[] = [
   { id: "fetch", vscodeKeybinding: true, description: "Fetch", chords: [{ shift: true, key: "F5" }], inTextFields: true },
   { id: "pull", description: "Pull", chords: [{ mod: true, shift: true, key: "l" }], inTextFields: true },
   { id: "push", description: "Push current branch", chords: [{ mod: true, shift: true, key: "k" }], inTextFields: true },
+  // #1392: Pull, then Push.
+  { id: "sync", description: "Sync current branch", chords: [{ mod: true, shift: true, key: "y" }], inTextFields: true },
   { id: "stage-all", description: "Stage all changes", chords: [{ mod: true, shift: true, key: "a" }] },
   { id: "focus-commit-message", description: "Go to commit message", chords: [{ alt: true, key: "c" }] },
   { id: "undo", description: "Undo the last Git operation", chords: [{ mod: true, key: "z" }] },

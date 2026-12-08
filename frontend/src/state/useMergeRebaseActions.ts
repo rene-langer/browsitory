@@ -47,14 +47,14 @@ export interface MergeRebaseActions {
    * a pull git config wants as a merge commit passes `Never`, or `Only` when a remembered rebase
    * or fast-forward-only strategy fast-forwards it instead (#740).
    */
-  mergePull(upstreamRef: string, fastForward?: FastForwardMode): Promise<void>;
+  mergePull(upstreamRef: string, fastForward?: FastForwardMode): Promise<MergeOutcome | null>;
   /**
    * "Pull has diverged → Rebase" (#652): the rebase `git pull --rebase` runs onto the upstream
    * ref (#1326: both sides of a local merge replayed, the merge dropped), without the planner. A
    * conflict pauses it as any rebase. With `keepMerges` (`pull.rebase=merges`) the merges are
    * kept, and a conflict refuses the pull instead.
    */
-  rebasePull(upstreamRef: string, keepMerges?: boolean, noVerify?: boolean): Promise<void>;
+  rebasePull(upstreamRef: string, keepMerges?: boolean, noVerify?: boolean): Promise<RebaseStepResult | null>;
   /** The remembered pull strategy, else the git config's, else `null` (ask). */
   getPullStrategy(): Promise<PullStrategy | null>;
   /** Remembers `strategy` for this repository; a failure is logged, never thrown. */
@@ -128,12 +128,16 @@ export function useMergeRebaseActions(
     [client, repoPath],
   );
   const runMerge = useCallback(
-    (branchName: string, options: MergeOptions): Promise<void> =>
-      runMutation(async () => {
+    async (branchName: string, options: MergeOptions): Promise<MergeOutcome | null> => {
+      let merged: MergeOutcome | null = null;
+      await runMutation(async () => {
         setState((prev) => ({ ...prev, dialog: withoutDialog(prev.dialog, "merge"), mergeOutcome: null }));
         const outcome: MergeOutcome = await client.mergeBranch(repoPath, branchName, options);
+        merged = outcome;
         setState((prev) => ({ ...prev, mergeOutcome: { branchName, outcome } }));
-      }, failedOperation.merge(branchName)),
+      }, failedOperation.merge(branchName));
+      return merged;
+    },
     [client, runMutation, repoPath, setState],
   );
   const mergeBranch = useCallback(
@@ -169,20 +173,24 @@ export function useMergeRebaseActions(
     [setState],
   );
   const rebasePull = useCallback(
-    (upstreamRef: string, keepMerges = false, noVerify = false): Promise<void> =>
-      runMutation(async () => {
+    async (upstreamRef: string, keepMerges = false, noVerify = false): Promise<RebaseStepResult | null> => {
+      let result: RebaseStepResult | null = null;
+      await runMutation(async () => {
         setState((prev) => ({ ...prev, historyEditOutcome: null }));
         const request: RebaseRequest = { kind: "pull", upstreamRef, keepMerges };
         const step = await (noVerify
           ? client.pullRebase(repoPath, upstreamRef, keepMerges, true)
           : client.pullRebase(repoPath, upstreamRef, keepMerges)
         ).catch((error: unknown) => refusedByHook(error, request));
+        result = step;
         // A pause shows in the rebase progress panel instead.
         if (step.kind === "Done") {
           const message = `Rebased onto ${shortRefName(upstreamRef)}`;
           setState((prev) => ({ ...prev, historyEditOutcome: { message } }));
         }
-      }, failedOperation.rebaseOnto(upstreamRef)),
+      }, failedOperation.rebaseOnto(upstreamRef));
+      return result;
+    },
     [client, runMutation, repoPath, setState, refusedByHook],
   );
   const getPullStrategy = useCallback(() => client.getPullStrategy(repoPath), [client, repoPath]);

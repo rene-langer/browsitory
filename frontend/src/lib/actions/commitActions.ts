@@ -110,6 +110,49 @@ export function commitActions(context: CommitActionContext, commit: GraphCommit)
   };
 }
 
+export interface CommitMergePushContext {
+  blockers: OperationBlockers;
+  /** The checked-out branch, `null` on a detached HEAD. */
+  currentBranch: string | null;
+  /** The current branch already has the commit (`commitRelations`' `onHead`). */
+  onCurrentBranch: boolean;
+  /**
+   * Where Push sends the current branch (`<remote>/<branch>`) when the commit is one of the
+   * branch's commits its upstream doesn't have yet (`commitRelations`' `unpushed`), else `null`.
+   */
+  pushTarget: string | null;
+}
+
+/**
+ * "Merge into <current>…" (#1393) and "Push up to here to <remote>/<branch>" (#1398) for one
+ * commit, shared by the commit menu and the palette. Merge is refused for a commit the branch
+ * already has; Push up to here is `null` (left out) unless the commit is unpushed.
+ */
+export function commitMergePushActions(
+  context: CommitMergePushContext,
+  commit: GraphCommit,
+): { mergeInto: PaletteAction; pushUpToHere: PaletteAction | null } {
+  const { blockers, currentBranch, pushTarget } = context;
+  const target = currentBranch ?? "HEAD";
+  const refusal =
+    currentBranch === null ? NO_BRANCH : context.onCurrentBranch ? `Already part of ${currentBranch}.` : undefined;
+  return {
+    mergeInto: {
+      label: `Merge into ${target}…`,
+      paletteLabel: `Merge ${commit.shortId} into ${target}…`,
+      ...gate(blockers, refusal),
+    },
+    pushUpToHere:
+      pushTarget === null || currentBranch === null
+        ? null
+        : {
+            label: `Push up to here to ${pushTarget}`,
+            paletteLabel: `Push up to ${commit.shortId} to ${pushTarget}`,
+            ...gate(blockers),
+          },
+  };
+}
+
 /** What the menu of commits dropped on a branch runs (#744): the commit menu's own Cherry-pick. */
 export type CommitDropRun =
   | { kind: "pick"; commitId: string }

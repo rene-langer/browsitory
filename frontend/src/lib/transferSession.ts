@@ -18,6 +18,7 @@ import type { AppState } from "../state/useAppState";
 import { credentialRemediation } from "./errorMessages";
 import { hookFailedMessage, type PushRequest } from "./hookFailure";
 import { tagsLabel, type TransferSubject } from "./transferCopy";
+import { upstreamName } from "./upstream";
 
 /** One remote that failed during a Fetch all, as its `RemoteFailed` event reported it. */
 export interface FailedRemote {
@@ -187,7 +188,7 @@ function failurePatch(
     target !== null && target.branch !== null
       ? `${target.remoteName}/${target.branch}`
       : upstream !== null
-        ? `${upstream.remoteName}/${upstream.remoteBranch}`
+        ? upstreamName(upstream)
         : "The remote branch";
   const error =
     progress.operation === "FetchAll" && progress.errorKind !== "Cancelled" && failedRemotes.length > 0
@@ -243,6 +244,8 @@ function whatFailed(family: OperationFamily, subject: TransferSubject | null): s
       const verb = family === "forcePush" ? "force push" : "push";
       if (subject?.kind === "push") return `Couldn't ${verb} ${subject.localBranch} to ${subject.target}`;
       if (subject?.kind === "pushTags") return `Couldn't push ${tagsLabel(subject.names)} to ${subject.remoteName}`;
+      if (subject?.kind === "pushCommit") return `Couldn't push ${subject.commit} to ${subject.target}`;
+      if (subject?.kind === "pushNotes") return `Couldn't push notes to ${subject.remoteName}`;
       return `Couldn't ${verb}`;
     }
     case "deleteRemoteBranch":
