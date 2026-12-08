@@ -76,13 +76,9 @@ pub fn fold_staged_into(
             &staged,
             &parents,
         )?;
-        move_branch(
-            repo,
-            &branch_ref,
-            head.id(),
-            amended,
-            "commit (amend): fold staged changes",
-        )?;
+        // As `git commit --amend` writes it (#1406).
+        let reflog = format!("commit (amend): {}", crate::message_text::summary(&target));
+        move_branch(repo, &branch_ref, head.id(), amended, &reflog)?;
         crate::hooks::run_post_rewrite(repo, "amend", &[(head.id(), amended)], &mut hooks);
         return Ok((None, RebaseStepResult::Done));
     }
@@ -104,13 +100,9 @@ pub fn fold_staged_into(
         &staged,
         &[&head],
     )?;
-    move_branch(
-        repo,
-        &branch_ref,
-        head.id(),
-        fixup,
-        "commit (fixup): fold staged changes",
-    )?;
+    // As `git commit --fixup` writes it (#1406).
+    let reflog = format!("commit: fixup! {summary}");
+    move_branch(repo, &branch_ref, head.id(), fixup, &reflog)?;
 
     let plan = fold_plan(repo, onto.id(), target.id(), fixup);
     let started = plan.and_then(|plan| {

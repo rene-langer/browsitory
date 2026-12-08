@@ -32,6 +32,7 @@ pub mod locate;
 mod mailmap;
 pub mod merge;
 mod merge_driver;
+mod merge_msg;
 mod message_text;
 mod network;
 pub mod notes;
