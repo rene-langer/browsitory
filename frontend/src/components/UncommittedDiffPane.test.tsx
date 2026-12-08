@@ -1013,6 +1013,40 @@ describe("custom merge drivers (#1165)", () => {
   });
 });
 
+describe("resolutions git's rerere reused (#1404)", () => {
+  const reused: StatusEntry = { ...entry("f.txt", false, "Conflicted"), reusedResolution: true };
+  const unstagedList = () => screen.getByRole("listbox", { name: "Unstaged changes" });
+
+  it("marks a conflict a recorded resolution resolved, and only that one", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[reused, entry("z.txt", false, "Conflicted")]}
+      />,
+    );
+    const conflicts = within(unstagedList()).getByRole("group", { name: /^Conflicts \(2\)/ });
+    const row = within(conflicts).getByRole("option", { name: /^f\.txt/ });
+    const note = within(row).getByText("previous resolution");
+    expect(note).toHaveAttribute("title", expect.stringContaining("resolved with a resolution recorded earlier"));
+    expect(within(conflicts).getByRole("option", { name: /^z\.txt/ })).not.toHaveTextContent("previous resolution");
+  });
+
+  it("says above the conflict that the file holds the reused resolution and how to keep it", async () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[reused, entry("z.txt", false, "Conflicted")]}
+      />,
+    );
+    fireEvent.click(within(unstagedList()).getByRole("option", { name: /^f\.txt/ }));
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("resolved with a resolution recorded earlier");
+    expect(note).toHaveTextContent("mark it resolved");
+    fireEvent.click(within(unstagedList()).getByRole("option", { name: /^z\.txt/ }));
+    await waitFor(() => expect(screen.queryByText(/resolution recorded earlier/)).toBeNull());
+  });
+});
+
 describe("UncommittedDiffPane: Edit staged version… (#1261)", () => {
   const stagedList = () => screen.getByRole("listbox", { name: "Staged changes" });
   const files = [entry("a.txt", false), entry("c.txt", true), entry("gone.txt", true, "Deleted")];
