@@ -47,21 +47,24 @@ describe("Sync (#1392)", () => {
   });
 
   it("names the sync in the pull's progress", async () => {
-    let subjectDuringPull: unknown = null;
-    let read: () => unknown = () => null;
+    let resolvePull: ((outcome: { kind: "UpToDate" }) => void) | null = null;
     const { client } = syncClient(ahead(0), {
-      pullCurrentUpstream: async () => {
-        subjectDuringPull = read();
-        return { kind: "UpToDate" };
-      },
+      pullCurrentUpstream: () => new Promise((resolve) => (resolvePull = resolve)),
     });
     const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
-    read = () => result.current.state.transferSubject;
     await act(() => result.current.refresh());
 
-    await act(() => result.current.syncCurrentBranch());
+    let sync: Promise<void> = Promise.resolve();
+    act(() => {
+      sync = result.current.syncCurrentBranch();
+    });
 
-    expect(subjectDuringPull).toMatchObject({ kind: "pull", target: "origin/main", sync: "main" });
+    // While the pull runs.
+    expect(result.current.state.transferSubject).toMatchObject({ kind: "pull", target: "origin/main", sync: "main" });
+    await act(async () => {
+      resolvePull?.({ kind: "UpToDate" });
+      await sync;
+    });
   });
 
   it("stops without pushing when the pull fails, and says so", async () => {

@@ -101,6 +101,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
       historyEditOutcome: null,
       patchOutcome: null,
       pendingPull: null,
+      syncNotice: null,
       switchConflict: null,
       editRest: null,
       splitting: null,
@@ -187,6 +188,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     pushCommit: vi.fn(),
     pushNotes: vi.fn(),
     syncCurrentBranch: vi.fn(),
+    continueSync: vi.fn(),
     pullCurrentUpstream: vi.fn(),
     setPullStrategy: vi.fn(),
     getPullStrategy: vi.fn(),
@@ -2958,6 +2960,9 @@ describe("command ids and groups", () => {
       ["push-branch-to", "Remotes"],
       ["push-branch:origin", "Remotes"],
       ["push-tags:origin", "Tags"],
+      ["push-notes:origin", "Remotes"],
+      ["sync", "Remotes"],
+      ["merge-tag:v1.0", "Tags"],
       ["redo", "General"],
       ["clear-undo-history", "General"],
       ["refresh", "General"],
@@ -3227,6 +3232,9 @@ describe("command ids and groups", () => {
       ["push-branch-to", "Remotes"],
       ["push-branch:origin", "Remotes"],
       ["push-tags:origin", "Tags"],
+      ["push-notes:origin", "Remotes"],
+      ["sync", "Remotes"],
+      ["merge-tag:v1.0", "Tags"],
       ["redo", "General"],
       ["clear-undo-history", "General"],
       ["refresh", "General"],
@@ -3791,7 +3799,9 @@ describe("sync, merge and push commands (#1392, #1393, #1398, #1377)", () => {
   });
 
   it("lists merging a commit the branch already has as unavailable, saying why", () => {
-    const merge = commandsFor(makeAppState(state(ids.c2))).find((command) => command.id === "merge-selected");
+    // The palette lists it as unavailable; `buildCommands` (`commandsFor`) leaves it out.
+    const palette = buildPaletteCommands({ appState: makeAppState(state(ids.c2)), sidebar: sidebar(), tabs: tabs() });
+    const merge = palette.find((command) => command.id === "merge-selected");
     expect(merge?.disabledReason).toBe("Already part of main.");
   });
 

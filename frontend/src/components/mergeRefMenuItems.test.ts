@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BranchInfo } from "../ipc/RepoClient";
+import type { OperationBlockers } from "../lib/operationStatus";
 import { remoteBranchMenuItems } from "./branchMenuItems";
 import { tagMenuItems } from "./tagMenuItems";
 
@@ -7,7 +8,7 @@ const free = { blocked: false, reason: null };
 const busy = { blocked: true, reason: "A push is running." };
 const graphFilter = { active: false, onShowAll: vi.fn() };
 
-function remoteItems(branches: BranchInfo[], onMergeBranch = vi.fn(), blockers = free) {
+function remoteItems(branches: BranchInfo[], onMergeBranch = vi.fn(), blockers: OperationBlockers = free) {
   const items = remoteBranchMenuItems({
     remoteName: "origin",
     branchName: "feature/x",

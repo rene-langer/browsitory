@@ -49,6 +49,7 @@ const BASE_STATE: AppState = {
   historyEditOutcome: null,
   patchOutcome: null,
   pendingPull: null,
+  syncNotice: null,
   switchConflict: null,
   editRest: null,
   splitting: null,
