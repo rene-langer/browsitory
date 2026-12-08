@@ -68,7 +68,10 @@ export function CommitDiffPane({
   issueForge = null,
   tags,
   refreshGeneration = 0,
+  headId = null,
 }: {
+  /** HEAD's commit: its All files offer Stop tracking… and the executable mark (#1394, #1399). */
+  headId?: string | null;
   repoPath: string;
   client: RepoClient;
   commitId: string;
@@ -93,7 +96,13 @@ export function CommitDiffPane({
     onRestoreFileVersion,
     patchActions,
     onEditNote,
+    onStopTracking,
+    onSetExecutable,
   } = useWorkspaceActions();
+  const indexActions =
+    commitId === headId && (onStopTracking !== undefined || onSetExecutable !== undefined)
+      ? { onStopTracking, onSetExecutable, blockedReason: restoreBlockedReason }
+      : undefined;
   const knownCommitIds = useMemo(() => new Set((commits ?? []).map((c) => c.id)), [commits]);
   // The loaded commits with this one as a parent (#618).
   const childIds = useMemo(
@@ -281,6 +290,7 @@ export function CommitDiffPane({
           externalTools={externalTools}
           onRestoreFileVersion={onRestoreFileVersion}
           restoreBlockedReason={restoreBlockedReason}
+          indexActions={indexActions}
         />
       ) : focused ? (
         <>

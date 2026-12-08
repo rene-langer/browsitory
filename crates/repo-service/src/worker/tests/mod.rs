@@ -27,6 +27,7 @@ mod git_defaults;
 mod history;
 #[cfg(unix)]
 mod hooks;
+mod index_actions;
 mod merge;
 mod notes;
 mod oplog;

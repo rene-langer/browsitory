@@ -326,6 +326,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
                     intent_to_add: false,
                     merge_driver: None,
                     non_utf8_path: false,
+                    index_executable: None,
                 },
             )
         })
@@ -343,6 +344,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: None,
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     cases.push(case(
@@ -358,6 +360,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: None,
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     // A file under a filter driver Browsitory can't run (#1087).
@@ -374,6 +377,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: None,
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     // A file with a working-tree-encoding Browsitory can't convert (#1156).
@@ -390,6 +394,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: None,
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     // A file added with `git add -N` (#1173).
@@ -406,6 +411,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: true,
             merge_driver: None,
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     // A conflicted file under a merge driver Browsitory doesn't run (#1165).
@@ -422,6 +428,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: some("ours"),
             non_utf8_path: false,
+            index_executable: None,
         },
     ));
     // A file whose name isn't UTF-8, named as git quotes it (#1354).
@@ -438,8 +445,28 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             intent_to_add: false,
             merge_driver: None,
             non_utf8_path: true,
+            index_executable: None,
         },
     ));
+    // Tracked files name their index mode (#1399): executable, and not.
+    for (name, executable) in [("index-executable", true), ("index-not-executable", false)] {
+        cases.push(case(
+            name,
+            git_core::status::StatusEntry {
+                path: "run.sh".to_string(),
+                old_path: None,
+                staged: false,
+                kind: StatusKind::Modified,
+                untracked_folder: false,
+                external_filter: None,
+                working_tree_encoding: None,
+                intent_to_add: false,
+                merge_driver: None,
+                non_utf8_path: false,
+                index_executable: Some(executable),
+            },
+        ));
+    }
     cases
 }
 
@@ -1316,6 +1343,19 @@ pub fn mark_resolved_outcomes() -> Cases<git_core::merge::MarkResolvedOutcome> {
     .into_iter()
     .map(|outcome| case(format!("{outcome:?}"), outcome))
     .collect()
+}
+
+pub fn batch_resolutions() -> Cases<git_core::resolve_batch::BatchResolution> {
+    use git_core::resolve_batch::BatchResolution;
+    vec![
+        case("all-resolved", BatchResolution { left_out: vec![] }),
+        case(
+            "links-left-out",
+            BatchResolution {
+                left_out: vec!["link".to_string(), "vendor/lib".to_string()],
+            },
+        ),
+    ]
 }
 
 pub fn file_sides() -> Cases<git_core::diff::FileSides> {
@@ -2212,6 +2252,7 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
                 intent_to_add: false,
                 merge_driver: None,
                 non_utf8_path: false,
+                index_executable: None,
             }],
             stamp: git_core::change_stamp::ChangeStamp {
                 refs: "0123456789abcdef".to_string(),

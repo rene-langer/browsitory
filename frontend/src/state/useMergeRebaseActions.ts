@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import {
   errorKind,
+  type BatchResolution,
   type EditRest,
   type RebaseAbort,
   type ConflictSide,
@@ -68,6 +69,16 @@ export interface MergeRebaseActions {
    * is left alone ("MarkersRemain"). `null` means it failed; the error is in `state.error`.
    */
   markResolved(path: string, force: boolean): Promise<MarkResolvedOutcome | null>;
+  /**
+   * Takes one side's whole file for each of `paths` (#1395): the files left out (a symbolic link
+   * or submodule conflict), or `null` when it failed (the error is in `state.error`).
+   */
+  resolveWholeFiles(paths: string[], side: ConflictSide): Promise<BatchResolution | null>;
+  /**
+   * Stages conflicted files as resolved (#1395): the ones left alone because they still hold
+   * conflict markers (none with `force`), or `null` when it failed.
+   */
+  markResolvedPaths(paths: string[], force: boolean): Promise<string[] | null>;
   abortMerge(): Promise<void>;
   openRebasePlanner(commitId: string): void;
   openRebaseSelection(onto: string, preset: ReadonlyMap<string, PresetAction>): void;
@@ -218,6 +229,26 @@ export function useMergeRebaseActions(
         outcome = await client.markResolved(repoPath, path, force);
       }, failedOperation.markResolved(path));
       return outcome;
+    },
+    [client, runMutation, repoPath],
+  );
+  const resolveWholeFiles = useCallback(
+    async (paths: string[], side: ConflictSide): Promise<BatchResolution | null> => {
+      let resolution: BatchResolution | null = null;
+      await runMutation(async () => {
+        resolution = await client.resolveWholeFiles(repoPath, paths, side);
+      }, failedOperation.resolveConflicts(paths));
+      return resolution;
+    },
+    [client, runMutation, repoPath],
+  );
+  const markResolvedPaths = useCallback(
+    async (paths: string[], force: boolean): Promise<string[] | null> => {
+      let remaining: string[] | null = null;
+      await runMutation(async () => {
+        remaining = await client.markResolvedPaths(repoPath, paths, force);
+      }, failedOperation.markResolvedPaths(paths));
+      return remaining;
     },
     [client, runMutation, repoPath],
   );
@@ -390,6 +421,8 @@ export function useMergeRebaseActions(
     resolveAddDeleteConflict,
     resolveWholeFile,
     markResolved,
+    resolveWholeFiles,
+    markResolvedPaths,
     abortMerge,
     openRebasePlanner,
     openRebaseSelection,

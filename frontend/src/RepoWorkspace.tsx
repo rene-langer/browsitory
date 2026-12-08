@@ -111,6 +111,8 @@ import { defaultPushRemote } from "./lib/pushTarget";
 
 // Toast copy for line-level stage/unstage/discard ("Staged 1 line", "Discarded 3 lines").
 const linesToast = (verb: string, n: number) => `${verb} ${n} ${n === 1 ? "line" : "lines"}`;
+/** One path by name, several by their number ("2 files"), for a toast. */
+const filesNamed = (paths: readonly string[]) => (paths.length === 1 ? paths[0] : `${paths.length} files`);
 
 export function RepoWorkspace({
   repoPath,
@@ -935,8 +937,25 @@ export function RepoWorkspace({
       })(patterns),
     onResolveConflict: appState.resolveConflict,
     onResolveAddDeleteConflict: appState.resolveAddDeleteConflict,
+    onExcludePaths: (patterns) =>
+      announce(
+        patterns.length === 1
+          ? `Added ${patterns[0]} to .git/info/exclude`
+          : `Added ${patterns.length} patterns to .git/info/exclude`,
+        appState.excludePaths,
+        { undoable: true },
+      )(patterns),
+    onStopTracking: (paths, ignore) =>
+      announce(`Stopped tracking ${filesNamed(paths)}`, appState.stopTracking, { undoable: true })(paths, ignore),
+    onSetExecutable: (paths, executable) =>
+      announce(`Marked ${filesNamed(paths)} as ${executable ? "executable" : "not executable"}`, appState.setExecutable, {
+        undoable: true,
+      })(paths, executable),
     onMarkResolved: appState.markResolved,
     onResolveWholeFile: (path, side) => void appState.resolveWholeFile(path, side),
+    // Not undo steps, as no conflict resolution is: aborting the merge or rebase undoes them.
+    onResolveWholeFiles: appState.resolveWholeFiles,
+    onMarkResolvedPaths: appState.markResolvedPaths,
     onCommit: commitWithToast,
     commitFlow,
     onAmendCommit: (message, options) => announce("Amended commit", amendAndRecord, { undoable: true })(message, appState.state.skipHooks, options),

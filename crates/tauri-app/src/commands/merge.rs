@@ -1,8 +1,8 @@
 use super::{hook_event_channel, repo_worker, AppState};
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
-    ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto, MarkResolvedOutcomeDto,
-    MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
+    BatchResolutionDto, ConflictSegmentDto, ConflictSideDto, FileConflictChoiceDto,
+    MarkResolvedOutcomeDto, MergeOptionsDto, MergeOutcomeDto, MergePreviewDto,
 };
 use std::path::Path;
 use tauri::{AppHandle, State};
@@ -129,6 +129,34 @@ pub async fn resolve_whole_file(
 ) -> Result<(), ErrorDto> {
     repo_worker(&state, &repo_path)?
         .call(move |w| w.resolve_whole_file(path, side.into()))
+        .await
+}
+
+/// Takes one side's whole file for several conflicted paths (#1395).
+#[tauri::command]
+pub async fn resolve_whole_files(
+    repo_path: String,
+    paths: Vec<String>,
+    side: ConflictSideDto,
+    state: State<'_, AppState>,
+) -> Result<BatchResolutionDto, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
+        .call(move |w| w.resolve_whole_files(paths, side.into()))
+        .await?
+        .into())
+}
+
+/// Stages several conflicted paths; without `force`, answers those still holding markers,
+/// left conflicted (#1395).
+#[tauri::command]
+pub async fn mark_resolved_paths(
+    repo_path: String,
+    paths: Vec<String>,
+    force: bool,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.mark_resolved_paths(paths, force))
         .await
 }
 
