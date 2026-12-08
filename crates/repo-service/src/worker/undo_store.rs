@@ -75,6 +75,11 @@ struct StoredSnapshot {
     /// absent when there are none. Pinned by the anchor like the trees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unsaved_untracked: Option<String>,
+    /// The blob of `info/exclude` (#1394); absent while it is missing, and in entries saved
+    /// before snapshots held it (both sides absent: the entry never touches the file). Pinned by
+    /// the anchor like the trees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    info_exclude: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -148,6 +153,7 @@ impl From<&RepoSnapshot> for StoredSnapshot {
             branch_config: snapshot.branch_config.clone(),
             worktree_tree: snapshot.worktree_tree.clone(),
             unsaved_untracked: snapshot.unsaved_untracked.clone(),
+            info_exclude: snapshot.info_exclude.clone(),
             skipped: snapshot
                 .skipped
                 .iter()
@@ -170,7 +176,7 @@ impl From<StoredSnapshot> for RepoSnapshot {
             branch_config: stored.branch_config,
             worktree_tree: stored.worktree_tree,
             unsaved_untracked: stored.unsaved_untracked,
-            info_exclude: None,
+            info_exclude: stored.info_exclude,
             skipped: stored
                 .skipped
                 .into_iter()
@@ -338,6 +344,9 @@ impl UndoStore {
             }
             if let Some(list) = &snapshot.unsaved_untracked {
                 builder.insert(format!("{name}-untracked"), Oid::from_str(list)?, 0o100644)?;
+            }
+            if let Some(exclude) = &snapshot.info_exclude {
+                builder.insert(format!("{name}-exclude"), Oid::from_str(exclude)?, 0o100644)?;
             }
             if let HeadState::Detached(oid) = &snapshot.head {
                 referenced.insert(Oid::from_str(oid)?);

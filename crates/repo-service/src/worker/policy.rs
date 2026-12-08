@@ -313,6 +313,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ResolveAddDeleteConflict { .. }
         | Command::MarkResolved { .. }
         | Command::ResolveWholeFile { .. }
+        | Command::ResolveWholeFiles { .. }
+        | Command::MarkResolvedPaths { .. }
         | Command::CreateRootFile { .. } => P::locked(),
 
         // Changes the undo stack doesn't cover that write no index, work tree or local ref
@@ -375,6 +377,33 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         Command::IgnorePaths { patterns, .. } => {
             P::recorded(several("Ignore ", patterns, "patterns"), Full)
         }
+        // `info/exclude` is in every snapshot, so the index's scope covers it (#1394).
+        Command::ExcludePaths { patterns, .. } => {
+            P::recorded(several("Ignore locally ", patterns, "patterns"), RefsAndIndex)
+        }
+        // Writing `.gitignore` changes the work tree (#1394).
+        Command::StopTracking { paths, ignore, .. } => P::recorded(
+            several("Stop tracking ", paths, "files"),
+            match ignore {
+                Some((git_core::index_actions::IgnoreFile::Shared, _)) => Full,
+                _ => RefsAndIndex,
+            },
+        ),
+        // With `core.fileMode` the work tree's execute bits change too (#1399).
+        Command::SetExecutable {
+            paths, executable, ..
+        } => P::recorded(
+            several(
+                if *executable {
+                    "Mark executable "
+                } else {
+                    "Mark not executable "
+                },
+                paths,
+                "files",
+            ),
+            Full,
+        ),
 
         // Discards: recorded, and refused with their own reply while the lock stays busy. They
         // and the other `busy=Discard` commands snapshot the files they name whatever their size
@@ -739,6 +768,9 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         PreviewPatch,
         IgnorePath,
         IgnorePaths,
+        ExcludePaths,
+        StopTracking,
+        SetExecutable,
         CreateRootFile,
         Commit,
         ListBranches,
@@ -805,6 +837,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         ResolveAddDeleteConflict,
         MarkResolved,
         ResolveWholeFile,
+        ResolveWholeFiles,
+        MarkResolvedPaths,
         PrepareDiffTool,
         PrepareMergeTool,
         GetGitTools,
