@@ -2383,17 +2383,23 @@ of a detached start, then git's `bisect_clean_state`).
   `tests/rebase_upstream.rs`.
 - **Pull with rebase** (#1326, `pull_rebase`, the `PullRebase` command): the plan is not the
   planner's first-parent `commits_since` (which keeps a merge commit in, and `validate_plan`
-  refuses it) but what `git rebase <upstream>` replays: the commits reachable from HEAD and not
-  from the upstream, merges left out, in the order of git's `rev-list --reverse --topo-order`
-  (reimplemented: of a merge's parents the first one's line is replayed first). `pull.rebase=
+  refuses it) but what `git pull --rebase` replays (`git rebase --onto <upstream> <fork point>`):
+  the commits reachable from HEAD and not from the upstream or its fork point, merges left out,
+  in the order of git's `rev-list --reverse --topo-order` (reimplemented: of a merge's parents
+  the first one's line is replayed first). The fork point is `git merge-base --fork-point`
+  (#1400, reimplemented: of the commits the upstream's reflog names, the one that is the only
+  best common ancestor of HEAD and all of them), so after a force-push of the upstream the old
+  upstream commits the branch still has are not replayed; both rebases use it. The committer of
+  `rebase_merges` follows git's identity rules (`identity::committer`, #1372). `pull.rebase=
   merges` (`PullStrategy::RebaseMerges`, from git config only) is `git rebase --rebase-merges`
   for a pull: since the rebase engine replays a line of picks and can't pause inside a merge,
   `rebase_merges` builds the whole new history in memory (picks with `cherrypick_commit`, each
   merge merged again from its replayed parents with its message and author, cherry-picked and
   emptied commits left out, signed as a rebase signs), then checks out the new tip and moves the
   branch. A step that conflicts, a merge of a commit the upstream already has, or an octopus
-  merge refuses the pull with nothing changed. Twinned with `git rebase` and
-  `git rebase --rebase-merges` in `tests/pull_rebase.rs`.
+  merge refuses the pull with nothing changed. Twinned with `git rebase`,
+  `git rebase --rebase-merges` and (after a force-push) `git pull --rebase[=merges]` in
+  `tests/pull_rebase.rs`.
 - **Autostash** (#1332, `autostash`): with `rebase.autoStash` (a rebase, `rebase_merges`, a
   fast-forward pull that rebases) or `merge.autoStash` (a merge, a fast-forward pull), when
   nothing is paused and tracked files have changes, the operation stashes them first like
