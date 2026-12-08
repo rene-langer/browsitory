@@ -534,3 +534,68 @@ fn a_hard_reset_keeps_a_submodule_s_local_changes_and_says_so() {
         "dirty\n"
     );
 }
+
+/// A clone on `main` with a local branch `broken` recording `sub` at a commit no repository
+/// has: the switch to it is made, the submodule can't follow.
+fn broken_clone(fixture: &Fixture) -> PathBuf {
+    let clone = fixture.clone("ours", "main");
+    git_ok(&clone, &["switch", "-q", "-c", "broken"]);
+    git_ok(
+        &clone,
+        &[
+            "update-index",
+            "--cacheinfo",
+            "160000,1111111111111111111111111111111111111111,sub",
+        ],
+    );
+    git_ok(&clone, &["commit", "-q", "-m", "record a missing commit"]);
+    git_ok(&clone, &["switch", "-q", "--no-recurse-submodules", "main"]);
+    clone
+}
+
+#[test]
+fn a_submodule_a_switch_can_t_move_is_reported_after_the_switch() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let clone = broken_clone(&fixture);
+
+    let error = switch_branch(&open(&clone), "broken").unwrap_err();
+
+    let message = error.to_string();
+    assert!(
+        message.contains("sub") && message.contains("submodule.recurse"),
+        "{message}"
+    );
+    assert!(
+        state(&clone).starts_with("HEAD broken;"),
+        "{}",
+        state(&clone)
+    );
+    assert_eq!(sub_head(&clone), fixture.s1);
+}
+
+#[test]
+fn stash_and_switch_puts_the_changes_back_before_it_reports_such_a_submodule() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let clone = broken_clone(&fixture);
+    std::fs::write(clone.join("note"), "note\n").unwrap();
+
+    let error = git_core::branch::stash_and_switch(&mut open(&clone), "broken", true).unwrap_err();
+
+    assert!(error.to_string().contains("submodule.recurse"), "{error}");
+    assert!(
+        state(&clone).starts_with("HEAD broken;"),
+        "{}",
+        state(&clone)
+    );
+    assert_eq!(
+        std::fs::read_to_string(clone.join("note")).unwrap(),
+        "note\n"
+    );
+    assert_eq!(git_ok(&clone, &["stash", "list"]), "");
+}
