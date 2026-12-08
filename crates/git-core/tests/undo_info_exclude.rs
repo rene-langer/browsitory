@@ -85,3 +85,35 @@ fn undoing_another_step_leaves_a_hand_edited_exclude_file_alone() {
         "# edited by hand\n"
     );
 }
+
+#[test]
+fn an_undo_tried_again_after_the_file_is_already_gone_succeeds() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let _ = std::fs::remove_dir_all(repo.path().join("info"));
+    let before = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
+    exclude_paths(&repo, &["/scratch/".into()]).unwrap();
+    let after = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
+    std::fs::remove_file(exclude(&repo)).unwrap();
+
+    restore(&repo, &after, &before, "undo").unwrap();
+
+    assert!(!exclude(&repo).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_exclude_file_is_recorded_as_missing() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let outside = common::outside_dir();
+    let _ = std::fs::remove_file(exclude(&repo));
+    std::fs::create_dir_all(repo.path().join("info")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("target.txt"), exclude(&repo)).unwrap();
+
+    let snapshot = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
+
+    assert_eq!(snapshot.info_exclude, None);
+}
