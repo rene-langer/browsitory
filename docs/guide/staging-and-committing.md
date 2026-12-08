@@ -175,9 +175,14 @@ Click a file's row to select it. **Ctrl+click** (**Cmd+click** on macOS) adds a 
 selection or removes it, and **Shift+click** selects every file from the last one clicked.
 
 With two or more files selected, a bar above the list shows how many and offers **Stage N
-files** (or **Unstage N files**), **Discard N files…**, **Ignore N untracked files** (when the
-selection has untracked files) and **Stash N files…**; `s`, a selected file's **⋯** menu and
-the command palette offer the same actions.
+files** (or **Unstage N files**), **Discard N files…**, **Ignore N untracked files** and
+**Ignore N untracked files on this computer only** (when the selection has untracked files),
+**Stop tracking N files…**, **Mark N files as executable** or **as not executable** (see
+[Stopping tracking and the executable bit](#stopping-tracking-and-the-executable-bit)) and
+**Stash N files…**; `s`, a selected file's **⋯** menu and the command palette offer the same
+actions. A selection of conflicted files offers **Use ours for N files**, **Use theirs for N
+files** and **Mark N files resolved** instead (see
+[Resolving conflicts](conflicts.md)).
 
 ??? note "Details"
     With the **Changes** or **Staged** list focused, `↑`/`↓` (or `j`/`k`) move to the next file
@@ -193,8 +198,8 @@ the command palette offer the same actions.
     selection (like **Stage all** and **Unstage all**) is one step for **Undo** too ("Stage 3
     files", "Ignore 2 patterns"), and the notification after **Ignore** has an **Undo** button.
     If one of the files can't be staged or unstaged, none of them is, and the error names why.
-    Conflicted files in a selection are left out of these actions, as **Stage all** leaves them
-    out. While another action is running, the bar's buttons are disabled.
+    Conflicted files in a selection are left out of the other actions, as **Stage all** leaves
+    them out. While another action is running, the bar's buttons are disabled.
 
 ## Writing the commit message
 
@@ -423,6 +428,11 @@ characters that `.gitignore` reads as a pattern (`[`, `*`, `?`, `\` and trailing
 backslash, so ignoring `pages/[id].tsx` writes `/pages/\[id].tsx`, which doesn't ignore
 `pages/i.tsx`.
 
+**Ignore on this computer only** offers the same choices in a submenu and writes the pattern to
+`.git/info/exclude` instead, which git reads like `.gitignore` but never commits: for your own
+scratch files or a local tool's output. In a linked worktree it is the main repository's
+`.git/info/exclude`, as git reads it. Both are one step for **Undo**.
+
 ??? note "Details"
     You can discard while a merge, rebase, cherry-pick or revert is paused, to resolve it; while
     another action or a fetch, pull or push is running, the confirmation's button is disabled
@@ -450,4 +460,32 @@ backslash, so ignoring `pages/[id].tsx` writes `/pages/\[id].tsx`, which doesn't
     try again." `.gitignore` is replaced whole, so a failed write leaves it as it was. On
     Windows, if another program keeps `.gitignore` open so it can't be replaced, the ignore
     items say "'.gitignore' is open in another program. Close it, then try again." and change
-    nothing.
+    nothing. A `.git/info/exclude` that is a symlink is refused the same way.
+
+## Stopping tracking and the executable bit
+
+Adding a file that is already committed to `.gitignore` changes nothing while git tracks it.
+**Stop tracking…** in a tracked file's menu (in **Changes**, **Staged**, or **All files** at
+HEAD, see [Files at a commit](files-at-a-commit.md)) removes it from the index and keeps it on
+disk, as `git rm --cached` does; on a folder in **All files** it does that for every file in the
+folder (`git rm --cached -r`). The dialog says the file stays on disk but is deleted for everyone
+else when they pull the commit that records this, and offers **Also ignore it** (on by default),
+in `.gitignore` or on this computer only. The deletion is staged; commit it to stop tracking
+for good. It is one step for **Undo**.
+
+**Mark as executable** and **Mark as not executable** change a file's mode in the index
+(100755 or 100644) without changing its staged content, as
+`git update-index --chmod` does: the fix for a script committed from Windows, where `chmod +x`
+doesn't reach git. The change is staged and shows as a mode change in the staged diff. On Linux
+and macOS with `core.fileMode` on (the default there) the file on disk gets or loses its
+executable bit too, so it doesn't show the change back as unstaged. One step for **Undo**.
+
+??? note "Details"
+    Like git, **Stop tracking** refuses a file whose staged content differs from both the file
+    on disk and the last commit (it would be lost: stage or unstage it first), and a file
+    outside a sparse checkout (there is no file on disk to keep); it also refuses a conflicted
+    file. If one of several files is refused, none of them is changed.
+
+    **Mark as executable** is offered for tracked files only, not for symbolic links,
+    submodules or conflicted files. git's own `--chmod` also stages the file as it is on disk;
+    Browsitory changes only the mode, so unstaged edits stay unstaged.

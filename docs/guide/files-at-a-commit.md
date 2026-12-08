@@ -15,6 +15,11 @@ The clock button at the end of a folder's row opens its
 [folder history](file-history.md#folder-history); so does **History of folder ⟨folder⟩** in the
 row's menu (right-click the row).
 
+At HEAD (the commit you have checked out), a file's and a folder's menu also offer **Stop
+tracking…**, and a file's **Mark as executable** or **Mark as not executable**, so a file
+without changes can be fixed too (see
+[Stopping tracking and the executable bit](staging-and-committing.md#stopping-tracking-and-the-executable-bit)).
+
 **From the keyboard.** The tree is one Tab stop, as the Branches section is: Tab moves into it,
 on the row you were on last (else the first), and Tab again moves on past it. ↑/↓ move between
 the rows shown, Home/End to the first and last, → opens a folder or goes to its first row, ←
