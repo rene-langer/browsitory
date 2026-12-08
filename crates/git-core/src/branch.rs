@@ -94,7 +94,7 @@ pub fn list_branches_cached(
     repo: &Repository,
     cache: &mut crate::ahead_behind::AheadBehindCache,
 ) -> Result<Vec<BranchInfo>, BranchError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     cache.begin(repo);
     let mut pairs = Vec::new();
     let mut branches = Vec::new();
@@ -575,8 +575,7 @@ fn default_branch_ref(repo: &Repository) -> Result<Option<String>, BranchError> 
     if let Some(head) = remote_heads(repo)?.into_iter().next() {
         return Ok(Some(head));
     }
-    let configured = repo
-        .config()?
+    let configured = crate::remote_url_includes::config(repo)?
         .get_string("init.defaultBranch")
         .ok()
         .filter(|name| !name.is_empty());
@@ -687,7 +686,7 @@ pub fn branch_cleanup(
         }
         None => None,
     };
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let mut merged = Vec::new();
     let mut gone = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {

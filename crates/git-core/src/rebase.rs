@@ -1754,7 +1754,10 @@ fn stacked_branches(
     onto: Oid,
     tip: Oid,
 ) -> Result<Vec<UpdateRef>, RebaseError> {
-    let enabled = match repo.config()?.snapshot()?.get_bool("rebase.updateRefs") {
+    let enabled = match crate::remote_url_includes::config(repo)?
+        .snapshot()?
+        .get_bool("rebase.updateRefs")
+    {
         Ok(enabled) => enabled,
         Err(error) if error.code() == git2::ErrorCode::NotFound => false,
         Err(error) => return Err(error.into()),

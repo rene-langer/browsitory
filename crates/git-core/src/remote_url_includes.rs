@@ -1,7 +1,8 @@
 //! `[includeIf "hasconfig:remote.*.url:<pattern>"]` (git 2.36), which libgit2 1.9 skips without
-//! a word (#1358). It is the usual way to pick a work identity or signing key by remote host, so
-//! the identity (`identity`) and the signing settings (`signing`) read the config through
-//! [`config`], which adds such a file where git would.
+//! a word (#1358). It is the usual way to pick a work identity, signing key, proxy or other
+//! settings by remote host, so the settings Browsitory reads itself (the identity, signing,
+//! network, push, pull and fetch settings and more, #1373) read the config through [`config`],
+//! which adds such a file where git would. Writes go to `repo.config()`.
 //!
 //! git's rule: the pattern is matched (`wildmatch` with `WM_PATHNAME`) against every
 //! `remote.*.url` value of the whole config, read without these includes; a match includes the

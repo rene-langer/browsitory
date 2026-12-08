@@ -108,7 +108,7 @@ fn run_dir(repo: &Repository) -> &Path {
 /// `core.hooksPath` (`~/` expanded; relative to the worktree root) or `<common dir>/hooks`, so
 /// linked worktrees share the main repository's hooks.
 pub fn hooks_dir(repo: &Repository) -> Result<PathBuf, git2::Error> {
-    match repo.config()?.get_path("core.hooksPath") {
+    match crate::remote_url_includes::config(repo)?.get_path("core.hooksPath") {
         Ok(path) if path.is_absolute() => Ok(path),
         Ok(path) => Ok(run_dir(repo).join(path)),
         Err(error) if error.code() == git2::ErrorCode::NotFound => {

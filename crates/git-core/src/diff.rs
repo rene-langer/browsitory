@@ -353,8 +353,7 @@ pub const DEFAULT_RENAME_LIMIT: u64 = 1000;
 
 /// What git uses as `diff.renameLimit`: the configured value, 32767 for 0 or less.
 fn rename_limit(repo: &Repository) -> u64 {
-    match repo
-        .config()
+    match crate::remote_url_includes::config(repo)
         .and_then(|config| config.get_i64("diff.renameLimit"))
     {
         Ok(limit) if limit > 0 => limit.unsigned_abs(),

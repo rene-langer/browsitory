@@ -570,7 +570,7 @@ pub fn push_target(
     if let Some(target) = configured_push_target(repo, local_branch, remote_name)? {
         return Ok(target);
     }
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let push_default = read_push_default(&config)?;
     let upstream = configured_upstream(&config, local_branch)?;
     Ok(resolve_push_target(
@@ -722,7 +722,7 @@ pub(crate) fn auto_push_remote(
     repo: &Repository,
     local_branch: &str,
 ) -> Result<Option<String>, git2::Error> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let remote = match configured_push_remote(&config, local_branch)? {
         Some(remote) => remote,
         None => default_remote(repo, &config, local_branch)?,
@@ -887,7 +887,10 @@ pub enum PullStrategy {
 /// fast-forward only, a true or false value a merge, #1329). `None` when nothing is configured:
 /// git then refuses a diverged pull until told how, and the app asks.
 pub fn pull_defaults(repo: &Repository) -> Option<PullStrategy> {
-    let config = repo.config().ok()?.snapshot().ok()?;
+    let config = crate::remote_url_includes::config(repo)
+        .ok()?
+        .snapshot()
+        .ok()?;
     let branch = repo
         .head()
         .ok()
@@ -1187,7 +1190,7 @@ pub fn fetch_all_as<'c>(
 /// The remotes Fetch all and the background fetch fetch, in `repo.remotes()` order: every one
 /// but those `git fetch --all` leaves out (#1408).
 pub fn fetch_all_remote_names(repo: &Repository) -> Result<Vec<String>, git2::Error> {
-    let skipped = skipped_by_fetch_all(&repo.config()?.snapshot()?)?;
+    let skipped = skipped_by_fetch_all(&crate::remote_url_includes::config(repo)?.snapshot()?)?;
     Ok(repo
         .remotes()?
         .iter()
@@ -1384,8 +1387,9 @@ fn fetch_with(
         Some(only) => only.refspecs.clone(),
         None => fetch_refspecs(&repo.config()?, &remote, remote_name)?,
     };
+    let settings = crate::remote_url_includes::config(repo)?;
     if let Ok(url) = remote.url() {
-        crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some(remote_name), url)?;
+        crate::network::refuse_plain_http_through_proxy(&settings, Some(remote_name), url)?;
     }
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
@@ -1397,11 +1401,10 @@ fn fetch_with(
     // `connect_or_reset_options`), so the fetch is the same, but the caller learns when the
     // remote answered (`TransferReporter::connected`), and a network-level connect failure is
     // told apart from a failure later in the transfer (#462).
-    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
-    let headers = crate::network::extra_headers(
-        &crate::remote_url_includes::config(repo)?,
-        remote.url().unwrap_or_default(),
-    );
+    let tls = crate::network::TlsSettings::prepare(&settings)?;
+    let remote_url = remote.url().unwrap_or_default().to_string();
+    let proxy = || crate::network::proxy_options(&settings, Some(remote_name), &remote_url);
+    let headers = crate::network::extra_headers(&settings, &remote_url);
     let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
@@ -1413,7 +1416,7 @@ fn fetch_with(
         &mut remote,
         Direction::Fetch,
         connect_callbacks,
-        crate::network::proxy_options(),
+        proxy(),
         &headers,
     )
     .map_err(|error| connect_error(cancel, error, local))?;
@@ -1476,7 +1479,7 @@ fn fetch_with(
     let mut options = FetchOptions::new();
     options
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options())
+        .proxy_options(proxy())
         .custom_headers(&header_refs)
         .depth(depth);
 
@@ -1523,7 +1526,7 @@ fn fetch_with(
     let prune = match prune {
         _ if only.is_some() => false,
         Some(prune) => prune,
-        None => effective_prune(&repo.config()?, remote_name)?,
+        None => effective_prune(&settings, remote_name)?,
     };
     if prune {
         remote
@@ -1639,7 +1642,7 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>, RemoteError> {
             });
         }
     }
-    let sort = crate::tag_sort::TagSort::from_config(&repo.config()?);
+    let sort = crate::tag_sort::TagSort::from_config(&crate::remote_url_includes::config(repo)?);
     let entries: Vec<crate::tag_sort::SortEntry> = tags
         .iter()
         .map(|tag| crate::tag_sort::SortEntry {
@@ -1758,7 +1761,12 @@ pub fn push_current_branch(
         }
         None => {}
     }
-    if auto_sets_upstream(repo, &repo.config()?, &local, remote_name)? {
+    if auto_sets_upstream(
+        repo,
+        &crate::remote_url_includes::config(repo)?,
+        &local,
+        remote_name,
+    )? {
         return push_branch(
             repo,
             remote_name,
@@ -2395,7 +2403,7 @@ fn pull_wants_merge_commit(repo: &Repository, branch: &str) -> Result<bool, Remo
     ) {
         return Ok(false);
     }
-    let config = repo.config()?.snapshot()?;
+    let config = crate::remote_url_includes::config(repo)?.snapshot()?;
     let never = |value: &str| {
         crate::merge::fast_forward_from_merge_ff(Some(value)) == crate::merge::FastForward::Never
     };
@@ -2429,7 +2437,7 @@ fn config_string(config: &git2::Config, key: &str) -> Result<Option<String>, git
 
 /// The repository's remotes. A URL with user information in it shows `***` in its place.
 pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let mut remotes = Vec::new();
     for name in repo.remotes()?.iter().flatten().flatten() {
         let remote = repo.find_remote(name)?;
@@ -2639,7 +2647,7 @@ pub fn current_upstream_cached(
         },
         None => current_local_branch_name(repo)?,
     };
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     let Some((remote_name, remote_branch)) = configured_upstream(&config, &local_branch)? else {
         return Ok(None);
     };
@@ -2719,7 +2727,7 @@ pub fn remote_upstreams_cached(
     remote_name: &str,
     cache: &mut crate::ahead_behind::AheadBehindCache,
 ) -> Result<Vec<UpstreamInfo>, RemoteError> {
-    let config = repo.config()?;
+    let config = crate::remote_url_includes::config(repo)?;
     cache.begin(repo);
     let mut upstreams = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {
@@ -2943,8 +2951,9 @@ fn push_refs(
         .or_else(|| remote.url().ok())
         .unwrap_or_default()
         .to_string();
+    let settings = crate::remote_url_includes::config(repo)?;
     crate::network::refuse_plain_http_through_proxy(
-        &repo.config()?,
+        &settings,
         Some(request.remote_name),
         &push_url,
     )?;
@@ -2960,9 +2969,9 @@ fn push_refs(
     // Connect first, on its own, as a fetch does (`fetch_with`): `push` below reuses this
     // connection (libgit2's `connect_or_reset_options`), and the caller learns when the remote
     // answered (`TransferReporter::connected`) before anything is sent or written (#547).
-    let tls = crate::network::TlsSettings::prepare(&repo.config()?)?;
-    let headers =
-        crate::network::extra_headers(&crate::remote_url_includes::config(repo)?, &push_url);
+    let tls = crate::network::TlsSettings::prepare(&settings)?;
+    let proxy = || crate::network::proxy_options(&settings, Some(request.remote_name), &push_url);
+    let headers = crate::network::extra_headers(&settings, &push_url);
     let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut connect_callbacks = RemoteCallbacks::new();
     connect_callbacks.credentials(|url, username, allowed| {
@@ -2973,7 +2982,7 @@ fn push_refs(
         &mut remote,
         Direction::Push,
         connect_callbacks,
-        crate::network::proxy_options(),
+        proxy(),
         &headers,
     )
     .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
@@ -2984,7 +2993,7 @@ fn push_refs(
     if matches!(
         request.operation,
         TransferOperation::PushBranch | TransferOperation::ForcePushBranch
-    ) && config_bool(&repo.config()?, "push.followTags")?.unwrap_or(false)
+    ) && config_bool(&settings, "push.followTags")?.unwrap_or(false)
     {
         let advertised: HashSet<String> = connection
             .remote()
@@ -3048,7 +3057,7 @@ fn push_refs(
     let mut options = PushOptions::new();
     options
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options())
+        .proxy_options(proxy())
         .custom_headers(&header_refs);
     let pushed = connection.remote().push(&refspecs, Some(&mut options));
     push_outcome(pushed, &state)

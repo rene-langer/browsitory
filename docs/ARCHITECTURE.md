@@ -383,7 +383,19 @@ per level to a temporary file, added at the level's own `ConfigLevel` and snapsh
 pattern is `wildmatch`ed (`WM_PATHNAME`) against every `remote.*.url` value (git reads them from
 the whole config first). The level stays the including file's, so a signing program included
 from the user's config is trusted as theirs (#1121). A remote URL inside such a file is refused
-with git's message. Other readers (`http.proxy`, `push.default` …) still see libgit2's view.
+with git's message. Since #1373 the settings Browsitory reads itself go through it too: the
+network ones (proxy, TLS, `http.extraHeader`; the proxy is then passed to libgit2 explicitly,
+found as libgit2's automatic lookup finds it, `network::proxy_options`), push and pull
+(`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`/`remote`/`merge`/`rebase`/
+`mergeoptions`, `push.autoSetupRemote`, `push.followTags`, `pull.rebase`, `pull.ff`, `merge.ff`),
+fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branch.autoSetupMerge`/
+`autoSetupRebase`, `init.defaultBranch`, `rebase.autoStash`, `merge.autoStash`,
+`rebase.updateRefs`, `commit.template`, `commit.cleanup`, `core.commentChar`, `core.hooksPath`,
+`status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
+`mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
+driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
+`core.autocrlf`, `core.ignorecase`, `core.attributesFile`, `core.excludesFile`,
+`http.followRedirects` …) still sees libgit2's view (#1409).
 
 ## The `RepoClient` IPC boundary
 

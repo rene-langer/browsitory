@@ -16,10 +16,29 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The proxy options every connect, fetch and push passes.
-pub(crate) fn proxy_options() -> git2::ProxyOptions<'static> {
+/// The proxy options every connect, fetch and push to `url` (of the remote `remote_name`)
+/// passes: the proxy `config` sets for it, found as libgit2's automatic lookup finds it, given
+/// explicitly, since `config` may hold settings libgit2's own lookup can't see (a file a
+/// `hasconfig:remote.*.url` include adds, #1373); an empty value means no proxy. Without one in
+/// `config`, libgit2's automatic lookup, for the proxy environment variables.
+pub(crate) fn proxy_options(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+) -> git2::ProxyOptions<'static> {
     let mut options = git2::ProxyOptions::new();
-    options.auto();
+    let configured = url::Url::parse(url)
+        .ok()
+        .and_then(|parsed| configured_proxy(config, remote_name, &parsed));
+    match configured {
+        Some(proxy) if proxy.is_empty() => {}
+        Some(proxy) => {
+            options.url(&proxy);
+        }
+        None => {
+            options.auto();
+        }
+    }
     options
 }
 

@@ -808,7 +808,7 @@ fn fetch_options<'a>(
     let mut fetch = git2::FetchOptions::new();
     fetch
         .remote_callbacks(callbacks)
-        .proxy_options(crate::network::proxy_options())
+        .proxy_options(crate::network::proxy_options(config, Some("origin"), url))
         .custom_headers(&header_refs);
     Ok(fetch)
 }

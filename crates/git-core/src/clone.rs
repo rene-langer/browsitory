@@ -205,9 +205,14 @@ pub(crate) fn clone_repo_with(
             // The new repository's remote is `origin`, which libgit2 looks the proxy up for.
             crate::network::refuse_plain_http_through_proxy(&config, Some("origin"), url)?;
             let headers = crate::network::extra_headers(&config, url);
-            Ok((crate::network::TlsSettings::prepare(&config)?, headers))
+            Ok((
+                crate::network::TlsSettings::prepare(&config)?,
+                headers,
+                config,
+            ))
         })
-        .and_then(|(tls, headers)| {
+        .and_then(|(tls, headers, config)| {
+            let proxy = || crate::network::proxy_options(&config, Some("origin"), url);
             let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
             let mut callbacks = RemoteCallbacks::new();
             callbacks.credentials(|url, username, allowed| {
@@ -232,13 +237,13 @@ pub(crate) fn clone_repo_with(
             if opts.single_branch {
                 single_branch = match branch {
                     Some(branch) => Some(branch.to_string()),
-                    None => remote_default_branch(url, &credentials, &tls, &headers)?,
+                    None => remote_default_branch(url, &credentials, &tls, &headers, proxy())?,
                 };
             }
             let mut fetch = FetchOptions::new();
             fetch
                 .remote_callbacks(callbacks)
-                .proxy_options(crate::network::proxy_options())
+                .proxy_options(proxy())
                 .custom_headers(&header_refs);
             if let Some(depth) = opts.depth {
                 // A depth past `i32::MAX` (libgit2's "unshallow") and 0 both clone everything.
@@ -351,6 +356,7 @@ fn remote_default_branch(
     credentials: &RefCell<&mut dyn CredentialProvider>,
     tls: &crate::network::TlsSettings,
     headers: &[String],
+    proxy: git2::ProxyOptions<'static>,
 ) -> Result<Option<String>, git2::Error> {
     let mut remote = git2::Remote::create_detached(url)?;
     let mut callbacks = RemoteCallbacks::new();
@@ -362,7 +368,7 @@ fn remote_default_branch(
         &mut remote,
         git2::Direction::Fetch,
         callbacks,
-        crate::network::proxy_options(),
+        proxy,
         headers,
     )?;
     let Ok(head) = connection.default_branch() else {

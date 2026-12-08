@@ -104,7 +104,7 @@ impl Drivers {
     /// fails without a command; a value that isn't a boolean counts as true). All config
     /// levels count, so a global `git lfs install` does.
     pub(crate) fn load(repo: &Repository) -> Result<Self, git2::Error> {
-        let config = repo.config()?.snapshot()?;
+        let config = crate::remote_url_includes::config(repo)?.snapshot()?;
         let mut names = BTreeSet::new();
         let mut entries = config.entries(Some(r"^filter\..*\.(clean|smudge|process|required)$"))?;
         while let Some(entry) = entries.next() {
