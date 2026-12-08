@@ -78,7 +78,7 @@ describe("useAppState merge and stash options", () => {
     await expect(result.current.getMergeOptions()).resolves.toEqual(options);
   });
 
-  it("pull merge passes the full upstream ref with Allow", async () => {
+  it("pull merge passes the full upstream ref with Allow, as a pull (#1401)", async () => {
     const setMergeOptions = vi.fn(async () => {});
     const mergeBranch = vi.fn(async () => ({ kind: "Merged" as const }));
     const client = transferClient({ setMergeOptions, mergeBranch });
@@ -89,6 +89,7 @@ describe("useAppState merge and stash options", () => {
     expect(mergeBranch).toHaveBeenCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", {
       fastForward: "Allow",
       squash: false,
+      pull: true,
     });
     expect(setMergeOptions).not.toHaveBeenCalled();
   });
@@ -103,11 +104,13 @@ describe("useAppState merge and stash options", () => {
     expect(mergeBranch).toHaveBeenLastCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", {
       fastForward: "Never",
       squash: false,
+      pull: true,
     });
     await act(() => result.current.mergePull("refs/remotes/origin/main", "Only"));
     expect(mergeBranch).toHaveBeenLastCalledWith(TEST_REPO_PATH, "refs/remotes/origin/main", {
       fastForward: "Only",
       squash: false,
+      pull: true,
     });
     expect(setMergeOptions).not.toHaveBeenCalled();
   });
