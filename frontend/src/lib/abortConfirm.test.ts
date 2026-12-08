@@ -87,6 +87,13 @@ describe("mergeMessageConflicts", () => {
     expect(mergeMessageConflicts("Merge branch 'x'\n\nConflicts:\n\ta.txt\n")).toEqual(["a.txt"]);
   });
 
+  it("reads the list in the comment character git was set to use (#1401)", () => {
+    expect(mergeMessageConflicts("Merge branch 'x'\n\n; Conflicts:\n;\ta.txt\n;\tb.txt\n")).toEqual(["a.txt", "b.txt"]);
+    expect(mergeMessageConflicts("Merge branch 'x'\n\n// Conflicts:\n//\ta.txt\n")).toEqual(["a.txt"]);
+    // A line of the message that merely ends in "Conflicts:" doesn't start the list.
+    expect(mergeMessageConflicts("Fix Conflicts:\n\tnot a path\n\n# Conflicts:\n#\ta.txt\n")).toEqual(["a.txt"]);
+  });
+
   it("reads none from a message without the list, or none at all", () => {
     expect(mergeMessageConflicts("Merge branch 'x'\n")).toEqual([]);
     expect(mergeMessageConflicts(null)).toEqual([]);
