@@ -386,11 +386,9 @@ fn rebase_step_stops_at_a_file_folder_conflict_libgit2_misses_like_git() {
     assert_eq!(f.repo.state(), git2::RepositoryState::CherryPick);
     let picked = std::fs::read_to_string(f.repo.path().join("CHERRY_PICK_HEAD")).unwrap();
     assert_eq!(picked.trim(), f.side.to_string());
+    // The fixture's message has no final line break; git's list follows it directly then.
     let message = std::fs::read_to_string(f.repo.path().join("MERGE_MSG")).unwrap();
-    assert!(
-        message.starts_with("c.txt becomes c/g\n\n# Conflicts:\n#\tc~HEAD\n"),
-        "{message}"
-    );
+    assert_eq!(message, "c.txt becomes c/g\n# Conflicts:\n#\tc~HEAD\n");
     assert_eq!(
         git_core::rebase::rebase_health(&f.repo, &state).unwrap(),
         git_core::rebase::RebaseHealth::Paused
