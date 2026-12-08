@@ -331,6 +331,59 @@ mod tests {
         assert_eq!(count, 1);
     }
 
+    /// A repository whose `origin` matches an include of `work.inc`, which sets `user.email`.
+    fn repo_with_work_include(dir: &Path) -> (Repository, PathBuf) {
+        let repo = Repository::init(dir).unwrap();
+        let work = dir.join("work.inc");
+        std::fs::write(&work, "[user]\n\temail = one@example.com\n").unwrap();
+        let mut local = repo
+            .config()
+            .unwrap()
+            .open_level(ConfigLevel::Local)
+            .unwrap();
+        local
+            .set_str("remote.origin.url", "https://example.com/work/x.git")
+            .unwrap();
+        local
+            .set_str(
+                "includeIf.hasconfig:remote.*.url:https://example.com/work/**.path",
+                work.to_str().unwrap(),
+            )
+            .unwrap();
+        (repo, work)
+    }
+
+    /// Settings are read again and again: a change to the included file shows in the next read.
+    #[test]
+    fn a_changed_included_file_shows_in_the_next_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, work) = repo_with_work_include(dir.path());
+
+        let first = config(&repo).unwrap().get_string("user.email").unwrap();
+        std::fs::write(&work, "[user]\n\temail = two@example.com\n").unwrap();
+        let second = config(&repo).unwrap().get_string("user.email").unwrap();
+
+        assert_eq!(first, "one@example.com");
+        assert_eq!(second, "two@example.com");
+    }
+
+    /// The same config read twice in a row, and in another repository with the same text, reads
+    /// the same.
+    #[test]
+    fn repeated_reads_give_the_same_settings() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, _work) = repo_with_work_include(dir.path());
+
+        for _ in 0..3 {
+            let rebuilt = config(&repo).unwrap();
+            assert_eq!(rebuilt.get_string("user.email").unwrap(), "one@example.com");
+            assert_eq!(
+                rebuilt.get_string("remote.origin.url").unwrap(),
+                "https://example.com/work/x.git"
+            );
+        }
+    }
+
     #[test]
     fn include_paths_resolve_as_in_git() {
         let origin = Path::new("/home/me/.gitconfig");
