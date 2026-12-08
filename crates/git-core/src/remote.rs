@@ -180,6 +180,10 @@ pub enum TransferOperation {
     PushBranch,
     ForcePushBranch,
     PushTags,
+    /// A commit pushed to a remote branch, the local branch left where it is (#1398).
+    PushCommit,
+    /// The notes ref pushed to the same ref on a remote (#1377).
+    PushNotes,
     DeleteRemoteBranch,
     DeleteRemoteTag,
     Clone,
@@ -398,6 +402,10 @@ pub struct UpstreamInfo {
     /// Where pushing `local_branch` to `push_remote` lands under `push.default` (see
     /// `resolve_push_target`); `None` when that needs the user's choice.
     pub push_branch: Option<String>,
+    /// The tracking ref by its short name, as git's `%(upstream:short)` names it (#1412): `main`
+    /// for `remote = .`, `mirror/feature` for a remote whose fetch refspec stores it there;
+    /// `None` when no fetch refspec maps the upstream.
+    pub tracking_name: Option<String>,
 }
 
 /// Where a push of a local branch to a remote lands: as the remote's `remote.<name>.push`
@@ -972,6 +980,9 @@ pub enum RemoteError {
     UpstreamNotTracked { remote: String, branch: String },
     #[error("push was rejected because it was not a fast-forward")]
     NonFastForward,
+    /// Push notes (#1377) without a notes ref `{0}`: nothing to push, nothing was sent.
+    #[error("there are no notes in {0} to push")]
+    NoNotes(String),
     #[error("the remote rejected a pushed reference")]
     RejectedRemoteRef,
     #[error("the remote branch changed since the last fetch")]
@@ -2228,6 +2239,31 @@ pub fn push_tags(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn push_commit(
+    _repo: &Repository,
+    _remote_name: &str,
+    _commit_id: &str,
+    _remote_branch: Option<&str>,
+    _no_verify: bool,
+    _credentials: &mut dyn CredentialProvider,
+    _reporter: &mut dyn TransferReporter,
+    _cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    Err(git2::Error::from_str("not implemented").into())
+}
+
+pub fn push_notes(
+    _repo: &Repository,
+    _remote_name: &str,
+    _no_verify: bool,
+    _credentials: &mut dyn CredentialProvider,
+    _reporter: &mut dyn TransferReporter,
+    _cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    Err(git2::Error::from_str("not implemented").into())
+}
+
 pub fn pull_after_fetch(
     repo: &Repository,
     remote_name: &str,
@@ -2702,6 +2738,7 @@ pub fn current_upstream_cached(
         ahead,
         behind,
         push_branch,
+        tracking_name: None,
     }))
 }
 
@@ -2789,6 +2826,7 @@ pub fn remote_upstreams_cached(
             ahead,
             behind,
             push_branch,
+            tracking_name: None,
         });
     }
     Ok(upstreams)
