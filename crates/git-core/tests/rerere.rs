@@ -596,3 +596,70 @@ fn a_rerere_running_elsewhere_is_left_alone() {
     assert_eq!(rerere_state(dir.path()), before);
     assert!(lock.exists());
 }
+
+#[test]
+fn a_conflict_recorded_but_never_resolved_doesn_t_mark_the_file() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // The cache holds only this conflict's preimage, and the session no longer lists it.
+    let (dir, repo) = repo();
+    assert_eq!(merge(&repo, "feat"), conflicted_f());
+    std::fs::remove_file(dir.path().join(".git/MERGE_RR")).unwrap();
+    std::fs::write(dir.path().join("f"), "by hand\n").unwrap();
+
+    let entries = git_core::status::status_refreshing_index(&repo).unwrap();
+    let f = entries.iter().find(|entry| entry.path == "f").unwrap();
+    assert!(!f.reused_resolution, "{f:?}");
+}
+
+#[test]
+fn rerere_enabled_creates_the_cache_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    // What git's commits made while the setting was on.
+    std::fs::remove_dir_all(dir.path().join(".git/rr-cache")).unwrap();
+    let _ = std::fs::remove_file(dir.path().join(".git/MERGE_RR"));
+    let (twin, _) = common::twin(dir.path());
+    git_conflicted(twin.path(), &["merge", "feat"]);
+
+    assert_eq!(merge(&repo, "feat"), conflicted_f());
+
+    assert_eq!(rerere_state(dir.path()).0.len(), 1);
+    assert_as_git(dir.path(), twin.path());
+}
+
+#[test]
+fn an_unreadable_rerere_enabled_leaves_the_cache_alone() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    record_with_git(dir.path());
+    git(dir.path(), &["config", "rerere.enabled", "maybe"]);
+    let before = rerere_state(dir.path());
+
+    assert_eq!(merge(&repo, "feat"), conflicted_f());
+
+    assert!(read_f(dir.path()).contains("<<<<<<<"));
+    assert_eq!(rerere_state(dir.path()), before);
+}
+
+#[test]
+fn a_corrupt_merge_rr_is_left_as_it_is_and_unlocked() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    record_with_git(dir.path());
+    std::fs::write(dir.path().join(".git/MERGE_RR"), "not a record").unwrap();
+    let before = rerere_state(dir.path());
+
+    assert_eq!(merge(&repo, "feat"), conflicted_f());
+
+    assert!(read_f(dir.path()).contains("<<<<<<<"));
+    assert_eq!(rerere_state(dir.path()), before);
+    assert!(!dir.path().join(".git/MERGE_RR.lock").exists());
+}
