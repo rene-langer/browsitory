@@ -666,4 +666,112 @@ mod tests {
             }
         );
     }
+
+    fn matched(pattern: &str, url: &str) -> Option<UrlMatch> {
+        url_match(pattern, &url::Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn a_config_url_matches_scheme_port_and_user_as_git_s_urlmatch() {
+        let url = "https://me@example.com/team/repo.git";
+        assert!(matched("https://example.com", url).is_some());
+        assert!(matched("https://example.com:443/", url).is_some());
+        assert_eq!(matched("http://example.com", url), None, "scheme");
+        assert_eq!(matched("https://example.com:8443", url), None, "port");
+        assert_eq!(matched("https://you@example.com", url), None, "user");
+        assert_eq!(
+            matched("https://me@example.com", url),
+            Some(UrlMatch {
+                host: "example.com".len(),
+                path: 0,
+                user: true,
+            })
+        );
+        assert_eq!(
+            matched("https://example.com", url),
+            Some(UrlMatch {
+                host: "example.com".len(),
+                path: 0,
+                user: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_config_host_matches_label_by_label_with_wildcards() {
+        let url = "https://git.example.com/repo.git";
+        assert!(matched("https://*.example.com", url).is_some());
+        assert!(matched("https://git.*.com", url).is_some());
+        assert_eq!(matched("https://*.git.example.com", url), None);
+        assert_eq!(matched("https://example.com", url), None);
+        assert_eq!(matched("https://other.example.com", url), None);
+        assert_eq!(matched("https://*.example.org", url), None);
+    }
+
+    #[test]
+    fn a_config_path_matches_a_prefix_ending_at_a_slash() {
+        let url = "https://example.com/team/repo.git";
+        assert_eq!(
+            matched("https://example.com/team", url).map(|found| found.path),
+            Some("/team".len())
+        );
+        assert!(matched("https://example.com/team/", url).is_some());
+        assert!(matched("https://example.com/team/repo.git", url).is_some());
+        assert_eq!(matched("https://example.com/tea", url), None);
+        assert_eq!(matched("https://example.com/other", url), None);
+    }
+
+    #[test]
+    fn only_extra_header_entries_are_headers() {
+        let (_dir, config) = config(
+            "[http]\n\tproxy = http://proxy:1\n\textraHeader = X-A: 1\n\
+             [http \"https://example.com\"]\n\tsslVerify = false\n\textraHeader = X-B: 2\n",
+        );
+        assert_eq!(
+            extra_headers(&config, "https://example.com/repo.git"),
+            ["X-A: 1", "X-B: 2"]
+        );
+        assert_eq!(
+            extra_headers(&config, "ssh://example.com/repo.git"),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Entries as specific as the best so far count; a less specific one after it doesn't.
+    #[test]
+    fn a_less_specific_extra_header_after_a_more_specific_one_is_skipped() {
+        let (_dir, config) = config(
+            "[http]\n\textraHeader = X-A: 1\n\textraHeader = X-B: 2\n\
+             [http \"https://example.com\"]\n\textraHeader = X-C: 3\n\
+             [http]\n\textraHeader = X-D: 4\n\
+             [http \"https://example.com\"]\n\textraHeader = X-E: 5\n",
+        );
+        assert_eq!(
+            extra_headers(&config, "https://example.com/repo.git"),
+            ["X-A: 1", "X-B: 2", "X-C: 3", "X-E: 5"]
+        );
+    }
+
+    #[test]
+    fn libgit2_s_own_headers_and_malformed_ones_are_not_sent() {
+        for header in [
+            "Host: x",
+            "User-Agent: x",
+            "Content-Length: 1",
+            "Ho: x",
+            ": x",
+            "no colon",
+            "X-A: a\r\nX-B: b",
+        ] {
+            assert!(!libgit2_sends(header), "{header:?}");
+        }
+        for header in [
+            "X-A: 1",
+            "Hostname: x",
+            "host: x",
+            "Authorization: Bearer t",
+        ] {
+            assert!(libgit2_sends(header), "{header:?}");
+        }
+    }
 }

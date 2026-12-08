@@ -504,3 +504,128 @@ fn pull_rebase_plan_without_a_rewrite_replays_every_local_commit() {
     assert_eq!(plan.len(), 2);
     let _ = dir;
 }
+
+/// `git rev-parse <rev>` in `dir`.
+fn rev(dir: &Path, rev: &str) -> String {
+    let output = test_support::git(dir, &["rev-parse", rev]);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// Replaces `up`'s reflog with `entries` (old id, new id), oldest first, and points `up` at the
+/// last new id.
+fn write_up_reflog(dir: &Path, entries: &[(&str, &str)]) {
+    let mut text = String::new();
+    for (old, new) in entries {
+        text.push_str(&format!(
+            "{old} {new} Test User <test@example.com> 1700000000 +0000\tupdate\n"
+        ));
+    }
+    let log = dir
+        .join(".git")
+        .join("logs")
+        .join("refs")
+        .join("heads")
+        .join("up");
+    std::fs::write(log, text).unwrap();
+    let last = entries.last().unwrap().1;
+    std::fs::write(
+        dir.join(".git").join("refs").join("heads").join("up"),
+        format!("{last}\n"),
+    )
+    .unwrap();
+}
+
+/// The subjects of a plan's commits, oldest first.
+fn plan_subjects(repo: &Repository, onto: &str) -> Vec<String> {
+    pull_rebase_plan(repo, onto)
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            subject(
+                &repo
+                    .find_commit(Oid::from_str(&entry.commit_id).unwrap())
+                    .unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// What `git merge-base --fork-point up HEAD` prints, `None` when it finds none.
+fn git_fork_point(dir: &Path) -> Option<String> {
+    let output = test_support::git(dir, &["merge-base", "--fork-point", "up", "HEAD"]);
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).unwrap().trim().to_string())
+}
+
+/// `main`: `a`, `A old`, `L local`; `up` rewritten to `A new` on `a`. `up`'s reflog is cut to
+/// one entry, from `A old` to `A new`: the fork point is that entry's old id, as git finds it.
+#[test]
+fn the_first_reflog_entry_s_old_id_is_a_fork_point_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "f", "old\n", "A old");
+        commit_file(path, "l", "l\n", "L local");
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "f", "new\n", "A new");
+    });
+    let old = rev(dir.path(), "main~1");
+    let new = rev(dir.path(), "up");
+    write_up_reflog(dir.path(), &[(&old, &new)]);
+
+    assert_eq!(git_fork_point(dir.path()), Some(old), "git");
+    assert_eq!(plan_subjects(&repo, "up"), ["L local"]);
+}
+
+/// The only best common ancestor of HEAD and `up`'s reflog commits is not one of them: no fork
+/// point, as git finds none, and every commit `up` lacks is replayed.
+#[test]
+fn a_best_common_ancestor_outside_the_reflog_is_no_fork_point_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // `main`: `a`, `X`, `L local`; `side`: `X`, `S`; `up`: `a`, `O`. `up`'s reflog names `S`,
+    // then `O`; X, the best common ancestor of HEAD and `S`, is in neither.
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "x", "x\n", "X");
+        git(path, &["branch", "side"]);
+        commit_file(path, "l", "l\n", "L local");
+        git(path, &["switch", "-q", "side"]);
+        commit_file(path, "s", "s\n", "S");
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "o", "o\n", "O");
+    });
+    let zero = "0".repeat(40);
+    let side = rev(dir.path(), "side");
+    let onto = rev(dir.path(), "up");
+    write_up_reflog(dir.path(), &[(&zero, &side), (&side, &onto)]);
+
+    assert_eq!(git_fork_point(dir.path()), None, "git");
+    assert_eq!(plan_subjects(&repo, "up"), ["X", "L local"]);
+}
+
+/// A reflog commit that shares no history with HEAD (an unrelated tip the upstream once had)
+/// counts for nothing; the plan is still made.
+#[test]
+fn an_unrelated_reflog_commit_is_skipped() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo_with(|path| {
+        commit_file(path, "l", "l\n", "L local");
+        git(path, &["switch", "-q", "--orphan", "unrelated"]);
+        commit_file(path, "u", "u\n", "U");
+        git(path, &["switch", "-q", "up"]);
+        commit_file(path, "o", "o\n", "O");
+    });
+    let zero = "0".repeat(40);
+    let unrelated = rev(dir.path(), "unrelated");
+    let onto = rev(dir.path(), "up");
+    write_up_reflog(dir.path(), &[(&zero, &unrelated), (&unrelated, &onto)]);
+
+    assert_eq!(plan_subjects(&repo, "up"), ["L local"]);
+}
