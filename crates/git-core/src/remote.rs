@@ -997,6 +997,10 @@ pub enum RemoteError {
     /// back, failed (#1332).
     #[error(transparent)]
     Stash(#[from] crate::stash::StashError),
+    /// `submodule.recurse` is on: the pull is done, but a submodule wasn't moved to its recorded
+    /// commit (#1403).
+    #[error(transparent)]
+    SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
 }
 
 impl RemoteError {
@@ -2133,6 +2137,24 @@ pub fn push_tags(
 }
 
 pub fn pull_after_fetch(
+    repo: &Repository,
+    remote_name: &str,
+    remote_branch: &str,
+) -> Result<PullOutcome, RemoteError> {
+    let outcome = pull_fetched(repo, remote_name, remote_branch)?;
+    // `git pull` then runs `git submodule update --recursive --checkout` with
+    // `submodule.recurse`, also when up to date (#1403).
+    if matches!(
+        outcome,
+        PullOutcome::UpToDate | PullOutcome::FastForwarded { .. }
+    ) {
+        crate::submodule_recurse::update_after_pull(repo)?;
+    }
+    Ok(outcome)
+}
+
+/// [`pull_after_fetch`] before its submodules.
+fn pull_fetched(
     repo: &Repository,
     remote_name: &str,
     remote_branch: &str,

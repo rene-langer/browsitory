@@ -48,6 +48,14 @@ pub enum BranchError {
     /// [`delete_branches`] never deletes this branch; it deleted none of them (#1318).
     #[error("{name} wasn't deleted: {reason}. Nothing was deleted.")]
     Protected { name: String, reason: Protection },
+    /// `submodule.recurse` is on and a submodule to move has local changes in the way (#1403);
+    /// nothing changed.
+    #[error(transparent)]
+    SubmoduleChanges(#[from] crate::submodule::SubmoduleChanges),
+    /// `submodule.recurse` is on: the switch or checkout is done, but a submodule wasn't moved
+    /// (#1403).
+    #[error(transparent)]
+    SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
 }
 
 /// Why [`delete_branches`] keeps a branch (#1318).
@@ -217,6 +225,10 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
         &[crate::worktree_guard::Incoming::Checkout(&tree)],
     )?;
     refuse_case_pair_brought_in(repo, &tree)?;
+    let recursion = crate::submodule_recurse::Recursion::plan(repo, &tree)?;
+    if let Some(recursion) = &recursion {
+        recursion.refuse_local_changes(repo)?;
+    }
     // A file with other hard links gets a name of its own before it is written (#420).
     let mut checkout = git2::build::CheckoutBuilder::new();
     let filters = crate::hardlink::on_checkout(repo, &mut checkout);
@@ -238,6 +250,9 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
         Ok::<_, BranchError>(filters.check()?)
     })?;
     repo.set_head(&branch_ref)?;
+    if let Some(recursion) = recursion {
+        recursion.check_out(repo)?;
+    }
     Ok(())
 }
 
@@ -331,7 +346,9 @@ pub enum StashSwitchOutcome {
 /// leaves the repository as it was. An unstaged change Browsitory can't filter or convert (the
 /// status marks it, see `external_filter::annotate`) stays out of the stash and comes along
 /// when the target has HEAD's version of the file; when the switch would overwrite it, the
-/// `ExternalFilter` refusal naming it comes before anything is stashed (#1232).
+/// `ExternalFilter` refusal naming it comes before anything is stashed (#1232). A submodule
+/// `submodule.recurse` couldn't move after the switch is reported once the stash is handled
+/// (#1403).
 pub fn stash_and_switch(
     repo: &mut Repository,
     name: &str,
@@ -389,11 +406,29 @@ pub fn stash_and_switch(
         .into_iter()
         .next()
         .map(|entry| entry.commit_id);
-    if let Err(error) = switch_branch(repo, name) {
-        // Back to how it was: the switch moved nothing, so the stash applies cleanly.
-        crate::stash::pop_stash(repo, 0, stash_id.as_deref(), true)?;
-        return Err(error);
+    // Submodules `submodule.recurse` couldn't move are said after the stash is back (#1403).
+    let not_moved = match switch_branch(repo, name) {
+        Ok(()) => None,
+        Err(BranchError::SubmodulesNotUpdated(error)) => Some(error),
+        Err(error) => {
+            // Back to how it was: the switch moved nothing, so the stash applies cleanly.
+            crate::stash::pop_stash(repo, 0, stash_id.as_deref(), true)?;
+            return Err(error);
+        }
+    };
+    let outcome = reapply_after_switch(repo, stash_id, reapply)?;
+    match not_moved {
+        Some(error) => Err(error.into()),
+        None => Ok(outcome),
     }
+}
+
+/// The rest of [`stash_and_switch`], once the switch is made.
+fn reapply_after_switch(
+    repo: &mut Repository,
+    stash_id: Option<String>,
+    reapply: bool,
+) -> Result<StashSwitchOutcome, BranchError> {
     if !reapply {
         return Ok(StashSwitchOutcome::Stashed);
     }
@@ -428,6 +463,10 @@ pub fn checkout_commit(repo: &Repository, commit_id: &str) -> Result<(), BranchE
         &[crate::worktree_guard::Incoming::Checkout(&tree)],
     )?;
     refuse_case_pair_brought_in(repo, &tree)?;
+    let recursion = crate::submodule_recurse::Recursion::plan(repo, &tree)?;
+    if let Some(recursion) = &recursion {
+        recursion.refuse_local_changes(repo)?;
+    }
     // A file with other hard links gets a name of its own before it is written (#420).
     let mut checkout = git2::build::CheckoutBuilder::new();
     let filters = crate::hardlink::on_checkout(repo, &mut checkout);
@@ -442,6 +481,9 @@ pub fn checkout_commit(repo: &Repository, commit_id: &str) -> Result<(), BranchE
         Ok::<_, BranchError>(filters.check()?)
     })?;
     repo.set_head_detached(target.id())?;
+    if let Some(recursion) = recursion {
+        recursion.check_out(repo)?;
+    }
     Ok(())
 }
 
