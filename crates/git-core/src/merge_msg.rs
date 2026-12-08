@@ -390,4 +390,17 @@ mod tests {
         assert_eq!(fetch_head_url("a.git"), "a.git");
         assert_eq!(fetch_head_url("ab.git"), "ab");
     }
+
+    /// git's `transport_anonymize_url` on the edges of its rules.
+    #[test]
+    fn only_a_user_name_before_the_host_goes() {
+        // A short user part right before the host's first slash.
+        assert_eq!(fetch_head_url("https://u@h/x"), "https://h/x");
+        // An `@` after the first slash, however far from the scheme, is the path's.
+        assert_eq!(fetch_head_url("http://a/b@cdefgh"), "http://a/b@cdefgh");
+        // Without a scheme, only `user@host:path` loses the user name.
+        assert_eq!(fetch_head_url("ab:c@host/x"), "ab:c@host/x");
+        // A local path (a `/` before the first `:`) stays, even with `@` and `:` in it.
+        assert_eq!(fetch_head_url("/srv/me@host:x"), "/srv/me@host:x");
+    }
 }

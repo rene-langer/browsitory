@@ -5571,3 +5571,27 @@ mod error_kinds {
         assert_eq!(error.to_string(), WORKER_STOPPED);
     }
 }
+
+/// #1401: a merge's options reach git-core as sent; `pull` is optional on the wire.
+#[cfg(test)]
+mod merge_options_conversion {
+    use super::MergeOptionsDto;
+    use git_core::merge::{FastForward, MergeOptions};
+
+    fn options(json: serde_json::Value) -> MergeOptions {
+        MergeOptions::from(serde_json::from_value::<MergeOptionsDto>(json).unwrap())
+    }
+
+    #[test]
+    fn a_pull_s_merge_reaches_git_core_as_a_pull() {
+        assert_eq!(
+            options(serde_json::json!({"fastForward": "Only", "squash": true, "pull": true})),
+            MergeOptions {
+                fast_forward: FastForward::Only,
+                squash: true,
+                pull: true,
+            }
+        );
+        assert!(!options(serde_json::json!({"fastForward": "Allow", "squash": false})).pull);
+    }
+}

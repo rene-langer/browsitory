@@ -551,3 +551,116 @@ fn a_pull_over_ssh_leaves_the_user_name_out_of_the_url_as_git_does() {
         )
     );
 }
+
+#[test]
+fn merge_log_zero_lists_nothing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    git(dir.path(), &["config", "merge.log", "0"]);
+    let message = assert_message_as_git(
+        dir.path(),
+        &repo,
+        &["merge", "--no-commit", "feature"],
+        |repo| assert_eq!(merge(repo, "feature"), MergeOutcome::Merged),
+    );
+    assert_eq!(message, "Merge branch 'feature' into develop\n");
+}
+
+#[test]
+fn a_merge_log_count_of_exactly_the_commits_lists_them_all_without_a_count() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    git(dir.path(), &["config", "merge.log", "2"]);
+    let message = assert_message_as_git(
+        dir.path(),
+        &repo,
+        &["merge", "--no-commit", "feature"],
+        |repo| assert_eq!(merge(repo, "feature"), MergeOutcome::Merged),
+    );
+    assert_eq!(
+        message,
+        "Merge branch 'feature' into develop\n\n* feature:\n  feat 2\n  feat\n"
+    );
+}
+
+/// Commits of the same second come in the order git's walk finds them: first parents first.
+/// The dates are fixed, so the commit ids (which a wrong tie-break would order by) are too.
+#[test]
+fn merge_log_orders_commits_of_the_same_second_as_git_s_walk() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let path = dir.path();
+    let commit = |name: &str| {
+        std::fs::write(path.join(name), name).unwrap();
+        git(path, &["add", name]);
+        let output = test_support::git_command(path)
+            .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+            .args(["commit", "-q", "-m", name])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    git(path, &["checkout", "-q", "-b", "topic", "main"]);
+    for name in ["t1", "t2", "t3"] {
+        commit(name);
+    }
+    git(path, &["checkout", "-q", "-b", "wide", "main"]);
+    for name in ["w1", "w2", "w3"] {
+        commit(name);
+    }
+    let output = test_support::git_command(path)
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .args(["merge", "-q", "--no-ff", "-m", "Merge topic", "topic"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    git(path, &["checkout", "-q", "develop"]);
+    git(path, &["config", "merge.log", "true"]);
+    let message = assert_message_as_git(path, &repo, &["merge", "--no-commit", "wide"], |repo| {
+        assert_eq!(merge(repo, "wide"), MergeOutcome::Merged)
+    });
+    assert_eq!(
+        message,
+        "Merge branch 'wide' into develop\n\n* wide:\n  w3\n  t3\n  w2\n  t2\n  w1\n  t1\n"
+    );
+}
+
+/// Only fetch refspecs say where a remote-tracking branch comes from: another remote's push
+/// refspec onto the same ref is not one.
+#[test]
+fn a_pull_ignores_push_refspecs_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = pull_fixture(|up| up.to_str().unwrap().to_string(), "develop");
+    let clone = &fixture.clone;
+    let other = format!("{}/elsewhere", fixture._root.path().to_str().unwrap());
+    git(clone, &["remote", "add", "aaa", &other]);
+    git(
+        clone,
+        &[
+            "config",
+            "remote.aaa.push",
+            "refs/heads/other:refs/remotes/origin/feature",
+        ],
+    );
+    let repo = Repository::open(clone).unwrap();
+    let message = assert_message_as_git(
+        clone,
+        &repo,
+        &["pull", "-q", "--no-rebase", "--no-commit"],
+        |repo| assert_eq!(pull_merge(repo), MergeOutcome::Merged),
+    );
+    assert!(
+        message.starts_with("Merge branch 'feature' of "),
+        "{message}"
+    );
+}
