@@ -206,7 +206,9 @@ fn file_before(
 /// git's docs say it resets the list, but git sorts the values, so it comes first.
 pub fn ignored_revisions(repo: &Repository) -> HashSet<Oid> {
     let mut ignored = HashSet::new();
-    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+    let Ok(config) =
+        crate::remote_url_includes::config(repo).and_then(|mut config| config.snapshot())
+    else {
         return ignored;
     };
     let mut values: Vec<String> = Vec::new();

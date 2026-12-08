@@ -37,7 +37,8 @@ impl Mode {
     }
 }
 
-/// Fetches every remote in `repo.remotes()` order under one operation. A remote that fails is
+/// Fetches every remote in `repo.remotes()` order under one operation, but those
+/// `git fetch --all` leaves out (`remote.<name>.skipFetchAll`, #1408). A remote that fails is
 /// reported as `RemoteFailed` and the next one is tried; only a Fetch all where nothing
 /// succeeded fails as a whole. A cancel stops it as `Cancelled` (remotes fetched so far stay
 /// fetched). Any remote that answered ends its backoff; a background fetch also starts or
@@ -59,14 +60,7 @@ pub(super) fn run<S: CredentialStore + Send + Sync + 'static>(
     let _ = reply.send(Ok(op.id.clone()));
     let tick = Instant::now();
     let cancel = op.cancel_check();
-    let names: Result<Vec<String>, git2::Error> = host.repo().remotes().map(|names| {
-        names
-            .iter()
-            .flatten()
-            .flatten()
-            .map(str::to_string)
-            .collect()
-    });
+    let names = git_core::remote::fetch_all_remote_names(host.repo());
     let mut fetched_any = false;
     let mut pruned_tags = Vec::new();
     // Each failed remote, its error kind, and what went wrong.

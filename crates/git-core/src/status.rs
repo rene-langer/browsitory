@@ -145,7 +145,9 @@ const SHOW_UNTRACKED_FILES: &str = "status.showUntrackedFiles";
 /// shows more rather than hide files. `all` changes nothing else: small untracked folders are
 /// listed file by file anyway, and one over [`UNTRACKED_FOLDER_THRESHOLD`] stays one entry.
 pub(crate) fn shows_untracked_files(repo: &git2::Repository) -> bool {
-    let Ok(config) = repo.config().and_then(|mut config| config.snapshot()) else {
+    let Ok(config) =
+        crate::remote_url_includes::config(repo).and_then(|mut config| config.snapshot())
+    else {
         return true;
     };
     !matches!(config.get_bool(SHOW_UNTRACKED_FILES), Ok(false))

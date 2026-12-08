@@ -32,7 +32,7 @@ pub(crate) fn enabled(repo: &Repository, setting: Setting) -> bool {
         Setting::Rebase => "rebase.autoStash",
         Setting::Merge => "merge.autoStash",
     };
-    repo.config()
+    crate::remote_url_includes::config(repo)
         .and_then(|config| config.get_bool(key))
         .unwrap_or(false)
 }
