@@ -44,6 +44,10 @@ pub struct StatusEntry {
     /// The path (or a rename's old path) isn't valid UTF-8 (#1354): `path` is only a name to
     /// show, git's quoting of the bytes (`caf\351.txt`), and no command can act on it.
     pub non_utf8_path: bool,
+    /// The stage-0 index entry's mode when it is a regular file (#1399): `Some(true)` for
+    /// 100755, `Some(false)` for 100644; `None` without one (untracked, deleted from the index,
+    /// conflicted) or for a symbolic link or submodule.
+    pub index_executable: Option<bool>,
 }
 
 /// An untracked folder with more files than this is listed as one entry (#845).
@@ -108,6 +112,7 @@ fn new_file(path: String) -> StatusEntry {
         intent_to_add: false,
         merge_driver: None,
         non_utf8_path: false,
+        index_executable: None,
     }
 }
 

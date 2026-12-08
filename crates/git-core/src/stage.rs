@@ -120,6 +120,17 @@ pub enum StageError {
     /// (#1349) can't name; nothing was staged.
     #[error("'{0}' has a name that isn't UTF-8, so Browsitory can't stage it. Stage it with git in a terminal.")]
     NonUtf8Path(String),
+    /// Stop tracking or the executable mark (#1394, #1399): the path has no index entry.
+    #[error("'{0}' isn't tracked.")]
+    NotTracked(String),
+    /// Stop tracking (#1394): the staged version differs from both the file and HEAD, so
+    /// removing it from the index would lose it; `git rm --cached` refuses it too.
+    #[error("'{0}' has staged changes unlike both the file and the last commit, which stopping tracking would lose. Stage or unstage it first.")]
+    StagedDiffers(String),
+    /// Stop tracking (#1394): the entry is skip-worktree (outside the sparse checkout), so no
+    /// file on disk would stay; `git rm --cached` refuses it too.
+    #[error("'{0}' is outside the sparse checkout, so it isn't on disk to keep.")]
+    OutsideCheckout(String),
 }
 
 /// Stages every change to a tracked file as `git commit -a` does (`git add -u`, #1349):
@@ -1041,6 +1052,13 @@ pub fn ignore_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), 
         return Err(StageError::InvalidPath);
     }
     Ok(())
+}
+
+/// Appends each of `patterns` to `$GIT_COMMON_DIR/info/exclude`, the file git reads for ignores
+/// on this computer only (#1394), as [`ignore_paths`] does to `.gitignore`.
+pub fn exclude_paths(repo: &git2::Repository, patterns: &[String]) -> Result<(), StageError> {
+    let _ = (repo, patterns);
+    unimplemented!()
 }
 
 /// `line` as git reads a `.gitignore` line: its trailing spaces dropped, except one a
