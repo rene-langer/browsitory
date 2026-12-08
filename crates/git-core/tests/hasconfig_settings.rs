@@ -237,3 +237,34 @@ fn http_extra_header_comes_from_a_hasconfig_include() {
     );
     assert!(fetched.is_ok(), "{fetched:?}");
 }
+
+/// A hook defined in git config (`hook.<name>.command`/`event`) from an included file runs.
+#[cfg(unix)]
+#[test]
+fn a_configured_hook_comes_from_a_hasconfig_include() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, _files, mut repo) = repo_including(
+        URL,
+        PATTERN,
+        "[hook \"stop\"]\n\tcommand = false\n\tevent = pre-commit\n",
+    );
+    common::write_file(dir.path(), "f", "f\n");
+    common::git_ok(dir.path(), &["add", "f"]);
+
+    let result = git_core::commit::commit(&mut repo, "x", git_core::hooks::HookOptions::default());
+
+    assert_eq!(
+        git_config(dir.path(), "hook.stop.event"),
+        "pre-commit",
+        "git"
+    );
+    assert!(
+        matches!(
+            result,
+            Err(git_core::commit::CommitError::HookFailed { .. })
+        ),
+        "{result:?}"
+    );
+}
