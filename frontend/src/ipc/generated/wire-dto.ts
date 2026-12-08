@@ -35,6 +35,12 @@ format: ArchiveFormat,
  */
 suggestedName: string, };
 
+export type BatchResolution = { 
+/**
+ * The conflicts left as they are: symbolic links and submodules, which only git resolves.
+ */
+leftOut: Array<string>, };
+
 export type BisectInfo = { 
 /**
  * A branch name, or a commit id when the bisect started on a detached HEAD.
@@ -394,6 +400,8 @@ export type HookProgressPhase = "Started" | "Finished";
 
 export type HookSource = "Commit" | "Checkout" | "Merge" | "Pick" | "Patch";
 
+export type IgnoreFile = "Shared" | "Local";
+
 export type KeybindingSettings = { overrides: { [key in string]: Array<string> }, };
 
 export type LineHistory = { entries: Array<LineHistoryEntry>, 
@@ -675,11 +683,19 @@ mergeDriver?: string,
  * Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
  * (git's quoting of the bytes); no command can act on it.
  */
-nonUtf8Path?: boolean, };
+nonUtf8Path?: boolean, 
+/**
+ * Whether a tracked file's index entry is executable (100755) or not (100644) (#1399);
+ * absent for an untracked file, one deleted from the index, a conflict, a symbolic link or
+ * a submodule.
+ */
+indexExecutable?: boolean, };
 
 export type StatusKind = "New" | "Modified" | "Deleted" | "Renamed" | "TypeChange" | "Conflicted";
 
 export type StatusWithStamp = { status: Array<StatusEntry>, stamp: ChangeStamp, };
+
+export type StopTrackingIgnore = { file: IgnoreFile, patterns: Array<string>, };
 
 export type SubmoduleInfo = { path: string, url: string | null, gitlinkId: string | null, initialized: boolean, headId: string | null, 
 /**

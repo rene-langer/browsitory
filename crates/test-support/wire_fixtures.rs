@@ -448,6 +448,25 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             index_executable: None,
         },
     ));
+    // Tracked files name their index mode (#1399): executable, and not.
+    for (name, executable) in [("index-executable", true), ("index-not-executable", false)] {
+        cases.push(case(
+            name,
+            git_core::status::StatusEntry {
+                path: "run.sh".to_string(),
+                old_path: None,
+                staged: false,
+                kind: StatusKind::Modified,
+                untracked_folder: false,
+                external_filter: None,
+                working_tree_encoding: None,
+                intent_to_add: false,
+                merge_driver: None,
+                non_utf8_path: false,
+                index_executable: Some(executable),
+            },
+        ));
+    }
     cases
 }
 
@@ -1324,6 +1343,19 @@ pub fn mark_resolved_outcomes() -> Cases<git_core::merge::MarkResolvedOutcome> {
     .into_iter()
     .map(|outcome| case(format!("{outcome:?}"), outcome))
     .collect()
+}
+
+pub fn batch_resolutions() -> Cases<git_core::resolve_batch::BatchResolution> {
+    use git_core::resolve_batch::BatchResolution;
+    vec![
+        case("all-resolved", BatchResolution { left_out: vec![] }),
+        case(
+            "links-left-out",
+            BatchResolution {
+                left_out: vec!["link".to_string(), "vendor/lib".to_string()],
+            },
+        ),
+    ]
 }
 
 pub fn file_sides() -> Cases<git_core::diff::FileSides> {

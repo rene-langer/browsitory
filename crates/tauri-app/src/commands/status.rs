@@ -5,6 +5,7 @@ use repo_service::wire::CommitFilesDto;
 use repo_service::wire::CommitStatsEntryDto;
 use repo_service::wire::ErrorDto;
 use repo_service::wire::StatusWithStampDto;
+use repo_service::wire::StopTrackingIgnoreDto;
 use repo_service::wire::{
     to_trailers, BlameDto, CommitLocationDto, CommitOutcomeDto, CommitSignatureDto, DiffHunkDto,
     DiffOptionsDto, FileHistoryPageDto, GraphPageDto, GraphSelectionDto, LineHistoryDto,
@@ -549,6 +550,46 @@ pub async fn ignore_path(
 ) -> Result<(), ErrorDto> {
     repo_worker(&state, &repo_path)?
         .call(move |w| w.ignore_path(pattern))
+        .await
+}
+
+/// Adds `patterns` to `.git/info/exclude` (this computer only) in one write and one undo step
+/// (#1394).
+#[tauri::command]
+pub async fn exclude_paths(
+    repo_path: String,
+    patterns: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.exclude_paths(patterns))
+        .await
+}
+
+/// Removes `paths` from the index, keeping the files, and ignores them as `ignore` says: one undo
+/// step (#1394).
+#[tauri::command]
+pub async fn stop_tracking(
+    repo_path: String,
+    paths: Vec<String>,
+    ignore: Option<StopTrackingIgnoreDto>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.stop_tracking(paths, ignore.map(Into::into)))
+        .await
+}
+
+/// Marks the index entries of `paths` executable or not: one undo step (#1399).
+#[tauri::command]
+pub async fn set_executable(
+    repo_path: String,
+    paths: Vec<String>,
+    executable: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.set_executable(paths, executable))
         .await
 }
 

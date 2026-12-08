@@ -121,6 +121,12 @@ pub struct StatusEntryDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub non_utf8_path: Option<bool>,
+    /// Whether a tracked file's index entry is executable (100755) or not (100644) (#1399);
+    /// absent for an untracked file, one deleted from the index, a conflict, a symbolic link or
+    /// a submodule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub index_executable: Option<bool>,
 }
 
 impl From<git_core::status::StatusEntry> for StatusEntryDto {
@@ -136,7 +142,42 @@ impl From<git_core::status::StatusEntry> for StatusEntryDto {
             intent_to_add: entry.intent_to_add.then_some(true),
             merge_driver: entry.merge_driver,
             non_utf8_path: entry.non_utf8_path.then_some(true),
+            index_executable: entry.index_executable,
         }
+    }
+}
+
+/// Where Stop tracking's "Also ignore" writes (#1394): `.gitignore` or `.git/info/exclude`.
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "IgnoreFile"))]
+pub enum IgnoreFileDto {
+    Shared,
+    Local,
+}
+
+impl From<IgnoreFileDto> for git_core::index_actions::IgnoreFile {
+    fn from(file: IgnoreFileDto) -> Self {
+        match file {
+            IgnoreFileDto::Shared => Self::Shared,
+            IgnoreFileDto::Local => Self::Local,
+        }
+    }
+}
+
+/// Stop tracking's "Also ignore" (#1394): the patterns and the file they go to.
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "StopTrackingIgnore"))]
+#[serde(rename_all = "camelCase")]
+pub struct StopTrackingIgnoreDto {
+    pub file: IgnoreFileDto,
+    pub patterns: Vec<String>,
+}
+
+impl From<StopTrackingIgnoreDto> for (git_core::index_actions::IgnoreFile, Vec<String>) {
+    fn from(ignore: StopTrackingIgnoreDto) -> Self {
+        (ignore.file.into(), ignore.patterns)
     }
 }
 
@@ -2692,6 +2733,24 @@ pub enum MarkResolvedOutcomeDto {
     MarkersRemain,
 }
 
+/// What resolving several conflicted files with one side did (#1395).
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "BatchResolution"))]
+#[serde(rename_all = "camelCase")]
+pub struct BatchResolutionDto {
+    /// The conflicts left as they are: symbolic links and submodules, which only git resolves.
+    pub left_out: Vec<String>,
+}
+
+impl From<git_core::resolve_batch::BatchResolution> for BatchResolutionDto {
+    fn from(resolution: git_core::resolve_batch::BatchResolution) -> Self {
+        Self {
+            left_out: resolution.left_out,
+        }
+    }
+}
+
 impl From<git_core::merge::MarkResolvedOutcome> for MarkResolvedOutcomeDto {
     fn from(outcome: git_core::merge::MarkResolvedOutcome) -> Self {
         match outcome {
@@ -4985,6 +5044,9 @@ mod ts_bindings {
             SignatureInputDto,
             DiffSourceDto,
             MarkResolvedOutcomeDto,
+            BatchResolutionDto,
+            IgnoreFileDto,
+            StopTrackingIgnoreDto,
             ExternalToolSettingsDto,
             SshSettingsDto,
             UserCommandTargetDto,
