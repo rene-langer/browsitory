@@ -160,57 +160,7 @@ pub(super) fn resolve_whole_file(
     let _ = reply
         .send(git_core::merge::resolve_whole_file(repo, &path, side).map_err(ErrorDto::from_error));
 }
-pub(super) fn resolve_whole_files(
-    repo: &git2::Repository,
-    paths: Vec<String>,
-    side: ConflictSide,
-    reply: Sender<Result<git_core::resolve_batch::BatchResolution, ErrorDto>>,
-) {
-    let _ = (repo, side);
-    let _ = reply.send(Err(ErrorDto::from_error(std::io::Error::other(
-        "not implemented",
-    ))));
-}
-pub(super) fn mark_resolved_paths(
-    repo: &git2::Repository,
-    paths: Vec<String>,
-    force: bool,
-    reply: Sender<Result<Vec<String>, ErrorDto>>,
-) {
-    let _ = (repo, force);
-    let _ = reply.send(Err(ErrorDto::from_error(std::io::Error::other(
-        "not implemented",
-    ))));
-}
 impl WorkerHandle {
-    /// Takes one side's whole file for every one of `paths` (#1395); symbolic link and submodule
-    /// conflicts are left out and named.
-    pub fn resolve_whole_files(
-        &self,
-        paths: Vec<String>,
-        side: ConflictSide,
-    ) -> Result<git_core::resolve_batch::BatchResolution, ErrorDto> {
-        self.request(|tx| Command::ResolveWholeFiles {
-            paths,
-            side,
-            reply: tx,
-        })
-    }
-
-    /// Stages every one of `paths` (#1395); without `force`, those still holding conflict
-    /// markers are left conflicted and answered.
-    pub fn mark_resolved_paths(
-        &self,
-        paths: Vec<String>,
-        force: bool,
-    ) -> Result<Vec<String>, ErrorDto> {
-        self.request(|tx| Command::MarkResolvedPaths {
-            paths,
-            force,
-            reply: tx,
-        })
-    }
-
     /// Resolves a conflicted file by taking one side's whole file (`git checkout --ours/--theirs`
     /// + `git add`).
     pub fn resolve_whole_file(&self, path: String, side: ConflictSide) -> Result<(), ErrorDto> {

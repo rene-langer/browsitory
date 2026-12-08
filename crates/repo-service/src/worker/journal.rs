@@ -261,30 +261,6 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::IgnorePaths { patterns, .. } => {
             on("Ignore", several(patterns, "patterns")).reply()
         }
-        Command::ExcludePaths { patterns, .. } => {
-            on("Ignore locally", several(patterns, "patterns")).reply()
-        }
-        Command::StopTracking { paths, ignore, .. } => on("Stop tracking", several(paths, "files"))
-            .param(
-                "Ignore in",
-                match ignore {
-                    Some((git_core::index_actions::IgnoreFile::Shared, _)) => ".gitignore",
-                    Some((git_core::index_actions::IgnoreFile::Local, _)) => "info/exclude",
-                    None => "nothing",
-                },
-            )
-            .reply(),
-        Command::SetExecutable {
-            paths, executable, ..
-        } => on(
-            if *executable {
-                "Mark executable"
-            } else {
-                "Mark not executable"
-            },
-            several(paths, "files"),
-        )
-        .reply(),
         Command::CreateRootFile { name, .. } => on("Create file", name).reply(),
 
         // Commits.
@@ -507,16 +483,6 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         Command::ResolveWholeFile { path, side, .. } => on("Resolve conflict", path)
             .param("Side", format!("{side:?}"))
             .reply(),
-        Command::ResolveWholeFiles { paths, side, .. } => {
-            on("Resolve conflicts", several(paths, "files"))
-                .param("Side", format!("{side:?}"))
-                .reply()
-        }
-        Command::MarkResolvedPaths { paths, force, .. } => {
-            on("Mark resolved", several(paths, "files"))
-                .flag("Despite conflict markers", *force)
-                .reply()
-        }
         Command::SaveFileVersion {
             commit_id, path, ..
         } => on("Save file version", path)

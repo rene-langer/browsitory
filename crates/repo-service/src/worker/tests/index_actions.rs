@@ -143,6 +143,7 @@ fn marking_files_executable_is_one_undo_step() {
     handle.undo().unwrap();
     assert_eq!(git_out(d, &["status", "--porcelain"]), "");
 
+    handle.redo().unwrap();
     handle.set_executable(vec!["run.sh".into()], false).unwrap();
     assert_eq!(
         undo_label(&handle).as_deref(),
