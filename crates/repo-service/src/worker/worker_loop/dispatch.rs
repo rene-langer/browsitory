@@ -60,6 +60,8 @@ where
             | Command::GetWorkingTreeCompareFiles { .. }
             | Command::GetWorkingTreeCompareDiff { .. }
             | Command::GetBranchCompareRange { .. }
+            | Command::GetCompareCommits { .. }
+            | Command::RestoreStashFile { .. }
             | Command::GetPatch { .. }
             | Command::PreviewPatch { .. }
             | Command::ListBranches { .. }

@@ -245,6 +245,16 @@ pub(super) fn dispatch(
         Command::GetBranchCompareRange { ref_name, reply } => {
             compare::get_branch_compare_range(repo, ref_name, reply)
         }
+        Command::GetCompareCommits { reply, .. } => {
+            let _ = reply.send(Err(crate::wire::ErrorDto::from_error(
+                std::io::Error::other("not implemented"),
+            )));
+        }
+        Command::RestoreStashFile { reply, .. } => {
+            let _ = reply.send(Err(crate::wire::ErrorDto::from_error(
+                std::io::Error::other("not implemented"),
+            )));
+        }
         Command::GetPatch { source, reply } => patch::get_patch(repo, source, reply),
         Command::PreviewPatch { content, reply } => patch::preview_patch(repo, content, reply),
         Command::ListBranches { reply } => branch::list(repo, state.ahead_behind, reply),

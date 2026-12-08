@@ -108,11 +108,7 @@ type Twins = HashMap<Oid, Oid>;
 /// such commit. Every commit of the smaller side gets its patch id; a commit of the larger side
 /// only when it touches exactly the paths of one of those (the tree comparison is cheap, the
 /// patch id reads every blob), as git does.
-fn twins(
-    repo: &Repository,
-    left: &[Oid],
-    right: &[Oid],
-) -> Result<(Twins, Twins), git2::Error> {
+fn twins(repo: &Repository, left: &[Oid], right: &[Oid]) -> Result<(Twins, Twins), git2::Error> {
     let left_is_smaller = left.len() <= right.len();
     let (smaller, larger) = if left_is_smaller {
         (left, right)

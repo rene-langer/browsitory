@@ -231,6 +231,15 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "read",
         ),
         (
+            cmd!(GetCompareCommits {
+                left: s("HEAD"),
+                right: s("topic"),
+                cherry_mark: true,
+                limit: 100
+            }),
+            "read",
+        ),
+        (
             cmd!(StageFile { path: s("a.txt") }),
             "undo(RefsAndIndex, Stage a.txt) lock busy=Repository hold",
         ),
@@ -890,6 +899,14 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "undo(FullUncapped, Restore a.txt from 707e824) lock busy=Discard hold",
         ),
+        (
+            cmd!(RestoreStashFile {
+                stash_id: s(ONTO),
+                path: s("a.txt"),
+                untracked: false
+            }),
+            "undo(FullUncapped, Restore a.txt from stash 707e824) lock busy=Discard hold",
+        ),
         (cmd!(CommitsSince { onto: s(ONTO) }), "read"),
         (
             cmd!(StartRebase {
@@ -1547,6 +1564,14 @@ fn discards_that_change_only_the_work_tree() {
             true,
         ),
         (
+            cmd!(RestoreStashFile {
+                stash_id: s(ONTO),
+                path: s("u.txt"),
+                untracked: true
+            }),
+            true,
+        ),
+        (
             cmd!(ApplyCommitChange {
                 change: change(false)
             }),
@@ -1651,6 +1676,14 @@ diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
             cmd!(RestoreFileVersion {
                 commit_id: s(ONTO),
                 path: s("a.txt")
+            }),
+            Some(Some(vec!["a.txt"])),
+        ),
+        (
+            cmd!(RestoreStashFile {
+                stash_id: s(ONTO),
+                path: s("a.txt"),
+                untracked: false
             }),
             Some(Some(vec!["a.txt"])),
         ),

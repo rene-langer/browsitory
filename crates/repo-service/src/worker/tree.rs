@@ -72,6 +72,22 @@ impl WorkerHandle {
             reply,
         })
     }
+
+    /// Restores `path` as the stash `stash_id` holds it to the work tree, an untracked file
+    /// only where nothing is in its way (#1396, one undo entry).
+    pub fn restore_stash_file(
+        &self,
+        stash_id: String,
+        path: String,
+        untracked: bool,
+    ) -> Result<(), ErrorDto> {
+        self.request(|reply| Command::RestoreStashFile {
+            stash_id,
+            path,
+            untracked,
+            reply,
+        })
+    }
 }
 
 impl ReadHandle {

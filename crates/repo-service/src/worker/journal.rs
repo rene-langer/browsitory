@@ -161,6 +161,8 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetWorkingTreeCompareFiles { .. }
         | Command::GetWorkingTreeCompareDiff { .. }
         | Command::GetBranchCompareRange { .. }
+        | Command::GetCompareCommits { .. }
+        | Command::RestoreStashFile { .. }
         | Command::GetPatch { .. }
         | Command::PreviewPatch { .. }
         | Command::ListBranches { .. }

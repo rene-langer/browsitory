@@ -246,6 +246,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::GetWorkingTreeCompareFiles { .. }
         | Command::GetWorkingTreeCompareDiff { .. }
         | Command::GetBranchCompareRange { .. }
+        | Command::GetCompareCommits { .. }
+        | Command::RestoreStashFile { .. }
         | Command::ListBranches { .. }
         | Command::ListWorktrees { .. }
         | Command::ListSubmodules { .. }
@@ -750,6 +752,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetWorkingTreeCompareFiles,
         GetWorkingTreeCompareDiff,
         GetBranchCompareRange,
+        GetCompareCommits,
         StageFile,
         UnstageFile,
         StagePaths,
@@ -854,6 +857,7 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         GetFileAtCommit,
         SaveFileVersion,
         RestoreFileVersion,
+        RestoreStashFile,
         CommitsSince,
         StartRebase,
         PullRebase,
