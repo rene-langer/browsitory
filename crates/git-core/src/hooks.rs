@@ -273,10 +273,9 @@ fn add_run(combined: &mut HookRun, run: HookRun) {
     combined.timed_out |= run.timed_out;
     combined.output.push_str(&run.output);
     if combined.output.len() > OUTPUT_LIMIT {
-        let mut start = combined.output.len() - OUTPUT_LIMIT;
-        while !combined.output.is_char_boundary(start) {
-            start += 1;
-        }
+        let start = combined
+            .output
+            .ceil_char_boundary(combined.output.len() - OUTPUT_LIMIT);
         combined.output.drain(..start);
     }
 }
