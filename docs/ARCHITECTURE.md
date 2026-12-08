@@ -2447,7 +2447,8 @@ of a detached start, then git's `bisect_clean_state`).
   `patch_mail::parse` also reads in-body `From:`/`Subject:`/`Date:` lines as `mailinfo`'s
   `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
   message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
-  `--- <file>`).
+  `--- <file>`). The `Date:` header is read by `git_date::parse`, as `git am` hands it to git's
+  `parse_date` (#1374); one it can't read dates the commit now, where `git am` refuses it (#1410).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
@@ -2624,6 +2625,16 @@ of a detached start, then git's `bisect_clean_state`).
 
 ## Git hooks
 
+- Hooks from git config (#1402): `git-core::hook_config` reads `hook.<name>.command`/`.event`/
+  `.enabled` and `hook.<event>.enabled` from `repo.config()`'s entries (libgit2 lists them
+  system → global → local, git's order) as git's `hook.c` does: an event read again moves its
+  hook last, an empty event clears the hook's events, and a valueless `hook.*` key, a hook named
+  after an event, or an enabled hook with an event but no command is git's fatal error, for every
+  event. `run_hook` runs those first, each as `sh -c '<command> "$@"' '<command>' <args>` (Git
+  for Windows' `sh.exe` on Windows) with the same input, then the hooks-folder hook; all run
+  (serially: no `hook.jobs`), the outcome fails when one did, their output is joined, and a
+  timeout ends the run. `hooks::will_run` (folder or config) decides whether a hook counts as
+  installed (`installed_hooks`, the message file, `pre-push`'s phase).
 - `git-core::hooks` finds a hook in `core.hooksPath` (relative to the worktree root) or
   `<common dir>/hooks` and runs it through `git-core::process::run_captured`, a generic
   captured-run helper, with cwd = worktree root and `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE`/
@@ -3248,6 +3259,24 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   merges or `merge.ff = false` would take more) through the same guards and a safe checkout,
   then moves the branch (or a detached HEAD); more is `UpdateNeedsBranchWork`. A fresh clone is
   checked out for `rebase`/`merge`, as git's `just_cloned`.
+- **`submodule.recurse` (#1403).** libgit2's checkout never touches a submodule's work tree, so
+  `submodule_recurse` does what git 2.56 does with the setting. `switch_branch`,
+  `checkout_commit` and `reset_to(Hard)` take a `Recursion::plan` before they write (the
+  gitlinks a tree diff from HEAD to the target changes, of initialized, checked-out
+  submodules); the switch and the checkout then refuse with `SubmoduleChanges` when such a
+  submodule (or a nested one it would move) has staged changes, or changed or untracked files
+  where its HEAD and target trees differ (git's dry run), before anything is written. After the
+  superproject's checkout, `check_out` runs `submodule::check_out_recorded` (Update's guards with
+  the mode forced to `checkout`: git's recursive checkout and `--checkout` ignore
+  `submodule.<name>.update`) for each, then recurses with the submodule's own old and new
+  trees; failures are collected by path into `SubmodulesNotUpdated` (the operation itself is
+  done). `pull_after_fetch` runs `update_after_pull` (every initialized submodule, recursively)
+  after `UpToDate` and `FastForwarded`, as `git pull` runs `git submodule update --recursive
+  --checkout`. `start_merge` doesn't: `git merge` ignores `submodule.recurse`. A hard reset keeps
+  a submodule's local changes (the safe checkout) where git's forced one drops them; the pull's
+  merge and rebase after `Diverged` go through `start_merge`/`pull_rebase` and don't recurse yet (#1411).
+  A command as `update` in `.gitmodules` makes git die in `status`, `submodule status` and
+  `submodule update` alike (#1374), which `list_submodules` and every Update match.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
   checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
   the configured URL, nested ones) asks the caller's provider through

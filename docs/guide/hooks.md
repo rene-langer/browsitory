@@ -15,8 +15,12 @@ Browsitory runs your repository's client-side git hooks the way git does:
 | `post-rewrite` | amend, **Reword…** on the latest commit, or fold staged changes into it |
 
 Hooks come from `core.hooksPath` (a relative path is relative to the repository root) or
-`.git/hooks`. As in git, this includes a `core.hooksPath` set in the repository's own config;
-only open repositories you trust. (External diff and merge tools are stricter, see
+`.git/hooks`, and from git config (git 2.54 and later): each `hook.<name>.command` runs on every
+event its `hook.<name>.event` names, before the hook file, in the order git reads the events,
+unless `hook.<name>.enabled` or `hook.<event>.enabled` is `false` (the hook file still runs
+then). Each such hook gets the same arguments and input; when one fails, the event fails, after
+all of them ran. As in git, this includes a `core.hooksPath` or a hook set in the repository's
+own config; only open repositories you trust. (External diff and merge tools are stricter, see
 [Diff and merge tools](external-tools.md#diff-and-merge-tools).) They run in the repository root with the same arguments and standard input git
 gives them, and like git Browsitory does not set `GIT_DIR`, so a hook can `cd` into a
 subdirectory (for example `cd frontend && npx lint-staged`) and run git there. On macOS
@@ -24,6 +28,12 @@ and Linux a hook must be executable. Hook managers such as husky, pre-commit or 
 through the hook scripts they install. Files a `pre-commit` hook stages (formatters,
 lint-staged) are part of the commit. `pre-push` runs after Browsitory has contacted the remote
 and before anything is sent, so it sees the remote's current commits, as in git.
+
+??? note "Details"
+    A hook from git config runs as `sh -c '<command> "$@"'`, so its command gets the hook's
+    arguments appended, as with git. As in git, every hook fails with git's message while some
+    `hook.<name>.event` (for any event) has no `hook.<name>.command` and the hook isn't
+    disabled, or while a hook is named after an event (`hook.pre-commit.event`).
 
 A failing `pre-commit`, `pre-merge-commit`, `commit-msg`, `pre-push` or `pre-rebase` stops the commit, push or
 rebase before anything changes. A dialog shows the hook's output; **Commit without hooks**,
