@@ -48,6 +48,7 @@ fn remote_and_current_upstream_round_trip_through_the_worker() {
             ahead: None,
             behind: None,
             push_branch: Some("main".into()),
+            tracking_name: Some("origin/main".into()),
         })
     );
 

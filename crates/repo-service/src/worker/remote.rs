@@ -1100,6 +1100,28 @@ impl WorkerHandle {
             reply,
         })
     }
+    pub fn push_commit(
+        &self,
+        _remote_name: String,
+        _commit_id: String,
+        _remote_branch: Option<String>,
+        _no_verify: bool,
+        _events: Sender<TransferEvent>,
+    ) -> Result<String, ErrorDto> {
+        Err(ErrorDto::from_error(git2::Error::from_str(
+            "not implemented",
+        )))
+    }
+    pub fn push_notes(
+        &self,
+        _remote_name: String,
+        _no_verify: bool,
+        _events: Sender<TransferEvent>,
+    ) -> Result<String, ErrorDto> {
+        Err(ErrorDto::from_error(git2::Error::from_str(
+            "not implemented",
+        )))
+    }
     pub fn save_https_credential(
         &self,
         remote_name: String,

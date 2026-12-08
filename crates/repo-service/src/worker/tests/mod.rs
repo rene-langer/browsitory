@@ -32,6 +32,7 @@ mod notes;
 mod oplog;
 mod patch;
 mod pull_request_checkout;
+mod push_commit_notes;
 mod read_lane;
 mod rebase;
 mod remote;

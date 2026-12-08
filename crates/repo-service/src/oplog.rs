@@ -124,6 +124,18 @@ pub enum Rerun {
         names: Vec<String>,
         no_verify: bool,
     },
+    /// Push up to a commit (#1398).
+    PushCommit {
+        remote_name: String,
+        commit_id: String,
+        remote_branch: Option<String>,
+        no_verify: bool,
+    },
+    /// Push notes (#1377).
+    PushNotes {
+        remote_name: String,
+        no_verify: bool,
+    },
     /// A user command (#894), by id, on the selection it ran on: only a command still defined
     /// runs again, with its variables filled from that selection anew.
     UserCommand {

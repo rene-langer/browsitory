@@ -2143,6 +2143,16 @@ pub enum RerunDto {
         names: Vec<String>,
         no_verify: bool,
     },
+    PushCommit {
+        remote_name: String,
+        commit_id: String,
+        remote_branch: Option<String>,
+        no_verify: bool,
+    },
+    PushNotes {
+        remote_name: String,
+        no_verify: bool,
+    },
     UserCommand {
         command_id: String,
         context: UserCommandContextDto,
@@ -2183,6 +2193,24 @@ impl From<crate::oplog::Rerun> for RerunDto {
             } => Self::PushTags {
                 remote_name,
                 names,
+                no_verify,
+            },
+            Rerun::PushCommit {
+                remote_name,
+                commit_id,
+                remote_branch,
+                no_verify,
+            } => Self::PushCommit {
+                remote_name,
+                commit_id,
+                remote_branch,
+                no_verify,
+            },
+            Rerun::PushNotes {
+                remote_name,
+                no_verify,
+            } => Self::PushNotes {
+                remote_name,
                 no_verify,
             },
             Rerun::UserCommand {

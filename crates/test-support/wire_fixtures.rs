@@ -99,6 +99,8 @@ pub fn transfer_operations() -> Vec<TransferOperation> {
         PushBranch,
         ForcePushBranch,
         PushTags,
+        PushCommit,
+        PushNotes,
         DeleteRemoteBranch,
         DeleteRemoteTag,
         Clone,
@@ -1550,6 +1552,7 @@ pub fn branches() -> Cases<git_core::branch::BranchInfo> {
                 ahead: Some(2),
                 behind: Some(0),
                 upstream_gone: false,
+                tracking_name: some("origin/main"),
             },
         ),
         case(
@@ -1561,6 +1564,7 @@ pub fn branches() -> Cases<git_core::branch::BranchInfo> {
                 ahead: None,
                 behind: None,
                 upstream_gone: false,
+                tracking_name: None,
             },
         ),
     ]
@@ -1705,6 +1709,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
                 ahead: Some(1),
                 behind: Some(3),
                 push_branch: some("main"),
+                tracking_name: some("origin/main"),
             },
         ),
         case(
@@ -1717,6 +1722,7 @@ pub fn upstreams() -> Cases<git_core::remote::UpstreamInfo> {
                 ahead: None,
                 behind: None,
                 push_branch: None,
+                tracking_name: None,
             },
         ),
     ]
@@ -2876,6 +2882,22 @@ pub fn operation_log_pages() -> Cases<repo_service::oplog::OperationPage> {
             names: strings(&["v1", "v2"]),
             no_verify: false,
         },
+        Rerun::PushCommit {
+            remote_name: "origin".into(),
+            commit_id: "0123456789abcdef0123456789abcdef01234567".into(),
+            remote_branch: some("review"),
+            no_verify: false,
+        },
+        Rerun::PushCommit {
+            remote_name: "origin".into(),
+            commit_id: "0123456789abcdef0123456789abcdef01234567".into(),
+            remote_branch: None,
+            no_verify: true,
+        },
+        Rerun::PushNotes {
+            remote_name: "origin".into(),
+            no_verify: false,
+        },
         Rerun::UserCommand {
             command_id: "cmd-1".into(),
             context: git_core::user_command::Context {
@@ -2894,6 +2916,8 @@ pub fn operation_log_pages() -> Cases<repo_service::oplog::OperationPage> {
         Rerun::PushCurrentBranch { .. },
         Rerun::PushBranch { .. },
         Rerun::PushTags { .. },
+        Rerun::PushCommit { .. },
+        Rerun::PushNotes { .. },
         Rerun::UserCommand { .. },
     );
     let statuses = every!(ProgramRunStatus {
