@@ -325,6 +325,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
                     working_tree_encoding: None,
                     intent_to_add: false,
                     merge_driver: None,
+                    reused_resolution: false,
                     non_utf8_path: false,
                 },
             )
@@ -342,6 +343,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: false,
         },
     ));
@@ -357,6 +359,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: false,
         },
     ));
@@ -373,6 +376,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: false,
         },
     ));
@@ -389,6 +393,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: some("UTF-16LE-BOM"),
             intent_to_add: false,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: false,
         },
     ));
@@ -405,6 +410,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: true,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: false,
         },
     ));
@@ -421,6 +427,24 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: some("ours"),
+            reused_resolution: false,
+            non_utf8_path: false,
+        },
+    ));
+    // A conflicted file git's rerere resolved with a recorded resolution (#1404).
+    cases.push(case(
+        "reused-resolution",
+        git_core::status::StatusEntry {
+            path: "src/lib.rs".to_string(),
+            old_path: None,
+            staged: false,
+            kind: StatusKind::Conflicted,
+            untracked_folder: false,
+            external_filter: None,
+            working_tree_encoding: None,
+            intent_to_add: false,
+            merge_driver: None,
+            reused_resolution: true,
             non_utf8_path: false,
         },
     ));
@@ -437,6 +461,7 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             working_tree_encoding: None,
             intent_to_add: false,
             merge_driver: None,
+            reused_resolution: false,
             non_utf8_path: true,
         },
     ));
@@ -2211,6 +2236,7 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
                 working_tree_encoding: None,
                 intent_to_add: false,
                 merge_driver: None,
+                reused_resolution: false,
                 non_utf8_path: false,
             }],
             stamp: git_core::change_stamp::ChangeStamp {

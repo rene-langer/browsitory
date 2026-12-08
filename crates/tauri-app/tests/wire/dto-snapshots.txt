@@ -12,6 +12,7 @@ StatusEntry/external-filter {"path":"secret.env","oldPath":null,"staged":false,"
 StatusEntry/working-tree-encoding {"path":"setup.ps1","oldPath":null,"staged":false,"kind":"Modified","workingTreeEncoding":"UTF-16LE-BOM"}
 StatusEntry/intent-to-add {"path":"new.txt","oldPath":null,"staged":false,"kind":"New","intentToAdd":true}
 StatusEntry/merge-driver {"path":"version.txt","oldPath":null,"staged":false,"kind":"Conflicted","mergeDriver":"ours"}
+StatusEntry/reused-resolution {"path":"src/lib.rs","oldPath":null,"staged":false,"kind":"Conflicted","reusedResolution":true}
 StatusEntry/non-utf8-path {"path":"caf\\351.txt","oldPath":null,"staged":false,"kind":"New","nonUtf8Path":true}
 GraphCommit/plain {"id":"0123456789abcdef0123456789abcdef01234567","shortId":"0123456","summary":"Add the graph","authorName":"Ada Lovelace","authorEmail":"ada@example.com","timestamp":1700000000,"authorTimestamp":1699999000,"parentIds":["89abcdef0123456789abcdef0123456789abcdef"],"branchRefs":["main"],"remoteBranchRefs":["origin/main"],"tags":["v1.0.0"]}
 GraphCommit/escapes {"id":"0123456789abcdef0123456789abcdef01234567","shortId":"0123456","summary":"Say \"hi\" \\ tab\there, café 😀\u0001","authorName":"Ada Lovelace","authorEmail":"ada@example.com","timestamp":1700000000,"authorTimestamp":1699999000,"parentIds":["89abcdef0123456789abcdef0123456789abcdef"],"branchRefs":["main"],"remoteBranchRefs":["origin/main"],"tags":["v1.0.0"]}

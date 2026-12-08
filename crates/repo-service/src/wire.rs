@@ -116,6 +116,11 @@ pub struct StatusEntryDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub merge_driver: Option<String>,
+    /// Only on a conflicted file whose work-tree file git's rerere resolved with a resolution
+    /// recorded earlier (#1404): `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub reused_resolution: Option<bool>,
     /// Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
     /// (git's quoting of the bytes); no command can act on it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +140,7 @@ impl From<git_core::status::StatusEntry> for StatusEntryDto {
             working_tree_encoding: entry.working_tree_encoding,
             intent_to_add: entry.intent_to_add.then_some(true),
             merge_driver: entry.merge_driver,
+            reused_resolution: entry.reused_resolution.then_some(true),
             non_utf8_path: entry.non_utf8_path.then_some(true),
         }
     }

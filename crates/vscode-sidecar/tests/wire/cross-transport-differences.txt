@@ -154,6 +154,7 @@ StatusEntry/external-filter key-order
 StatusEntry/intent-to-add key-order
 StatusEntry/merge-driver key-order
 StatusEntry/non-utf8-path key-order
+StatusEntry/reused-resolution key-order
 StatusEntry/staged-rename key-order
 StatusEntry/untracked-folder key-order
 StatusEntry/working-tree-encoding key-order

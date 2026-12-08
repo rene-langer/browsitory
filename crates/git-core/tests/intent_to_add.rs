@@ -26,6 +26,7 @@ fn entry(path: &str, staged: bool, kind: StatusKind) -> StatusEntry {
         working_tree_encoding: None,
         intent_to_add: false,
         merge_driver: None,
+        reused_resolution: false,
         non_utf8_path: false,
     }
 }
