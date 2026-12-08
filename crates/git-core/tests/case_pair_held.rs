@@ -59,6 +59,7 @@ fn options(fast_forward: FastForward, squash: bool) -> MergeOptions {
     MergeOptions {
         fast_forward,
         squash,
+        pull: false,
     }
 }
 

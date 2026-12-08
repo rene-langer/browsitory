@@ -95,6 +95,7 @@ fn a_merge_that_stops_on_conflicts_is_logged_as_stopped() {
             git_core::merge::MergeOptions {
                 fast_forward: git_core::merge::FastForward::Allow,
                 squash: false,
+                pull: false,
             },
             no_events(),
         )

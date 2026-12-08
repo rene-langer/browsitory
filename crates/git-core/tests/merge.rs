@@ -1442,6 +1442,7 @@ fn opts(fast_forward: FastForward) -> MergeOptions {
     MergeOptions {
         fast_forward,
         squash: false,
+        pull: false,
     }
 }
 
@@ -1624,6 +1625,7 @@ fn squash() -> MergeOptions {
     MergeOptions {
         fast_forward: FastForward::Allow,
         squash: true,
+        pull: false,
     }
 }
 

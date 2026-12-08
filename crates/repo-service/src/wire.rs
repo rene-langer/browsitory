@@ -3156,6 +3156,10 @@ pub enum FastForwardDto {
 pub struct MergeOptionsDto {
     pub fast_forward: FastForwardDto,
     pub squash: bool,
+    /// The merge of "Pull → Merge", named as `git pull` names it (#1401). Absent is `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub pull: Option<bool>,
 }
 
 impl From<MergeOptionsDto> for git_core::merge::MergeOptions {
@@ -3168,6 +3172,7 @@ impl From<MergeOptionsDto> for git_core::merge::MergeOptions {
                 FastForwardDto::Only => FastForward::Only,
             },
             squash: dto.squash,
+            pull: dto.pull.unwrap_or(false),
         }
     }
 }
@@ -3182,6 +3187,7 @@ impl From<git_core::merge::MergeOptions> for MergeOptionsDto {
                 FastForward::Only => FastForwardDto::Only,
             },
             squash: options.squash,
+            pull: options.pull.then_some(true),
         }
     }
 }
@@ -3195,6 +3201,7 @@ impl From<config::MergePreference> for MergeOptionsDto {
                 config::MergeFastForward::Only => FastForwardDto::Only,
             },
             squash: preference.squash,
+            pull: None,
         }
     }
 }

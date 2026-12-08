@@ -276,6 +276,9 @@ pub struct MergeOptions {
     /// Stage the combined changes without committing or recording a merge (`--squash`).
     /// Ignores `fast_forward`.
     pub squash: bool,
+    /// The merge of "Pull → Merge" (#1401): `target` is the upstream's remote-tracking branch,
+    /// and the merge is named as `git pull` names it, by the remote's branch and URL.
+    pub pull: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -874,6 +877,7 @@ pub fn merge_defaults(repo: &Repository) -> MergeOptions {
     MergeOptions {
         fast_forward: fast_forward_from_merge_ff(value.as_deref()),
         squash: false,
+        pull: false,
     }
 }
 

@@ -210,6 +210,7 @@ fn a_refused_fast_forward_only_merge_writes_orig_head_as_git_does() {
     let options = MergeOptions {
         fast_forward: FastForward::Only,
         squash: false,
+        pull: false,
     };
     let orig = assert_orig_head_as_git(
         dir.path(),
@@ -237,6 +238,7 @@ fn a_squash_merge_that_could_fast_forward_writes_orig_head_as_git_does() {
     let options = MergeOptions {
         fast_forward: FastForward::Allow,
         squash: true,
+        pull: false,
     };
     let orig = assert_orig_head_as_git(
         dir.path(),

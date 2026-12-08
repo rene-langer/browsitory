@@ -430,10 +430,12 @@ fn merge_refuses_a_branch_that_brings_in_a_case_pair() {
         MergeOptions {
             fast_forward: FastForward::Never,
             squash: false,
+            pull: false,
         },
         MergeOptions {
             fast_forward: FastForward::Allow,
             squash: true,
+            pull: false,
         },
     ];
     for pair in CASE_PAIRS {
@@ -485,6 +487,7 @@ fn fast_forward_merge_refuses_a_branch_that_brings_in_a_case_pair() {
             let opts = MergeOptions {
                 fast_forward,
                 squash: false,
+                pull: false,
             };
 
             let error = git_core::merge::start_merge(&repo, "ahead", opts).unwrap_err();

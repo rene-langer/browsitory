@@ -276,6 +276,7 @@ fn a_squash_merge_names_a_latin1_author_as_git_does() {
         git_core::merge::MergeOptions {
             fast_forward: git_core::merge::FastForward::Allow,
             squash: true,
+            pull: false,
         },
     )
     .unwrap();

@@ -151,6 +151,7 @@ fn a_no_ff_merge_records_merge_mode_no_ff_like_git() {
     let options = git_core::merge::MergeOptions {
         fast_forward: git_core::merge::FastForward::Never,
         squash: false,
+        pull: false,
     };
 
     git_core::merge::start_merge(&repo, "side", options).unwrap();
