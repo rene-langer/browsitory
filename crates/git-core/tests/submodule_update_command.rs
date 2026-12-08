@@ -48,7 +48,10 @@ fn fixture() -> Fixture {
     git_ok(&sup, &["init", "-q", "-b", "main"]);
     identity(&sup);
     for path in ["lib", "other"] {
-        git_ok(&sup, &["submodule", "add", "-q", lib.to_str().unwrap(), path]);
+        git_ok(
+            &sup,
+            &["submodule", "add", "-q", lib.to_str().unwrap(), path],
+        );
     }
     git_ok(&sup, &["commit", "-q", "-m", "add lib and other"]);
     Fixture { dir, c1 }
@@ -66,11 +69,20 @@ impl Fixture {
         );
         identity(&path);
         git_ok(&path, &["submodule", "update", "-q", "--init"]);
-        git_ok(&path.join("other"), &["checkout", "-q", "--detach", &self.c1]);
+        git_ok(
+            &path.join("other"),
+            &["checkout", "-q", "--detach", &self.c1],
+        );
         let command = format!("!touch '{}'", self.ran().display());
         git_ok(
             &path,
-            &["config", "-f", ".gitmodules", "submodule.lib.update", &command],
+            &[
+                "config",
+                "-f",
+                ".gitmodules",
+                "submodule.lib.update",
+                &command,
+            ],
         );
         path
     }

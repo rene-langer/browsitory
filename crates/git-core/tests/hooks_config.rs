@@ -131,17 +131,26 @@ fn the_enabled_switches_turn_configured_hooks_off_as_git_does() {
         return;
     }
     for (setting, expected) in [
-        ("[hook \"one\"]\n\tenabled = false\n", (true, "TWO\nFOLDER\n")),
+        (
+            "[hook \"one\"]\n\tenabled = false\n",
+            (true, "TWO\nFOLDER\n"),
+        ),
         ("[hook \"one\"]\n\tenabled = OFF\n", (true, "TWO\nFOLDER\n")),
         // Not a boolean: git leaves the hook as it was.
-        ("[hook \"one\"]\n\tenabled = maybe\n", (false, "ONE\nTWO\nFOLDER\n")),
+        (
+            "[hook \"one\"]\n\tenabled = maybe\n",
+            (false, "ONE\nTWO\nFOLDER\n"),
+        ),
         // Off, then on again.
         (
             "[hook \"one\"]\n\tenabled = no\n\tenabled = yes\n",
             (false, "ONE\nTWO\nFOLDER\n"),
         ),
         // The event's switch turns off its configured hooks, not the folder's.
-        ("[hook \"pre-commit\"]\n\tenabled = false\n", (true, "FOLDER\n")),
+        (
+            "[hook \"pre-commit\"]\n\tenabled = false\n",
+            (true, "FOLDER\n"),
+        ),
         // An empty event clears the hook's events.
         ("[hook \"one\"]\n\tevent =\n", (true, "TWO\nFOLDER\n")),
     ] {
@@ -180,7 +189,9 @@ fn a_configured_hook_gets_the_arguments_after_its_command_and_the_input() {
     let args = ["origin", "https://example.com/r.git"];
     let theirs = gits(dir.path(), "pre-push", &args, Some(&file));
     assert_eq!(ran(ours(&repo, "pre-push", &args, Some(input))), theirs);
-    assert!(theirs.1.starts_with("<origin><https://example.com/r.git>\n"));
+    assert!(theirs
+        .1
+        .starts_with("<origin><https://example.com/r.git>\n"));
 }
 
 #[test]
@@ -263,7 +274,11 @@ fn a_failing_configured_pre_commit_blocks_the_commit_as_git_commit_does() {
     let (dir, mut repo) = common::init_repo();
     git_ok(
         dir.path(),
-        &["config", "hook.lint.command", "echo CONFIG-HOOK-RAN; exit 1"],
+        &[
+            "config",
+            "hook.lint.command",
+            "echo CONFIG-HOOK-RAN; exit 1",
+        ],
     );
     git_ok(dir.path(), &["config", "hook.lint.event", "pre-commit"]);
     common::write_file(dir.path(), "a", "a\n");
