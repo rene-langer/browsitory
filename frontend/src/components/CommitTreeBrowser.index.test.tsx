@@ -55,7 +55,7 @@ const closeMenu = () => {
 };
 
 describe("CommitTreeBrowser index actions (#1394, #1399)", () => {
-  const indexActions = () => ({ onStopTracking: vi.fn(), onSetExecutable: vi.fn(), blockedReason: null });
+  const indexActions = () => ({ onStopTracking: vi.fn(), onSetExecutable: vi.fn(), blockedReason: null as string | null });
 
   async function renderTree(actions: ReturnType<typeof indexActions> | undefined) {
     render(
@@ -135,6 +135,8 @@ describe("All files offers the index actions at HEAD only (#1394, #1399)", () =>
           mergeMessage={null}
           rebaseProgress={null}
           headInfo={{ ...NO_HEAD_INFO, headId: HEAD }}
+          discardRequest={null}
+          onDiscardRequestChange={() => {}}
         />
       </WorkspaceActionsContext.Provider>,
     );
