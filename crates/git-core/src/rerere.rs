@@ -846,9 +846,10 @@ impl Sha1 {
     fn finish(mut self) -> [u8; 20] {
         let bits = self.length.wrapping_mul(8);
         let mut tail = std::mem::take(&mut self.block);
+        // 0x80, then zeros up to 8 bytes short of a block (the block holds at most 63 bytes);
+        // computed, not looped, so it is always bounded.
+        let zeros = (119 - tail.len()) % 64;
         tail.push(0x80);
-        // Zeros up to 8 bytes short of a block; computed, not looped, so it is always bounded.
-        let zeros = (64 + 56 - tail.len() % 64) % 64;
         tail.resize(tail.len() + zeros, 0);
         tail.extend_from_slice(&bits.to_be_bytes());
         for block in tail.chunks(64) {
