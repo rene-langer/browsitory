@@ -39,6 +39,12 @@ export interface StatusEntry {
    */
   mergeDriver?: string;
   /**
+   * `true` on a conflicted file whose file on disk git's rerere resolved with a resolution
+   * recorded earlier (#1404): no conflict markers are left, and marking it resolved keeps that
+   * resolution. Absent on every other entry.
+   */
+  reusedResolution?: boolean;
+  /**
    * `true` on an entry whose file name isn't valid UTF-8 (#1354): `path` is git's quoting of it
    * (`caf\351.txt`), a name to show, so Browsitory offers no action on it. Absent on every other
    * entry.

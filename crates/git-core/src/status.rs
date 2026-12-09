@@ -41,6 +41,10 @@ pub struct StatusEntry {
     /// The custom merge driver (`merge.<name>.driver`) Browsitory doesn't run (#1165): on a
     /// conflicted entry whose `merge` attribute (or `merge.default`) names a configured one.
     pub merge_driver: Option<String>,
+    /// A conflicted entry whose work-tree file git's rerere resolved with a resolution recorded
+    /// earlier (#1404, `rerere::annotate`): the file has no conflict markers left, and marking
+    /// it resolved keeps that resolution.
+    pub reused_resolution: bool,
     /// The path (or a rename's old path) isn't valid UTF-8 (#1354): `path` is only a name to
     /// show, git's quoting of the bytes (`caf\351.txt`), and no command can act on it.
     pub non_utf8_path: bool,
@@ -111,6 +115,7 @@ fn new_file(path: String) -> StatusEntry {
         working_tree_encoding: None,
         intent_to_add: false,
         merge_driver: None,
+        reused_resolution: false,
         non_utf8_path: false,
         index_executable: None,
     }
@@ -282,6 +287,7 @@ pub fn status_refreshing_index(repo: &git2::Repository) -> Result<Vec<StatusEntr
     let mut entries = entries(&statuses, &expansion, &index);
     crate::external_filter::annotate(repo, &mut entries);
     crate::merge_driver::annotate(repo, &mut entries);
+    crate::rerere::annotate(repo, &mut entries);
     Ok(entries)
 }
 

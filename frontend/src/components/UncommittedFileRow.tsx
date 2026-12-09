@@ -20,6 +20,7 @@ import { useMarkResolved } from "./useMarkResolved";
 import { statusLetter } from "../lib/statusLetter";
 import { unconvertible } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
+import { reusedResolutionReason } from "../lib/reusedResolution";
 import { EditStagedDialog } from "./EditStagedDialog";
 import { StopTrackingDialog } from "./StopTrackingDialog";
 
@@ -238,6 +239,11 @@ export function UncommittedFileRow({
         {entry.mergeDriver !== undefined && (
           <span className={styles.folderNote} title={mergeDriverReason(entry.mergeDriver)}>
             &apos;{entry.mergeDriver}&apos; merge driver
+          </span>
+        )}
+        {entry.reusedResolution === true && (
+          <span className={styles.folderNote} title={reusedResolutionReason}>
+            previous resolution
           </span>
         )}
         <div className={styles.rowActions}>

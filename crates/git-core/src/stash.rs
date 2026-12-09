@@ -2352,11 +2352,12 @@ pub fn apply_stash(
         crate::worktree_guard::refuse_linked_folders::<StashError>(repo, &incoming)?;
     }
     let Some(outside) = outside_cone(repo, index, restore_index)? else {
-        return apply_routes(repo, index, restore_index);
+        return apply_routes(repo, index, restore_index).inspect(|outcome| rerere(repo, outcome));
     };
     match apply_routes(repo, index, restore_index) {
         Ok(outcome) => {
             outside.finish(repo)?;
+            rerere(repo, &outcome);
             Ok(outcome)
         }
         // The refusal is what the user needs to read; a failed roll-back leaves only files
@@ -2365,6 +2366,14 @@ pub fn apply_stash(
             let _ = outside.roll_back(repo);
             Err(error)
         }
+    }
+}
+
+/// git's rerere once an apply stopped with conflicts (#1404). The outcome keeps the conflicts
+/// it met, so Pop keeps the stash even when `rerere.autoUpdate` resolved them all, as git's.
+fn rerere(repo: &Repository, outcome: &StashApplyOutcome) {
+    if matches!(outcome, StashApplyOutcome::Conflicted { .. }) {
+        crate::rerere::run(repo);
     }
 }
 

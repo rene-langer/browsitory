@@ -715,6 +715,11 @@ intentToAdd?: boolean,
  */
 mergeDriver?: string, 
 /**
+ * Only on a conflicted file whose work-tree file git's rerere resolved with a resolution
+ * recorded earlier (#1404): `true`.
+ */
+reusedResolution?: boolean, 
+/**
  * Only on an entry whose path isn't valid UTF-8 (#1354): `true`. `path` then only names it
  * (git's quoting of the bytes); no command can act on it.
  */

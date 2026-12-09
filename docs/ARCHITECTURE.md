@@ -3660,6 +3660,38 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   after the operation's checkout, as `annotate` reads them; git reads them before, which
   differs only when the merge changes the file's own attribute. Twinned with git in
   `tests/merge_driver.rs`.
+- rerere (#1404, `rerere`): a port of git 2.56's `rerere.c`, so the git CLI and the app share
+  `rr-cache` (in the common git folder) and the worktree's `MERGE_RR` byte for byte. On with
+  `rerere.enabled`, or without it when `rr-cache` exists; an unreadable value is off (git
+  refuses to run). `rerere::run` is git's `repo_rerere` and runs where git runs it: after a
+  merge (also squash, pull and the file/folder route), cherry-pick, revert (also the steps of a
+  sequence and `-n`), rebase step or stash apply stopped with conflicts, always after the
+  outcome's list of conflicted files is taken (`rerere.autoUpdate` may resolve them all; the
+  operation still stops, as git's does, and Pop keeps the stash); after every commit
+  (`commit::finish_commit`, as `git commit`), after a rebase Continue that lands the paused step
+  and after a cherry-pick/revert Continue (their `git commit`). Not after a sequence's or
+  rebase's own clean steps, which git's sequencer commits without it. The pass takes
+  `MERGE_RR.lock` (held elsewhere: skipped); records each conflict with both our and their side
+  a regular file (`find_conflict`) by its id, the SHA-1 (implemented in the module) of its
+  normalized hunks (diff3 ancestor dropped, sides in byte order, each side NUL-terminated,
+  marker lines as `is_conflict_marker_line` reads them with `conflict-marker-size`); replays the
+  first variant whose preimage and postimage merge cleanly into the normalized file
+  (`git2::merge_file`, text only; written as `thisimage`, postimage's times set to now for `git
+  rerere gc`), written through `worktree_guard::write_beneath` and with `rerere.autoUpdate`
+  staged by `merge::mark_resolved`; otherwise assigns a variant and writes its preimage; and
+  records the work-tree file as the postimage of each session file without conflict hunks
+  (create-new, as git's `copy_file`). Everything is best effort and never fails the operation.
+  Merge, cherry-pick and revert abort and `reset` remove `MERGE_RR` (`forget_session`, git's
+  `remove_branch_state`); a rebase abort runs `rerere clear` first (`clear`: unresolved
+  variants and their folder go). `rerere::annotate` (in `status_refreshing_index`) sets
+  `StatusEntry.reused_resolution` (wire `reusedResolution`) on a conflicted entry that the
+  session doesn't list, whose work-tree file has no conflict hunks, and whose stages' conflict id
+  (their text merge, as `git rerere forget` computes it) has a variant with both images; the
+  Changes pane tags the row ("previous resolution") and explains it above the file
+  (`lib/reusedResolution`). Not ported: `git rerere forget`/`diff`/`status`/`remaining` and gc
+  (#1420), a note naming the files `autoUpdate` staged (#1421), per-operation
+  `--rerere-autoupdate`, replay through a configured merge driver (text merge only). Twinned
+  with git 2.56.1 in `tests/rerere.rs`.
 - Folder/link pairs in the index (#157): `stage_file` of `d/f` below a symlinked `d` removes
   `d/f`'s stage-0 entry (stages its deletion; git sees no file there) and reads nothing through
   the link; conflict entries there are still refused (`BeyondSymlink`), as are hunk and line

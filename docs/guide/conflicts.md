@@ -183,3 +183,26 @@ replaced, you need permission to create files in its folder. If the file is a ha
 other names keep the old content. If Browsitory stops in the middle of a write (a crash or a
 power cut), a file named like `.f.txt.browsitory-1234-0.tmp` can be left next to the file
 (hidden on macOS and Linux, visible on Windows); you can delete it.
+
+## Reusing recorded resolutions (rerere)
+
+With git's `rerere.enabled` set (`git config rerere.enabled true`), or once the repository has a
+`.git/rr-cache` folder, Browsitory remembers how you resolved a conflict and resolves the same
+conflict again the same way, as git does. A merge, pull, cherry-pick, revert, rebase step or
+stash apply that meets a conflict resolved before writes that resolution into the file. The
+operation still stops: the file's row says "previous resolution", and a note above it says the
+file holds a resolution recorded earlier. Check it, then mark it resolved. With
+`rerere.autoUpdate` set, the file is staged as well and leaves the conflict list.
+
+Your resolution is recorded when you commit (or **Continue** a rebase, cherry-pick or revert).
+Browsitory and git share the record: a resolution you made in a terminal is reused in
+Browsitory, and one you made in Browsitory is reused by git.
+
+??? note "Details"
+    A conflict is recognized by its conflicting lines, not by the file's name or the branches;
+    the lines around it may differ, as long as the recorded resolution still applies to them.
+    Only conflicts in text files that both sides changed are recorded. Aborting a merge,
+    cherry-pick or revert forgets the conflicts of that operation that weren't resolved yet;
+    aborting a rebase also deletes what was recorded for them. Browsitory doesn't offer `git
+    rerere forget` (to drop a wrong resolution) or `git rerere gc`: run them in a terminal.
+    `git gc` prunes old records (`gc.rerereResolved`, `gc.rerereUnresolved`).

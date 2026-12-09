@@ -424,6 +424,8 @@ fn start_clean_merge(
             short_ref_name(target),
         )?;
         record_merge_mode(repo, opts.fast_forward)?;
+        // git's rerere once the merge stopped (#1404).
+        crate::rerere::run(repo);
         return Ok(MergeOutcome::Conflicted { files });
     }
 
@@ -438,6 +440,9 @@ fn start_clean_merge(
     if files.is_empty() {
         Ok(MergeOutcome::Merged)
     } else {
+        // git's rerere once the merge stopped (#1404), after the list of what conflicted:
+        // `rerere.autoUpdate` may resolve them all, and the merge still stops, as git's does.
+        crate::rerere::run(repo);
         Ok(MergeOutcome::Conflicted { files })
     }
 }
@@ -565,6 +570,7 @@ fn squash_merge(
     if files.is_empty() {
         Ok(MergeOutcome::Squashed)
     } else {
+        crate::rerere::run(repo);
         Ok(MergeOutcome::Conflicted { files })
     }
 }
@@ -1629,6 +1635,7 @@ pub fn abort_merge(repo: &Repository) -> Result<(), MergeError> {
     // a terminal bisect, rebase or cherry-pick list goes on, except that aborting the list's
     // last pick ends the list (git's `have_finished_the_last_pick`, #249).
     crate::commit::clear_commit_state(repo).map_err(MergeError::StateFiles)?;
+    crate::rerere::forget_session(repo);
     clear_squash_message(repo)?;
     // `git merge --abort` puts the merge's autostash back (#1332).
     crate::autostash::apply(repo, &crate::autostash::merge_file(repo))?;
@@ -1644,6 +1651,7 @@ pub(crate) fn abort_step_keeping_list(
 ) -> Result<(), MergeError> {
     apply_operation_reset(repo, reset)?;
     crate::commit::clear_operation_files(repo).map_err(MergeError::StateFiles)?;
+    crate::rerere::forget_session(repo);
     clear_squash_message(repo)?;
     Ok(())
 }
