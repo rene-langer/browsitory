@@ -277,17 +277,15 @@ impl ReqwestForgeApi {
     }
 }
 
-/// reqwest is built with `rustls-no-provider` (see this crate's Cargo.toml), so it panics when
-/// building a client unless rustls has a process-default crypto provider. Install ring, once per
-/// process. If something else installed a provider first (Tauri's updater plugin installs ring
-/// too), `install_default` returns an error and that provider stays: that is fine.
-fn install_crypto_provider() {
+/// Installs rustls' aws-lc-rs provider as the process-default crypto provider, once per process
+/// (#1311): it offers the hybrid post-quantum key exchange X25519MLKEM768 first. reqwest is
+/// built with `rustls-no-provider` (see this crate's Cargo.toml), so it panics when building a
+/// client unless a provider is installed. Both hosts call this first thing in `main`: Tauri's
+/// updater plugin installs ring when it finds no provider, and the first one installed stays.
+pub fn install_crypto_provider() {
     static INSTALL: std::sync::Once = std::sync::Once::new();
     INSTALL.call_once(|| {
-        // rustls 0.23.48 deprecates ring's provider for lacking post-quantum key exchange; its
-        // replacement, aws-lc-rs, is a licence decision for the owner (#1311).
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 }
 
@@ -1467,22 +1465,12 @@ mod tests {
         assert!(debug_output.contains("<redacted>"));
     }
 
-    // `ReqwestForgeApi::client` installs ring as rustls's process-default crypto provider. These
-    // run in the same process as each other (and in any order), so between them they cover:
-    // building a client when the provider is already ours, and building one after someone else
-    // (e.g. Tauri's updater plugin) installed a provider first. The "nothing installed yet" case
-    // needs a fresh process: see `tests/forge_client_crypto_provider.rs`.
+    // `ReqwestForgeApi::client` installs rustls's process-default crypto provider; a second
+    // client finds it already installed. The "nothing installed yet" case needs a fresh process:
+    // see `tests/forge_client_crypto_provider.rs`.
     #[test]
     fn builds_the_forge_client_twice_without_panicking() {
         assert!(ReqwestForgeApi::new().client().is_ok());
-        assert!(ReqwestForgeApi::new().client().is_ok());
-    }
-
-    #[test]
-    fn builds_the_forge_client_after_another_crypto_provider_was_installed() {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-
         assert!(ReqwestForgeApi::new().client().is_ok());
     }
 }

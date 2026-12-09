@@ -1,3 +1,0 @@
-#!/bin/sh
-# `browsitory <folder>...` (#1316): the app itself is installed as /usr/bin/tauri-app.
-exec /usr/bin/tauri-app "$@"

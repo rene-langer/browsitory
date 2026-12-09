@@ -1647,10 +1647,16 @@ never holds the repository's commands for the timeout. Nothing waits for a listi
 caller; a create is noted in the operation log when it answers, so the worker waits for it and
 serves the read lane's commands meanwhile, as during a transfer. The client is built lazily on
 such a thread at its first request, because building it inside Tauri's tokio runtime panics.
-TLS is rustls with the ring crypto provider. reqwest is built with
-`rustls-no-provider`, so the client installs ring as rustls's process-wide default once, before
-its first build; if something else installed a provider first (Tauri's updater installs ring
-too), that one stays. Server certificates are checked against the operating system's
+TLS is rustls with the aws-lc-rs crypto provider (#1311), which offers the hybrid post-quantum
+key exchange X25519MLKEM768 first and falls back to X25519 and the NIST curves. reqwest is built
+with `rustls-no-provider`; `pull_requests::install_crypto_provider` installs aws-lc-rs as
+rustls's process-wide default once. Both hosts call it first thing in `main`, and the client
+calls it again before its first build. The first provider installed stays, and Tauri's updater
+plugin installs ring when it finds none, so `main` must come first: the update check then uses
+aws-lc-rs too. ring stays in the desktop app's tree for that fallback; the sidecar has none.
+aws-lc-sys builds its vendored AWS-LC with the C compiler (prebuilt NASM objects on Windows
+x86_64); `.cargo/config.toml` sets `AWS_LC_SYS_USE_SYSTEM=0`, so a build never links an AWS-LC
+installed on the build machine. Server certificates are checked against the operating system's
 certificate store (`rustls-platform-verifier`), not a bundled root list, so a corporate root CA
 the OS trusts works too. The E2E forge fixture server is plain HTTP on `127.0.0.1` and needs no
 certificate.
@@ -4495,16 +4501,39 @@ webview subscribes only once the restored tabs are open, so `LaunchQueue` keeps 
 `host-requests-subscribed`; after that they go out at once. The Linux `.deb`/`.rpm` (and the
 AppImage built from the `.deb`'s files) use `linux/browsitory.desktop`, Tauri's default template
 with `Exec=… %F` and `MimeType=inode/directory;`, so file managers offer **Open With
-Browsitory** on folders. The app's binary is `tauri-app` on every platform (no `mainBinaryName`),
-so the `.deb`/`.rpm` also install `/usr/bin/browsitory`, a `linux/browsitory` script that execs
-`/usr/bin/tauri-app`. The Windows installers carry `windows/browsitory.cmd` (#1339), a resource
-listed in `tauri.windows.conf.json`, which Tauri merges into `tauri.conf.json` on Windows, so it
-lands next to `tauri-app.exe`; it runs `start "" "%~dp0tauri-app.exe" %*`, and the guide has the
-install folder put on `PATH`. On macOS the guide has an alias. The desktop entry's
-`StartupWMClass={{exec}}` is the binary's name, which the window reports (Wayland app_id
-`tauri-app`, X11 `WM_CLASS` `tauri-app`/`Tauri-app`), so docks match the window to the entry.
-Setting `mainBinaryName` would rename the binary everywhere instead, but the Windows updaters
-would then leave the old `tauri-app.exe` and shortcuts to it behind (an owner decision, #1339).
+Browsitory** on folders, and `bundle.category` `DeveloperTool` gives it `Categories=Development;`
+(#1385; `public.app-category.developer-tools` on macOS).
+
+**The program is `browsitory` (#1391).** `mainBinaryName` names the bundled binary on every
+platform: `/usr/bin/browsitory` in the `.deb`/`.rpm`, `browsitory.exe` in the Windows install
+folder, `Contents/MacOS/browsitory` (`CFBundleExecutable`) in the `.app`. The cargo binary is
+still `target/*/tauri-app` (the crate's name; the E2E suites run it), only the bundler renames
+it. The window names itself after the program (Wayland app_id and X11 `WM_CLASS` instance,
+observed as `tauri-app` on 0.24.0 under sway), and the desktop entry's `StartupWMClass={{exec}}`
+follows the same name, so docks match the window to the entry. The desktop file keeps its name
+(`Browsitory.desktop`, from the product name), so pins survive; its icon is now
+`browsitory.png`. Up to 0.25.0 the program was `tauri-app`, and an update from there is handled
+per platform:
+
+- Windows `.exe` (NSIS): the bundler's template stores the binary's name in the uninstall key
+  (`MainBinaryName`); an install that finds another name there deletes that file and points the
+  Start-menu and desktop shortcuts it created at the new binary. `windows/installer-hooks.nsh`
+  (`NSIS_HOOK_POSTINSTALL`) also deletes `browsitory.cmd` (0.25.0's command, #1339, which an
+  update would otherwise leave behind, broken) and `tauri-app.exe` (in case the registry value
+  is missing). The 0.25.0 updater runs the installer with `/R`, which starts the new binary.
+- Windows `.msi`: a major upgrade (same `UpgradeCode`, from the product name) removes the old
+  product, its files and its shortcuts, before installing the new one; the updater's
+  `AUTOLAUNCHAPP` starts the new binary.
+- macOS: the update replaces the whole `.app`; Tauri's restart reads `CFBundleExecutable` from
+  the new `Info.plist`, so it starts `browsitory`.
+- `.deb`/`.rpm`: the 0.25.0 app restarts after its update by running the path it was started
+  from, `/usr/bin/tauri-app`. So the packages keep that path as `linux/tauri-app`, a script that
+  `exec`s `/usr/bin/browsitory` (not a symlink, which would make the window `tauri-app`).
+- AppImage: the update replaces the file in place, and the restart runs `$APPIMAGE`.
+
+The Windows install folder on `PATH` gives a `browsitory` command directly, so `browsitory.cmd`
+is gone (`.exe` comes before `.cmd` in `PATHEXT`, so it would never run). On macOS the guide has
+an alias.
 
 ## Archive export
 

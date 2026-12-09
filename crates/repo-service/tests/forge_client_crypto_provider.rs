@@ -1,6 +1,6 @@
 //! Its own test binary, so its own process: no rustls crypto provider is installed when this
 //! test starts. reqwest is built with `rustls-no-provider`, so building a client with nothing
-//! installed would panic. `ReqwestForgeApi` must install ring itself before its first build.
+//! installed would panic. `ReqwestForgeApi` must install a provider itself before its first build.
 
 use repo_service::pull_requests::{
     ForgeApi, ForgeApiError, ForgeHttpMethod, ForgeHttpRequest, ReqwestForgeApi,
