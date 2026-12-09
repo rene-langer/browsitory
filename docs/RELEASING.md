@@ -30,7 +30,8 @@ updates from, the signing key, the Marketplace sign-in and `OVSX_PAT`. So (#1109
 - **Read-only token by default.** Only `build-release` (`tauri-action` creates the draft and
   uploads the bundles) and `publish-vsix-release` (reads the draft, uploads the packages) get
   `contents: write`. `verify` also gets `actions: read` to look up `ci.yml`'s runs; the publish
-  and dry-run jobs keep their own blocks (`id-token: write` only where `azure/login` runs).
+  and dry-run jobs keep their own blocks (`id-token: write` only in the two Marketplace jobs,
+  for `azure/login` or `vsce publish --oidc`).
 - **No token in `.git/config`.** No job pushes, so every checkout sets `persist-credentials:
   false`; dependency installs, build scripts and later actions can't read the token from there.
 - **Actions pinned by commit.** Every `uses:` names a full commit SHA with the version in a
@@ -339,7 +340,9 @@ tag) and attaches them to the draft release (`publish-vsix-release`). Only after
 the desktop build, two jobs publish the same files:
 
 - **Visual Studio Marketplace** (`publish-vsix-marketplace`): GitHub OIDC into Microsoft Entra
-  ID, no stored token. `azure/login`, then `vsce publish --azure-credential`.
+  ID, no stored token. `azure/login`, then `vsce publish --azure-credential`. Or, opted in with
+  the variable `MARKETPLACE_OIDC`, the Marketplace's own trusted publishing, `vsce publish
+  --oidc` (see [Trusted publishing (opt-in)](#trusted-publishing-opt-in)).
 - **Open VSX** (`publish-vsix-open-vsx`): `OVSX_PAT`, a token for the Open VSX namespace
   `browsitory`. `ovsx` (EPL-2.0, a build-only tool; see `docs/LICENSE_COMPLIANCE.md`) comes
   from `extension/publish/`, a pnpm project of its own with `ovsx` as its only dependency
@@ -423,6 +426,46 @@ Owner setup (once):
    Environments → `marketplace` → Deployment protection rules). Every job in that environment
    (both publish jobs and both credential jobs of the dry run) then waits for your approval.
 
+#### Trusted publishing (opt-in)
+
+`vsce` 4 can publish without the Entra app (#390): `vsce publish --oidc` asks GitHub for an OIDC
+token for the audience `marketplace.visualstudio.com` (the job's `id-token: write`) and
+exchanges it at the Marketplace (`_apis/gallery/token`) for a short-lived credential for
+publisher `browsitory`. The publisher decides which workflows it trusts; there is no Azure
+sign-in, no `az` CLI session in the job and no `AZURE_*` secret.
+
+`release.yml` keeps the Entra path as the default. With the variable `MARKETPLACE_OIDC` set to
+`true` (a variable of the `marketplace` environment or of the repository, not a secret),
+`publish-vsix-marketplace` and `dry-run-marketplace` skip `azure/login`, the member id notice
+and `vsce verify-pat --azure-credential`, and don't read the `AZURE_*` secrets. Instead:
+
+- **Check the Marketplace trusts this workflow** runs the pinned vsce's own token exchange
+  (`extension/node_modules/@vscode/vsce/out/oidc.js`; vsce 4.1.1's `verify-pat` has no `--oidc`)
+  and drops the credential. It fails when the publisher doesn't trust this workflow, so a
+  release stops before the first upload. It proves the trust, not a role: the trust is set up on
+  the publisher itself. A vsce update that moves that file fails the step loudly; point it at
+  the new place.
+- The publish step runs `vsce publish --oidc --skip-duplicate` (plus `--pre-release` per
+  `VSIX_PRE_RELEASE`), one token exchange per package.
+
+Owner setup:
+
+1. On the Marketplace, publisher `browsitory`
+   (<https://marketplace.visualstudio.com/manage/publishers/browsitory>), add a trusted
+   publisher for GitHub Actions: owner `rene-langer`, repository `browsitory`, workflow
+   `release.yml`, environment `marketplace`. The token's subject is then
+   `repo:rene-langer/browsitory:environment:marketplace`; a trust without the environment would
+   also accept this workflow outside it, so name it if the form offers it.
+2. Set the variable: Settings → Environments → `marketplace` → Environment variables →
+   `MARKETPLACE_OIDC` = `true` (or `gh variable set MARKETPLACE_OIDC --env marketplace --body
+   true`).
+3. Run the [dry run](#dry-run). `dry-run-marketplace` must show "Publisher browsitory trusts
+   this workflow." A failure names the Marketplace's answer.
+4. Once a release has published this way, the Entra app (its federated credential, its
+   Contributor role on the publisher) and the `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` secrets can
+   go. Until then they stay, and deleting the variable (or setting anything but `true`) brings
+   the Entra path back.
+
 ### Package checks
 
 Every pull request runs `vsix-smoke` (`ci.yml`). It packages the linux-x64 `.vsix` the way the
@@ -484,7 +527,9 @@ What the jobs mean:
   a 403 (or "verification has failed"), add the printed id to the publisher as
   **Contributor** at <https://marketplace.visualstudio.com/manage/publishers/browsitory>, then
   re-run the job. A failure in `azure/login` means the federated credential or the
-  `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` secrets are wrong.
+  `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` secrets are wrong. With `MARKETPLACE_OIDC` set to `true`
+  it instead runs the trusted publishing check (see
+  [Trusted publishing (opt-in)](#trusted-publishing-opt-in)).
 - **dry-run-open-vsx** installs `extension/publish/`'s locked `ovsx` like the publish job and runs
   `ovsx verify-pat browsitory` with `OVSX_PAT`. It fails if the token is invalid or cannot
   publish to the namespace.

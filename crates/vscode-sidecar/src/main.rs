@@ -43,6 +43,8 @@ fn main() {
     git_core::repo::configure_libgit2();
     // SSH remotes use the SSH program from Preferences, if any (#1264).
     config::use_ssh_program_setting();
+    // TLS to the forge APIs with post-quantum key exchange (#1311).
+    repo_service::pull_requests::install_crypto_provider();
     dispatch::canonicalize_saved_repo_paths();
 
     let stdin = io::stdin();

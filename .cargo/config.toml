@@ -1,0 +1,5 @@
+[env]
+# aws-lc-sys (rustls' aws-lc-rs provider, #1311) links an AWS-LC it finds installed on the build
+# machine instead of building its vendored copy. The shipped app and sidecar must carry their
+# own copy, not depend on a library their users may not have.
+AWS_LC_SYS_USE_SYSTEM = "0"
