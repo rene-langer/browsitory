@@ -6,6 +6,151 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-09
+
+0.26.0 adds Sync, merging a remote branch, tag or commit, Push up to here, the commits view of a
+compare, applying or restoring a stash's file or hunk, Stop tracking, ignoring on this computer
+only, the executable bit, resolving several conflicts at once, and rerere. Changes in behaviour
+to know about:
+
+- The desktop app's program is now `browsitory` (was `tauri-app`) on every platform. The update
+  from 0.25.0 moves the shortcuts; a dock pin or alias of your own may need the new path.
+- A merge offers git's commit message ("Merge branch 'feature' into develop", `merge.log`), and
+  reflogs read as git writes them.
+- With `rerere.enabled` (or an existing `.git/rr-cache`), conflicts you resolved before are
+  resolved again with the recorded resolution, shared with the git CLI.
+- With `submodule.recurse=true`, switching branches, checking out, a hard reset and a pull move
+  submodules to their recorded commits.
+- Hooks defined in git config (`hook.<name>.command`, git 2.54) run, and fetch, pull, push and
+  clone send `http.extraHeader`.
+- Pull with rebase after a force-pushed upstream replays only your own commits.
+
+### Changes in behaviour: the desktop app's program is `browsitory`
+
+- Changed: the desktop app's program is called `browsitory` instead of `tauri-app` on every
+  platform, so it shows under that name in Task Manager, Activity Monitor and `ps`, and the
+  install folder on `PATH` gives the `browsitory` command on Windows. An update from 0.25.0
+  removes `tauri-app.exe` and `browsitory.cmd` and moves the Start-menu and desktop shortcuts;
+  the `.deb` and `.rpm` keep a `/usr/bin/tauri-app` that starts `browsitory`, so the app restarts
+  after that update. A macOS alias of your own needs the new path (#1391).
+- Fixed: the Linux desktop entry lists Browsitory under Development instead of an empty
+  `Categories=` line, so menus no longer file it under "Other" (#1385).
+- Changed: TLS to GitHub, Bitbucket and the update server prefers the hybrid post-quantum key
+  exchange X25519MLKEM768 (rustls' aws-lc-rs provider instead of ring) (#1311).
+
+### Sync, merging remote branches, tags and commits, pushing up to a commit
+
+- Added: **Sync ⟨branch⟩ with ⟨upstream⟩** in the Pull menu and the command palette
+  (Ctrl+Shift+Y): pulls with the repository's strategy, then pushes when the branch is still
+  ahead. A pull that stops (conflicts, a merge left to commit, a paused rebase, a failure,
+  Cancel) ends it with a notice that nothing was pushed (#1392).
+- Added: merge a remote branch (its menu and the drop menu), a tag (tag badge, Tags panel,
+  palette) or a commit (commit menu, palette) into the current branch, with git's merge
+  message: "Merge remote-tracking branch 'origin/x'", "Merge tag 'v1'" with an annotated tag's
+  message, "Merge commit '<id>'" (#1393).
+- Added: **Push up to here** on the current branch's unpushed commits, and **What to push** in
+  Push to…, as `git push <remote> <commit>:<branch>`: the local branch stays (#1398).
+- Added: **Push notes to ⟨remote⟩** in the command palette, as
+  `git push <remote> refs/notes/commits` (#1377).
+- Fixed: **Edit remote…** saved unchanged replaced a URL written with a `url.<base>.insteadOf`
+  shorthand by its expansion (#1378).
+- Fixed: a branch whose upstream is a local branch (`remote = .`) showed as `./main`, and the
+  toolbar's Fetch tried to fetch the remote `.`; upstreams are named as `git branch -vv` names
+  them, and Fetch uses the first remote (#1412).
+
+### Compare commits and stash pieces
+
+- Added: a branch or two-commit compare can show its commits instead of its files: what each side
+  has that the other doesn't, newest first, as `git log --left-right --cherry-mark A...B` lists
+  them. A commit whose change the other side already has (cherry-picked, rebased) says "also on
+  main as 9f8e7d6". Click a commit to show it in the graph (Back returns to the compare), or check
+  the branch's commits and cherry-pick them onto the current branch (#1397).
+- Added: a stash's file can be applied to the working tree (and staged), each of its hunks
+  applied, or the file restored from the stash, an untracked one too. The stash stays in the list,
+  and each is one Undo step (#1396).
+
+### Stop tracking, ignore locally, the executable bit and several conflicts at once
+
+- Added: **Stop tracking…** in a tracked file's menu, for a selection, and on files and folders
+  in **All files** at HEAD: removes them from the index and keeps them on disk, as
+  `git rm --cached` does, optionally ignoring them in the same step; one step for Undo (#1394).
+- Added: **Ignore on this computer only** next to the ignore items and for a selection of
+  untracked files: writes the pattern to `.git/info/exclude`, which is never committed; one step
+  for Undo (#1394).
+- Added: **Mark as executable** and **Mark as not executable** for tracked files, selections
+  and files in **All files** at HEAD: changes the mode in the index (100755/100644) without
+  touching the staged content, and the file's executable bit with `core.fileMode`; one step for
+  Undo (#1399).
+- Added: **Use ours for N files**, **Use theirs for N files** and **Mark N files resolved** for
+  a selection of conflicted files, and **Resolve all…** on the Conflicts heading; symlink and
+  submodule conflicts are left out and named (#1395).
+
+### Reusing recorded resolutions (rerere)
+
+- Fixed: `rerere.enabled` (or an existing `.git/rr-cache`) was ignored. A merge, pull,
+  cherry-pick, revert, rebase step or stash apply now resolves a conflict you resolved before
+  with the recorded resolution, staged too with `rerere.autoUpdate`; the Changes pane marks such
+  a file ("previous resolution") until you mark it resolved. A resolution is recorded when you
+  commit or continue, and Browsitory and git reuse each other's (#1404).
+
+### Hooks and submodules
+
+- Added: hooks defined in git config run as git 2.54 and later run them: each
+  `hook.<name>.command` on the events its `hook.<name>.event` names, before the hooks-folder
+  hook, honouring `hook.<name>.enabled` and `hook.<event>.enabled`; a failing one stops the
+  commit or push, and **Skip hooks** shows for a configured `pre-commit` or `commit-msg` (#1402).
+- Fixed: with `submodule.recurse=true`, switching branches, checking out a commit and a hard
+  reset now move the submodules to their recorded commits (nested ones too), and a pull that
+  fast-forwards or is up to date checks every initialized submodule out at its recorded commit,
+  as git does. A switch is refused when a submodule's local changes are in the way. A merge
+  leaves submodules alone, as `git merge` does (#1403).
+- Fixed: Apply as commits reads a mail's `Date:` in every format git reads (ISO 8601,
+  `@<seconds> <zone>`, zone names) instead of dating such a commit now (#1374).
+
+### Remotes and transfers
+
+- Fixed: Pull with rebase after the upstream was force-pushed replayed the old upstream's
+  commits too, which then conflicted or came back as duplicates; it now replays from the fork
+  point, as `git pull --rebase` does, also with `pull.rebase=merges` (#1400).
+- Fixed: a branch whose remote stores its branches elsewhere (a custom fetch refspec) showed no
+  ahead/behind, was marked as gone (and offered by Clean up branches), and Pull failed; a branch
+  tracking a local branch (`branch.<name>.remote = .`) showed no ahead/behind and Pull failed.
+  The upstream is now found as git finds it (#1407).
+- Added: fetch, pull, push, clone and submodule updates send the headers `http.extraHeader`
+  and `http.<url>.extraHeader` set, so header-based authentication (Azure DevOps, CI tokens)
+  works (#1405).
+- Fixed: Fetch all and the background fetch fetched remotes marked
+  `remote.<name>.skipFetchAll` (#1408).
+- Fixed: Pull with `pull.rebase=merges` took the committer from `user.name`/`user.email` only,
+  ignoring `committer.*`, the `GIT_COMMITTER_*` variables and includes picked by remote URL
+  (#1372).
+- Fixed: the proxy, certificate, push, pull, fetch, commit template, hooks folder and other
+  settings Browsitory reads now come from files that `includeIf "hasconfig:remote.*.url:…"`
+  includes, as in git (#1373).
+
+### Merge messages and reflogs as git writes them
+
+- Fixed: the message a merge offers for its commit is git's: "Merge branch 'feature' into
+  develop" ("into …" left out for `main`/`master` or as `merge.suppressDest` says), a
+  remote-tracking branch by its short name ("origin/feature"), the merged commits' subjects with
+  `merge.log`, and for Pull → Merge "Merge branch 'feature' of <url>", as `git pull` writes it
+  (#1401).
+- Fixed: a paused merge, revert or rebase step lists its conflicts under git's `# Conflicts:`
+  instead of libgit2's `#Conflicts:`, in the comment character `core.commentChar` sets and after
+  git's scissors line with `commit.cleanup=scissors`; a paused revert of a merge commit keeps git's
+  "reversing changes made to" (#1384, #1401).
+- Fixed: reflog messages are git's: `cherry-pick:` and `revert:` for a cherry-pick's or revert's
+  commit, `commit (cherry-pick):` for the commit that concludes a cherry-pick, `commit (amend):
+  <subject>` and `commit: fixup! <subject>` for Fold, `branch: Created from <start point>` for a
+  new branch (it named the commit's id), and `pull: Fast-forward` for Pull → Merge that
+  fast-forwards (#1406).
+
+### Internal: release workflow
+
+- Internal: `release.yml` can publish to the Visual Studio Marketplace with `vsce publish
+  --oidc` (trusted publishing) once the variable `MARKETPLACE_OIDC` is `true`; the Entra sign-in
+  stays the default (#390).
+
 ## [0.25.0] - 2026-12-07
 
 0.25.0 adds a merge preview, checking out pull requests, links to commits, files and lines on
