@@ -1,5 +1,7 @@
 use repo_service::wire::ErrorDto;
-use repo_service::wire::{ChangedFileDto, CompareRangeDto, DiffHunkDto, DiffOptionsDto};
+use repo_service::wire::{
+    ChangedFileDto, CommitComparisonDto, CompareRangeDto, DiffHunkDto, DiffOptionsDto,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -104,4 +106,27 @@ pub(super) fn get_branch_compare_range(
     let range =
         worker_handle(repos, &params.repo_path)?.get_branch_compare_range(params.ref_name)?;
     serde_json::to_value(CompareRangeDto::from(range)).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct GetCompareCommitsParams {
+    repo_path: String,
+    left: String,
+    right: String,
+    cherry_mark: bool,
+    limit: usize,
+}
+
+pub(super) fn get_compare_commits(
+    params: GetCompareCommitsParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let comparison = worker_handle(repos, &params.repo_path)?.get_compare_commits(
+        params.left,
+        params.right,
+        params.cherry_mark,
+        params.limit,
+    )?;
+    serde_json::to_value(CommitComparisonDto::from(comparison)).map_err(ErrorDto::from_error)
 }

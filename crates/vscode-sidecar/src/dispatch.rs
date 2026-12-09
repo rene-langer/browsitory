@@ -256,6 +256,7 @@ methods!(|params, repos, stdout, route| {
         GetWorkingTreeCompareDiffParams, repos
     ),
     "get_branch_compare_range" => read get_branch_compare_range(GetBranchCompareRangeParams, repos),
+    "get_compare_commits" => read get_compare_commits(GetCompareCommitsParams, repos),
     "list_recent_repos" => free list_recent_repos(),
     "remove_recent_repo" => free remove_recent_repo(RemoveRecentRepoParams),
     "list_missing_recent_repos" => free list_missing_recent_repos(),
@@ -286,6 +287,7 @@ methods!(|params, repos, stdout, route| {
     "get_commit_tree" => read get_commit_tree(GetCommitTreeParams, repos),
     "get_file_at_commit" => read get_file_at_commit(CommitFileParams, repos),
     "restore_file_version" => main restore_file_version(CommitFileParams, repos),
+    "restore_stash_file" => main restore_stash_file(RestoreStashFileParams, repos),
     "write_file_version" => read write_file_version(WriteFileVersionParams, repos),
     "write_archive" => free write_archive(WriteArchiveParams, repos, stdout),
     "list_recent_authors" => read list_recent_authors(RepoPathParams, repos),

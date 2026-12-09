@@ -267,6 +267,13 @@ pub(crate) enum Command {
         ref_name: String,
         reply: Sender<Result<git_core::diff::CompareRange, ErrorDto>>,
     },
+    GetCompareCommits {
+        left: String,
+        right: String,
+        cherry_mark: bool,
+        limit: usize,
+        reply: Sender<Result<git_core::compare_commits::CommitComparison, ErrorDto>>,
+    },
     StageFile {
         path: String,
         reply: Sender<Result<(), ErrorDto>>,
@@ -817,6 +824,12 @@ pub(crate) enum Command {
     RestoreFileVersion {
         commit_id: String,
         path: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
+    RestoreStashFile {
+        stash_id: String,
+        path: String,
+        untracked: bool,
         reply: Sender<Result<(), ErrorDto>>,
     },
     #[allow(dead_code)]

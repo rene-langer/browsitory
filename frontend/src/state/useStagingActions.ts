@@ -42,6 +42,8 @@ export interface StagingActions {
   discardFile(path: string): Promise<void>;
   // Writes `path` as it is in `commitId` to the work tree, not the index (#446); one undo step.
   restoreFileVersion(commitId: string, path: string): Promise<void>;
+  // Writes `path` as the stash `stashId` holds it to the work tree (#1396); one undo step.
+  restoreStashFile(stashId: string, path: string, untracked: boolean): Promise<void>;
   discardAllUnstaged(paths: string[]): Promise<void>;
   ignorePath(pattern: string): Promise<void>;
   // A multi-file selection's "Ignore" (#449): every pattern in one backend call, one undo step
@@ -206,6 +208,11 @@ export function useStagingActions(
       runMutation(() => client.restoreFileVersion(repoPath, commitId, path), failedOperation.restoreFile(commitId, path)),
     [client, runMutation, repoPath],
   );
+  const restoreStashFile = useCallback(
+    (stashId: string, path: string, untracked: boolean) =>
+      runMutation(() => client.restoreStashFile(repoPath, stashId, path, untracked), failedOperation.restoreStashFile(path)),
+    [client, runMutation, repoPath],
+  );
   const discardAllUnstaged = useCallback(
     (paths: string[]) => runMutation(() => client.discardAllUnstaged(repoPath, paths), failedOperation.discard(paths)),
     [client, runMutation, repoPath],
@@ -311,6 +318,7 @@ export function useStagingActions(
     discardLines,
     discardFile,
     restoreFileVersion,
+    restoreStashFile,
     discardAllUnstaged,
     ignorePath,
     ignorePaths,

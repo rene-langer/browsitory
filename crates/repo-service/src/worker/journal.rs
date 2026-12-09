@@ -161,6 +161,7 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         | Command::GetWorkingTreeCompareFiles { .. }
         | Command::GetWorkingTreeCompareDiff { .. }
         | Command::GetBranchCompareRange { .. }
+        | Command::GetCompareCommits { .. }
         | Command::GetPatch { .. }
         | Command::PreviewPatch { .. }
         | Command::ListBranches { .. }
@@ -526,6 +527,15 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
             commit_id, path, ..
         } => on("Restore file version", path)
             .param("Commit", short(commit_id))
+            .reply(),
+        Command::RestoreStashFile {
+            stash_id,
+            path,
+            untracked,
+            ..
+        } => on("Restore file from stash", path)
+            .param("Stash", short(stash_id))
+            .flag("Untracked", *untracked)
             .reply(),
 
         // Rebases and history edits.

@@ -1188,6 +1188,66 @@ impl From<git_core::diff::CompareRange> for CompareRangeDto {
     }
 }
 
+/// The commits on each side of a compare (#1397), each side newest first.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "CommitComparison"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitComparisonDto {
+    /// On the left revision, not on the right one.
+    pub left: CompareSideDto,
+    /// On the right revision, not on the left one.
+    pub right: CompareSideDto,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "CompareSide"))]
+#[serde(rename_all = "camelCase")]
+pub struct CompareSideDto {
+    /// The newest commits of the side, at most the limit asked for.
+    pub commits: Vec<ComparedCommitDto>,
+    /// How many commits the side has in all.
+    pub total: usize,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ComparedCommit"))]
+#[serde(rename_all = "camelCase")]
+pub struct ComparedCommitDto {
+    pub commit: GraphCommitDto,
+    /// The commit of the other side with the same change (cherry mark), or `null`.
+    pub equivalent: Option<String>,
+}
+
+impl From<git_core::compare_commits::CommitComparison> for CommitComparisonDto {
+    fn from(c: git_core::compare_commits::CommitComparison) -> Self {
+        CommitComparisonDto {
+            left: c.left.into(),
+            right: c.right.into(),
+        }
+    }
+}
+
+impl From<git_core::compare_commits::CompareSide> for CompareSideDto {
+    fn from(s: git_core::compare_commits::CompareSide) -> Self {
+        CompareSideDto {
+            commits: s.commits.into_iter().map(ComparedCommitDto::from).collect(),
+            total: s.total,
+        }
+    }
+}
+
+impl From<git_core::compare_commits::ComparedCommit> for ComparedCommitDto {
+    fn from(c: git_core::compare_commits::ComparedCommit) -> Self {
+        ComparedCommitDto {
+            commit: c.commit.into(),
+            equivalent: c.equivalent,
+        }
+    }
+}
+
 /// The branches the commit graph walks, passed as one `selection` argument to `getCommitGraph`,
 /// `locateCommit` and `searchCommits` (#498): see `git_core::graph::GraphSelection`.
 #[derive(Deserialize, Clone)]
@@ -5036,6 +5096,9 @@ mod ts_bindings {
             ChangedFileDto,
             CommitFilesDto,
             CompareRangeDto,
+            CommitComparisonDto,
+            CompareSideDto,
+            ComparedCommitDto,
             CommitLocationDto,
             CollapsedMergeDto,
             FileStatsDto,

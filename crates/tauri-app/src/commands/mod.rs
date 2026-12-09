@@ -51,8 +51,8 @@ pub use branch::{
 };
 pub use clone::{cancel_clone, clone_repo, init_repo, CloneState};
 pub use compare::{
-    get_branch_compare_range, get_range_diff, get_range_files, get_working_tree_compare_diff,
-    get_working_tree_compare_files,
+    get_branch_compare_range, get_compare_commits, get_range_diff, get_range_files,
+    get_working_tree_compare_diff, get_working_tree_compare_files,
 };
 pub use forge::{
     create_pull_request, detect_forge_repository, fetch_pull_request, forget_forge_token,
@@ -109,7 +109,8 @@ pub use tools::{
     set_external_tool_settings,
 };
 pub use tree::{
-    export_archive, get_commit_tree, get_file_at_commit, restore_file_version, save_file_version,
+    export_archive, get_commit_tree, get_file_at_commit, restore_file_version, restore_stash_file,
+    save_file_version,
 };
 pub use undo::{clear_undo_history, get_undo_state, redo_last, undo_last};
 pub use user_commands::{

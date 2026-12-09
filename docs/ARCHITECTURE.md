@@ -1387,6 +1387,16 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   an ignored path that only one of the tree and the index has. The result is what
   `git add -A` on a copy of the index followed by `git diff --cached -M <commit>` says, which
   `tests/compare_working_tree.rs` checks with the git CLI.
+- **Commits on each side of a compare** (`compare_commits`, #1397): two walks, `left` hiding
+  `right` and the other way round, each sorted as the graph sorts (`TOPOLOGICAL | TIME`). The
+  cherry mark uses libgit2's `git_diff_patchid`, which matches `git patch-id --stable`: every
+  commit of the smaller side gets one, a commit of the larger side only when it touches exactly
+  the same paths (the rebase's `change_of`; the tree comparison is cheap, the patch id reads
+  every blob), as git's `--cherry-mark` does. Merge commits and commits that change nothing get
+  none. A marked commit names the newest commit of the other side with the same patch id. The
+  whole walk runs for every page (the totals and the marks need it); the frontend asks for 100
+  more commits a side at a time. `tests/compare_commits.rs` compares with
+  `git rev-list --cherry-mark --left-only/--right-only --date-order`.
 - **Renames in a commit's files and line counts** (`diff::detect_commit_renames`, #709): the
   commit's file list (`commit_changed_files`) and `commit_stats` read one diff, so a rename is
   one entry in both, counted as `git diff --numstat -M` counts it. libgit2's `find_similar`
@@ -1722,7 +1732,8 @@ certificate.
   an entry saved before snapshots held it has neither side and never touches the file.
 - **Work-tree entries** (#1147): a `busy=Discard` command that runs while an operation is paused
   (a marker or a pending entry) or while the index has conflicts gets an entry of its own when it
-  changes only the work tree (`DiscardPlan::worktree_only`: discards, Restore file version, a
+  changes only the work tree (`DiscardPlan::worktree_only`: discards, Restore file version and
+  Restore file from stash, a
   commit's change or a patch applied to the work tree). Its snapshots come from
   `undo::capture_worktree`: HEAD, refs and the work tree, no index (`index_tree: None`), so
   conflicts don't stop it. It goes onto the undo stack directly, never into the pending entry,
@@ -3958,7 +3969,11 @@ work to a `HighlightTransport` (`highlightWorkerProtocol.ts`):
   `write_file_version`, so the webview never names a destination. `restore_file_version` is a
   forced checkout of one path from the commit's tree with the index left alone, behind the same
   symlink and folder guards as a discard, and records a `Full` undo entry refused while the
-  state lock stays busy (a discard).
+  state lock stays busy (a discard). `restore_stash_file` (#1396) is the same for a stash's file
+  (`git restore --source=stash@{n}`); an untracked one comes from the stash's third parent and is
+  refused when anything is at its path. Applying a stash's file or hunk needs no command of its
+  own: it is `apply_commit_change` on the stash commit, whose first parent is the commit it was
+  made on (`git diff stash@{n}^1 stash@{n} -- <path> | git apply`).
 - Runnable-file refusal checks one extension list on every OS (Wine runs Windows installers and
   shortcuts from `xdg-open`/`open`) plus content sniffing (`#!`, ELF, PE, Mach-O, OLE except
   old Office documents, and freedesktop launchers: shared-mime-info's x-desktop magics,

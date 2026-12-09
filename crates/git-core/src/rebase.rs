@@ -949,11 +949,11 @@ pub(crate) fn leave_out_upstream(
 }
 
 /// A commit's change: the paths it touches, sorted, and the diff.
-type Change<'r> = (Vec<Vec<u8>>, git2::Diff<'r>);
+pub(crate) type Change<'r> = (Vec<Vec<u8>>, git2::Diff<'r>);
 
 /// A commit's change against its first parent (the empty tree for a root commit). `None` for a
 /// merge commit or one that changes nothing.
-fn change_of<'r>(
+pub(crate) fn change_of<'r>(
     repo: &'r Repository,
     commit: &git2::Commit<'_>,
 ) -> Result<Option<Change<'r>>, git2::Error> {

@@ -11,6 +11,7 @@ function setup() {
     discardLines: vi.fn(async () => {}),
     discardFile: vi.fn(async () => {}),
     restoreFileVersion: vi.fn(async () => {}),
+    restoreStashFile: vi.fn(async () => {}),
     discardAllUnstaged: vi.fn(async () => {}),
     ignorePath: vi.fn(async () => {}),
   };
@@ -49,6 +50,8 @@ describe("useStagingActions", () => {
     await actions.ignorePath("*.log");
     await actions.restoreFileVersion("abc", "src/old.txt");
     expect(client.restoreFileVersion).toHaveBeenCalledWith("/repo", "abc", "src/old.txt");
+    await actions.restoreStashFile("s0", "new.txt", true);
+    expect(client.restoreStashFile).toHaveBeenCalledWith("/repo", "s0", "new.txt", true);
     expect(client.discardFile).toHaveBeenCalledWith("/repo", "f.txt");
     expect(client.discardAllUnstaged).toHaveBeenCalledWith("/repo", ["a.txt", "u.txt"]);
     expect(client.ignorePath).toHaveBeenCalledWith("/repo", "*.log");

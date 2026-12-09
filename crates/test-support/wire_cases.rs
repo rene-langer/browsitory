@@ -80,6 +80,11 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         CompareRangeDto::from,
     );
     s.add(
+        "CommitComparison",
+        fixtures::commit_comparisons(),
+        CommitComparisonDto::from,
+    );
+    s.add(
         "CommitLocation",
         fixtures::commit_locations(),
         CommitLocationDto::from,

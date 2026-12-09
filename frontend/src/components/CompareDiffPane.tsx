@@ -4,7 +4,7 @@ import type { ChangedFile, DiffOptions, GraphCommit, RepoClient } from "../ipc/R
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { useEscapeToClose } from "../lib/escapeToClose";
 import type { SelectedRow } from "../state/useAppState";
-import type { CompareState } from "../state/useCompare";
+import type { CompareState, CompareView } from "../state/useCompare";
 import type { ExternalToolsApi } from "../state/useExternalTools";
 import { CollapseAllToggle } from "./CollapseToggle";
 import styles from "./CompareDiffPane.module.css";
@@ -15,6 +15,7 @@ import { useFileSectionSteps } from "./FileSectionSteps";
 import { FILE_EXPAND_LIMIT } from "../lib/largeDiff";
 import { DiffOptionsToolbar } from "./DiffOptionsToolbar";
 import { DiffViewOptionsProvider } from "../state/DiffViewOptionsProvider";
+import { CompareCommitsList } from "./CompareCommitsList";
 
 export function CompareDiffPane({
   repoPath,
@@ -30,7 +31,27 @@ export function CompareDiffPane({
   onOpenLineHistory,
   onOpenFolderHistory,
   externalTools,
+  view = "files",
+  onViewChange,
+  sidesSwapped = false,
+  currentLabel = "HEAD",
+  onRevealCommit,
+  onCherryPickMany,
+  operationBlockedReason = null,
 }: {
+  /** Commits or Files (#1397); Files when absent. */
+  view?: CompareView;
+  onViewChange?: (view: CompareView) => void;
+  /** A branch compare lists the current branch's commits first. */
+  sidesSwapped?: boolean;
+  /** The current branch's name, or "HEAD". */
+  currentLabel?: string;
+  /** Selects a listed commit in the graph. */
+  onRevealCommit?: (commitId: string) => void;
+  /** Cherry-picks commits (oldest first) onto the current branch. */
+  onCherryPickMany?: (commitIds: string[]) => void;
+  /** Why the cherry-pick can't run now, else `null`. */
+  operationBlockedReason?: string | null;
   repoPath: string;
   client: RepoClient;
   compare: CompareState;
@@ -51,6 +72,7 @@ export function CompareDiffPane({
   // Commits never change; the working tree does.
   const reloadKey = target.kind === "workingTree" ? refreshGeneration : 0;
   const rangeKey = fromId === null ? null : `${fromId}..${toId ?? "worktree"}`;
+  const showFiles = target.kind === "workingTree" || view === "files";
 
   const [files, setFiles] = useState<ChangedFile[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -71,7 +93,7 @@ export function CompareDiffPane({
   }
 
   useEffect(() => {
-    if (fromId === null) return;
+    if (fromId === null || showFiles === false) return;
     let ignore = false;
     const request =
       toId === null ? client.getWorkingTreeCompareFiles(repoPath, fromId) : client.getRangeFiles(repoPath, fromId, toId);
@@ -92,7 +114,7 @@ export function CompareDiffPane({
     return () => {
       ignore = true;
     };
-  }, [repoPath, client, fromId, toId, rangeKey, reloadKey, retryToken]);
+  }, [repoPath, client, fromId, toId, rangeKey, reloadKey, retryToken, showFiles]);
 
   const short = (id: string) => commits.find((c) => c.id === id)?.shortId ?? id.slice(0, 7);
   const described = (id: string) => {
@@ -120,8 +142,43 @@ export function CompareDiffPane({
       ? client.getWorkingTreeCompareDiff(repoPath, fromId as string, file.path, file.oldPath, opts)
       : client.getRangeDiff(repoPath, fromId as string, toId, file.path, file.oldPath, opts);
 
+  // A branch or two-commit compare also lists each side's commits (#1397).
+  const hasCommits = target.kind !== "workingTree";
+  const showCommits = hasCommits && view === "commits";
   let body;
-  if (compare.error !== null) {
+  if (showCommits && compare.error === null) {
+    body =
+      target.kind === "branch" ? (
+        <CompareCommitsList
+          client={client}
+          repoPath={repoPath}
+          left="HEAD"
+          right={target.refName}
+          leftLabel={currentLabel}
+          rightLabel={target.label}
+          rightFirst={!sidesSwapped}
+          reloadKey={refreshGeneration}
+          pickOnto={currentLabel}
+          onRevealCommit={onRevealCommit}
+          onCherryPickMany={onCherryPickMany}
+          blockedReason={operationBlockedReason}
+        />
+      ) : target.kind === "commits" ? (
+        <CompareCommitsList
+          client={client}
+          repoPath={repoPath}
+          left={target.fromId}
+          right={target.toId}
+          leftLabel={short(target.fromId)}
+          rightLabel={short(target.toId)}
+          rightFirst
+          reloadKey={0}
+          pickOnto={null}
+          onRevealCommit={onRevealCommit}
+          blockedReason={operationBlockedReason}
+        />
+      ) : null;
+  } else if (compare.error !== null) {
     body = <InlineError message={compare.error.message} hint={compare.error.hint} onRetry={onRetry} onDismiss={onClose} />;
   } else if (fromId === null) {
     body = <p className={styles.status}>{`Finding where ${target.kind === "branch" ? target.label : "it"} diverged…`}</p>;
@@ -177,7 +234,17 @@ export function CompareDiffPane({
       <section className={styles.header} aria-label="Comparison">
         <div className={styles.titleRow}>
           <h2 className={styles.title}>{heading}</h2>
-          {target.kind === "commits" && (
+          {hasCommits && (
+            <div className={styles.views}>
+              <button type="button" aria-pressed={view === "commits"} onClick={() => onViewChange?.("commits")}>
+                Commits
+              </button>
+              <button type="button" aria-pressed={view === "files"} onClick={() => onViewChange?.("files")}>
+                Files
+              </button>
+            </div>
+          )}
+          {(target.kind === "commits" || (target.kind === "branch" && showCommits)) && (
             <button type="button" aria-label="Swap sides" onClick={onSwap}>
               Swap
             </button>
