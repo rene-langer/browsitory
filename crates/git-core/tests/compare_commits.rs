@@ -258,6 +258,38 @@ fn unrelated_commits_list_their_whole_histories_as_git_does() {
 }
 
 #[test]
+fn a_child_older_than_its_parent_still_comes_first_as_git_date_order_does() {
+    let Some(dir) = diverged() else {
+        return;
+    };
+    let path = dir.path();
+    // d (3000) and its child c (1000, a clock behind) merged with e (2000): by date alone d would
+    // come before its child c; git keeps children before parents.
+    git_ok(path, &["checkout", "-q", "-b", "skewed", "main~3"]);
+    write(path, "x.txt", "d\n");
+    commit(path, 3_000, "d");
+    write(path, "x.txt", "c\n");
+    commit(path, 1_000, "c");
+    git_ok(path, &["checkout", "-q", "-b", "other", "main~3"]);
+    write(path, "y.txt", "e\n");
+    commit(path, 2_000, "e");
+    git_ok(path, &["checkout", "-q", "skewed"]);
+    git_at(path, 6_000, &["merge", "-q", "--no-ff", "-m", "m", "other"]);
+    let result = compared(path, "main", "skewed", true);
+    assert_eq!(
+        listed(&result.right),
+        git_side(path, "--right-only", "main", "skewed")
+    );
+    let summaries: Vec<&str> = result
+        .right
+        .commits
+        .iter()
+        .map(|c| c.commit.summary.as_str())
+        .collect();
+    assert_eq!(summaries, vec!["m", "e", "c", "d"]);
+}
+
+#[test]
 fn an_unknown_revision_is_an_error() {
     let Some(dir) = diverged() else {
         return;
