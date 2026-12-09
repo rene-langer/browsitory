@@ -24,3 +24,19 @@ export function upstreamPushBranch(upstream: UpstreamInfo): string | null {
   if (upstream.pushBranch !== undefined) return upstream.pushBranch;
   return upstream.remoteBranch === upstream.localBranch ? upstream.remoteBranch : null;
 }
+
+/**
+ * Where "Push up to here" sends a commit of the current branch (#1398): the push remote and
+ * `<remote>/<branch>` Push itself would use, with the upstream the unpushed commits are counted
+ * against; `null` without an upstream, when Push would ask where, or for a local push remote
+ * (`.`), which is no remote to push to.
+ */
+export function upstreamPushTarget(
+  upstream: UpstreamInfo | null,
+): { upstream: UpstreamInfo; pushRemote: string; pushTarget: string } | null {
+  if (upstream === null) return null;
+  const pushRemote = upstreamPushRemote(upstream);
+  const branch = upstreamPushBranch(upstream);
+  if (branch === null || pushRemote === ".") return null;
+  return { upstream, pushRemote, pushTarget: `${pushRemote}/${branch}` };
+}

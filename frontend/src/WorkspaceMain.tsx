@@ -37,6 +37,8 @@ import type { useSequenceActions } from "./state/useSequenceActions";
 import { useCommitLineStats } from "./state/useCommitLineStats";
 import { useShowLineStats, writeShowLineStats } from "./lib/lineStatsPreference";
 import { FETCH_MORE_COMMITS } from "./lib/shallowHistory";
+import { upstreamFetchRemote, upstreamRemoteName } from "./lib/upstream";
+import { upstreamPushTarget } from "./lib/pushTarget";
 import { useCopyToClipboard } from "./state/useCopyToClipboard";
 import { FindScope } from "./components/FindScope";
 
@@ -189,8 +191,17 @@ export function WorkspaceMain({
     revealMatch,
   );
   const stepMatch = (direction: -1 | 1) => void searchMatches.step(direction);
+  // "Push up to here" (#1398): where Push sends the current branch, when that is settled.
+  const pushUpToHere = useMemo(() => {
+    const target = upstreamPushTarget(appState.state.upstream);
+    if (target === null) return undefined;
+    return {
+      ...target,
+      onPush: (commitId: string) => void appState.pushCommit(target.pushRemote, commitId, null),
+    };
+  }, [appState]);
   // #612: the repository a commit message's `#123` links to.
-  const upstreamRemote = appState.state.upstream?.remoteName ?? null;
+  const upstreamRemote = upstreamRemoteName(appState.state.upstream);
   const issueForge = useMemo(
     () => issueForgeRepository(appState.state.forgeRepositories, upstreamRemote),
     [appState.state.forgeRepositories, upstreamRemote],
@@ -198,7 +209,7 @@ export function WorkspaceMain({
   const currentBranch = appState.state.branches.find((branch) => branch.isCurrent)?.name ?? null;
   const shallow = appState.state.headInfo.shallow === true;
   // A shallow repository's history (#1319), from the remote the toolbar's Fetch uses.
-  const historyRemote = appState.state.upstream?.remoteName ?? appState.state.remotes[0]?.name;
+  const historyRemote = upstreamFetchRemote(appState.state.upstream, appState.state.remotes) ?? undefined;
   const copyToClipboard = useCopyToClipboard();
   // "Copy describe" (#1323): `git describe --tags`, or the short SHA when no tag was found
   // before the commit, as `--always` gives it.
@@ -356,6 +367,9 @@ export function WorkspaceMain({
             onEditNote={(commitId) => appState.openDialog({ kind: "editNote", commitId })}
             onDeleteTagFromRemote={(tagName) => appState.openDialog({ kind: "deleteRemoteTag", tagName })}
             onCompareTag={compare.compareBranch}
+            onMergeTag={(refName) => appState.openDialog({ kind: "merge", branchName: refName })}
+            onMergeCommit={(commitId) => appState.openDialog({ kind: "merge", branchName: commitId })}
+            pushUpToHere={pushUpToHere}
             revealRequest={revealRequest}
             lineStats={showLineStats ? lineStats.stats : undefined}
             onCommitsVisible={showLineStats ? lineStats.request : undefined}

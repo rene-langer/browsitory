@@ -89,6 +89,10 @@ pub struct BranchInfo {
     /// The upstream is configured but its tracking ref doesn't exist: `[gone]` in
     /// `git branch -vv` (#1318).
     pub upstream_gone: bool,
+    /// The upstream's tracking ref by its short name, as git's `%(upstream:short)` names it
+    /// (#1412): `main` for `remote = .`, `mirror/feature` for a remote whose fetch refspec stores
+    /// it there; `None` without upstream or when no fetch refspec maps it.
+    pub tracking_name: Option<String>,
 }
 
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, BranchError> {
@@ -123,6 +127,9 @@ pub fn list_branches_cached(
             }
             None => (None, None),
         };
+        let tracking_name = configured.as_ref().and_then(|(remote, remote_branch)| {
+            crate::remote::upstream_tracking_name(repo, remote, remote_branch)
+        });
         branches.push(BranchInfo {
             name: name.to_string(),
             is_current: branch.is_head(),
@@ -130,6 +137,7 @@ pub fn list_branches_cached(
             ahead,
             behind,
             upstream_gone,
+            tracking_name,
         });
     }
     cache.retain(&pairs);

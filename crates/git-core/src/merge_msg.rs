@@ -15,10 +15,14 @@ enum Source {
     RemoteTracking(String),
     /// What `git pull` merges, as its `FETCH_HEAD` names it: `branch 'x' of <url>`.
     Pulled { branch: String, url: String },
+    /// A tag by its name, as `git merge <name>` names it (#1393): `tag 'v1'`.
+    Tag(String),
+    /// A commit by the id it was given (#1393): `commit '<id>'`.
+    Commit(String),
 }
 
 impl Source {
-    /// `target` as `merge::start_merge` takes it: a local branch name or a full ref.
+    /// `target` as `merge::start_merge` takes it: a local branch name, a full ref or a commit id.
     fn of(repo: &Repository, target: &str, pull: bool) -> Self {
         if let Some(short) = target.strip_prefix("refs/remotes/") {
             if pull {
@@ -27,6 +31,16 @@ impl Source {
                 }
             }
             return Source::RemoteTracking(short.to_string());
+        }
+        if let Some(name) = target.strip_prefix("refs/tags/") {
+            return Source::Tag(name.to_string());
+        }
+        // A full id that is also a branch's name merges the commit but is named as the branch,
+        // as git names it.
+        let is_branch = target.starts_with("refs/")
+            || repo.find_reference(&format!("refs/heads/{target}")).is_ok();
+        if !is_branch && crate::merge::is_full_object_id(target) {
+            return Source::Commit(target.to_string());
         }
         Source::Branch(
             target
@@ -42,6 +56,8 @@ impl Source {
             Source::Branch(name) => format!("Merge branch '{name}'"),
             Source::RemoteTracking(name) => format!("Merge remote-tracking branch '{name}'"),
             Source::Pulled { branch, url } => format!("Merge branch '{branch}' of {url}"),
+            Source::Tag(name) => format!("Merge tag '{name}'"),
+            Source::Commit(id) => format!("Merge commit '{id}'"),
         }
     }
 
@@ -50,14 +66,64 @@ impl Source {
         match self {
             Source::Branch(name) | Source::RemoteTracking(name) => name.clone(),
             Source::Pulled { branch, url } => format!("'{branch}' of {url}"),
+            Source::Tag(name) => format!("tag '{name}'"),
+            Source::Commit(id) => format!("commit '{id}'"),
         }
     }
+}
+
+/// The message of the annotated tag `refs/tags/<name>` as `git fmt-merge-msg` adds it under the
+/// title (`fmt_merge_msg_sigs`): the tag's body up to its signature, ending in a newline; `None`
+/// for a lightweight tag or an empty body. git's verdict on the signature, which it adds as
+/// comment lines the commit drops, is left out.
+fn tag_body(repo: &Repository, name: &str) -> Option<String> {
+    let target = repo
+        .find_reference(&format!("refs/tags/{name}"))
+        .ok()?
+        .target()?;
+    let odb = repo.odb().ok()?;
+    let object = odb.read(target).ok()?;
+    if object.kind() != git2::ObjectType::Tag {
+        return None;
+    }
+    let raw = object.data();
+    let raw = &raw[..signature_start(raw)];
+    let body = raw.windows(2).position(|pair| pair == b"\n\n")? + 2;
+    let mut text = String::from_utf8_lossy(&raw[body..]).into_owned();
+    if text.is_empty() {
+        return None;
+    }
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Some(text)
+}
+
+/// Where the signature of a signed tag object starts (git's `parse_signed_buffer`): the last
+/// line that opens one, else the end.
+fn signature_start(raw: &[u8]) -> usize {
+    const STARTS: [&[u8]; 4] = [
+        b"-----BEGIN PGP SIGNATURE-----",
+        b"-----BEGIN PGP MESSAGE-----",
+        b"-----BEGIN SIGNED MESSAGE-----",
+        b"-----BEGIN SSH SIGNATURE-----",
+    ];
+    let mut found = raw.len();
+    let mut offset = 0;
+    for line in raw.split_inclusive(|&byte| byte == b'\n') {
+        if STARTS.iter().any(|start| line.starts_with(start)) {
+            found = offset;
+        }
+        offset += line.len();
+    }
+    found
 }
 
 /// The message `git merge --no-commit` (or, with `pull`, `git pull --no-commit`) leaves for the
 /// merge of `target` (`their` is its commit) into HEAD, before any list of conflicts: the
 /// subject with ` into <branch>` unless `merge.suppressDest` matches the branch (`main` and
-/// `master` when unset; `HEAD` when detached), then with `merge.log` the merged commits'
+/// `master` when unset; `HEAD` when detached), then an annotated tag's message (#1393), then
+/// with `merge.log` the merged commits'
 /// subjects, newest first, merge commits left out. Without `git merge`'s editor, so no `By`/`Via`
 /// comment lines.
 pub(crate) fn merge_message(
@@ -75,6 +141,12 @@ pub(crate) fn merge_message(
         message.push_str(&current);
     }
     message.push('\n');
+    if let Source::Tag(name) = &source {
+        if let Some(body) = tag_body(repo, name) {
+            message.push('\n');
+            message.push_str(&body);
+        }
+    }
     if let Some(limit) = merge_log_limit(&config) {
         message.push_str(&shortlog(repo, &source.log_name(), their, limit)?);
     }

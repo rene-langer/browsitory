@@ -37,6 +37,8 @@ export function PushBranchDialog({
   remotes,
   branchUpstream,
   onPush,
+  commit = null,
+  onPushCommit,
   onCancel,
   blockedReason = null,
 }: {
@@ -45,6 +47,12 @@ export function PushBranchDialog({
   /** `BranchInfo.upstream` of `localBranch` ("origin/main"), or null/undefined without one. */
   branchUpstream: string | null | undefined;
   onPush: (remoteName: string, remoteBranch: string, setUpstream: boolean) => void;
+  /**
+   * What to push (#1398): with a commit (the one selected in the graph), the dialog offers it
+   * besides the branch tip; pushing it calls `onPushCommit` and sets no upstream.
+   */
+  commit?: { id: string; shortId: string } | null;
+  onPushCommit?: (remoteName: string, remoteBranch: string, commitId: string) => void;
   onCancel: () => void;
   /** Why repository operations are blocked now, or `null`. */
   blockedReason?: string | null;
@@ -56,6 +64,8 @@ export function PushBranchDialog({
   // Publishing a branch without an upstream is the common case; one that already tracks
   // something keeps it unless the user opts in.
   const [setUpstream, setSetUpstream] = useState(branchUpstream == null);
+  const [what, setWhat] = useState<"tip" | "commit">("tip");
+  const pushesCommit = what === "commit" && commit !== null && onPushCommit !== undefined;
   const trimmed = remoteBranch.trim();
   const problem = remoteBranchProblem(trimmed);
   const blocked = trimmed === "" || problem !== null || remoteName === "" || blockedReason !== null;
@@ -66,9 +76,21 @@ export function PushBranchDialog({
         className={styles.form}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!blocked) onPush(remoteName, trimmed, setUpstream);
+          if (blocked) return;
+          if (pushesCommit) onPushCommit(remoteName, trimmed, commit.id);
+          else onPush(remoteName, trimmed, setUpstream);
         }}
       >
+        {commit !== null && onPushCommit !== undefined && (
+          <Field label="What to push">
+            {(props) => (
+              <select {...props} value={what} onChange={(event) => setWhat(event.target.value === "commit" ? "commit" : "tip")}>
+                <option value="tip">{`Branch tip (${localBranch})`}</option>
+                <option value="commit">{`Commit ${commit.shortId}`}</option>
+              </select>
+            )}
+          </Field>
+        )}
         <Field label="Remote">
           {(props) => (
             <select {...props} value={remoteName} onChange={(event) => setRemoteName(event.target.value)}>
@@ -92,7 +114,12 @@ export function PushBranchDialog({
           )}
         </Field>
         <label className={styles.checkbox}>
-          <input type="checkbox" checked={setUpstream} onChange={(event) => setSetUpstream(event.target.checked)} />
+          <input
+            type="checkbox"
+            checked={setUpstream && !pushesCommit}
+            disabled={pushesCommit}
+            onChange={(event) => setSetUpstream(event.target.checked)}
+          />
           Set as upstream
         </label>
         <BlockedReason id={reasonId} reason={blockedReason} />

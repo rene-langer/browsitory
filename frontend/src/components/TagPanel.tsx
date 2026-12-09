@@ -48,6 +48,7 @@ export function TagPanel({
   onBranchFromCommit,
   onCheckoutCommit,
   onCompareTag,
+  onMergeTag,
   currentBranch = null,
   onExportArchive,
   onGoToTag,
@@ -76,6 +77,8 @@ export function TagPanel({
   onCheckoutCommit: (commitId: string) => void;
   /** A row menu's "Compare with current branch" (#119): `refs/tags/<name>` and the name. */
   onCompareTag?: (refName: string, label: string) => void;
+  /** Opens the merge dialog for a tag, `refs/tags/<name>` (#1393). */
+  onMergeTag?: (refName: string) => void;
   /** "Export as archive…" (#1303) of a tag's commit. */
   onExportArchive?: (commitId: string, tag: string) => void;
   /** The checked-out branch, `null` on a detached HEAD (the compare item's label). */
@@ -346,6 +349,7 @@ export function TagPanel({
             onBranchFromCommit,
             onCheckoutCommit,
             onCompareTag,
+            onMergeTag,
             currentBranch,
             onExportArchive,
             onDeleteFromRemote,

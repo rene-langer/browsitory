@@ -112,7 +112,12 @@ export type BranchInfo = { name: string, isCurrent: boolean, upstream: string | 
 /**
  * The upstream's tracking ref is gone (`[gone]` in `git branch -vv`, #1318).
  */
-upstreamGone: boolean, };
+upstreamGone: boolean, 
+/**
+ * The upstream as git names it (`%(upstream:short)`, #1412): its tracking ref's short name,
+ * `main` for a local upstream; null without one or when no fetch refspec maps it.
+ */
+trackingName: string | null, };
 
 export type BranchTipTime = { refName: string, time: number, };
 
@@ -609,7 +614,7 @@ export type RepoWatch = { repoPath: string, kind: RepoWatchKind, };
 
 export type RepoWatchKind = "Changed" | "Stopped";
 
-export type Rerun = { "kind": "Fetch", remoteName: string, prune: boolean | null, } | { "kind": "FetchAll", prune: boolean | null, } | { "kind": "Pull" } | { "kind": "PushCurrentBranch", remoteName: string, noVerify: boolean, } | { "kind": "PushBranch", remoteName: string, localBranch: string, remoteBranch: string, setUpstream: boolean, noVerify: boolean, } | { "kind": "PushTags", remoteName: string, names: Array<string>, noVerify: boolean, } | { "kind": "UserCommand", commandId: string, context: UserCommandContext, };
+export type Rerun = { "kind": "Fetch", remoteName: string, prune: boolean | null, } | { "kind": "FetchAll", prune: boolean | null, } | { "kind": "Pull" } | { "kind": "PushCurrentBranch", remoteName: string, noVerify: boolean, } | { "kind": "PushBranch", remoteName: string, localBranch: string, remoteBranch: string, setUpstream: boolean, noVerify: boolean, } | { "kind": "PushTags", remoteName: string, names: Array<string>, noVerify: boolean, } | { "kind": "PushCommit", remoteName: string, commitId: string, remoteBranch: string | null, noVerify: boolean, } | { "kind": "PushNotes", remoteName: string, noVerify: boolean, } | { "kind": "UserCommand", commandId: string, context: UserCommandContext, };
 
 export type ResetMode = "soft" | "mixed" | "hard";
 
@@ -722,7 +727,7 @@ export type Trailer = { key: string, value: string, };
 
 export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "StaleLease" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "HookFailed" | "LockHeld" | "ProxyUnsupported";
 
-export type TransferOperation = "Fetch" | "FetchAll" | "Pull" | "PushBranch" | "ForcePushBranch" | "PushTags" | "DeleteRemoteBranch" | "DeleteRemoteTag" | "Clone" | "BackgroundFetch";
+export type TransferOperation = "Fetch" | "FetchAll" | "Pull" | "PushBranch" | "ForcePushBranch" | "PushTags" | "PushCommit" | "PushNotes" | "DeleteRemoteBranch" | "DeleteRemoteTag" | "Clone" | "BackgroundFetch";
 
 export type TransferProgress = { operationId: string, operation: TransferOperation, phase: TransferProgressPhase, errorKind: TransferErrorKind | null, current: number, total: number, receivedBytes: number, message: string | null, 
 /**
@@ -761,7 +766,12 @@ pushRemote: string,
  * Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
  * dialog.
  */
-pushBranch: string | null, };
+pushBranch: string | null, 
+/**
+ * The upstream as git names it (`%(upstream:short)`, #1412): its tracking ref's short name,
+ * `main` for a local upstream (`remoteName` `.`); null when no fetch refspec maps it.
+ */
+trackingName: string | null, };
 
 export type UserCommand = { id: string, name: string, commandLine: string, workingDirectory: string | null, targets: Array<UserCommandTarget>, confirm: boolean, showOutput: boolean, refresh: boolean, variables: Array<UserCommandVariable>, problem: string | null, };
 

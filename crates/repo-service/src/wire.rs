@@ -194,6 +194,9 @@ pub struct BranchInfoDto {
     pub behind: Option<usize>,
     /// The upstream's tracking ref is gone (`[gone]` in `git branch -vv`, #1318).
     pub upstream_gone: bool,
+    /// The upstream as git names it (`%(upstream:short)`, #1412): its tracking ref's short name,
+    /// `main` for a local upstream; null without one or when no fetch refspec maps it.
+    pub tracking_name: Option<String>,
 }
 
 /// What Clean up branches offers (#1318).
@@ -538,6 +541,9 @@ pub struct UpstreamInfoDto {
     /// Where Push lands on `pushRemote` under `push.default`; null = ask with the Push to…
     /// dialog.
     pub push_branch: Option<String>,
+    /// The upstream as git names it (`%(upstream:short)`, #1412): its tracking ref's short name,
+    /// `main` for a local upstream (`remoteName` `.`); null when no fetch refspec maps it.
+    pub tracking_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -683,6 +689,7 @@ impl From<git_core::remote::UpstreamInfo> for UpstreamInfoDto {
             behind: upstream.behind,
             push_remote: upstream.push_remote,
             push_branch: upstream.push_branch,
+            tracking_name: upstream.tracking_name,
         }
     }
 }
@@ -696,6 +703,7 @@ impl From<git_core::branch::BranchInfo> for BranchInfoDto {
             ahead: b.ahead,
             behind: b.behind,
             upstream_gone: b.upstream_gone,
+            tracking_name: b.tracking_name,
         }
     }
 }
@@ -2184,6 +2192,16 @@ pub enum RerunDto {
         names: Vec<String>,
         no_verify: bool,
     },
+    PushCommit {
+        remote_name: String,
+        commit_id: String,
+        remote_branch: Option<String>,
+        no_verify: bool,
+    },
+    PushNotes {
+        remote_name: String,
+        no_verify: bool,
+    },
     UserCommand {
         command_id: String,
         context: UserCommandContextDto,
@@ -2224,6 +2242,24 @@ impl From<crate::oplog::Rerun> for RerunDto {
             } => Self::PushTags {
                 remote_name,
                 names,
+                no_verify,
+            },
+            Rerun::PushCommit {
+                remote_name,
+                commit_id,
+                remote_branch,
+                no_verify,
+            } => Self::PushCommit {
+                remote_name,
+                commit_id,
+                remote_branch,
+                no_verify,
+            },
+            Rerun::PushNotes {
+                remote_name,
+                no_verify,
+            } => Self::PushNotes {
+                remote_name,
                 no_verify,
             },
             Rerun::UserCommand {

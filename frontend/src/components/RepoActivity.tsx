@@ -14,6 +14,8 @@ const OPERATION_TITLE: Record<TransferOperation, string> = {
   PushBranch: "Pushing",
   ForcePushBranch: "Force pushing",
   PushTags: "Pushing tags",
+  PushCommit: "Pushing a commit",
+  PushNotes: "Pushing notes",
   DeleteRemoteBranch: "Deleting a remote branch",
   DeleteRemoteTag: "Deleting a remote tag",
   Clone: "Cloning",
@@ -23,6 +25,8 @@ const SENDS = new Set<TransferOperation>([
   "PushBranch",
   "ForcePushBranch",
   "PushTags",
+  "PushCommit",
+  "PushNotes",
   "DeleteRemoteBranch",
   "DeleteRemoteTag",
 ]);

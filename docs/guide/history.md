@@ -107,7 +107,10 @@ To write one, choose **Add or edit note…** in the commit's menu or the command
 emptied note is removed too). Browsitory writes only to `core.notesRef` (`refs/notes/commits`
 when unset): a note from a `notes.displayRef` ref is read-only, and its heading names the ref
 that can be edited. Each change is one **Undo** step. Git doesn't push notes with your branches:
-push them with `git push <remote> refs/notes/commits` (or your notes ref).
+**Push notes to ⟨remote⟩** in the command palette pushes the notes ref to the same ref on the
+remote, as `git push <remote> refs/notes/commits` does (never forced: notes someone else pushed
+first make it fail, and the `pre-push` hook runs). Fetching notes stays as your git config sets
+it (`remote.<name>.fetch`).
 
 ??? note "Details"
     The note is cleaned up as git cleans it (spaces at line ends and blank lines at the start and

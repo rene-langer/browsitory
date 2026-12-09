@@ -95,6 +95,16 @@ export function rebaseOntoAction(
   };
 }
 
+/**
+ * "Merge <name> into <current>…" for a ref that isn't a local branch (#1393): a remote-tracking
+ * branch or a tag, `name` as the menus show it. Refused on a detached HEAD (there is no branch to
+ * merge into) and under the busy rule; it only opens the merge dialog.
+ */
+export function mergeRefAction(blockers: OperationBlockers, currentBranch: string | null, name: string): PaletteAction {
+  const label = `Merge ${name} into ${currentBranch ?? "HEAD"}…`;
+  return { label, paletteLabel: label, ...gate(blockers, currentBranch === null ? NO_BRANCH : undefined) };
+}
+
 export interface RemoteBranchActions {
   /** Switches to the same-named local branch, or creates it tracking this one. */
   checkout: MenuAction;
@@ -152,7 +162,7 @@ function sameRef(a: RebaseTarget, b: RebaseTarget): boolean {
  * branches. Both act on the current branch, so one side of the drop must be it: a branch dropped
  * on it is merged into it (or it is rebased onto that branch), and it dropped on a branch is
  * rebased onto that branch (or that branch is merged into it), the natural choice first. A remote
- * branch can't be merged from the menus, so with one only Rebase is offered. When every choice is
+ * branch is merged by its remote-tracking ref (#1393). When every choice is
  * disabled (the busy rule), the drop is refused with that reason.
  */
 export function branchDropActions(
@@ -181,10 +191,17 @@ export function branchDropActions(
     items.push({ label, paletteLabel: label, enabled: rebase.enabled, reason: rebase.reason, run: { kind: "rebase", onto: rebase.onto } });
   }
   const otherBranch = other.kind === "local" ? branches.find((branch) => branch.name === other.name) : undefined;
-  if (otherBranch !== undefined) {
-    const merge = branchActions({ blockers, remoteCount: 0, upstream: null }, otherBranch).merge;
+  // A remote branch is merged by its remote-tracking ref (#1393).
+  const merge =
+    otherBranch !== undefined
+      ? branchActions({ blockers, remoteCount: 0, upstream: null }, otherBranch).merge
+      : other.kind === "remote"
+        ? mergeRefAction(blockers, current.name, name)
+        : null;
+  if (merge !== null) {
     const label = `Merge ${name} into ${current.name}…`;
-    const item = { label, paletteLabel: label, enabled: merge.enabled, reason: merge.reason, run: { kind: "merge" as const, name } };
+    const target = other.kind === "remote" ? `refs/remotes/${other.remoteName}/${other.branchName}` : name;
+    const item = { label, paletteLabel: label, enabled: merge.enabled, reason: merge.reason, run: { kind: "merge" as const, name: target } };
     if (draggingCurrent) items.push(item);
     else items.unshift(item);
   }

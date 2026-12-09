@@ -1649,7 +1649,8 @@ describe("BranchTree — dragging a branch onto a branch", () => {
     expect(props.onRebaseOnto).not.toHaveBeenCalled();
   });
 
-  it("a remote branch dropped on the current branch offers Rebase only", async () => {
+  // #1393: a remote branch is merged by its remote-tracking ref.
+  it("a remote branch dropped on the current branch offers Merge, then Rebase", async () => {
     const { props } = renderTree({
       branches: threeBranches,
       remotes: originOnly,
@@ -1658,9 +1659,12 @@ describe("BranchTree — dragging a branch onto a branch", () => {
     fireEvent.click(screen.getByRole("treeitem", { name: "origin" }));
     const topicRow = await screen.findByRole("treeitem", { name: "topic" });
     drag(topicRow, mainRow());
-    expect(menuNames()).toEqual(["Rebase main onto origin/topic…", "Cancel"]);
+    expect(menuNames()).toEqual(["Merge origin/topic into main…", "Rebase main onto origin/topic…", "Cancel"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rebase main onto origin/topic…" }));
     expect(props.onRebaseOnto).toHaveBeenCalledWith("refs/remotes/origin/topic");
+    drag(topicRow, mainRow());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Merge origin/topic into main…" }));
+    expect(props.onMergeBranch).toHaveBeenCalledWith("refs/remotes/origin/topic");
   });
 
   it("shows why a drop between two other branches can't run, and refuses it", () => {

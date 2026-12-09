@@ -1,4 +1,5 @@
 import type { RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
+import { upstreamFetchRemote } from "./upstream";
 
 // Per repo, per machine: a UI preference, not repository state (see the 4b design). Same
 // mechanism as the branch tree's folder state (`persistedOpenState.ts`), so it works in both
@@ -33,6 +34,6 @@ export function effectiveFetchPrune(
   upstream: UpstreamInfo | null,
 ): boolean {
   if (override !== null) return override;
-  const target = upstream?.remoteName ?? remotes[0]?.name;
+  const target = upstreamFetchRemote(upstream, remotes);
   return remotes.find((remote) => remote.name === target)?.prune ?? false;
 }

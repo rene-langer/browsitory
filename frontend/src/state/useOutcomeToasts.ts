@@ -1,12 +1,8 @@
 import { useEffect, useRef } from "react";
 import { pullToast, transferToast } from "../lib/transferCopy";
+import { mergeTargetName } from "../lib/shortRefName";
 import type { AppState } from "./useAppState";
 import type { PushToast, ToastAction } from "./useToasts";
-
-/** `refs/remotes/origin/main` → `origin/main`, as the branch list shows it. */
-function shortRef(ref: string): string {
-  return ref.replace(/^refs\/(remotes|heads)\//, "");
-}
 
 /**
  * Toasts for a finished fetch, push, pull, merge, stash apply/pop, one-click history edit or patch action
@@ -63,11 +59,16 @@ export function useOutcomeToasts(
             : undefined,
     });
   }, [transferOutcome, pushToast]);
+  // A Sync that stopped without pushing (#1392).
+  const syncNotice = state.syncNotice;
+  useEffect(() => {
+    if (syncNotice !== null) pushToast(syncNotice.message, { tone: "warning" });
+  }, [syncNotice, pushToast]);
   const mergeOutcome = state.mergeOutcome;
   useEffect(() => {
     if (mergeOutcome === null) return;
     const { outcome } = mergeOutcome;
-    const branchName = shortRef(mergeOutcome.branchName);
+    const branchName = mergeTargetName(mergeOutcome.branchName);
     if (outcome.kind === "UpToDate") pushToast("Already up to date", { tone: "info" });
     else if (outcome.kind === "FastForwarded")
       pushToast(`Fast-forwarded to ${branchName}`, { action: undoToastAction() });

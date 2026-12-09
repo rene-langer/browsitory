@@ -310,6 +310,8 @@ export interface BranchInfo {
   behind?: number | null;
   /** The upstream's tracking ref is gone: deleted on the remote and pruned (`[gone]`, #1318). */
   upstreamGone?: boolean;
+  /** The upstream as git names it (`%(upstream:short)`, #1412); null without one. */
+  trackingName?: string | null;
 }
 
 /** A local branch whose upstream is gone, offered by Clean up branches (#1318). */
@@ -414,6 +416,12 @@ export interface UpstreamInfo {
    * see `lib/pushTarget.ts` for how a missing value is read.
    */
   pushBranch?: string | null;
+  /**
+   * The upstream as git names it (`%(upstream:short)`, #1412): its tracking ref's short name, `main`
+   * for a local upstream (`remoteName` "."); null when no fetch refspec maps it. Always sent by the
+   * backend; `lib/upstream.ts`'s `upstreamName` reads a missing one.
+   */
+  trackingName?: string | null;
 }
 
 export type OperationKind = "Merge" | "CherryPick" | "Revert";
@@ -710,6 +718,8 @@ export type Rerun =
       noVerify: boolean;
     }
   | { kind: "PushTags"; remoteName: string; names: string[]; noVerify: boolean }
+  | { kind: "PushCommit"; remoteName: string; commitId: string; remoteBranch: string | null; noVerify: boolean }
+  | { kind: "PushNotes"; remoteName: string; noVerify: boolean }
   /** A user command (#894), by id, on the selection it ran on. */
   | { kind: "UserCommand"; commandId: string; context: UserCommandContext };
 export interface OperationLogEntry {
@@ -751,6 +761,10 @@ export type TransferOperation =
   | "Pull"
   | "PushBranch"
   | "PushTags"
+  /** A commit pushed to a remote branch (#1398). */
+  | "PushCommit"
+  /** The notes ref pushed (#1377). */
+  | "PushNotes"
   | "ForcePushBranch"
   | "DeleteRemoteBranch"
   | "DeleteRemoteTag"
@@ -2208,6 +2222,17 @@ export interface RepoClient {
   /** Every push runs the `pre-push` hook unless `noVerify`; a failure completes `HookFailed`. */
   pushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   pushTags(repoPath: string, remoteName: string, names: string[], noVerify: boolean): Promise<string>;
+  /**
+   * Push up to a commit (#1398): `commitId` (a full id) to `remoteBranch` on `remoteName`, or with
+   * `remoteBranch` null to where Push sends the current branch. The local branch stays; never
+   * forced. Reported as a `PushCommit` transfer.
+   */
+  pushCommit(repoPath: string, remoteName: string, commitId: string, remoteBranch: string | null, noVerify: boolean): Promise<string>;
+  /**
+   * Push notes (#1377): the notes ref (`core.notesRef`, else `refs/notes/commits`) to the same ref
+   * on `remoteName`, as a `PushNotes` transfer; never forced.
+   */
+  pushNotes(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
   /**
    * Fetches every remote in turn under one operation id. A failed remote arrives as a
    * `RemoteFailed` progress event; the operation completes unless every remote failed.

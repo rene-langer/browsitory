@@ -2,6 +2,7 @@ import type { BranchInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { menuItem } from "../lib/actions/action";
 import {
   branchActions,
+  mergeRefAction,
   rebaseOntoAction,
   remoteBranchActions,
   type BranchDrop,
@@ -271,6 +272,7 @@ export function remoteBranchMenuItems({
   onCheckout,
   onSetUpstream,
   onRebaseOnto,
+  onMergeBranch,
   onCompareBranch,
   onIsolateGraphBranch,
   shownInGraph,
@@ -288,6 +290,8 @@ export function remoteBranchMenuItems({
   onSetUpstream: (remoteName: string, remoteBranch: string) => Promise<void>;
   /** Opens the rebase planner onto `onto`, a full ref name (#619). */
   onRebaseOnto: (onto: string) => void;
+  /** Opens the merge dialog for `target`, the remote-tracking ref's full name (#1393). */
+  onMergeBranch?: (target: string) => void;
   onCompareBranch?: (refName: string, label: string) => void;
   onIsolateGraphBranch: (kind: "local" | "remote", name: string) => void;
   /** The graph shows the branch: "Show in graph" is checked (its swatch's action, #143). */
@@ -299,11 +303,17 @@ export function remoteBranchMenuItems({
   /** The forge page links (#1347): "Open branch on …" when the remote is on a forge. */
   forge?: ForgeLinks | null;
 }): ContextMenuItem[] {
-  const actions = remoteBranchActions(blockers, remoteName, branchName, currentBranchName(branches));
-  const rebase = rebaseOntoAction(blockers, currentBranchName(branches), { kind: "remote", remoteName, branchName });
+  const current = currentBranchName(branches);
+  const actions = remoteBranchActions(blockers, remoteName, branchName, current);
+  const rebase = rebaseOntoAction(blockers, current, { kind: "remote", remoteName, branchName });
+  // #1393: merged by its remote-tracking ref, as `git merge origin/x`.
+  const merge = mergeRefAction(blockers, current, `${remoteName}/${branchName}`);
   return [
     { ...menuItem(actions.checkout, onCheckout), group: "branch" },
     { ...menuItem(actions.setAsUpstream, () => void onSetUpstream(remoteName, branchName)), group: "branch" },
+    ...(onMergeBranch !== undefined
+      ? [{ ...menuItem(merge, () => onMergeBranch(`refs/remotes/${remoteName}/${branchName}`)), group: "merge" }]
+      : []),
     ...(rebase !== null ? [{ ...menuItem(rebase, () => onRebaseOnto(rebase.onto)), group: "merge" }] : []),
     ...(onCompareBranch !== undefined
       ? [

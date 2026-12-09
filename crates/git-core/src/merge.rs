@@ -304,9 +304,9 @@ pub enum ConflictSegment {
     },
 }
 
-/// Merges `target` into the current branch. `target` is a local branch name, or a full ref name
-/// when it starts with `refs/` (the "Pull has diverged → Merge" path passes
-/// `refs/remotes/<remote>/<branch>`).
+/// Merges `target` into the current branch. `target` is a local branch name, a full ref name
+/// when it starts with `refs/` (a remote-tracking branch, as the "Pull has diverged → Merge" path
+/// passes it, or a tag), or a commit by its full id (#1393).
 ///
 /// With `merge.autoStash` the tracked local changes are stashed first, as `git merge` does
 /// (#1332, `autostash`): they come back when the merge is over (a fast-forward, a squash, up to
@@ -349,14 +349,7 @@ fn start_clean_merge(
         return Err(MergeError::AlreadyMerging);
     }
 
-    let refname = if target.starts_with("refs/") {
-        target.to_string()
-    } else {
-        format!("refs/heads/{target}")
-    };
-    let their_reference = repo.find_reference(&refname)?;
-    let their_commit = their_reference.peel_to_commit()?;
-    let their_annotated = repo.reference_to_annotated_commit(&their_reference)?;
+    let (their_commit, their_annotated) = resolve_target(repo, target)?;
 
     let (analysis, _preference) = repo.merge_analysis(&[&their_annotated])?;
     // git writes it once it knows what to merge: also when up to date or then refused (#1355).
@@ -478,12 +471,7 @@ fn merge_into_unborn(
     if opts.fast_forward == FastForward::Never {
         return Err(MergeError::MergeCommitIntoUnborn(branch));
     }
-    let refname = if target.starts_with("refs/") {
-        target.to_string()
-    } else {
-        format!("refs/heads/{target}")
-    };
-    let their_commit = repo.find_reference(&refname)?.peel_to_commit()?;
+    let (their_commit, _) = resolve_target(repo, target)?;
     let their_tree = their_commit.tree()?;
     // The guards of a fast-forward, against an empty HEAD.
     crate::worktree_guard::refuse_linked_folders::<MergeError>(
@@ -640,12 +628,43 @@ pub(crate) fn clear_squash_message(repo: &Repository) -> std::io::Result<()> {
     }
 }
 
-/// `target` without a `refs/heads/` or `refs/remotes/` prefix, for messages.
+/// `target` without a `refs/heads/`, `refs/remotes/` or `refs/tags/` prefix, for messages: the
+/// name `git merge` is given for it.
 fn short_ref_name(target: &str) -> &str {
     target
         .strip_prefix("refs/heads/")
         .or_else(|| target.strip_prefix("refs/remotes/"))
+        .or_else(|| target.strip_prefix("refs/tags/"))
         .unwrap_or(target)
+}
+
+/// Whether `target` is a full object id (SHA-1 or SHA-256), which `start_merge` takes as a
+/// commit (#1393).
+pub(crate) fn is_full_object_id(target: &str) -> bool {
+    matches!(target.len(), 40 | 64) && target.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// The commit `target` names and its annotated commit (#1393): a commit by its full id, a full
+/// ref when it starts with `refs/` (a remote-tracking branch, a tag, peeled to its commit), else
+/// a local branch. Like git, a full id is the object even when a branch has that name.
+fn resolve_target<'r>(
+    repo: &'r Repository,
+    target: &str,
+) -> Result<(git2::Commit<'r>, git2::AnnotatedCommit<'r>), MergeError> {
+    if is_full_object_id(target) {
+        let commit = repo.find_commit(git2::Oid::from_str(target)?)?;
+        let annotated = repo.find_annotated_commit(commit.id())?;
+        return Ok((commit, annotated));
+    }
+    let refname = if target.starts_with("refs/") {
+        target.to_string()
+    } else {
+        format!("refs/heads/{target}")
+    };
+    let reference = repo.find_reference(&refname)?;
+    let commit = reference.peel_to_commit()?;
+    let annotated = repo.reference_to_annotated_commit(&reference)?;
+    Ok((commit, annotated))
 }
 
 /// What merging a branch into HEAD would do, for the merge dialog (#1346). Computed without
@@ -696,13 +715,7 @@ pub fn merge_preview(
 ) -> Result<MergePreview, MergeError> {
     let deadline = std::time::Instant::now() + budget;
     let spent = || std::time::Instant::now() >= deadline;
-    let refname = if target.starts_with("refs/") {
-        target.to_string()
-    } else {
-        format!("refs/heads/{target}")
-    };
-    let their_reference = repo.find_reference(&refname)?;
-    let theirs = their_reference.peel_to_commit()?;
+    let (theirs, annotated) = resolve_target(repo, target)?;
     let ours = match repo.head() {
         Err(error) if error.code() == git2::ErrorCode::UnbornBranch => None,
         head => Some(head?.peel_to_commit()?),
@@ -710,7 +723,6 @@ pub fn merge_preview(
     let (up_to_date, fast_forward) = match &ours {
         None => (false, true),
         Some(ours) => {
-            let annotated = repo.reference_to_annotated_commit(&their_reference)?;
             let (analysis, _) = repo.merge_analysis(&[&annotated])?;
             let up_to_date = analysis.is_up_to_date() || ours.id() == theirs.id();
             (up_to_date, !up_to_date && analysis.is_fast_forward())
@@ -1992,6 +2004,16 @@ pub fn resolve_add_delete_conflict(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_object_id_is_40_or_64_hex_digits() {
+        assert!(is_full_object_id(&"a1".repeat(20)));
+        assert!(is_full_object_id(&"F0".repeat(32)));
+        assert!(!is_full_object_id("deadbeef"));
+        assert!(!is_full_object_id(&"a1".repeat(21)));
+        assert!(!is_full_object_id(&"z".repeat(40)));
+        assert!(!is_full_object_id(&"g".repeat(64)));
+    }
 
     #[test]
     fn conflict_markers_are_seven_angle_brackets_at_a_line_start() {

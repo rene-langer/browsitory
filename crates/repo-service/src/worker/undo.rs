@@ -115,7 +115,11 @@ pub(super) fn merge_label(branch_name: &str, squash: bool) -> String {
     let name = branch_name
         .strip_prefix("refs/heads/")
         .or_else(|| branch_name.strip_prefix("refs/remotes/"))
+        .or_else(|| branch_name.strip_prefix("refs/tags/"))
         .unwrap_or(branch_name);
+    // A commit merged by its id (#1393), shortened like every other label's.
+    let is_id = matches!(name.len(), 40 | 64) && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let name = if is_id { short(name) } else { name.to_string() };
     fit(format!("{verb} {name}"))
 }
 
@@ -1313,6 +1317,17 @@ mod tests {
         assert_eq!(
             merge("refs/heads/topic", false),
             Some(("Merge topic".into(), SnapshotScope::Full))
+        );
+    }
+
+    /// #1393: only a full commit id is shortened; a branch named with hex digits keeps its name.
+    #[test]
+    fn merge_labels_shorten_only_a_full_commit_id() {
+        assert_eq!(merge_label(&"ab".repeat(20), false), "Merge abababa");
+        assert_eq!(merge_label("deadbeefcafe", false), "Merge deadbeefcafe");
+        assert_eq!(
+            merge_label(&"x".repeat(40), false),
+            format!("Merge {}", "x".repeat(40))
         );
     }
 

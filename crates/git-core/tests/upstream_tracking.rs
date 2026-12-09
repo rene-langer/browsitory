@@ -251,3 +251,70 @@ fn an_upstream_no_refspec_maps_is_not_gone_and_pull_says_why() {
         "{error}"
     );
 }
+
+/// git's `%(upstream:short)` for `branch`: the tracking ref's short name (#1412).
+fn upstream_short(dir: &Path, branch: &str) -> String {
+    git_out(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(upstream:short)",
+            &format!("refs/heads/{branch}"),
+        ],
+    )
+    .trim()
+    .to_string()
+}
+
+#[test]
+fn a_local_upstream_is_named_by_the_local_branch_as_git_names_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = local_upstream();
+
+    let branches = list_branches(&repo).unwrap();
+    let upstream = current_upstream(&repo).unwrap().unwrap();
+
+    assert_eq!(upstream_short(dir.path(), "feature"), "main", "git");
+    assert_eq!(upstream.tracking_name.as_deref(), Some("main"));
+    assert_eq!(
+        branch(&branches, "feature").tracking_name.as_deref(),
+        Some("main")
+    );
+    assert_eq!(branch(&branches, "main").tracking_name, None);
+}
+
+#[test]
+fn an_upstream_stored_by_a_custom_refspec_is_named_by_its_tracking_ref_as_git_names_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (root, repo) = mirror_refspec();
+    let loc = root.path().join("loc");
+
+    let branches = list_branches(&repo).unwrap();
+    let upstream = current_upstream(&repo).unwrap().unwrap();
+
+    assert_eq!(upstream_short(&loc, "feature"), "mirror/feature", "git");
+    assert_eq!(upstream.tracking_name.as_deref(), Some("mirror/feature"));
+    assert_eq!(
+        branch(&branches, "feature").tracking_name.as_deref(),
+        Some("mirror/feature")
+    );
+}
+
+#[test]
+fn an_upstream_no_refspec_maps_has_no_tracking_name() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (root, repo) = mirror_refspec();
+    let loc = root.path().join("loc");
+    git(&loc, &["config", "branch.feature.merge", "refs/tags/x"]);
+
+    let upstream = current_upstream(&repo).unwrap().unwrap();
+
+    assert_eq!(upstream_short(&loc, "feature"), "", "git");
+    assert_eq!(upstream.tracking_name, None);
+}

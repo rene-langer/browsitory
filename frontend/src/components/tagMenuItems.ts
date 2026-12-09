@@ -2,6 +2,8 @@ import type { RemoteInfo } from "../ipc/RepoClient";
 import type { CopyToClipboard } from "../state/useCopyToClipboard";
 import type { ContextMenuItem } from "./primitives/ContextMenu";
 import { compareLabelFor } from "./branchMenuItems";
+import { menuItem } from "../lib/actions/action";
+import { mergeRefAction } from "../lib/actions/branchActions";
 
 /**
  * The actions on one tag, shared by the tag badge menu in the graph (`CommitGraph`) and the
@@ -21,6 +23,7 @@ export function tagMenuItems({
   onBranchFromCommit,
   onCheckoutCommit,
   onCompareTag,
+  onMergeTag,
   currentBranch = null,
   onExportArchive,
   onDeleteFromRemote,
@@ -42,7 +45,9 @@ export function tagMenuItems({
    * tag to its commit.
    */
   onCompareTag?: (refName: string, label: string) => void;
-  /** The checked-out branch, `null` on a detached HEAD ("Compare with HEAD"). */
+  /** Opens the merge dialog for `refs/tags/<name>` (#1393). */
+  onMergeTag?: (refName: string) => void;
+  /** The checked-out branch, `null` on a detached HEAD ("Compare with HEAD", no merge). */
   currentBranch?: string | null;
   /** "Export as archive…" (#1303) of the tag's commit, named after the tag; read-only. */
   onExportArchive?: (commitId: string, tag: string) => void;
@@ -80,6 +85,11 @@ export function tagMenuItems({
       title: busyTitle,
       group: "commit",
     });
+  }
+  if (commitId !== null && onMergeTag !== undefined) {
+    // #1393: merged by its ref, as `git merge v1`; only opens the merge dialog.
+    const merge = mergeRefAction({ blocked: disabled, reason: disabledReason ?? null }, currentBranch, tag);
+    items.push({ ...menuItem(merge, () => onMergeTag(`refs/tags/${tag}`)), group: "commit" });
   }
   if (commitId !== null && onCompareTag !== undefined) {
     items.push({

@@ -34,7 +34,8 @@ import { retrySuccessLabel } from "./lib/hookFailure";
 import { busyReason, stashBlockReason, terminalAbortConfirm } from "./lib/operationStatus";
 import { upstreamPushBranch } from "./lib/pushTarget";
 import { repoNameOf } from "./lib/repoName";
-import { shortRefName } from "./lib/shortRefName";
+import { mergeTargetName, shortRefName } from "./lib/shortRefName";
+import { upstreamName } from "./lib/upstream";
 import { stashTitle } from "./lib/actions/stashActions";
 import type { useAnnounce } from "./state/useAnnounce";
 import type { UseAppStateResult } from "./state/useAppState";
@@ -150,11 +151,21 @@ export function WorkspaceDialogs({
   const pendingPullCounts =
     appState.state.pendingPull !== null &&
     pendingPullUpstream !== null &&
-    shortRefName(appState.state.pendingPull.upstreamRef) ===
-      `${pendingPullUpstream.remoteName}/${pendingPullUpstream.remoteBranch}`
+    shortRefName(appState.state.pendingPull.upstreamRef) === upstreamName(pendingPullUpstream)
       ? { ahead: pendingPullUpstream.ahead ?? null, behind: pendingPullUpstream.behind ?? null }
       : null;
   const pushDialogBranch = dialogOf(dialog, "push")?.localBranch ?? null;
+  // "Push to…"'s What to push (#1398): the commit selected in the graph, for the current branch,
+  // unless it is the branch's tip.
+  const selectedRow = appState.state.selectedRow;
+  const selectedCommitId = selectedRow === "uncommitted" ? null : selectedRow.commitId;
+  const pushDialogCommit =
+    selectedCommitId !== null &&
+    pushDialogBranch !== null &&
+    pushDialogBranch === currentLocalBranch &&
+    selectedCommitId !== appState.state.headInfo.headId
+      ? { id: selectedCommitId, shortId: selectedCommitId.slice(0, 7) }
+      : null;
   const createTagDialog = dialogOf(dialog, "createTag");
   const exportArchiveDialog = dialogOf(dialog, "exportArchive");
   const createTagCommit =
@@ -313,7 +324,7 @@ export function WorkspaceDialogs({
       )}
       {active && mergeDialogBranch !== null && (
         <MergeDialog
-          branchName={mergeDialogBranch}
+          branchName={mergeTargetName(mergeDialogBranch)}
           currentBranchName={currentBranchName}
           loadOptions={appState.getMergeOptions}
           loadPreview={() => appState.getMergePreview(mergeDialogBranch)}
@@ -411,6 +422,11 @@ export function WorkspaceDialogs({
             if (repositoryOperationDisabled) return;
             void appState.pushBranch(remoteName, pushDialogBranch, remoteBranch, setUpstream);
           }}
+          commit={pushDialogCommit}
+          onPushCommit={(remoteName, remoteBranch, commitId) => {
+            if (repositoryOperationDisabled) return;
+            void appState.pushCommit(remoteName, commitId, remoteBranch);
+          }}
           onCancel={() => closeDialog("push")}
         />
       )}
@@ -464,7 +480,7 @@ export function WorkspaceDialogs({
             appState.clearPendingPull();
             void appState.rebasePull(upstreamRef, keepMerges);
           }}
-          onCancel={appState.clearPendingPull}
+          onCancel={appState.cancelPendingPull}
         />
       )}
       {active && (
