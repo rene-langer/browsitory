@@ -42,12 +42,11 @@ const DEFAULT_MARKER_SIZE: usize = 7;
 /// Variants numbered above this are left alone: git would grow its table to every number up to
 /// one it finds in a file name.
 const MAX_VARIANT: usize = 1000;
-/// The bytes git reads to tell a binary file (`buffer_is_binary`).
-const BINARY_PEEK: usize = 8000;
 
 const HAS_POSTIMAGE: u8 = 1;
 const HAS_PREIMAGE: u8 = 2;
-const HAS_BOTH: u8 = HAS_POSTIMAGE | HAS_PREIMAGE;
+/// `HAS_POSTIMAGE` and `HAS_PREIMAGE`: a recorded resolution.
+const HAS_BOTH: u8 = 3;
 
 /// git's rerere pass (`repo_rerere`): after an operation stopped with conflicts, and after a
 /// commit. See the module docs.
@@ -664,10 +663,9 @@ fn one_path(repo: &Repository, workdir: &Path, cache: &mut Cache, id: &Id, rel: 
         }
         None => {}
     }
-    if cache.status(&id.hex)[variant] & HAS_POSTIMAGE != 0 {
-        let _ = std::fs::remove_file(cache.path(&id.hex, variant, "postimage"));
-        cache.status(&id.hex)[variant] &= !HAS_POSTIMAGE;
-    }
+    // A stray postimage would pair with the new preimage (git unlinks it when it knows of one).
+    let _ = std::fs::remove_file(cache.path(&id.hex, variant, "postimage"));
+    cache.status(&id.hex)[variant] &= !HAS_POSTIMAGE;
     cache.status(&id.hex)[variant] |= HAS_PREIMAGE;
     Done::Preimage(variant)
 }
@@ -713,12 +711,9 @@ fn replay(
     )
 }
 
-/// A three-way text merge of `ours` and `theirs` from `base`; `None` on a conflict, or when one
-/// of them is binary (git's text driver merges no binary file).
+/// A three-way text merge of `ours` and `theirs` from `base`; `None` on a conflict. libgit2's
+/// merge reports one when a side is binary, as git's text driver merges no binary file.
 fn merge_text(base: &[u8], ours: &[u8], theirs: &[u8], path: &str) -> Option<Vec<u8>> {
-    if [base, ours, theirs].iter().any(|bytes| is_binary(bytes)) {
-        return None;
-    }
     let mut base_input = git2::MergeFileInput::new();
     base_input.content(base).path(path);
     let mut ours_input = git2::MergeFileInput::new();
@@ -727,10 +722,6 @@ fn merge_text(base: &[u8], ours: &[u8], theirs: &[u8], path: &str) -> Option<Vec
     theirs_input.content(theirs).path(path);
     let result = git2::merge_file(&base_input, &ours_input, &theirs_input, None).ok()?;
     result.is_automergeable().then(|| result.content().to_vec())
-}
-
-fn is_binary(bytes: &[u8]) -> bool {
-    bytes[..bytes.len().min(BINARY_PEEK)].contains(&0)
 }
 
 /// Sets a file's access and modification times to now (git's `utime(path, NULL)`).
@@ -797,14 +788,9 @@ fn staged_conflict_id(
         Some(ancestor) => repo.find_blob(ancestor.id).ok()?.content().to_vec(),
         None => Vec::new(),
     };
+    // A binary side merges without conflict markers: no id.
     let ours = repo.find_blob(our.id).ok()?;
     let theirs = repo.find_blob(their.id).ok()?;
-    if [base.as_slice(), ours.content(), theirs.content()]
-        .iter()
-        .any(|bytes| is_binary(bytes))
-    {
-        return None;
-    }
     let mut base_input = git2::MergeFileInput::new();
     base_input.content(&base).path(path);
     let mut ours_input = git2::MergeFileInput::new();
@@ -846,12 +832,10 @@ impl Sha1 {
         }
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    fn update(&mut self, data: &[u8]) {
         self.length = self.length.wrapping_add(data.len() as u64);
-        while !data.is_empty() {
-            let take = (64 - self.block.len()).min(data.len());
-            self.block.extend_from_slice(&data[..take]);
-            data = &data[take..];
+        for &byte in data {
+            self.block.push(byte);
             if self.block.len() == 64 {
                 compress(&mut self.state, &self.block);
                 self.block.clear();
