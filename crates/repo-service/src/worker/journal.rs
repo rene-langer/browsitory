@@ -705,6 +705,39 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
                 no_verify: *no_verify,
             })
             .transfer(),
+        Command::PushCommit {
+            remote_name,
+            commit_id,
+            remote_branch,
+            no_verify,
+            ..
+        } => {
+            let entry = on("Push commit", remote_name).param("Commit", short(commit_id));
+            let entry = match remote_branch {
+                Some(branch) => entry.param("Remote branch", branch.clone()),
+                None => entry,
+            };
+            entry
+                .flag("Skip hooks", *no_verify)
+                .rerun(Rerun::PushCommit {
+                    remote_name: remote_name.clone(),
+                    commit_id: commit_id.clone(),
+                    remote_branch: remote_branch.clone(),
+                    no_verify: *no_verify,
+                })
+                .transfer()
+        }
+        Command::PushNotes {
+            remote_name,
+            no_verify,
+            ..
+        } => on("Push notes", remote_name)
+            .flag("Skip hooks", *no_verify)
+            .rerun(Rerun::PushNotes {
+                remote_name: remote_name.clone(),
+                no_verify: *no_verify,
+            })
+            .transfer(),
         Command::PushBranch {
             remote_name,
             local_branch,

@@ -38,10 +38,12 @@ fn upstream_info_dto_serializes_the_push_branch_including_null() {
             ahead: None,
             behind: None,
             push_branch: push_branch.map(str::to_string),
+            tracking_name: Some("origin/feature-x".into()),
         }))
         .unwrap()
     };
     assert_eq!(upstream(Some("feature-x"))["pushBranch"], "feature-x");
+    assert_eq!(upstream(None)["trackingName"], "origin/feature-x");
     let json = upstream(None);
     assert!(json.as_object().unwrap().contains_key("pushBranch"));
     assert_eq!(json["pushBranch"], serde_json::Value::Null);
@@ -74,12 +76,14 @@ fn branch_info_dto_serializes_upstream_and_counts_including_nulls() {
         ahead: Some(2),
         behind: Some(0),
         upstream_gone: false,
+        tracking_name: Some("origin/main".into()),
     }))
     .unwrap();
     assert_eq!(tracked["isCurrent"], true);
     assert_eq!(tracked["upstream"], "origin/main");
     assert_eq!(tracked["ahead"], 2);
     assert_eq!(tracked["behind"], 0);
+    assert_eq!(tracked["trackingName"], "origin/main");
 
     let untracked = serde_json::to_value(BranchInfoDto::from(git_core::branch::BranchInfo {
         name: "topic".into(),
@@ -88,10 +92,12 @@ fn branch_info_dto_serializes_upstream_and_counts_including_nulls() {
         ahead: None,
         behind: None,
         upstream_gone: false,
+        tracking_name: None,
     }))
     .unwrap();
     let object = untracked.as_object().unwrap();
     assert_eq!(object["upstream"], serde_json::Value::Null);
+    assert_eq!(object["trackingName"], serde_json::Value::Null);
     assert!(object.contains_key("ahead") && object.contains_key("behind"));
 }
 

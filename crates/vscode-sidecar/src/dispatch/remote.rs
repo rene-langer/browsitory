@@ -521,6 +521,61 @@ pub(super) fn push_tags(
     Ok(Value::String(operation_id))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PushCommitParams {
+    repo_path: String,
+    remote_name: String,
+    commit_id: String,
+    #[serde(default)]
+    remote_branch: Option<String>,
+    #[serde(default)]
+    no_verify: bool,
+}
+
+/// Push up to a commit (#1398).
+pub(super) fn push_commit(
+    params: PushCommitParams,
+    repos: &Repos,
+    stdout: &Arc<Mutex<std::io::Stdout>>,
+) -> Result<Value, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    spawn_progress_relay(event_rx, Arc::clone(stdout));
+    let operation_id = worker_handle(repos, &params.repo_path)?.push_commit(
+        params.remote_name,
+        params.commit_id,
+        params.remote_branch,
+        params.no_verify,
+        event_tx,
+    )?;
+    Ok(Value::String(operation_id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PushNotesParams {
+    repo_path: String,
+    remote_name: String,
+    #[serde(default)]
+    no_verify: bool,
+}
+
+/// Push notes (#1377).
+pub(super) fn push_notes(
+    params: PushNotesParams,
+    repos: &Repos,
+    stdout: &Arc<Mutex<std::io::Stdout>>,
+) -> Result<Value, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    spawn_progress_relay(event_rx, Arc::clone(stdout));
+    let operation_id = worker_handle(repos, &params.repo_path)?.push_notes(
+        params.remote_name,
+        params.no_verify,
+        event_tx,
+    )?;
+    Ok(Value::String(operation_id))
+}
+
 /// The pull strategy for a diverged pull (#652): the one remembered for this repository, else
 /// its git config's, else `null` (ask).
 pub(super) fn get_pull_strategy(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {

@@ -6,6 +6,7 @@ import type { PullStrategy, RemoteInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { shortcutLabel, withShortcutLabel } from "../lib/keybindings";
 import { useKeymap } from "../lib/keymap";
 import { defaultPushRemote, upstreamPushBranch } from "../lib/pushTarget";
+import { upstreamFetchRemote, upstreamName } from "../lib/upstream";
 import { ReasonButton } from "./primitives/ReasonButton";
 import { SplitButton } from "./primitives/SplitButton";
 import { Toolbar } from "./primitives/Toolbar";
@@ -34,6 +35,7 @@ export function SyncBar({
   onFetch,
   onPull,
   onPush,
+  onSync,
   prune,
   onFetchAll,
   onTogglePrune,
@@ -59,6 +61,8 @@ export function SyncBar({
   onFetch: (remoteName: string) => void | Promise<void>;
   onPull: () => void | Promise<void>;
   onPush: (remoteName: string) => void | Promise<void>;
+  /** Sync (#1392): pull, then push. Offered in the Pull menu while the branch has an upstream. */
+  onSync?: () => void | Promise<void>;
   /** What the Prune checkbox shows (the saved choice, else the fetch target's git config). */
   prune: boolean;
   onFetchAll: () => void | Promise<void>;
@@ -98,7 +102,8 @@ export function SyncBar({
   pane?: boolean;
 }) {
   useKeymap();
-  const fetchRemote = upstream?.remoteName ?? remotes[0]?.name ?? null;
+  const fetchRemote = upstreamFetchRemote(upstream, remotes);
+  const tracking = upstream === null ? null : upstreamName(upstream);
   // Why each action can't run, shown next to it on hover and focus (#664), else `null`.
   const busy = operationDisabled ? (operationDisabledReason ?? "Another operation is in progress.") : null;
   const detached = detachedAt !== null;
@@ -131,7 +136,7 @@ export function SyncBar({
           ? "Choose how to finish the diverged pull first."
           : null);
   const pullTitle =
-    upstream === null ? undefined : withShortcutLabel(`Pull from ${upstream.remoteName}/${upstream.remoteBranch}`, shortcutLabel("pull"));
+    upstream === null ? undefined : withShortcutLabel(`Pull from ${tracking}`, shortcutLabel("pull"));
   const canPublish = !detached && upstream === null && remotes.length > 0;
   const pushBranch = upstream === null ? null : upstreamPushBranch(upstream);
   const pushRemote = detached ? null : defaultPushRemote(upstream, autoPushRemote);
@@ -189,11 +194,23 @@ export function SyncBar({
             onClick={() => void onPull()}
             menuLabel="Pull options"
             chevronClassName={styles.split}
-            items={PULL_STRATEGIES.map(([strategy, label]) => ({
-              label,
-              checked: pullStrategy.current === strategy,
-              onSelect: () => pullStrategy.onPullWith(strategy),
-            }))}
+            items={[
+              ...PULL_STRATEGIES.map(([strategy, label]) => ({
+                label,
+                checked: pullStrategy.current === strategy,
+                onSelect: () => pullStrategy.onPullWith(strategy),
+              })),
+              ...(onSync === undefined || upstream === null
+                ? []
+                : [
+                    {
+                      label: `Sync ${upstream.localBranch} with ${tracking}`,
+                      title: `Pull, then push the branch's commits to ${pushBranch === null ? pushRemote : `${pushRemote}/${pushBranch}`}`,
+                      group: "sync",
+                      onSelect: () => void onSync(),
+                    },
+                  ]),
+            ]}
           />
         )}
         <ReasonButton
@@ -209,7 +226,7 @@ export function SyncBar({
       {showCounts && (
         // Text, not an aria-label: a live region announces its content when it changes.
         <span className={styles.srOnly} role="status">
-          {`${upstream.ahead} ahead, ${upstream.behind} behind ${upstream.remoteName}/${upstream.remoteBranch}`}
+          {`${upstream.ahead} ahead, ${upstream.behind} behind ${tracking}`}
         </span>
       )}
       {activity}

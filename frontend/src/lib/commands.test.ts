@@ -101,6 +101,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
       historyEditOutcome: null,
       patchOutcome: null,
       pendingPull: null,
+      syncNotice: null,
       switchConflict: null,
       editRest: null,
       splitting: null,
@@ -188,6 +189,10 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     deleteTag: vi.fn(),
     pushCurrentBranch: vi.fn(),
     pushTags: vi.fn(),
+    pushCommit: vi.fn(),
+    pushNotes: vi.fn(),
+    syncCurrentBranch: vi.fn(),
+    continueSync: vi.fn(),
     pullCurrentUpstream: vi.fn(),
     setPullStrategy: vi.fn(),
     getPullStrategy: vi.fn(),
@@ -197,6 +202,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     stashAndSwitch: vi.fn(),
     closeSwitchConflict: vi.fn(),
     clearPendingPull: vi.fn(),
+    cancelPendingPull: vi.fn(),
     openCreateBranchDraft: vi.fn(),
     closeCreateBranchDraft: vi.fn(),
     openAddRemoteDraft: vi.fn(),
@@ -2960,6 +2966,9 @@ describe("command ids and groups", () => {
       ["push-branch-to", "Remotes"],
       ["push-branch:origin", "Remotes"],
       ["push-tags:origin", "Tags"],
+      ["push-notes:origin", "Remotes"],
+      ["sync", "Remotes"],
+      ["merge-tag:v1.0", "Tags"],
       ["redo", "General"],
       ["clear-undo-history", "General"],
       ["refresh", "General"],
@@ -3229,6 +3238,9 @@ describe("command ids and groups", () => {
       ["push-branch-to", "Remotes"],
       ["push-branch:origin", "Remotes"],
       ["push-tags:origin", "Tags"],
+      ["push-notes:origin", "Remotes"],
+      ["sync", "Remotes"],
+      ["merge-tag:v1.0", "Tags"],
       ["redo", "General"],
       ["clear-undo-history", "General"],
       ["refresh", "General"],
@@ -3716,5 +3728,111 @@ describe("Check out pull request…", () => {
       rebaseProgress: { currentStep: 1, totalSteps: 2 },
     });
     expect(commandsFor(appState).some((c) => c.id === "checkout-pull-request")).toBe(false);
+  });
+});
+
+// #1392, #1393, #1398, #1377: Sync, merging the selected commit or a tag, pushing up to the
+// selected commit, and pushing notes.
+describe("sync, merge and push commands (#1392, #1393, #1398, #1377)", () => {
+  const commit = (id: string, parentIds: string[], refs: { branchRefs?: string[]; remoteBranchRefs?: string[] } = {}) => ({
+    id,
+    shortId: id.slice(0, 7),
+    summary: `commit ${id}`,
+    authorName: "T",
+    authorEmail: "t@example.com",
+    timestamp: 0,
+    parentIds,
+    branchRefs: refs.branchRefs ?? [],
+    remoteBranchRefs: refs.remoteBranchRefs ?? [],
+  });
+  const ids = {
+    c1: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    c2: "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+    c3: "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    s1: "5151515151515151515151515151515151515151",
+  };
+  const upstream = {
+    localBranch: "main",
+    remoteName: "origin",
+    remoteBranch: "main",
+    ahead: 1,
+    behind: 0,
+    pushRemote: "origin",
+    pushBranch: "main",
+    trackingName: "origin/main",
+  };
+  // c1 (HEAD) → c2 (origin/main) → c3; s1 (side) → c3.
+  const graph = [
+    commit(ids.c1, [ids.c2], { branchRefs: ["main"] }),
+    commit(ids.s1, [ids.c3], { branchRefs: ["side"] }),
+    commit(ids.c2, [ids.c3], { remoteBranchRefs: ["origin/main"] }),
+    commit(ids.c3, []),
+  ];
+  const state = (selected: string | null) => ({
+    upstream,
+    commits: graph,
+    selectedRow: selected === null ? ("uncommitted" as const) : { commitId: selected },
+    headInfo: { ...makeAppState().state.headInfo, headId: ids.c1 },
+  });
+
+  it("offers Sync with the branch and its upstream, on its own shortcut", () => {
+    const appState = makeAppState(state(null));
+    const sync = commandsFor(appState).find((command) => command.id === "sync");
+    expect(sync).toMatchObject({ label: "Sync main with origin/main", group: "Remotes", shortcut: "sync" });
+    sync!.run();
+    expect(appState.syncCurrentBranch).toHaveBeenCalled();
+  });
+
+  it("leaves Sync out without an upstream", () => {
+    const commands = commandsFor(makeAppState({ ...state(null), upstream: null }));
+    expect(commands.some((command) => command.id === "sync")).toBe(false);
+  });
+
+  it("offers Push notes to each remote", () => {
+    const appState = makeAppState(state(null));
+    const push = commandsFor(appState).find((command) => command.id === "push-notes:origin");
+    expect(push?.label).toBe("Push notes to origin");
+    push!.run();
+    expect(appState.pushNotes).toHaveBeenCalledWith("origin");
+  });
+
+  it("merges the selected commit through the merge dialog", () => {
+    const appState = makeAppState(state(ids.s1));
+    const merge = commandsFor(appState).find((command) => command.id === "merge-selected");
+    expect(merge?.label).toBe("Merge 5151515 into main…");
+    merge!.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "merge", branchName: ids.s1 });
+  });
+
+  it("lists merging a commit the branch already has as unavailable, saying why", () => {
+    // The palette lists it as unavailable; `buildCommands` (`commandsFor`) leaves it out.
+    const palette = buildPaletteCommands({ appState: makeAppState(state(ids.c2)), sidebar: sidebar(), tabs: tabs() });
+    const merge = palette.find((command) => command.id === "merge-selected");
+    expect(merge?.disabledReason).toBe("Already part of main.");
+  });
+
+  it("pushes up to the selected unpushed commit, and only that", () => {
+    const appState = makeAppState(state(ids.c1));
+    const push = commandsFor(appState).find((command) => command.id === "push-selected");
+    expect(push?.label).toBe("Push up to c1c1c1c to origin/main");
+    push!.run();
+    expect(appState.pushCommit).toHaveBeenCalledWith("origin", ids.c1, null);
+    expect(commandsFor(makeAppState(state(ids.c2))).some((command) => command.id === "push-selected")).toBe(false);
+    expect(commandsFor(makeAppState(state(ids.s1))).some((command) => command.id === "push-selected")).toBe(false);
+  });
+
+  it("merges a tag through the merge dialog, by its ref", () => {
+    const appState = makeAppState(state(null));
+    const merge = commandsFor(appState).find((command) => command.id === "merge-tag:v1.0");
+    expect(merge).toMatchObject({ label: "Merge tag v1.0 into main…", group: "Tags" });
+    merge!.run();
+    expect(appState.openDialog).toHaveBeenCalledWith({ kind: "merge", branchName: "refs/tags/v1.0" });
+  });
+
+  it("fetches the first remote for a local upstream's Fetch shortcut (#1412)", () => {
+    const local = { ...upstream, remoteName: ".", remoteBranch: "base", trackingName: "base" };
+    const commands = commandsFor(makeAppState({ ...state(null), upstream: local }));
+    expect(commands.find((command) => command.shortcut === "fetch")?.id).toBe("fetch-remote:origin");
+    expect(commands.find((command) => command.id === "sync")?.label).toBe("Sync main with base");
   });
 });

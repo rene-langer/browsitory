@@ -13,6 +13,7 @@ const COMMAND_SHORTCUTS: ReadonlySet<ShortcutId> = new Set<ShortcutId>([
   "fetch",
   "pull",
   "push",
+  "sync",
   "stage-all",
   "focus-commit-message",
 ]);

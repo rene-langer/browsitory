@@ -1003,6 +1003,48 @@ where
                     reply,
                 );
             }
+            Command::PushCommit {
+                remote_name,
+                commit_id,
+                remote_branch,
+                no_verify,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::push_commit(
+                    &mut host,
+                    credentials,
+                    remote::CommitPush {
+                        remote_name,
+                        commit_id,
+                        remote_branch,
+                        no_verify,
+                    },
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
+            Command::PushNotes {
+                remote_name,
+                no_verify,
+                operation_id,
+                events,
+                reply,
+            } => {
+                let (mut host, credentials, _) = self.transfer_parts();
+                remote::push_notes(
+                    &mut host,
+                    credentials,
+                    remote_name,
+                    no_verify,
+                    remote::TransferOp::new(operation_id),
+                    events,
+                    reply,
+                );
+            }
             Command::FetchAllRemotes {
                 prune,
                 background,

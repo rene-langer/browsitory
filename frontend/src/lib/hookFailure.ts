@@ -7,6 +7,8 @@ export type PushRequest =
   | { operation: "PushBranch"; remoteName: string }
   | { operation: "ForcePushBranch"; remoteName: string }
   | { operation: "PushTags"; remoteName: string; names: string[] }
+  | { operation: "PushCommit"; remoteName: string; commitId: string; remoteBranch: string | null }
+  | { operation: "PushNotes"; remoteName: string }
   | { operation: "PushBranchTo"; remoteName: string; localBranch: string; remoteBranch: string; setUpstream: boolean }
   | { operation: "DeleteRemoteBranch"; remoteName: string; branchName: string }
   | { operation: "DeleteRemoteTag"; remoteName: string; tagName: string; deleteLocal: boolean };

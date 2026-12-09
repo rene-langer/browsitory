@@ -4,8 +4,10 @@ import { FETCH_MORE_COMMITS } from "./shallowHistory";
 import { userCommandPaletteCommands, type RunUserCommand } from "./userCommands";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "./historyEdits";
 import { UNAVAILABLE_REASON, type PaletteAction } from "./actions/action";
-import { branchActions, rebaseOntoAction } from "./actions/branchActions";
-import { commitActions } from "./actions/commitActions";
+import { branchActions, mergeRefAction, rebaseOntoAction } from "./actions/branchActions";
+import { commitActions, commitMergePushActions } from "./actions/commitActions";
+import { commitRelations } from "./commitRelation";
+import { upstreamFetchRemote, upstreamName } from "./upstream";
 import { addRemoteAction, remoteActions } from "./actions/remoteActions";
 import { stashActions, stashBlockers, stashTitle } from "./actions/stashActions";
 import { pruneWorktreesAction, worktreeActions } from "./actions/worktreeActions";
@@ -23,7 +25,7 @@ import type { RootFileItem } from "./rootFiles";
 import type { SidebarPanelId } from "../state/useSidebarPanelVisibility";
 import type { SidebarSectionId } from "../state/useSidebarReveal";
 import { branchesAt, remoteBranchesAt } from "./graphSelection";
-import { defaultPushRemote } from "./pushTarget";
+import { defaultPushRemote, upstreamPushTarget } from "./pushTarget";
 import { readTagOrder, sortTags } from "./tagSort";
 import { hasFindScope, openFind } from "../components/findDocument";
 import type { ForgeLinks } from "../state/forgeLinksContext";
@@ -484,12 +486,13 @@ function userCommandFamily({ userCommands, state, diff }: FamilyContext): Comman
  * `push.autoSetupRemote` publishes the branch (#1296), else the Push dialog.
  */
 function withShortcuts(state: AppState, commands: Command[]): Command[] {
-  const fetchRemote = state.upstream?.remoteName ?? state.remotes[0]?.name;
+  const fetchRemote = upstreamFetchRemote(state.upstream, state.remotes) ?? undefined;
   const pushRemote = defaultPushRemote(state.upstream, state.headInfo.autoPushRemote);
   const ids = new Map<string, ShortcutId>([
     ["show-shortcuts", "show-shortcuts"],
     ["refresh", "refresh"],
     ["pull", "pull"],
+    ["sync", "sync"],
     [pushRemote !== null ? `push-branch:${pushRemote}` : "push-branch-to", "push"],
     ["stage-all-files", "stage-all"],
     ["focus-commit-message", "focus-commit-message"],
@@ -669,6 +672,17 @@ function workingTreeCommands({ appState, state, blocked }: FamilyContext): Comma
       { id: "pull", label: "Pull", keywords: ["pull", "sync"], run: () => void appState.pullCurrentUpstream() },
       "Remotes",
     );
+    // Sync (#1392): Pull, then Push.
+    const branch = state.branches.find((candidate) => candidate.isCurrent)?.name ?? state.upstream.localBranch;
+    add(
+      {
+        id: "sync",
+        label: `Sync ${branch} with ${upstreamName(state.upstream)}`,
+        keywords: ["sync", "pull", "push", "synchronize", "upstream"],
+        run: () => void appState.syncCurrentBranch(),
+      },
+      "Remotes",
+    );
     // The Pull menu's strategies (#652): each is remembered for this repository, then pulls.
     const strategies: [PullStrategy, string, string[]][] = [
       ["Merge", "Pull with merge", ["merge"]],
@@ -819,6 +833,30 @@ function historyCommands({ appState, state, blockers, blocked, commit, forgeLink
     offer("checkout-selected", actions.checkout, ["checkout", "detach", "commit"], () =>
       void appState.checkoutCommit(commitId),
     );
+    // The commit menu's "Merge into <current>…" and "Push up to here" (#1393, #1398), graph-only:
+    // both read the commit's place in the loaded graph.
+    if (graphCommit !== undefined) {
+      const push = upstreamPushTarget(state.upstream);
+      const relations = commitRelations(state.commits, state.headInfo.headId, push?.upstream ?? state.upstream);
+      const mergePush = commitMergePushActions(
+        {
+          blockers,
+          currentBranch,
+          onCurrentBranch: relations.onHead.has(commitId),
+          pushTarget: relations.unpushed?.has(commitId) === true ? (push?.pushTarget ?? null) : null,
+        },
+        graphCommit,
+      );
+      offer("merge-selected", mergePush.mergeInto, ["merge", "commit", "into"], () =>
+        appState.openDialog({ kind: "merge", branchName: commitId }),
+      );
+      const pushUpToHere = mergePush.pushUpToHere;
+      if (pushUpToHere !== null && push !== null) {
+        offer("push-selected", pushUpToHere, ["push", "up to", "commit", "partial", push.pushRemote], () =>
+          void appState.pushCommit(push.pushRemote, commitId, null),
+        );
+      }
+    }
     // The keyboard path for the commit menu's "Create tag…" (#438). Only opens the dialog, whose
     // Create button carries the busy rule, so it is offered while an operation runs. Like every
     // tag command, it is listed under "Tags" (#993).
@@ -1183,6 +1221,19 @@ function remoteCommands(ctx: FamilyContext): Command[] {
     const pullRequests = checkoutPullRequestPicker(ctx);
     if (pullRequests !== null) commands.push(pullRequests);
   }
+  // A tag badge's "Merge <tag> into <current>…" (#1393): only opens the merge dialog.
+  const currentForMerge = state.branches.find((branch) => branch.isCurrent)?.name ?? null;
+  for (const tag of state.tags) {
+    if (tag.commitId === null) continue;
+    const merge = mergeRefAction(blockers, currentForMerge, tag.name);
+    offer(
+      `merge-tag:${tag.name}`,
+      { ...merge, paletteLabel: `Merge tag ${tag.name} into ${currentForMerge ?? "HEAD"}…` },
+      ["merge", "tag", "release", tag.name],
+      () => appState.openDialog({ kind: "merge", branchName: `refs/tags/${tag.name}` }),
+      "Tags",
+    );
+  }
   // The keyboard path for a tag badge's "Delete from remote…" (#439); the dialog confirms.
   if (!blocked && state.remotes.length > 0) {
     for (const tag of state.tags) {
@@ -1236,7 +1287,7 @@ function remoteCommands(ctx: FamilyContext): Command[] {
   }
 
   // A shallow repository's history (#1319), from the remote the toolbar's Fetch uses.
-  const historyRemote = state.upstream?.remoteName ?? state.remotes[0]?.name;
+  const historyRemote = upstreamFetchRemote(state.upstream, state.remotes) ?? undefined;
   if (state.headInfo.shallow === true && historyRemote !== undefined) {
     const fetch = remoteActions(blockers, historyRemote, null).fetch;
     offer(
@@ -1280,6 +1331,13 @@ function remoteCommands(ctx: FamilyContext): Command[] {
         },
         "Tags",
       );
+      // #1377: notes don't go with a branch push.
+      add({
+        id: `push-notes:${remote.name}`,
+        label: `Push notes to ${remote.name}`,
+        keywords: ["push", "notes", "note", "refs/notes", "remote", remote.name],
+        run: () => void appState.pushNotes(remote.name),
+      });
     }
     // Checkout/Set-as-upstream for a specific remote-tracking branch (BranchTree's
     // `remoteBranchItems`) have no keyboard path otherwise (AUD-2026-09-05-FE-001): their rows

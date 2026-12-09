@@ -91,6 +91,11 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     without it, save, and set the user name and token in **Manage credentials…**. A URL with
     `***` that isn't the saved one is refused, like any other URL with a user name.
 
+    **A URL written with `url.<base>.insteadOf`.** A remote saved as a shorthand your git config
+    expands (`work:group/app.git` with `url.git@gitlab.com:.insteadOf work:`) is listed
+    expanded, as `git remote -v` shows it. A URL you leave as listed in **Edit remote…** keeps
+    the saved shorthand, so the rule goes on applying to it.
+
     **Manage credentials….** The dialog sets how the remote signs in: an HTTPS user name and
     token, or your SSH agent. With an [SSH program](external-tools.md#ssh-program) set, an SSH
     remote signs in through that program instead. The token goes to your system's credential
@@ -150,6 +155,13 @@ without recording a merge: HEAD does not move, the commit box is pre-filled with
 commits' messages, and the commit you make has a single parent; the choices above it don't apply
 then. **Undo** reverts a squash.
 
+You can merge more than local branches, as `git merge` can: **Merge ⟨remote⟩/⟨branch⟩ into
+⟨current⟩…** in a remote branch's menu merges it without a local copy, **Merge ⟨tag⟩ into
+⟨current⟩…** in a tag's menu (the graph's tag badge, the Tags panel, the command palette) merges
+a release tag, and **Merge into ⟨current⟩…** in a commit's menu (or the palette, for the selected
+commit) merges that commit. A commit the current branch already has can't be merged, and its
+item says so. All of them open the same dialog.
+
 Above the choices, **What this merge brings in** shows what you would get before you merge: how
 many commits come from the branch (or "Up to date, nothing to merge"), whether the current branch
 can fast-forward, how many files change with the lines added and removed (**Show files** lists
@@ -171,7 +183,10 @@ changes anything and never holds up **Merge**: it says "Checking…" while it ru
     develop", "Merge remote-tracking branch 'origin/feature' into develop" ("into …" is left out
     for `main` and `master`, or for the branches your `merge.suppressDest` names), and for a pull
     that merges "Merge branch 'feature' of <url> into develop", as `git pull` writes it. With
-    `merge.log` the merged commits' subjects follow, and after conflicts git's `# Conflicts:`
+    `merge.log` the merged commits' subjects follow. A tag is "Merge tag 'v1'", followed by an
+    annotated tag's message (without its signature: git adds the signature and its check as
+    comment lines, which the commit drops), and a commit "Merge commit '⟨full id⟩'". After
+    conflicts git's `# Conflicts:`
     list (in your `core.commentChar`).
 
     The dialog remembers your last choice per repository; until then it follows your git
@@ -212,7 +227,7 @@ without dragging.
 
 ??? note "Details"
     While you drag, a label beside the pointer says what the drop offers, and the branch under
-    the pointer is highlighted. A remote branch offers only the rebase. Only the current branch
+    the pointer is highlighted. A remote branch offers the merge and the rebase too. Only the current branch
     can be merged into or rebased, so dropping one other branch onto another, or any drop on a
     detached HEAD or while another operation runs, is refused, and the label says why. A
     collapsed folder opens when you hold a branch over it for a moment (only for now; it doesn't
@@ -230,6 +245,15 @@ branch to see which remote branch it tracks ("Tracks origin/main"). **Clear upst
 menu removes the setting (after asking); the branches themselves don't change. To set an upstream, use **Set upstream…** in the current branch's menu
 (it opens with the only remote, or `origin`, and the branch's own name filled in), or **Set as
 upstream for current branch** on a remote branch.
+
+**Pushing up to a commit.** To send only part of the branch (the first commits are ready, the
+last ones aren't), choose **Push up to here to ⟨remote⟩/⟨branch⟩** in the menu of one of the
+current branch's commits its upstream doesn't have yet (or in the command palette, for the
+selected commit). It pushes that commit to where **Push** sends the branch, as
+`git push <remote> <commit>:<branch>` does; your branch stays where it is, and ↑n then counts the
+commits still to push. **Push to…** offers the same under **What to push** (the branch tip, or
+the commit selected in the graph), to push the commit to another remote branch. Like every push
+it is never forced: a remote branch with newer commits refuses it.
 
 **Publishing a branch.** **Push to…** pushes any local branch to a remote under any name. The
 dialog asks for the remote (the branch's upstream remote, else `origin`), the remote branch name
@@ -402,6 +426,15 @@ branches and counts the commits each has: **Pull with merge**, **Pull with rebas
 **Cancel**, with **Always do this for ⟨repository⟩**, which you can change later in the Pull
 menu. A merge, or a rebase that finished, can be undone with **Undo**.
 
+**Sync.** **Sync ⟨branch⟩ with ⟨upstream⟩** in the Pull menu (or the command palette, or
+Ctrl+Shift+Y) pulls, then pushes, as VSCode's "Sync Changes" does: it pulls as **Pull** does,
+with your pull strategy (or its dialog), and when the pull ended cleanly and the branch still has
+commits to push, pushes them to where **Push** goes. The toolbar names each step ("Syncing main:
+pulling from origin/main"), and one notification ends it ("Rebased onto origin/main, then pushed
+2 commits to origin/main."). A pull that stops doesn't push, and a notice says so: one that
+failed or that you cancelled, conflicts, a paused rebase, or a merge, which Browsitory leaves for
+you to commit (commit it, then push).
+
 Your local changes don't stop a pull unless it would overwrite them, as with `git pull`: a
 fast-forward keeps your edits, staged changes and untracked files in the files it doesn't
 change. When a file the pull changes has edits of yours, or an untracked file stands where it
@@ -422,6 +455,11 @@ changing nothing. With a rebase configured, it refuses while changes are staged,
     `branch.<name>.rebase`, else `pull.rebase` (`true` or `interactive` rebase, `merges`
     rebases keeping your merge commits, `false` merges), else `pull.ff` (`only` is fast-forward
     only, `true` or `false` merges). Only with none of them set does a diverged pull ask.
+
+    A branch whose upstream is another local branch (`git branch --track feature main`, git's
+    `branch.<name>.remote = .`) is named as `git branch -vv` names it: "Tracks main", "Pull from
+    main". So is an upstream your remote's fetch refspec stores elsewhere ("mirror/feature").
+    **Fetch** on such a branch fetches the first remote: a local upstream has nothing to fetch.
 
     With `pull.rebase=merges` the pull keeps your merge commits, as `git pull --rebase=merges`
     does: each side of a merge is replayed onto the upstream and merged again, with the merge's

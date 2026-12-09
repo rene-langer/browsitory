@@ -1175,6 +1175,26 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "-",
         ),
         (
+            cmd!(PushCommit {
+                remote_name: s("origin"),
+                commit_id: s("0123456789abcdef0123456789abcdef01234567"),
+                remote_branch: None,
+                no_verify: false,
+                operation_id: op(),
+                events: channel().0
+            }),
+            "-",
+        ),
+        (
+            cmd!(PushNotes {
+                remote_name: s("origin"),
+                no_verify: false,
+                operation_id: op(),
+                events: channel().0
+            }),
+            "-",
+        ),
+        (
             cmd!(FetchAllRemotes {
                 prune: None,
                 background: None,

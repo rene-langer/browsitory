@@ -1193,7 +1193,13 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   Merge" (`MergeOptions::pull`, the wire's optional `pull`) is named as `git pull` names it,
   `Merge branch '<remote branch>' of <url>`, the branch found through the remote's fetch
   refspecs and the URL as `FETCH_HEAD` writes it (`transport_anonymize_url`, trailing `/` and
-  one `.git` taken off). No `By`/`Via` lines: git writes them only for its editor. The message
+  one `.git` taken off). A tag (`refs/tags/<name>`, #1393) is `Merge tag '<name>'` (as
+  `git merge <name>`), then an annotated tag's body up to its signature (git's
+  `parse_signed_buffer`; git's commented signature check is left out), and lists under
+  `* tag '<name>':`; a commit given by its full id is `Merge commit '<id>'` and `* commit
+  '<id>':` (`start_merge` and `merge_preview` take both: `merge::resolve_target`; a full id is the
+  commit even when a branch has that name, which still names the merge, as with git). Compared with git in `tests/merge_tag_or_commit.rs`. No
+  `By`/`Via` lines: git writes them only for its editor. The message
   is built before anything is written; the file/folder conflict path uses it too. Every paused
   merge, cherry-pick, revert (with git's revert message, `-m`'s `reversing changes made to`
   included), pick or revert without committing, file/folder step and rebase step ends its
@@ -1696,8 +1702,12 @@ certificate.
   for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
   it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
   `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
-  it). Pull fetches nothing for `remote = .`. The displayed upstream stays `<remote>/<branch>`
-  from the config. Compared with git in `tests/upstream_tracking.rs`.
+  it). Pull fetches nothing for `remote = .`. The displayed upstream is the tracking ref's short
+  name (#1412, `UpstreamInfo`/`BranchInfo::tracking_name`, git's `%(upstream:short)`: `main`
+  for `remote = .`, `mirror/feature`), `<remote>/<branch>` only without one (the frontend's
+  `lib/upstream.ts`); `BranchInfo.upstream` stays `<remote>/<branch>` for forge links. The
+  toolbar's Fetch, its shortcut and Prune's default fetch the first remote for `remote = .`.
+  Compared with git in `tests/upstream_tracking.rs`.
 - **Branch settings** (#1151): the snapshot records every `branch.<name>.<variable>` of the
   repository's own config file (`ConfigLevel::Local`) by branch name, split at the last dot, in
   file order (`RepoSnapshot::branch_config`). `restore` writes a branch's settings only when it
@@ -4196,6 +4206,26 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   under the local name and sets the upstream (`push.default` `simple`, `current`, and `upstream`
   on the default remote, as `git push`), and `HeadInfo.auto_push_remote` names git's push remote
   (pushRemote, pushDefault, the only remote, else `origin`) so Push needs no dialog (#1296).
+- **Push up to a commit (#1398), Push notes (#1377).** `remote::push_commit` sends
+  `<full id>:<destination>`, the destinations those Push resolves for the current branch
+  (`remote.<name>.push` refs with any `+` dropped, else `push.default`'s branch) or
+  `refs/heads/<branch>` named in "Push to…"; `push_notes` sends `<notes ref>:<notes ref>`
+  (`notes::editable_notes_ref`), `RemoteError::NoNotes` without one. Both go through `push_refs`
+  (never forced, `pre-push` with the source as given, libgit2 moving the remote-tracking ref)
+  as transfers of their own (`TransferOperation::PushCommit`/`PushNotes`, worker commands
+  `PushCommit`/`PushNotes`, Run again). Compared with git in `tests/push_commit_notes.rs`. The
+  frontend offers Push up to here only on commits it finds on HEAD and not on the upstream's
+  tracking tip in the loaded graph (`lib/commitRelation.ts`).
+- **Sync (#1392)** is chained in the frontend (`useRemoteTransferActions.syncCurrentBranch`):
+  the pull, then, after a refresh, `getCurrentUpstream`'s ahead count decides the push to the
+  push remote (`pushCurrentBranch` with the push subject's `sync`). A diverged pull goes on
+  through `PendingPullPrompt`; `useAppState`'s `mergePull`/`rebasePull` report back
+  (`continueSync`): a finished rebase or a fast-forward pushes, a merge left to commit, a
+  conflict, a failure or Cancel (`cancelPendingPull`) sets `syncNotice` instead. Two worker
+  commands, two log entries, each with its own Cancel.
+- **Edit remote and `insteadOf` (#1378).** `update_remote_urls` keeps a URL sent back equal to
+  its listed form (`listed_url` of the URL libgit2 loaded, `insteadOf` and hidden user
+  information applied) and writes only a changed one.
 - **A new branch's upstream (#1359).** `create_branch_only` and `create_branch` call
   `branch_tracking::set_up` right after `repo.branch`, as git's `setup_tracking`: the start point
   counts when `dwim` resolves it to a local branch or to a remote-tracking ref some remote's fetch

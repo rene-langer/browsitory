@@ -390,6 +390,44 @@ pub async fn push_tags(
     Ok(operation_id)
 }
 
+/// Push up to a commit (#1398): `commit_id` to `remote_branch`, or without one to where Push
+/// sends the current branch.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn push_commit(
+    repo_path: String,
+    remote_name: String,
+    commit_id: String,
+    remote_branch: Option<String>,
+    no_verify: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    let operation_id = repo_worker(&state, &repo_path)?
+        .call(move |w| w.push_commit(remote_name, commit_id, remote_branch, no_verify, event_tx))
+        .await?;
+    emit_transfer_events(app, event_rx);
+    Ok(operation_id)
+}
+
+/// Push notes (#1377): the notes ref to the same ref on `remote_name`.
+#[tauri::command]
+pub async fn push_notes(
+    repo_path: String,
+    remote_name: String,
+    no_verify: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, ErrorDto> {
+    let (event_tx, event_rx) = mpsc::channel();
+    let operation_id = repo_worker(&state, &repo_path)?
+        .call(move |w| w.push_notes(remote_name, no_verify, event_tx))
+        .await?;
+    emit_transfer_events(app, event_rx);
+    Ok(operation_id)
+}
+
 /// The pull strategy for a diverged pull (#652): the one remembered for this repository, else
 /// its git config's, else `null` (ask).
 #[tauri::command]

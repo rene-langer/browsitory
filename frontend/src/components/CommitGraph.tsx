@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { Archive } from "lucide-react";
-import type { BisectInfo, BisectMark, CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry, TagInfo } from "../ipc/RepoClient";
+import type { BisectInfo, BisectMark, CommitStats, GraphCommit, HeadInfo, RemoteInfo, StashEntry, StatusEntry, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { type CommitGraphLayout, useCommitGraphLayout } from "../lib/useCommitGraphLayout";
 import { laneColor } from "../lib/laneColors";
 import {
@@ -29,7 +29,8 @@ import {
   type RebaseSelectionResult,
 } from "../lib/rebaseSelection";
 import { foldStagedCheck, historyEditChecks, type HistoryEditCheck, type HistoryEditRequest } from "../lib/historyEdits";
-import { commitActions, type PickAction } from "../lib/actions/commitActions";
+import { commitActions, commitMergePushActions, type PickAction } from "../lib/actions/commitActions";
+import { commitRelations } from "../lib/commitRelation";
 import { NO_BRANCH } from "../lib/actions/action";
 import type { VisitKind } from "../lib/navigationHistory";
 import type { SelectedRow } from "../state/useAppState";
@@ -125,6 +126,9 @@ function CommitGraphContent({
   onShowOnlyBranchesAt,
   onDeleteTagFromRemote,
   onCompareTag,
+  onMergeTag,
+  onMergeCommit,
+  pushUpToHere,
   revealRequest = 0,
   lineStats,
   onCommitsVisible,
@@ -273,6 +277,15 @@ function CommitGraphContent({
   onDeleteTagFromRemote?: (tag: string) => void;
   /** A tag badge's "Compare with current branch" (#119): `refs/tags/<tag>` and the tag. Read-only. */
   onCompareTag?: (refName: string, label: string) => void;
+  /** Opens the merge dialog for a tag, `refs/tags/<name>` (#1393). */
+  onMergeTag?: (refName: string) => void;
+  /** Opens the merge dialog for a commit, by its full id: "Merge into <current>…" (#1393). */
+  onMergeCommit?: (commitId: string) => void;
+  /**
+   * "Push up to here" (#1398) on one of the current branch's commits its upstream doesn't have:
+   * pushes it where Push sends the branch (`pushTarget`, `<remote>/<branch>`, on `pushRemote`).
+   */
+  pushUpToHere?: { upstream: UpstreamInfo; pushRemote: string; pushTarget: string; onPush: (commitId: string) => void };
   /** Bumped by "Go to" (#441): scrolls the selected row into view even when it was already
    *  selected. */
   revealRequest?: number;
@@ -502,6 +515,24 @@ function CommitGraphContent({
           withoutCommit("Revert", actions.revertWithoutCommit, "Revert"),
         );
       }
+      // #1393, #1398: merging the commit into the current branch, pushing up to it.
+      if (onMergeCommit !== undefined || pushUpToHere !== undefined) {
+        const relations = commitRelations(commits, headInfo.headId, pushUpToHere?.upstream ?? null);
+        const branchActions = commitMergePushActions(
+          {
+            blockers: { blocked: operationsBlocked, reason: operationsBlockedReason },
+            currentBranch,
+            onCurrentBranch: relations.onHead.has(commitId),
+            pushTarget: relations.unpushed?.has(commitId) === true ? (pushUpToHere?.pushTarget ?? null) : null,
+          },
+          commit,
+        );
+        if (onMergeCommit !== undefined) items.push(menuItem(branchActions.mergeInto, () => onMergeCommit(commitId), "apply"));
+        const push = branchActions.pushUpToHere;
+        if (push !== null && pushUpToHere !== undefined) {
+          items.push(menuItem(push, () => pushUpToHere.onPush(commitId), "apply"));
+        }
+      }
       items.push(
         menuItem(actions.checkout, () => onCheckoutCommit(commitId), "head"),
         // Reset can discard work (Hard), so it is marked like Drop (#988).
@@ -708,6 +739,7 @@ function CommitGraphContent({
       onBranchFromCommit,
       onCheckoutCommit,
       onCompareTag,
+      onMergeTag,
       currentBranch,
       onExportArchive: onExportArchive === undefined ? undefined : (id, tag) => onExportArchive(id, tag),
       onDeleteFromRemote: onDeleteTagFromRemote,
