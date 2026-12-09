@@ -1197,8 +1197,8 @@ menu's choice runs back through the session: the pick, the parent picker or a se
   `git merge <name>`), then an annotated tag's body up to its signature (git's
   `parse_signed_buffer`; git's commented signature check is left out), and lists under
   `* tag '<name>':`; a commit given by its full id is `Merge commit '<id>'` and `* commit
-  '<id>':` (`start_merge` and `merge_preview` take both: `merge::resolve_target`, a local branch
-  named like an id winning). Compared with git in `tests/merge_tag_or_commit.rs`. No
+  '<id>':` (`start_merge` and `merge_preview` take both: `merge::resolve_target`; a full id is the
+  commit even when a branch has that name, which still names the merge, as with git). Compared with git in `tests/merge_tag_or_commit.rs`. No
   `By`/`Via` lines: git writes them only for its editor. The message
   is built before anything is written; the file/folder conflict path uses it too. Every paused
   merge, cherry-pick, revert (with git's revert message, `-m`'s `reversing changes made to`

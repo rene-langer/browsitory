@@ -644,35 +644,27 @@ pub(crate) fn is_full_object_id(target: &str) -> bool {
     matches!(target.len(), 40 | 64) && target.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// The commit `target` names and its annotated commit (#1393): a full ref when it starts with
-/// `refs/` (a remote-tracking branch, a tag, peeled to its commit), a local branch, else a commit
-/// by its full id. A local branch named like a commit id wins, as for `git merge`.
+/// The commit `target` names and its annotated commit (#1393): a commit by its full id, a full
+/// ref when it starts with `refs/` (a remote-tracking branch, a tag, peeled to its commit), else
+/// a local branch. Like git, a full id is the object even when a branch has that name.
 fn resolve_target<'r>(
     repo: &'r Repository,
     target: &str,
 ) -> Result<(git2::Commit<'r>, git2::AnnotatedCommit<'r>), MergeError> {
+    if is_full_object_id(target) {
+        let commit = repo.find_commit(git2::Oid::from_str(target)?)?;
+        let annotated = repo.find_annotated_commit(commit.id())?;
+        return Ok((commit, annotated));
+    }
     let refname = if target.starts_with("refs/") {
         target.to_string()
     } else {
         format!("refs/heads/{target}")
     };
-    match repo.find_reference(&refname) {
-        Ok(reference) => {
-            let commit = reference.peel_to_commit()?;
-            let annotated = repo.reference_to_annotated_commit(&reference)?;
-            Ok((commit, annotated))
-        }
-        Err(error)
-            if error.code() == git2::ErrorCode::NotFound
-                && !target.starts_with("refs/")
-                && is_full_object_id(target) =>
-        {
-            let commit = repo.find_commit(git2::Oid::from_str(target)?)?;
-            let annotated = repo.find_annotated_commit(commit.id())?;
-            Ok((commit, annotated))
-        }
-        Err(error) => Err(error.into()),
-    }
+    let reference = repo.find_reference(&refname)?;
+    let commit = reference.peel_to_commit()?;
+    let annotated = repo.reference_to_annotated_commit(&reference)?;
+    Ok((commit, annotated))
 }
 
 /// What merging a branch into HEAD would do, for the merge dialog (#1346). Computed without

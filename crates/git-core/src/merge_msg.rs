@@ -35,6 +35,8 @@ impl Source {
         if let Some(name) = target.strip_prefix("refs/tags/") {
             return Source::Tag(name.to_string());
         }
+        // A full id that is also a branch's name merges the commit but is named as the branch,
+        // as git names it.
         let is_branch = target.starts_with("refs/")
             || repo.find_reference(&format!("refs/heads/{target}")).is_ok();
         if !is_branch && crate::merge::is_full_object_id(target) {
@@ -107,15 +109,12 @@ fn signature_start(raw: &[u8]) -> usize {
         b"-----BEGIN SSH SIGNATURE-----",
     ];
     let mut found = raw.len();
-    let mut line = 0;
-    while line < raw.len() {
-        if STARTS.iter().any(|start| raw[line..].starts_with(start)) {
-            found = line;
+    let mut offset = 0;
+    for line in raw.split_inclusive(|&byte| byte == b'\n') {
+        if STARTS.iter().any(|start| line.starts_with(start)) {
+            found = offset;
         }
-        line = match raw[line..].iter().position(|&byte| byte == b'\n') {
-            Some(end) => line + end + 1,
-            None => raw.len(),
-        };
+        offset += line.len();
     }
     found
 }
