@@ -46,6 +46,11 @@ interface Opened {
   // Increases on every open, so a result resolved for an earlier (closed) compare of the same
   // ref is never shown for this one.
   openId: number;
+  // A branch compare's commit list shows the current branch's side first (#1397).
+  sidesSwapped: boolean;
+  // Kept while one of its commits is shown (#1397): `left` once the selection moved away, so
+  // selecting `row` again (Back) shows the compare once more.
+  parked?: { left: boolean };
 }
 
 interface Resolved {
@@ -67,6 +72,7 @@ export function useCompare(
   const [opened, setOpened] = useState<Opened | null>(null);
   const [resolved, setResolved] = useState<Resolved | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [view, setView] = useState<CompareView>("files");
   const nextOpenId = useRef(0);
   // `open` runs from event handlers (menus, buttons), which only fire after a render has
   // committed, so this ref always holds the selection the user sees. Do not call the openers
@@ -80,7 +86,10 @@ export function useCompare(
   // returns to that row). Adjusted during render, not in an effect: `react-hooks/set-state-in-effect`
   // forbids a synchronous setState there, and this also hides it in the same render.
   if (opened !== null && !rowsEqual(opened.row, selectedRow)) {
-    setOpened(null);
+    if (opened.parked === undefined) setOpened(null);
+    else if (!opened.parked.left) setOpened({ ...opened, parked: { left: true } });
+  } else if (opened?.parked?.left === true) {
+    setOpened({ ...opened, parked: undefined });
   }
   const active = opened !== null && rowsEqual(opened.row, selectedRow) ? opened : null;
 
@@ -108,21 +117,29 @@ export function useCompare(
 
   const open = useCallback((target: CompareTarget) => {
     nextOpenId.current += 1;
-    setOpened({ target, row: selectedRowRef.current, openId: nextOpenId.current });
+    setOpened({ target, row: selectedRowRef.current, openId: nextOpenId.current, sidesSwapped: false });
   }, []);
   const compareCommits = useCallback((fromId: string, toId: string) => open({ kind: "commits", fromId, toId }), [open]);
   const compareBranch = useCallback((refName: string, label: string) => open({ kind: "branch", refName, label }), [open]);
   const compareWorkingTree = useCallback((commitId: string) => open({ kind: "workingTree", commitId }), [open]);
   const swap = useCallback(
     () =>
-      setOpened((prev) =>
-        prev?.target.kind === "commits"
-          ? { ...prev, target: { kind: "commits", fromId: prev.target.toId, toId: prev.target.fromId } }
-          : prev,
-      ),
+      setOpened((prev) => {
+        if (prev?.target.kind === "commits") {
+          return { ...prev, target: { kind: "commits", fromId: prev.target.toId, toId: prev.target.fromId } };
+        }
+        return prev?.target.kind === "branch" ? { ...prev, sidesSwapped: !prev.sidesSwapped } : prev;
+      }),
     [],
   );
-  const close = useCallback(() => setOpened(null), []);
+  // A parked compare stays: the commit it parked for is selected through a row click, which
+  // closes compares.
+  const close = useCallback(() => setOpened((prev) => (prev?.parked !== undefined ? prev : null)), []);
+  const park = useCallback(
+    (commitId: string) =>
+      setOpened((prev) => (prev === null || rowsEqual(prev.row, { commitId }) ? prev : { ...prev, parked: { left: false } })),
+    [],
+  );
   const retry = useCallback(() => setRetryToken((token) => token + 1), []);
 
   let compare: CompareState | null = null;
@@ -147,9 +164,9 @@ export function useCompare(
     swap,
     close,
     retry,
-    view: "files",
-    setView: () => {},
-    sidesSwapped: false,
-    park: () => {},
+    view,
+    setView,
+    sidesSwapped: active?.sidesSwapped ?? false,
+    park,
   };
 }

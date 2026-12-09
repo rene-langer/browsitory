@@ -400,6 +400,23 @@ export function WorkspaceMain({
         onOpenLineHistory={fileHistory.openLines}
         onOpenFolderHistory={openFolderHistory}
         externalTools={externalTools}
+        view={compare.view}
+        onViewChange={compare.setView}
+        sidesSwapped={compare.sidesSwapped}
+        currentLabel={currentBranch ?? "HEAD"}
+        onRevealCommit={(commitId) => {
+          // Back returns to the compare (#1397).
+          compare.park(commitId);
+          void goTo.goToRevision(commitId);
+        }}
+        onCherryPickMany={(ids) =>
+          void runPickAction(
+            () => appState.cherryPickMany(ids),
+            (outcome) => sequenceToast("CherryPick", outcome),
+            sequenceUndoable,
+          )
+        }
+        operationBlockedReason={operationDisabledReason}
       />
     ) : (
       <DiffPane
