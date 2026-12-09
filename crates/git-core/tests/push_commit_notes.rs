@@ -322,6 +322,7 @@ fn an_unknown_commit_is_refused() {
 }
 
 /// Installs a `pre-push` that writes its arguments and input to `record`.
+#[cfg(unix)]
 fn record_pre_push(fixture: &Fixture, record: &Path) {
     common::install_hook(
         &fixture.local_dir.join(".git/hooks"),
@@ -330,6 +331,7 @@ fn record_pre_push(fixture: &Fixture, record: &Path) {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn pre_push_gets_the_lines_git_gives_it_for_a_commit() {
     if !test_support::require_tool("git") {
@@ -444,6 +446,7 @@ fn without_notes_there_is_nothing_to_push() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn pre_push_gets_the_lines_git_gives_it_for_notes() {
     if !test_support::require_tool("git") {
