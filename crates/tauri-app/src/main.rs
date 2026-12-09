@@ -367,6 +367,8 @@ fn main() {
     git_core::repo::configure_libgit2();
     // SSH remotes use the SSH program from Preferences, if any (#1264).
     config::use_ssh_program_setting();
+    // Before the updater plugin, which installs ring when no provider is installed yet (#1311).
+    repo_service::pull_requests::install_crypto_provider();
 
     // Installed before `.run()`, so it only fires once the log plugin below has a chance to
     // set up its logger: catches a worker thread panic (see worker/mod.rs's threading model

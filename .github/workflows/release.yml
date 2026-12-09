@@ -454,6 +454,12 @@ jobs:
   # is unset. --skip-duplicate only makes re-running the SAME commit safe: never re-tag a
   # published version at a different commit. VSIX_PRE_RELEASE (top of this file) picks the
   # channel.
+  #
+  # Opt-in instead of Entra (#390): with the variable MARKETPLACE_OIDC set to `true`, vsce's
+  # trusted publishing (`vsce publish --oidc`) exchanges this job's GitHub OIDC token at the
+  # Marketplace, which publisher `browsitory` must trust for this repository, workflow and
+  # environment. azure/login and the Entra checks are then skipped and the AZURE_* secrets are
+  # not read. See docs/RELEASING.md's "Trusted publishing (opt-in)".
   publish-vsix-marketplace:
     needs: publish-vsix-release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/release/')
@@ -471,21 +477,23 @@ jobs:
       contents: read
       id-token: write
     env:
-      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
+      USE_OIDC: ${{ vars.MARKETPLACE_OIDC == 'true' }}
+      USE_ENTRA: ${{ vars.MARKETPLACE_OIDC != 'true' && secrets.AZURE_CLIENT_ID != '' }}
+      PUBLISH: ${{ vars.MARKETPLACE_OIDC == 'true' || secrets.AZURE_CLIENT_ID != '' }}
     steps:
       - name: Skip notice
-        if: env.HAS_AZURE != 'true'
-        run: echo "::notice::AZURE_CLIENT_ID is not set in the marketplace environment; skipping the Visual Studio Marketplace."
+        if: env.PUBLISH != 'true'
+        run: echo "::notice::Neither MARKETPLACE_OIDC nor AZURE_CLIENT_ID is set for the marketplace environment; skipping the Visual Studio Marketplace."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         with:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         with:
           node-version: 24
       # vsce is extension/'s pinned dev dependency (exact version, lockfile), the same one that
@@ -494,15 +502,15 @@ jobs:
       # No pnpm cache (#1170): every package comes from the registry, checked against the
       # lockfile's integrity hashes, so nothing restored from a cache runs with the session.
       - run: pnpm --dir extension install --frozen-lockfile --ignore-scripts
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         with:
           pattern: browsitory-vsix-*
           merge-multiple: true
           path: release-vsix
       - name: Check all four platform packages are present
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         shell: bash
         run: |
           shopt -s nullglob
@@ -512,7 +520,7 @@ jobs:
             exit 1
           fi
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        if: env.HAS_AZURE == 'true'
+        if: env.USE_ENTRA == 'true'
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -520,7 +528,7 @@ jobs:
       # The Entra app's Marketplace profile id is not a secret. The owner adds it to publisher
       # `browsitory` as a Contributor once (see docs/RELEASING.md's "Publishing the extension").
       - name: Show the Entra app's Marketplace member id
-        if: env.HAS_AZURE == 'true'
+        if: env.USE_ENTRA == 'true'
         shell: bash
         run: |
           id="$(az rest -u https://app.vssps.visualstudio.com/_apis/profile/profiles/me \
@@ -529,8 +537,18 @@ jobs:
       # Passes once the Entra app has any role on publisher `browsitory`, even Reader;
       # publishing needs Contributor or higher.
       - name: Check the Entra sign-in reaches the Marketplace
-        if: env.HAS_AZURE == 'true'
+        if: env.USE_ENTRA == 'true'
         run: pnpm --dir extension exec vsce verify-pat browsitory --azure-credential
+      # `vsce verify-pat` has no --oidc option (vsce 4.1.1), so this runs vsce's own token
+      # exchange (out/oidc.js of the pinned vsce): it succeeds only while publisher `browsitory`
+      # trusts this workflow. The credential it returns is dropped, never printed.
+      - name: Check the Marketplace trusts this workflow
+        if: env.USE_OIDC == 'true'
+        run: >-
+          node -e 'require(process.argv[1]).getOIDCCredential("browsitory").then(() =>
+          console.log("Publisher browsitory trusts this workflow."), (error) => {
+          console.error(error.message); process.exit(1); })'
+          "$GITHUB_WORKSPACE/extension/node_modules/@vscode/vsce/out/oidc.js"
       # The Marketplace can answer "Published" and still drop a package (#344): in 0.3.0, the
       # three targets uploaded while the first target of the new version was being validated
       # (about 7 min) never appeared; a re-run uploaded them and they stayed. So publish one
@@ -539,11 +557,15 @@ jobs:
       # It runs with an empty environment (`env -i`, PATH and HOME only) and `python3 -I`, so it
       # sees neither the OIDC request token nor the Azure session's variables.
       - name: Publish to the Visual Studio Marketplace
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#release/}"
-          flags=(--azure-credential --skip-duplicate)
+          if [ "$USE_OIDC" = "true" ]; then
+            flags=(--oidc --skip-duplicate)
+          else
+            flags=(--azure-credential --skip-duplicate)
+          fi
           if [ "$VSIX_PRE_RELEASE" = "true" ]; then flags+=(--pre-release); fi
           packages=("$GITHUB_WORKSPACE"/release-vsix/*.vsix)
           first="${packages[0]}"
@@ -558,7 +580,7 @@ jobs:
       # Fails with the missing targets if a package was dropped. Re-running the job is safe:
       # --skip-duplicate skips the targets already published and uploads only the missing ones.
       - name: Check every platform package is on the Marketplace
-        if: env.HAS_AZURE == 'true'
+        if: env.PUBLISH == 'true'
         run: >-
           env -i PATH="$PATH" HOME="$HOME" python3 -I scripts/verify-marketplace-listing.py
           --version "${GITHUB_REF_NAME#release/}" --timeout 1800 --packages-dir release-vsix
@@ -674,8 +696,9 @@ jobs:
           esac
           echo "::notice::Dry run on $GITHUB_REF_NAME: checks credentials only, publishes nothing."
 
-  # Same sign-in as publish-vsix-marketplace. Prints the Entra app's Marketplace member id
-  # first, so it is shown even while the app is not yet a member of the publisher.
+  # Same sign-in as publish-vsix-marketplace: Entra by default, trusted publishing when the
+  # variable MARKETPLACE_OIDC is `true` (#390). The Entra path prints the app's Marketplace
+  # member id first, so it is shown even while the app is not yet a member of the publisher.
   dry-run-marketplace:
     needs: dry-run-guard
     if: github.event_name == 'workflow_dispatch'
@@ -687,12 +710,13 @@ jobs:
       contents: read
       id-token: write
     env:
+      USE_OIDC: ${{ vars.MARKETPLACE_OIDC == 'true' }}
       HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' }}
     steps:
       - name: Require the Entra secrets
-        if: env.HAS_AZURE != 'true'
+        if: env.USE_OIDC != 'true' && env.HAS_AZURE != 'true'
         run: |
-          echo "::error::AZURE_CLIENT_ID or AZURE_TENANT_ID is not set in the marketplace environment."
+          echo "::error::AZURE_CLIENT_ID or AZURE_TENANT_ID is not set in the marketplace environment (and MARKETPLACE_OIDC is not true)."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -707,11 +731,13 @@ jobs:
       # cache (see publish-vsix-marketplace, #1170).
       - run: pnpm --dir extension install --frozen-lockfile --ignore-scripts
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        if: env.USE_OIDC != 'true'
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Show the Entra app's Marketplace member id
+        if: env.USE_OIDC != 'true'
         shell: bash
         run: |
           id="$(az rest -u https://app.vssps.visualstudio.com/_apis/profile/profiles/me \
@@ -720,7 +746,16 @@ jobs:
       # Fails with a 403 until the Entra app has a role on publisher `browsitory`. Any role
       # passes, even Reader; publishing needs Contributor (see the publisher's Members page).
       - name: Check the Entra app can reach publisher browsitory
+        if: env.USE_OIDC != 'true'
         run: pnpm --dir extension exec vsce verify-pat browsitory --azure-credential
+      # The same token exchange as publish-vsix-marketplace's trust check.
+      - name: Check the Marketplace trusts this workflow
+        if: env.USE_OIDC == 'true'
+        run: >-
+          node -e 'require(process.argv[1]).getOIDCCredential("browsitory").then(() =>
+          console.log("Publisher browsitory trusts this workflow."), (error) => {
+          console.error(error.message); process.exit(1); })'
+          "$GITHUB_WORKSPACE/extension/node_modules/@vscode/vsce/out/oidc.js"
 
   dry-run-open-vsx:
     needs: dry-run-guard
