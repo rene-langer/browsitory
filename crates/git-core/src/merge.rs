@@ -2014,6 +2014,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_full_object_id_is_40_or_64_hex_digits() {
+        assert!(is_full_object_id(&"a1".repeat(20)));
+        assert!(is_full_object_id(&"F0".repeat(32)));
+        assert!(!is_full_object_id("deadbeef"));
+        assert!(!is_full_object_id(&"a1".repeat(21)));
+        assert!(!is_full_object_id(&"z".repeat(40)));
+        assert!(!is_full_object_id(&"g".repeat(64)));
+    }
+
+    #[test]
     fn conflict_markers_are_seven_angle_brackets_at_a_line_start() {
         assert!(has_conflict_markers(b"a\n<<<<<<< HEAD\nb\n"));
         assert!(has_conflict_markers(b"a\r\n>>>>>>>\r\n"));

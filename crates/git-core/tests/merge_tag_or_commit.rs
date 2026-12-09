@@ -393,3 +393,81 @@ fn a_tag_merged_into_a_branch_without_commits_moves_it_to_the_tag_s_commit() {
     let fresh = repo.find_reference("refs/heads/fresh").unwrap().target();
     assert_eq!(fresh.map(|id| id.to_string()), Some(feature_tip(&repo)));
 }
+
+/// git takes 40 hex characters as the object id, even when a branch has that name (it warns
+/// "refname is ambiguous"), and still names the merge after the branch.
+#[test]
+fn a_branch_named_like_a_commit_id_merges_the_commit_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let feat = repo.revparse_single("feature~1").unwrap().id().to_string();
+    // A branch named like `feat` (feature~1), pointing at feature's tip.
+    git(
+        dir.path(),
+        &["update-ref", &format!("refs/heads/{feat}"), "feature"],
+    );
+    let message = assert_message_as_git(
+        dir.path(),
+        &repo,
+        &["merge", "--no-commit", &feat],
+        |repo| {
+            let outcome = start_merge(repo, &feat, MergeOptions::default());
+            assert_eq!(outcome.unwrap(), MergeOutcome::Merged);
+        },
+    );
+    assert_eq!(message, format!("Merge branch '{feat}'\n"));
+    let merge_head = std::fs::read_to_string(dir.path().join(".git/MERGE_HEAD")).unwrap();
+    assert_eq!(merge_head.trim(), feat);
+}
+
+#[test]
+fn an_annotated_tag_message_without_a_final_newline_gets_one_as_git_gives_it() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    let tip = feature_tip(&repo);
+    let object = format!(
+        "object {tip}\ntype commit\ntag nonl\ntagger Test User <test@example.com> 1700000000 +0000\n\nno newline at end"
+    );
+    let tag = repo
+        .odb()
+        .unwrap()
+        .write(git2::ObjectType::Tag, object.as_bytes());
+    repo.reference("refs/tags/nonl", tag.unwrap(), false, "test")
+        .unwrap();
+    let message = assert_message_as_git(
+        dir.path(),
+        &repo,
+        &["merge", "--no-commit", "nonl"],
+        |repo| {
+            let outcome = start_merge(repo, "refs/tags/nonl", MergeOptions::default());
+            assert_eq!(outcome.unwrap(), MergeOutcome::Merged);
+        },
+    );
+    assert_eq!(message, "Merge tag 'nonl'\n\nno newline at end\n");
+}
+
+#[test]
+fn a_missing_branch_tag_or_commit_is_not_found() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_dir, repo) = repo();
+    for target in [
+        "nope",
+        "deadbeef",
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "refs/tags/nope",
+        "0123456789abcdef0123456789abcdef01234567",
+    ] {
+        match start_merge(&repo, target, MergeOptions::default()) {
+            Err(git_core::merge::MergeError::Git(error)) => {
+                assert_eq!(error.code(), git2::ErrorCode::NotFound, "{target}: {error}")
+            }
+            other => panic!("{target}: {other:?}"),
+        }
+    }
+}

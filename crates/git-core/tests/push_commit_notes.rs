@@ -470,3 +470,19 @@ fn pre_push_gets_the_lines_git_gives_it_for_notes() {
 
     assert_eq!(std::fs::read_to_string(&record).unwrap(), by_git);
 }
+
+#[test]
+fn an_invalid_notes_ref_is_an_error_not_missing_notes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    git(
+        &fixture.local_dir,
+        &["config", "core.notesRef", "refs/notes/a..b"],
+    );
+
+    let error = push_notes_of(&fixture, &mut Events::default()).unwrap_err();
+
+    assert!(matches!(error, RemoteError::Git(_)), "{error:?}");
+}

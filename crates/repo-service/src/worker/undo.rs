@@ -1320,6 +1320,17 @@ mod tests {
         );
     }
 
+    /// #1393: only a full commit id is shortened; a branch named with hex digits keeps its name.
+    #[test]
+    fn merge_labels_shorten_only_a_full_commit_id() {
+        assert_eq!(merge_label(&"ab".repeat(20), false), "Merge abababa");
+        assert_eq!(merge_label("deadbeefcafe", false), "Merge deadbeefcafe");
+        assert_eq!(
+            merge_label(&"x".repeat(40), false),
+            format!("Merge {}", "x".repeat(40))
+        );
+    }
+
     #[test]
     fn read_and_transfer_commands_are_not_recorded() {
         let (tx, _rx) = channel();
