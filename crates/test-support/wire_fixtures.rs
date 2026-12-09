@@ -784,6 +784,44 @@ pub fn compare_ranges() -> Cases<git_core::diff::CompareRange> {
     )]
 }
 
+pub fn commit_comparisons() -> Cases<git_core::compare_commits::CommitComparison> {
+    use git_core::compare_commits::{CommitComparison, CompareSide, ComparedCommit};
+    vec![
+        case(
+            "marked",
+            CommitComparison {
+                left: CompareSide {
+                    commits: vec![ComparedCommit {
+                        commit: graph_commit("On the left"),
+                        equivalent: Some("3333333333333333333333333333333333333333".to_string()),
+                    }],
+                    total: 120,
+                },
+                right: CompareSide {
+                    commits: vec![ComparedCommit {
+                        commit: graph_commit("On the right"),
+                        equivalent: None,
+                    }],
+                    total: 1,
+                },
+            },
+        ),
+        case(
+            "empty",
+            CommitComparison {
+                left: CompareSide {
+                    commits: Vec::new(),
+                    total: 0,
+                },
+                right: CompareSide {
+                    commits: Vec::new(),
+                    total: 0,
+                },
+            },
+        ),
+    ]
+}
+
 pub fn commit_locations() -> Cases<git_core::locate::CommitLocation> {
     vec![
         case(

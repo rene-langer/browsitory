@@ -136,6 +136,16 @@ reverse: boolean,
  */
 stage: boolean, };
 
+export type CommitComparison = { 
+/**
+ * On the left revision, not on the right one.
+ */
+left: CompareSide, 
+/**
+ * On the right revision, not on the left one.
+ */
+right: CompareSide, };
+
 export type CommitDetails = { author: CommitPerson, committer: CommitPerson, branches: Array<string>, remoteBranches: Array<string>, tags: Array<string>, complete: boolean, notes: Array<CommitNote>, 
 /**
  * The nearest tag before the commit, as `git describe --tags` finds it (#1323); `null` when
@@ -180,6 +190,22 @@ files: Array<FileStats>, };
 export type CommitStatsEntry = { commitId: string, stats: CommitStats | null, };
 
 export type CompareRange = { fromId: string, toId: string, };
+
+export type CompareSide = { 
+/**
+ * The newest commits of the side, at most the limit asked for.
+ */
+commits: Array<ComparedCommit>, 
+/**
+ * How many commits the side has in all.
+ */
+total: number, };
+
+export type ComparedCommit = { commit: GraphCommit, 
+/**
+ * The commit of the other side with the same change (cherry mark), or `null`.
+ */
+equivalent: string | null, };
 
 export type ConfirmedAbort = { headId: string, startedAt: string, rewinds: boolean, commitsToRemove: number, pausedOnConflict: boolean, };
 

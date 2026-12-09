@@ -49,6 +49,20 @@ pub async fn restore_file_version(
         .await
 }
 
+/// Restores `path` from the stash `stash_id` to the work tree (#1396).
+#[tauri::command]
+pub async fn restore_stash_file(
+    repo_path: String,
+    stash_id: String,
+    path: String,
+    untracked: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.restore_stash_file(stash_id, path, untracked))
+        .await
+}
+
 /// Asks where to save `path` as it is in `commit_id` (the file's name is suggested), then writes
 /// it there. `None` when the user cancels the dialog; otherwise the path written.
 #[tauri::command]

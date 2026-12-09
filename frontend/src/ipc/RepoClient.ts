@@ -1215,6 +1215,27 @@ export interface CompareRange {
   toId: string;
 }
 
+/** The commits on each side of a compare (#1397), each side newest first. */
+export interface CommitComparison {
+  /** On the left revision, not on the right one. */
+  left: CompareSide;
+  /** On the right revision, not on the left one. */
+  right: CompareSide;
+}
+
+export interface CompareSide {
+  /** The newest commits of the side, at most the limit asked for. */
+  commits: ComparedCommit[];
+  /** How many commits the side has in all. */
+  total: number;
+}
+
+export interface ComparedCommit {
+  commit: GraphCommit;
+  /** The commit of the other side with the same change (cherry mark), or `null`. */
+  equivalent: string | null;
+}
+
 /** One page of the commit graph (#685). */
 export interface GraphPage {
   commits: GraphCommit[];
@@ -2029,6 +2050,12 @@ export interface RepoClient {
   getWorkingTreeCompareDiff(repoPath: string, commitId: string, path: string, oldPath: string | null, opts: DiffOptions): Promise<DiffHunk[]>;
   /** `merge-base(HEAD, refName)..refName` for a full ref name (`refs/heads/…`, `refs/remotes/…`). */
   getBranchCompareRange(repoPath: string, refName: string): Promise<CompareRange>;
+  /**
+   * The commits on `left` and not on `right` and the other way round (#1397), at most `limit` a
+   * side: `git rev-list --left-right [--cherry-mark] left...right`. `left`/`right` are commit
+   * ids, full ref names or `HEAD`.
+   */
+  getCompareCommits(repoPath: string, left: string, right: string, cherryMark: boolean, limit: number): Promise<CommitComparison>;
   // Full raw commit message (subject plus body).
   getCommitMessage(repoPath: string, commitId: string): Promise<string>;
   getCommitSignature(repoPath: string, commitId: string): Promise<CommitSignature>;
@@ -2347,6 +2374,11 @@ export interface RepoClient {
   subscribeArchiveProgress(listener: (progress: ArchiveProgress) => void): () => void;
   /** Writes `path` as it is in `commitId` to the work tree (not the index); one undo step. */
   restoreFileVersion(repoPath: string, commitId: string, path: string): Promise<void>;
+  /**
+   * Writes `path` as the stash `stashId` holds it to the work tree (#1396); `untracked`: one of
+   * its untracked files, refused when something is already at `path`. One undo step.
+   */
+  restoreStashFile(repoPath: string, stashId: string, path: string, untracked: boolean): Promise<void>;
   /** Up to 20 recent authors (other than the current user), newest first. */
   listRecentAuthors(repoPath: string): Promise<SignatureInput[]>;
   /**

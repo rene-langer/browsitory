@@ -1,6 +1,8 @@
 use super::{repo_worker, AppState};
 use repo_service::wire::ErrorDto;
-use repo_service::wire::{ChangedFileDto, CompareRangeDto, DiffHunkDto, DiffOptionsDto};
+use repo_service::wire::{
+    ChangedFileDto, CommitComparisonDto, CompareRangeDto, DiffHunkDto, DiffOptionsDto,
+};
 use tauri::State;
 
 #[tauri::command]
@@ -75,6 +77,22 @@ pub async fn get_branch_compare_range(
 ) -> Result<CompareRangeDto, ErrorDto> {
     Ok(repo_worker(&state, &repo_path)?
         .read(move |w| w.get_branch_compare_range(ref_name))
+        .await?
+        .into())
+}
+
+/// The commits on each side of `left...right`, at most `limit` a side (#1397).
+#[tauri::command]
+pub async fn get_compare_commits(
+    repo_path: String,
+    left: String,
+    right: String,
+    cherry_mark: bool,
+    limit: usize,
+    state: State<'_, AppState>,
+) -> Result<CommitComparisonDto, ErrorDto> {
+    Ok(repo_worker(&state, &repo_path)?
+        .read(move |w| w.get_compare_commits(left, right, cherry_mark, limit))
         .await?
         .into())
 }

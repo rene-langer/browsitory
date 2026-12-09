@@ -60,6 +60,7 @@ import type {
   EditableNote,
   GraphSelection,
   CompareRange,
+  CommitComparison,
   SearchCount,
   SearchPage,
   ForgeProvider,
@@ -272,6 +273,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<DiffHunk[]>("get_working_tree_compare_diff", { repoPath, commitId, path, oldPath, opts }),
     getBranchCompareRange: (repoPath: string, refName: string) =>
       call<CompareRange>("get_branch_compare_range", { repoPath, refName }),
+    getCompareCommits: (repoPath: string, left: string, right: string, cherryMark: boolean, limit: number) =>
+      call<CommitComparison>("get_compare_commits", { repoPath, left, right, cherryMark, limit }),
     getCommitMessage: (repoPath: string, commitId: string) =>
       call<string>("get_commit_message", { repoPath, commitId }),
     getCommitSignature: (repoPath: string, commitId: string) =>
@@ -516,6 +519,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
       call<ArchiveOutcome | null>("export_archive", { repoPath, request }),
     restoreFileVersion: (repoPath: string, commitId: string, path: string) =>
       call<void>("restore_file_version", { repoPath, commitId, path }),
+    restoreStashFile: (repoPath: string, stashId: string, path: string, untracked: boolean) =>
+      call<void>("restore_stash_file", { repoPath, stashId, path, untracked }),
     listRecentAuthors: (repoPath: string) => call<SignatureInput[]>("list_recent_authors", { repoPath }),
     getCommitTemplate: (repoPath: string) => call<string | null>("get_commit_template", { repoPath }),
     getCommitMessageSettings: () => call<CommitMessageSettings>("get_commit_message_settings"),
