@@ -339,3 +339,32 @@ fn undo_after_a_bisect_start_leaves_the_bisect() {
     assert_eq!(info.head_id, head);
     assert!(info.bisect.is_some());
 }
+
+#[test]
+fn compare_commits_lists_each_side_through_the_worker() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "one\n");
+    commit_all(&repo, "base");
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    let sig = repo.signature().unwrap();
+    let tree = base.tree().unwrap();
+    let topic = repo
+        .commit(None, &sig, &sig, "topic work", &tree, &[&base])
+        .unwrap();
+    write_file(dir.path(), "a.txt", "two\n");
+    commit_all(&repo, "main work");
+    let main = repo.head().unwrap().peel_to_commit().unwrap().id();
+
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let result = worker
+        .handle()
+        .get_compare_commits("HEAD".into(), topic.to_string(), true, 100)
+        .unwrap();
+
+    let ids = |side: &git_core::compare_commits::CompareSide| -> Vec<String> {
+        side.commits.iter().map(|c| c.commit.id.clone()).collect()
+    };
+    assert_eq!(ids(&result.left), vec![main.to_string()]);
+    assert_eq!(ids(&result.right), vec![topic.to_string()]);
+    assert_eq!(result.right.commits[0].commit.summary, "topic work");
+}

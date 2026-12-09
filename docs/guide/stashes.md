@@ -66,8 +66,8 @@ graph, and in the command palette.
 
 A stash that conflicts with your current files applies anyway and opens the files in the
 conflict pane; a conflicting **Pop** keeps the stash, so drop it yourself once the files are
-resolved. Dropping asks for confirmation first, since it can't be undone, and stash operations
-are not part of **Undo**.
+resolved. Dropping asks for confirmation first, since it can't be undone, and applying, popping
+and dropping a stash are not part of **Undo** (taking back one file is, see below).
 
 ??? note "Details"
     Apply and Pop need nothing staged and no unresolved conflicts; until then the menu items are
@@ -103,6 +103,25 @@ are not part of **Undo**.
     markers. **Apply** and **Pop** keep a file whose staged change they bring back outside the
     sparse checkout, as git does, unless the stash also holds an unstaged change to it: git then
     drops that change, Browsitory writes the file with it.
+
+## Taking back one file or hunk
+
+When you want only part of a stash, or the whole stash no longer applies, take back a file or a
+hunk instead. The stash stays in the list, and each of these is one **Undo** step:
+
+- **Apply file to working tree** (in a file's "…" menu under **Changes**) applies that file's
+  stashed change to your file as a patch, like `git diff stash@{0}^ stash@{0} -- <file> | git
+  apply`: your other edits to the file stay. **Apply file to working tree and stage** stages the
+  result too. If the lines around the change differ now, it refuses and says why.
+- **Apply hunk to working tree**, on each hunk of a file under **Changes**, applies just that
+  hunk (Shift+click stages it too), as in a commit's view (see [Patches](patches.md#revert-or-apply-a-file-or-a-hunk-of-a-commit)).
+- **Restore file from stash…** replaces your file with its stashed version after asking
+  (`git restore --source=stash@{0} -- <file>`), for when the patch no longer applies. What is
+  staged for the file stays as it is.
+- For a file under **Untracked**, **Restore file from stash** creates it again. It refuses when
+  a file or folder is already there.
+
+While another action is running these are disabled, with the reason.
 
 ## When stashing refuses
 

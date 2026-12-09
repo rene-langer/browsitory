@@ -30,6 +30,8 @@ export interface StashActions {
   onApply: (index: number, restoreIndex: boolean) => void;
   onPop: (index: number, restoreIndex: boolean) => void;
   onDrop: (index: number) => void;
+  /** "Restore file from stash" (#1396): `untracked` for one of its untracked files. */
+  onRestoreFile?: (stashId: string, path: string, untracked: boolean) => void;
   // Why Apply/Pop and Drop can't run now (`stashBlockers`, shared with the stash list and the
   // palette, #509). A paused merge, rebase or sequence step allows Drop (#521).
   blockers: StashBlockers;

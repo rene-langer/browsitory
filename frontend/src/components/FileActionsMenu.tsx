@@ -28,6 +28,7 @@ export type FileAction =
   | { kind: "saveFilePatch" }
   // "Copy file as patch" of a commit's file, "Copy diff" of a working-tree file or a selection (#1321).
   | { kind: "copyFilePatch" }
+  | { kind: "restoreFile" }
   | { kind: "copyDiff" }
   | { kind: "copyDiffSelection" }
   // "Ignore on this computer only" (#1394): the pattern goes to `.git/info/exclude`.
@@ -344,40 +345,59 @@ export function commitFileMenuItems(
     folder = null,
   }: {
     tools?: boolean;
-    patch?: { blockedReason: string | null; canCopy?: boolean } | null;
+    /** `canRevert`, `canApply`, `canSave` default to true; `restoreLabel` adds that item (#1396). */
+    patch?: {
+      blockedReason: string | null;
+      canCopy?: boolean;
+      canRevert?: boolean;
+      canApply?: boolean;
+      canSave?: boolean;
+      restoreLabel?: string | null;
+    } | null;
     folder?: string | null;
   } = {},
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (patch !== null) {
     const blocked = { disabled: patch.blockedReason !== null, title: patch.blockedReason ?? undefined };
-    items.push(
-      {
-        label: "Revert file in working tree",
-        ...blocked,
-        onSelect: () => onPick({ kind: "revertCommitFile", stage: false }),
-        group: "patch",
-      },
-      {
-        label: "Revert file in working tree and stage",
-        ...blocked,
-        onSelect: () => onPick({ kind: "revertCommitFile", stage: true }),
-        group: "patch",
-      },
-      {
-        label: "Apply file to working tree",
-        ...blocked,
-        onSelect: () => onPick({ kind: "applyCommitFile", stage: false }),
-        group: "patch",
-      },
-      {
-        label: "Apply file to working tree and stage",
-        ...blocked,
-        onSelect: () => onPick({ kind: "applyCommitFile", stage: true }),
-        group: "patch",
-      },
-      { label: "Save file as patch…", onSelect: () => onPick({ kind: "saveFilePatch" }), group: "patch" },
-    );
+    if (patch.canRevert !== false) {
+      items.push(
+        {
+          label: "Revert file in working tree",
+          ...blocked,
+          onSelect: () => onPick({ kind: "revertCommitFile", stage: false }),
+          group: "patch",
+        },
+        {
+          label: "Revert file in working tree and stage",
+          ...blocked,
+          onSelect: () => onPick({ kind: "revertCommitFile", stage: true }),
+          group: "patch",
+        },
+      );
+    }
+    if (patch.canApply !== false) {
+      items.push(
+        {
+          label: "Apply file to working tree",
+          ...blocked,
+          onSelect: () => onPick({ kind: "applyCommitFile", stage: false }),
+          group: "patch",
+        },
+        {
+          label: "Apply file to working tree and stage",
+          ...blocked,
+          onSelect: () => onPick({ kind: "applyCommitFile", stage: true }),
+          group: "patch",
+        },
+      );
+    }
+    if (patch.restoreLabel != null) {
+      items.push({ label: patch.restoreLabel, ...blocked, onSelect: () => onPick({ kind: "restoreFile" }), group: "patch" });
+    }
+    if (patch.canSave !== false) {
+      items.push({ label: "Save file as patch…", onSelect: () => onPick({ kind: "saveFilePatch" }), group: "patch" });
+    }
     if (patch.canCopy === true) {
       items.push({ label: "Copy file as patch", onSelect: () => onPick({ kind: "copyFilePatch" }), group: "patch" });
     }

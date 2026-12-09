@@ -325,3 +325,81 @@ fn a_refused_line_stash_records_nothing() {
     assert!(handle.list_stashes().unwrap().is_empty());
     assert_eq!(handle.get_undo_state().unwrap().undo, None);
 }
+
+/// #1396: `file.txt` committed as "v1", then stashed as "v2" with the untracked `new.txt`.
+fn stashed_with_untracked() -> (TempDir, Worker, String) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "file.txt", "v1");
+    commit_all(&repo, "initial commit");
+    write_file(dir.path(), "file.txt", "v2");
+    write_file(dir.path(), "new.txt", "new");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    worker
+        .handle()
+        .save_stash(git_core::stash::StashOptions {
+            include_untracked: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let id = worker.handle().list_stashes().unwrap()[0].commit_id.clone();
+    (dir, worker, id)
+}
+
+#[test]
+fn restoring_a_stash_file_is_one_undo_step() {
+    let (dir, worker, id) = stashed_with_untracked();
+    let handle = worker.handle();
+    write_file(dir.path(), "file.txt", "unsaved work");
+
+    handle
+        .restore_stash_file(id.clone(), "file.txt".into(), false)
+        .unwrap();
+    let read = || std::fs::read_to_string(dir.path().join("file.txt")).unwrap();
+    assert_eq!(read(), "v2");
+    assert_eq!(handle.list_stashes().unwrap().len(), 1, "the stash stays");
+    let label = format!("Restore file.txt from stash {}", &id[..7]);
+    assert_eq!(
+        handle.get_undo_state().unwrap(),
+        UndoState {
+            undo: Some(label.clone()),
+            redo: None
+        }
+    );
+
+    assert_eq!(handle.undo().unwrap(), UndoOutcome::Done { label });
+    assert_eq!(read(), "unsaved work");
+}
+
+#[test]
+fn restoring_a_stashed_untracked_file_creates_it_and_undo_removes_it() {
+    let (dir, worker, id) = stashed_with_untracked();
+    let handle = worker.handle();
+    let new = dir.path().join("new.txt");
+    assert!(!new.exists());
+
+    handle
+        .restore_stash_file(id.clone(), "new.txt".into(), true)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "new");
+
+    let label = format!("Restore new.txt from stash {}", &id[..7]);
+    assert_eq!(handle.undo().unwrap(), UndoOutcome::Done { label });
+    assert!(!new.exists());
+}
+
+#[test]
+fn restoring_a_stashed_untracked_file_over_a_file_is_refused_unrecorded() {
+    let (dir, worker, id) = stashed_with_untracked();
+    let handle = worker.handle();
+    write_file(dir.path(), "new.txt", "mine");
+
+    let err = handle
+        .restore_stash_file(id, "new.txt".into(), true)
+        .unwrap_err();
+    assert!(err.message.contains("already exists"), "{}", err.message);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("new.txt")).unwrap(),
+        "mine"
+    );
+    assert_eq!(handle.get_undo_state().unwrap().undo, None);
+}

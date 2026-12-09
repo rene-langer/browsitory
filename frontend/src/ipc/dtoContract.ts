@@ -22,7 +22,8 @@ type Loosen<T, K extends keyof T> = Flat<Omit<T, K> & Partial<Pick<T, K>>>;
 //   `AppearanceSettings`' `timeFormat`: both backends always send these fields; `RepoClient.ts`
 //   keeps them optional so older test fixtures stay valid (`Loosen`).
 //   `FileHistoryEntry`, `LineHistoryEntry`, `SearchPage` and `GraphPage` hold a `GraphCommit` (and
-//   `FileHistoryPage` and `LineHistory` hold those entries), so
+//   `FileHistoryPage` and `LineHistory` hold those entries, and `ComparedCommit` one, which
+//   `CompareSide` and `CommitComparison` hold), so
 //   they are compared with the hand-written one in its place (`GraphCommit` itself is compared on
 //   its own line).
 // - `MergeToolOutcome` (desktop only): `"HandedOff"` comes from the VSCode extension host, never
@@ -63,6 +64,9 @@ export type DtoContract = [
   Expect<Equal<Hand.CommitOutcome, Wire.CommitOutcome>>,
   Expect<Equal<Hand.CommitSignature, Wire.CommitSignature>>,
   Expect<Equal<Hand.CompareRange, Wire.CompareRange>>,
+  Expect<Equal<Hand.CommitComparison, Flat<Omit<Wire.CommitComparison, "left" | "right"> & { left: Hand.CompareSide; right: Hand.CompareSide }>>>,
+  Expect<Equal<Hand.CompareSide, Flat<Omit<Wire.CompareSide, "commits"> & { commits: Hand.ComparedCommit[] }>>>,
+  Expect<Equal<Hand.ComparedCommit, Flat<Omit<Wire.ComparedCommit, "commit"> & { commit: Hand.GraphCommit }>>>,
   Expect<Equal<Hand.CommitLocation, Wire.CommitLocation>>,
   Expect<Equal<Hand.CollapsedMerge, Wire.CollapsedMerge>>,
   Expect<Equal<Hand.CommitStats, Wire.CommitStats>>,

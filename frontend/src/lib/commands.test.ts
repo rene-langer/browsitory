@@ -141,6 +141,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     discardLines: vi.fn(),
     discardFile: vi.fn(),
     restoreFileVersion: vi.fn(),
+    restoreStashFile: vi.fn(),
     discardAllUnstaged: vi.fn(),
     ignorePath: vi.fn(),
     ignorePaths: vi.fn(),

@@ -16,6 +16,20 @@ row (a commit, a stash, a search result), including the one already selected.
 - **A tag since it diverged:** the same **Compare with current branch** is in a tag's menu (its
   badge in the graph, or its row in the Tags section). An annotated tag compares the commit it
   points at.
+- **The commits on each side:** a branch, tag or two-commit compare has **Commits** and **Files**
+  at the top (**Files**, the combined diff, until you pick **Commits**; the choice is kept for the
+  next compare). **Commits** lists "On feature, not on main (3)" and "On main, not on feature
+  (1)", newest first, each with its subject, author and date, like
+  `git log --left-right main...feature`. With **Mark equivalent commits** (on at first), a commit
+  whose change the other side already has, because it was cherry-picked, rebased or
+  squash-merged, says "also on main as 9f8e7d6" (`--cherry-mark`), so a rebased branch doesn't
+  look like it has everything twice. **Swap** puts the other group first. Each list shows 100
+  commits; **Show 100 more commits** shows more.
+
+  Click a commit to select it in the graph; **Back** (or selecting the row you compared from
+  again) returns to the compare. In a branch compare you can check the branch's commits and
+  choose **Cherry-pick N commits onto main**: they are picked oldest first, as from the graph's
+  multi-selection (one Undo step). Merge commits can't be checked here.
 - **A commit against the working tree:** right-click a commit and choose **Diff against working
   tree**. It compares the commit with your files as they are on disk, whether a change is staged
   or not, and untracked files count as added: what the commit would differ by if you staged

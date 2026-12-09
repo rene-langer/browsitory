@@ -62,6 +62,27 @@ pub(super) fn restore_file_version(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct RestoreStashFileParams {
+    repo_path: String,
+    stash_id: String,
+    path: String,
+    untracked: bool,
+}
+
+pub(super) fn restore_stash_file(
+    params: RestoreStashFileParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.restore_stash_file(
+        params.stash_id,
+        params.path,
+        params.untracked,
+    )?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct WriteFileVersionParams {
     repo_path: String,
     commit_id: String,

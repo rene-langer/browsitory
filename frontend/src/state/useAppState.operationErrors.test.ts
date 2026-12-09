@@ -320,6 +320,13 @@ describe("a failed operation's banner (#1032)", () => {
         `${LOCKED}, then restore it again.`,
       ],
       [
+        "restore a file from a stash",
+        { restoreStashFile: rejects() },
+        (app) => app.restoreStashFile(ID, "a.ts", false),
+        "Couldn't restore a.ts from the stash",
+        `${LOCKED}, then restore it again.`,
+      ],
+      [
         "ignore a path",
         { ignorePath: rejects() },
         (app) => app.ignorePath("build/"),

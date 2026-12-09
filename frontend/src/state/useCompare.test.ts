@@ -121,4 +121,64 @@ describe("useCompare", () => {
     act(() => result.current.compareBranch("refs/heads/feature", "feature"));
     expect(result.current.compare?.error).toBeNull();
   });
+
+  describe("the Commits view (#1397)", () => {
+    it("starts on Files and keeps the view picked for the next compare", () => {
+      const { result } = setup();
+      expect(result.current.view).toBe("files");
+      act(() => result.current.compareCommits("a", "b"));
+      act(() => result.current.setView("commits"));
+      expect(result.current.view).toBe("commits");
+      act(() => result.current.close());
+      act(() => result.current.compareCommits("a", "c"));
+      expect(result.current.view).toBe("commits");
+    });
+
+    it("swap on a branch compare swaps the sides of the commit list, and a new compare resets it", () => {
+      const { result } = setup(vi.fn(() => new Promise<CompareRange>(() => {})));
+      act(() => result.current.compareBranch("refs/heads/feature", "feature"));
+      expect(result.current.sidesSwapped).toBe(false);
+      act(() => result.current.swap());
+      expect(result.current.sidesSwapped).toBe(true);
+      expect(result.current.compare?.target).toEqual({ kind: "branch", refName: "refs/heads/feature", label: "feature" });
+      act(() => result.current.compareBranch("refs/heads/other", "other"));
+      expect(result.current.sidesSwapped).toBe(false);
+    });
+
+    it("a compare parked for one of its commits comes back with Back to its row", () => {
+      const { result, rerender } = setup();
+      act(() => result.current.compareCommits("a", "b"));
+      act(() => result.current.park("c"));
+      // The commit's selection closes the compare the way any row click does.
+      act(() => result.current.close());
+      rerender({ generation: 0, row: { commitId: "c" } });
+      expect(result.current.compare).toBeNull();
+      act(() => result.current.close());
+      rerender({ generation: 0, row: { commitId: "d" } });
+      rerender({ generation: 0, row: { commitId: "b" } });
+      expect(result.current.compare?.range).toEqual({ fromId: "a", toId: "b" });
+
+      // Back on it, the compare closes as before.
+      act(() => result.current.close());
+      expect(result.current.compare).toBeNull();
+    });
+
+    it("parking for the row the compare is on parks nothing", () => {
+      const { result } = setup();
+      act(() => result.current.compareCommits("a", "b"));
+      act(() => result.current.park("b"));
+      act(() => result.current.close());
+      expect(result.current.compare).toBeNull();
+    });
+
+    it("a parked compare gives way to a new one", () => {
+      const { result, rerender } = setup();
+      act(() => result.current.compareCommits("a", "b"));
+      act(() => result.current.park("c"));
+      rerender({ generation: 0, row: { commitId: "c" } });
+      act(() => result.current.compareCommits("c", "d"));
+      rerender({ generation: 0, row: { commitId: "b" } });
+      expect(result.current.compare).toBeNull();
+    });
+  });
 });

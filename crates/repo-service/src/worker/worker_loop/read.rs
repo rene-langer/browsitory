@@ -245,6 +245,21 @@ pub(super) fn dispatch(
         Command::GetBranchCompareRange { ref_name, reply } => {
             compare::get_branch_compare_range(repo, ref_name, reply)
         }
+        Command::GetCompareCommits {
+            left,
+            right,
+            cherry_mark,
+            limit,
+            reply,
+        } => compare::get_compare_commits(
+            repo,
+            state.walk_cache,
+            left,
+            right,
+            cherry_mark,
+            limit,
+            reply,
+        ),
         Command::GetPatch { source, reply } => patch::get_patch(repo, source, reply),
         Command::PreviewPatch { content, reply } => patch::preview_patch(repo, content, reply),
         Command::ListBranches { reply } => branch::list(repo, state.ahead_behind, reply),
