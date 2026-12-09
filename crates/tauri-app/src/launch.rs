@@ -197,46 +197,38 @@ mod tests {
     }
 
     /// The `.deb` and `.rpm` (and the AppImage, built from the `.deb`'s files) offer Browsitory
-    /// on folders, hand the file manager's folders to it, and install a `browsitory` command
-    /// beside the app's own binary, `tauri-app`.
+    /// on folders and hand the file manager's folders to it. The app's binary is itself the
+    /// `browsitory` command (#1391): the bundler installs it as `/usr/bin/browsitory`, so no
+    /// wrapper script takes that path.
     #[test]
     fn the_linux_packages_open_folders_and_install_the_browsitory_command() {
         let conf: serde_json::Value =
             serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(conf["mainBinaryName"], "browsitory");
         for package in ["deb", "rpm"] {
             let settings = &conf["bundle"]["linux"][package];
             assert_eq!(
                 settings["desktopTemplate"], "linux/browsitory.desktop",
                 "{package}"
             );
-            assert_eq!(
-                settings["files"]["/usr/bin/browsitory"], "linux/browsitory",
-                "{package}"
+            assert!(
+                settings["files"].get("/usr/bin/browsitory").is_none(),
+                "{package}: {settings}"
             );
         }
         let entry = packaging_file("linux/browsitory.desktop");
         let lines: Vec<&str> = entry.lines().collect();
         assert!(lines.contains(&"Exec={{exec}} %F"), "{entry}");
         assert!(lines.contains(&"MimeType=inode/directory;"), "{entry}");
-        let command = packaging_file("linux/browsitory");
-        assert!(command.starts_with("#!/bin/sh\n"), "{command}");
         assert!(
-            command.contains("\nexec /usr/bin/tauri-app \"$@\"\n"),
-            "{command}"
+            !Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("linux/browsitory")
+                .exists(),
+            "linux/browsitory is left over"
         );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("linux/browsitory");
-            let mode = std::fs::metadata(path)
-                .expect("linux/browsitory")
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o111, 0o111, "linux/browsitory isn't executable");
-        }
     }
 
-    /// The app's window names itself after the binary, `tauri-app` (#1339): its Wayland app_id
+    /// The app's window names itself after the binary, `browsitory` (#1391): its Wayland app_id
     /// and its X11 WM_CLASS instance, checked on 0.24.0's `.rpm` under sway. The desktop entry's
     /// window class follows the binary's name, so docks and task bars match the window to it.
     #[test]
@@ -247,36 +239,26 @@ mod tests {
         assert!(lines.contains(&"Icon={{icon}}"), "{entry}");
     }
 
-    /// The Windows installers put `browsitory.cmd` beside the app's binary, `tauri-app.exe`
-    /// (#1339), so the install folder on `PATH` gives a `browsitory` command in cmd and
-    /// PowerShell. It starts the app without waiting for it, from the caller's folder, with all
-    /// the arguments.
+    /// The Windows installers put the app itself in the install folder as `browsitory.exe`
+    /// (#1391), so that folder on `PATH` gives a `browsitory` command in cmd and PowerShell; a
+    /// window program returns at once there. `browsitory.cmd` (#1339) is gone: `.exe` comes
+    /// before `.cmd` in `PATHEXT`, so it would never run.
     #[test]
-    fn the_windows_installers_put_a_browsitory_command_beside_the_app() {
-        let conf: serde_json::Value =
-            serde_json::from_str(&packaging_file("tauri.windows.conf.json"))
-                .expect("tauri.windows.conf.json");
-        assert_eq!(
-            conf["bundle"]["resources"]["windows/browsitory.cmd"], "browsitory.cmd",
-            "{conf}"
-        );
-        // Tauri merges the platform file into tauri.conf.json: the notices stay.
+    fn the_windows_installers_put_the_browsitory_command_in_the_install_folder() {
         let base: serde_json::Value =
             serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(base["mainBinaryName"], "browsitory");
+        let resources = base["bundle"]["resources"]
+            .as_object()
+            .expect("bundle.resources");
         assert_eq!(
-            base["bundle"]["resources"]["../../THIRD_PARTY_NOTICES.md"],
-            "THIRD_PARTY_NOTICES.md"
+            resources.get("../../THIRD_PARTY_NOTICES.md"),
+            Some(&serde_json::json!("THIRD_PARTY_NOTICES.md"))
         );
-        let command = packaging_file("windows/browsitory.cmd");
-        assert!(command.starts_with("@echo off\r\n"), "{command:?}");
-        assert!(
-            command.contains("\r\nstart \"\" \"%~dp0tauri-app.exe\" %*\r\n"),
-            "{command:?}"
-        );
-        assert!(
-            !command.replace("\r\n", "").contains('\n'),
-            "browsitory.cmd needs CRLF line ends: {command:?}"
-        );
+        assert_eq!(resources.len(), 1, "{resources:?}");
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(!manifest.join("tauri.windows.conf.json").exists());
+        assert!(!manifest.join("windows/browsitory.cmd").exists());
     }
 
     /// macOS opens a folder dropped on the Dock icon only in an app that declares folders.
