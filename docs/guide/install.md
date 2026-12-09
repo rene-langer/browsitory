@@ -38,13 +38,23 @@ the others, put it there yourself:
 - **AppImage:** make the file executable and link it as `browsitory` into a folder on your
   `PATH`, for example `ln -s ~/Applications/Browsitory_<version>_amd64.AppImage
   ~/.local/bin/browsitory`.
-- **macOS:** add `alias browsitory=/Applications/Browsitory.app/Contents/MacOS/tauri-app` to
-  your `~/.zshrc` (the app's program inside `Browsitory.app` is called `tauri-app`).
+- **macOS:** add `alias browsitory=/Applications/Browsitory.app/Contents/MacOS/browsitory` to
+  your `~/.zshrc`.
 - **Windows:** the folder Browsitory is installed in (`%LOCALAPPDATA%\Browsitory` for the `.exe`
-  installer, `C:\Program Files\Browsitory` for the `.msi`) holds a `browsitory.cmd` command
-  next to the app's program, `tauri-app.exe`. Add that folder to your `PATH` (search the Start
-  menu for "Edit environment variables for your account", select **Path**, **Edit…**, **New**),
-  and `browsitory <folder>` works in a new Command Prompt or PowerShell window.
+  installer, `C:\Program Files\Browsitory` for the `.msi`) holds the app's program,
+  `browsitory.exe`. Add that folder to your `PATH` (search the Start menu for "Edit environment
+  variables for your account", select **Path**, **Edit…**, **New**), and `browsitory <folder>`
+  works in a new Command Prompt or PowerShell window.
+
+??? note "Details: the program was called `tauri-app` up to 0.25.0"
+
+    Up to 0.25.0 the app's program was `tauri-app` (`tauri-app.exe` on Windows, with a
+    `browsitory.cmd` beside it). An update replaces it with `browsitory`: the Windows installers
+    remove `tauri-app.exe` and `browsitory.cmd` and move the Start-menu and desktop shortcuts to
+    the new program. A taskbar pin may need to be made again, and an alias or script of your
+    own that names `tauri-app` needs the new name. The `.deb` and `.rpm` keep a
+    `/usr/bin/tauri-app` that starts `browsitory`, so the app can restart after the update from
+    0.25.0.
 
 **Updates.** The desktop app checks for new versions by itself and offers to restart when one
 is ready (see [The main window](main-window.md)). To check only when you ask, clear **Check for

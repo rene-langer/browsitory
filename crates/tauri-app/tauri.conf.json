@@ -1,5 +1,6 @@
 {
   "productName": "Browsitory",
+  "mainBinaryName": "browsitory",
   "version": "0.1.0",
   "identifier": "com.browsitory.desktop",
   "build": {
@@ -25,6 +26,7 @@
   },
   "bundle": {
     "active": true,
+    "category": "DeveloperTool",
     "resources": {
       "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
@@ -32,14 +34,19 @@
       "deb": {
         "desktopTemplate": "linux/browsitory.desktop",
         "files": {
-          "/usr/bin/browsitory": "linux/browsitory"
+          "/usr/bin/tauri-app": "linux/tauri-app"
         }
       },
       "rpm": {
         "desktopTemplate": "linux/browsitory.desktop",
         "files": {
-          "/usr/bin/browsitory": "linux/browsitory"
+          "/usr/bin/tauri-app": "linux/tauri-app"
         }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer-hooks.nsh"
       }
     },
     "icon": [
