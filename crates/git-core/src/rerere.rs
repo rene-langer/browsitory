@@ -1222,3 +1222,360 @@ mod tests {
         assert_eq!(to_hex(&id), format!("ab{}0f", "0".repeat(36)));
     }
 }
+
+/// The pass and `rerere clear` in states the app's operations rarely leave, each compared with
+/// `git rerere` (2.56.1) on a twin.
+#[cfg(test)]
+mod pass_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let output = test_support::git(dir, args);
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// `git <args>`, which may stop with conflicts.
+    fn git_any(dir: &Path, args: &[&str]) {
+        let _ = test_support::git(dir, args);
+    }
+
+    fn commit(dir: &Path, contents: &str, message: &str) {
+        for name in ["f", "g"] {
+            std::fs::write(dir.join(name), contents).unwrap();
+        }
+        git(dir, &["add", "f", "g"]);
+        git(dir, &["commit", "-q", "-m", message]);
+    }
+
+    /// `main` checked out and `feat`, whose merge conflicts in `f` and `g` alike (`b` against
+    /// `c` below the line `top`), with `rerere.enabled`.
+    fn repo() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path();
+        git(path, &["init", "-q", "-b", "main"]);
+        for (key, value) in [
+            ("user.name", "Test User"),
+            ("user.email", "test@example.com"),
+            ("commit.gpgSign", "false"),
+            ("maintenance.auto", "false"),
+            ("core.hooksPath", ".git/hooks"),
+            ("core.autocrlf", "false"),
+            ("rerere.enabled", "true"),
+        ] {
+            git(path, &["config", key, value]);
+        }
+        commit(path, "top\na\n", "init");
+        git(path, &["checkout", "-q", "-b", "feat"]);
+        commit(path, "top\nb\n", "feat");
+        git(path, &["checkout", "-q", "main"]);
+        commit(path, "top\nc\n", "main");
+        dir
+    }
+
+    /// git records `resolution` for both files, then the merge is undone.
+    fn record(dir: &Path, resolution: &str) {
+        git_any(dir, &["merge", "-q", "feat"]);
+        commit(dir, resolution, "merged");
+        git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    }
+
+    /// The conflicts of merging `feat`, without rerere.
+    fn conflict_without_rerere(dir: &Path) {
+        git_any(dir, &["-c", "rerere.enabled=false", "merge", "-q", "feat"]);
+    }
+
+    fn twin(from: &Path) -> TempDir {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let target = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &target);
+                } else {
+                    std::fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        let dir = TempDir::new().unwrap();
+        copy(from, dir.path());
+        dir
+    }
+
+    type State = (
+        Vec<(String, Vec<u8>)>,
+        Option<Vec<u8>>,
+        Vec<u8>,
+        Vec<u8>,
+        String,
+    );
+
+    /// Every file under `rr-cache`, `MERGE_RR`, `f`, `g` and the index.
+    fn state(dir: &Path) -> State {
+        fn walk(root: &Path, dir: &Path, files: &mut Vec<(String, Vec<u8>)>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(root, &path, files);
+                } else {
+                    let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                    files.push((name.replace('\\', "/"), std::fs::read(&path).unwrap()));
+                }
+            }
+        }
+        let root = dir.join(".git/rr-cache");
+        let mut files = Vec::new();
+        walk(&root, &root, &mut files);
+        files.sort();
+        (
+            files,
+            std::fs::read(dir.join(".git/MERGE_RR")).ok(),
+            std::fs::read(dir.join("f")).unwrap(),
+            std::fs::read(dir.join("g")).unwrap(),
+            git(dir, &["ls-files", "-s"]),
+        )
+    }
+
+    /// The pass (or `clear`) here, `git rerere <args>` on a twin: both leave the same.
+    fn assert_as_git(dir: &Path, args: &[&str], ours: fn(&Repository)) -> State {
+        let other = twin(dir);
+        git(
+            other.path(),
+            &["rerere"]
+                .into_iter()
+                .chain(args.iter().copied())
+                .collect::<Vec<_>>(),
+        );
+        ours(&Repository::open(dir).unwrap());
+        let after = state(dir);
+        assert_eq!(after, state(other.path()));
+        after
+    }
+
+    /// The only conflict id in the cache.
+    fn the_id(dir: &Path) -> String {
+        let mut ids: Vec<String> = std::fs::read_dir(dir.join(".git/rr-cache"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(ids.len(), 1, "{ids:?}");
+        ids.remove(0)
+    }
+
+    fn write(dir: &Path, name: &str, contents: &[u8]) {
+        std::fs::write(dir.join(name), contents).unwrap();
+    }
+
+    #[test]
+    fn a_file_resolved_by_hand_resolves_the_same_conflict_in_another_one() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        git_any(dir.path(), &["merge", "-q", "feat"]);
+        write(dir.path(), "f", b"top\nresolved\n");
+
+        let after = assert_as_git(dir.path(), &[], run);
+
+        assert_eq!(after.3, b"top\nresolved\n");
+    }
+
+    #[test]
+    fn a_conflict_that_changed_since_the_last_pass_is_recorded_afresh() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        git_any(dir.path(), &["merge", "-q", "feat"]);
+        write(
+            dir.path(),
+            "f",
+            b"top\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> feat\n",
+        );
+
+        assert_as_git(dir.path(), &[], run);
+    }
+
+    #[test]
+    fn a_conflict_known_only_by_its_preimage_gets_another_variant() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        git_any(dir.path(), &["merge", "-q", "feat"]);
+        std::fs::remove_file(dir.path().join(".git/MERGE_RR")).unwrap();
+
+        let (files, ..) = assert_as_git(dir.path(), &[], run);
+
+        assert!(
+            !files.iter().any(|(name, _)| name.contains("thisimage")),
+            "{files:?}"
+        );
+    }
+
+    #[test]
+    fn a_staged_conflict_whose_own_resolution_replays_keeps_it() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        record(dir.path(), "top\nresolved\n");
+        conflict_without_rerere(dir.path());
+        git(dir.path(), &["add", "f", "g"]);
+        let id = the_id(dir.path());
+        write(
+            dir.path(),
+            ".git/MERGE_RR",
+            format!("{id}\tf\0{id}\tg\0").as_bytes(),
+        );
+
+        let (files, ..) = assert_as_git(dir.path(), &[], run);
+
+        assert!(
+            files.iter().any(|(name, _)| name.ends_with("/postimage")),
+            "{files:?}"
+        );
+    }
+
+    #[test]
+    fn a_staged_file_with_a_broken_conflict_loses_its_preimage() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        git_any(dir.path(), &["merge", "-q", "feat"]);
+        write(dir.path(), "f", b"top\n<<<<<<< HEAD\nx\n");
+        git(dir.path(), &["add", "f"]);
+
+        assert_as_git(dir.path(), &[], run);
+    }
+
+    #[test]
+    fn a_resolution_that_no_longer_replays_on_its_own_file_is_dropped() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        record(dir.path(), "TOP\nresolved\n");
+        conflict_without_rerere(dir.path());
+        write(
+            dir.path(),
+            "f",
+            b"other\n<<<<<<< HEAD\nc\n=======\nb\n>>>>>>> feat\n",
+        );
+        git(dir.path(), &["add", "f"]);
+        let id = the_id(dir.path());
+        write(dir.path(), ".git/MERGE_RR", format!("{id}\tf\0").as_bytes());
+
+        assert_as_git(dir.path(), &[], run);
+    }
+
+    #[test]
+    fn rerere_clear_keeps_a_recorded_resolution() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        record(dir.path(), "top\nresolved\n");
+        let id = the_id(dir.path());
+        write(dir.path(), ".git/MERGE_RR", format!("{id}\tf\0").as_bytes());
+
+        let (files, session, ..) = assert_as_git(dir.path(), &["clear"], clear);
+
+        // Both variants (one per file when it was recorded) keep their images.
+        assert_eq!(files.len(), 4, "{files:?}");
+        assert_eq!(session, None);
+    }
+
+    #[test]
+    fn a_resolution_with_a_nul_byte_isn_t_replayed() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        record(dir.path(), "top\nres\0olved\n");
+        conflict_without_rerere(dir.path());
+
+        let after = assert_as_git(dir.path(), &[], run);
+
+        assert!(after.2.starts_with(b"top\n<<<<<<<"));
+    }
+
+    #[test]
+    fn a_replay_marks_its_postimage_as_used() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        record(dir.path(), "top\nresolved\n");
+        conflict_without_rerere(dir.path());
+        let postimage = dir
+            .path()
+            .join(".git/rr-cache")
+            .join(the_id(dir.path()))
+            .join("postimage");
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&postimage)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+
+        run(&Repository::open(dir.path()).unwrap());
+
+        assert_eq!(
+            std::fs::read(dir.path().join("f")).unwrap(),
+            b"top\nresolved\n"
+        );
+        let used = std::fs::metadata(&postimage).unwrap().modified().unwrap();
+        assert!(used > long_ago + std::time::Duration::from_secs(86_400 * 365 * 20));
+    }
+
+    #[test]
+    fn the_conflict_marker_size_attribute_is_honoured_as_git_honours_it() {
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        write(
+            dir.path(),
+            ".gitattributes",
+            b"f conflict-marker-size=10\ng conflict-marker-size=0\n",
+        );
+        record(dir.path(), "top\nresolved\n");
+        conflict_without_rerere(dir.path());
+        assert!(std::fs::read(dir.path().join("f"))
+            .unwrap()
+            .starts_with(b"top\n<<<<<<<<<< "));
+
+        let after = assert_as_git(dir.path(), &[], run);
+
+        assert_eq!(after.2, b"top\nresolved\n");
+        assert_eq!(after.3, b"top\nresolved\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_conflict_whose_folder_can_t_be_made_isn_t_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        if !test_support::require_tool("git") {
+            return;
+        }
+        let dir = repo();
+        conflict_without_rerere(dir.path());
+        let cache = dir.path().join(".git/rr-cache");
+        std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        run(&Repository::open(dir.path()).unwrap());
+
+        std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let session = std::fs::read(dir.path().join(".git/MERGE_RR")).unwrap_or_default();
+        assert_eq!(session, b"");
+    }
+}
