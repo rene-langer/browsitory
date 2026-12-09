@@ -2668,7 +2668,6 @@ describe("DiffPane stash view", () => {
       oldLines: 1,
       newStart: 4,
       newLines: 1,
-      header: "@@ -4 +4 @@",
       lines: [
         { origin: "Remove", content: "old\n" },
         { origin: "Add", content: "new\n" },

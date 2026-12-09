@@ -31,19 +31,23 @@ import { withFindMarks } from "./findMarks";
 
 /**
  * A commit's file's revert/apply/save actions (#448). The hunk actions get the hunk as the view
- * showed it (with its context lines), which the backend finds again.
+ * showed it (with its context lines), which the backend finds again. An absent action's items
+ * and hunk buttons don't show (a stash's file only applies and restores, #1396).
  */
 export interface CommitFilePatchActions {
-  /** Why reverting or applying can't run now, else `null`. */
+  /** Why reverting, applying or restoring can't run now, else `null`. */
   blockedReason: string | null;
   /** `stage`: also stage the result (#536). */
-  onRevertFile: (stage: boolean) => void;
-  onApplyFile: (stage: boolean) => void;
-  onSavePatch: () => void;
-  /** "Copy file as patch" (#1321); absent, the item doesn't show. */
+  onRevertFile?: (stage: boolean) => void;
+  onApplyFile?: (stage: boolean) => void;
+  onSavePatch?: () => void;
+  /** "Copy file as patch" (#1321). */
   onCopyPatch?: () => void;
-  onRevertHunk: (hunk: CommitHunk, stage: boolean) => void;
-  onApplyHunk: (hunk: CommitHunk, stage: boolean) => void;
+  onRevertHunk?: (hunk: CommitHunk, stage: boolean) => void;
+  onApplyHunk?: (hunk: CommitHunk, stage: boolean) => void;
+  /** "Restore file from stash" (#1396), with `restoreLabel` as the item's label. */
+  onRestoreFile?: () => void;
+  restoreLabel?: string;
 }
 
 /** A commit's hunk buttons' title when they can run: Shift+click stages the result (#536). */
@@ -158,10 +162,11 @@ export function ReadOnlyFileSection({
       return;
     }
     if (patch !== undefined) {
-      if (action.kind === "revertCommitFile") return patch.onRevertFile(action.stage);
-      if (action.kind === "applyCommitFile") return patch.onApplyFile(action.stage);
-      if (action.kind === "saveFilePatch") return patch.onSavePatch();
+      if (action.kind === "revertCommitFile") return patch.onRevertFile?.(action.stage);
+      if (action.kind === "applyCommitFile") return patch.onApplyFile?.(action.stage);
+      if (action.kind === "saveFilePatch") return patch.onSavePatch?.();
       if (action.kind === "copyFilePatch") return patch.onCopyPatch?.();
+      if (action.kind === "restoreFile") return patch.onRestoreFile?.();
     }
     if (tools === null) return;
     if (action.kind === "openInEditor") tools.externalTools.openInEditor(path, null);
@@ -191,7 +196,7 @@ export function ReadOnlyFileSection({
     collapsed || (mode === "diff" && !showImage && (error !== null || sizeLimit.tooLarge !== null || hunks === null));
   const findAt = useFindDocument({ lines: pathLines, notLoadedFiles: diffNotLoaded ? 1 : 0, element: pathElement });
   const hunkActions =
-    patch === undefined
+    patch === undefined || (patch.onRevertHunk === undefined && patch.onApplyHunk === undefined)
       ? undefined
       : (hunk: DiffHunk): HunkHeaderAction[] => {
           const ref: CommitHunk = {
@@ -203,9 +208,14 @@ export function ReadOnlyFileSection({
           const reason = settings.ignoreWhitespace ? IGNORE_WHITESPACE_REASON : patch.blockedReason;
           const blocked = { disabled: reason !== null, title: reason ?? HUNK_STAGE_HINT };
           // They name the working tree, as the file menu does (#1008).
+          const { onRevertHunk, onApplyHunk } = patch;
           return [
-            { label: "Revert hunk in working tree", run: (event) => patch.onRevertHunk(ref, event.shiftKey), ...blocked },
-            { label: "Apply hunk to working tree", run: (event) => patch.onApplyHunk(ref, event.shiftKey), ...blocked },
+            ...(onRevertHunk === undefined
+              ? []
+              : [{ label: "Revert hunk in working tree", run: (event) => onRevertHunk(ref, event.shiftKey), ...blocked } satisfies HunkHeaderAction]),
+            ...(onApplyHunk === undefined
+              ? []
+              : [{ label: "Apply hunk to working tree", run: (event) => onApplyHunk(ref, event.shiftKey), ...blocked } satisfies HunkHeaderAction]),
           ];
         };
   const loadDiff = () => {
@@ -403,7 +413,16 @@ export function ReadOnlyFileSection({
           items={commitFileMenuItems(onPickFileAction, {
             tools: tools !== null,
             patch:
-              patch === undefined ? null : { blockedReason: patch.blockedReason, canCopy: patch.onCopyPatch !== undefined },
+              patch === undefined
+                ? null
+                : {
+                    blockedReason: patch.blockedReason,
+                    canCopy: patch.onCopyPatch !== undefined,
+                    canRevert: patch.onRevertFile !== undefined,
+                    canApply: patch.onApplyFile !== undefined,
+                    canSave: patch.onSavePatch !== undefined,
+                    restoreLabel: patch.onRestoreFile === undefined ? null : (patch.restoreLabel ?? "Restore file"),
+                  },
             folder,
           }).concat(forgeItems, userCommandItems)}
           onClose={() => setMenu(null)}

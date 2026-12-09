@@ -207,6 +207,7 @@ export const failedOperation = {
   discard: (files: readonly string[]) => op(`Couldn't discard the changes to ${paths(files)}`, unlocked("discard again")),
   restoreFile: (commitId: string, path: string) =>
     op(`Couldn't restore ${path} as of ${short(commitId)}`, unlocked("restore it again")),
+  restoreStashFile: (path: string) => op(`Couldn't restore ${path} from the stash`, unlocked("restore it again")),
   ignore: (patterns: readonly string[]) =>
     op(
       `Couldn't ignore ${paths(patterns, "paths")}`,

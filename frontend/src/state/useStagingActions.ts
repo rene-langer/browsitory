@@ -208,7 +208,11 @@ export function useStagingActions(
       runMutation(() => client.restoreFileVersion(repoPath, commitId, path), failedOperation.restoreFile(commitId, path)),
     [client, runMutation, repoPath],
   );
-  const restoreStashFile = useCallback(async (_stashId: string, _path: string, _untracked: boolean) => {}, []);
+  const restoreStashFile = useCallback(
+    (stashId: string, path: string, untracked: boolean) =>
+      runMutation(() => client.restoreStashFile(repoPath, stashId, path, untracked), failedOperation.restoreStashFile(path)),
+    [client, runMutation, repoPath],
+  );
   const discardAllUnstaged = useCallback(
     (paths: string[]) => runMutation(() => client.discardAllUnstaged(repoPath, paths), failedOperation.discard(paths)),
     [client, runMutation, repoPath],

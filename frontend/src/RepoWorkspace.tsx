@@ -992,6 +992,8 @@ export function RepoWorkspace({
       onApply: (index, restoreIndex) => void appState.applyStash(index, restoreIndex),
       onPop: (index, restoreIndex) => void appState.popStash(index, restoreIndex),
       onDrop: (index) => void dropStash(index),
+      onRestoreFile: (stashId, path, untracked) =>
+        void announce(`Restored ${path} from the stash`, appState.restoreStashFile, { undoable: true })(stashId, path, untracked),
       blockers: storedStashBlockers,
     },
     onCurrentFileChange: setCurrentFile,
