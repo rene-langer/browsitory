@@ -261,6 +261,88 @@ mod tests {
         assert!(!manifest.join("windows/browsitory.cmd").exists());
     }
 
+    /// Menus sort the desktop entry under Development (#1385): the bundler turns the category
+    /// `DeveloperTool` into `Categories=Development;` on Linux and
+    /// `public.app-category.developer-tools` on macOS.
+    #[test]
+    fn the_app_is_filed_under_development() {
+        let conf: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(conf["bundle"]["category"], "DeveloperTool");
+        let entry = packaging_file("linux/browsitory.desktop");
+        assert!(
+            entry
+                .lines()
+                .any(|line| line == "Categories={{categories}}"),
+            "{entry}"
+        );
+    }
+
+    /// An app up to 0.25.0 restarts after its in-app `.deb`/`.rpm` update by running the path
+    /// it was started from, `/usr/bin/tauri-app` (#1391). The packages keep that path as a
+    /// script that hands over to `/usr/bin/browsitory` by `exec`, so the window still names
+    /// itself `browsitory` (a symlink would make it `tauri-app`).
+    #[test]
+    fn the_linux_packages_keep_tauri_app_for_the_restart_after_an_update() {
+        let conf: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        for package in ["deb", "rpm"] {
+            assert_eq!(
+                conf["bundle"]["linux"][package]["files"]["/usr/bin/tauri-app"], "linux/tauri-app",
+                "{package}"
+            );
+        }
+        let command = packaging_file("linux/tauri-app");
+        assert!(command.starts_with("#!/bin/sh\n"), "{command}");
+        assert!(
+            command.contains("\nexec /usr/bin/browsitory \"$@\"\n"),
+            "{command}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("linux/tauri-app");
+            let metadata = std::fs::symlink_metadata(path).expect("linux/tauri-app");
+            assert!(metadata.file_type().is_file(), "linux/tauri-app is a link");
+            let mode = metadata.permissions().mode();
+            assert_eq!(mode & 0o111, 0o111, "linux/tauri-app isn't executable");
+        }
+    }
+
+    /// The `.exe` installer removes what an install up to 0.25.0 leaves in the folder (#1391):
+    /// `browsitory.cmd`, which started `tauri-app.exe`, and `tauri-app.exe` itself in case the
+    /// old install's registry doesn't name it (the bundler deletes the binary the registry's
+    /// `MainBinaryName` names and moves the shortcuts to the new one).
+    #[test]
+    fn the_windows_installer_removes_what_older_versions_left() {
+        let conf: serde_json::Value =
+            serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installerHooks"],
+            "windows/installer-hooks.nsh"
+        );
+        let hooks = packaging_file("windows/installer-hooks.nsh");
+        let lines: Vec<&str> = hooks.lines().map(str::trim).collect();
+        let start = lines
+            .iter()
+            .position(|line| *line == "!macro NSIS_HOOK_POSTINSTALL")
+            .unwrap_or_else(|| panic!("no NSIS_HOOK_POSTINSTALL: {hooks}"));
+        let end = start
+            + lines[start..]
+                .iter()
+                .position(|line| *line == "!macroend")
+                .unwrap_or_else(|| panic!("no !macroend: {hooks}"));
+        let body = &lines[start..end];
+        assert!(
+            body.contains(&r#"Delete "$INSTDIR\browsitory.cmd""#),
+            "{hooks}"
+        );
+        assert!(
+            body.contains(&r#"Delete "$INSTDIR\tauri-app.exe""#),
+            "{hooks}"
+        );
+    }
+
     /// macOS opens a folder dropped on the Dock icon only in an app that declares folders.
     #[test]
     fn the_mac_app_accepts_folders() {
