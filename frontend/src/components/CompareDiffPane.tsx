@@ -4,7 +4,7 @@ import type { ChangedFile, DiffOptions, GraphCommit, RepoClient } from "../ipc/R
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { useEscapeToClose } from "../lib/escapeToClose";
 import type { SelectedRow } from "../state/useAppState";
-import type { CompareState } from "../state/useCompare";
+import type { CompareState, CompareView } from "../state/useCompare";
 import type { ExternalToolsApi } from "../state/useExternalTools";
 import { CollapseAllToggle } from "./CollapseToggle";
 import styles from "./CompareDiffPane.module.css";
@@ -31,6 +31,19 @@ export function CompareDiffPane({
   onOpenFolderHistory,
   externalTools,
 }: {
+  /** Commits or Files (#1397); Files when absent. */
+  view?: CompareView;
+  onViewChange?: (view: CompareView) => void;
+  /** A branch compare lists the current branch's commits first. */
+  sidesSwapped?: boolean;
+  /** The current branch's name, or "HEAD". */
+  currentLabel?: string;
+  /** Selects a listed commit in the graph. */
+  onRevealCommit?: (commitId: string) => void;
+  /** Cherry-picks commits (oldest first) onto the current branch. */
+  onCherryPickMany?: (commitIds: string[]) => void;
+  /** Why the cherry-pick can't run now, else `null`. */
+  operationBlockedReason?: string | null;
   repoPath: string;
   client: RepoClient;
   compare: CompareState;

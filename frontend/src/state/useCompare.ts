@@ -15,6 +15,9 @@ export interface CompareState {
   error: DescribedError | null;
 }
 
+/** What a branch or two-commit compare shows (#1397): the combined diff or each side's commits. */
+export type CompareView = "files" | "commits";
+
 export interface UseCompareResult {
   /** `null` while the diff pane shows the selected row as usual. */
   compare: CompareState | null;
@@ -24,6 +27,16 @@ export interface UseCompareResult {
   swap(): void;
   close(): void;
   retry(): void;
+  /** The view picked last, kept for the next compare. */
+  view: CompareView;
+  setView(view: CompareView): void;
+  /** A branch compare's commit list shows the current branch's side first. */
+  sidesSwapped: boolean;
+  /**
+   * Keeps the compare for when its row is selected again (Back), as `commitId`, one of its
+   * commits, is selected; nothing when `commitId` is the compare's own row.
+   */
+  park(commitId: string): void;
 }
 
 interface Opened {
@@ -126,5 +139,17 @@ export function useCompare(
     }
   }
 
-  return { compare, compareCommits, compareBranch, compareWorkingTree, swap, close, retry };
+  return {
+    compare,
+    compareCommits,
+    compareBranch,
+    compareWorkingTree,
+    swap,
+    close,
+    retry,
+    view: "files",
+    setView: () => {},
+    sidesSwapped: false,
+    park: () => {},
+  };
 }
