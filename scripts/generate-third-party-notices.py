@@ -5,7 +5,7 @@ The file ships with the desktop app (a Tauri resource, and the "Third-party lice
 and in every VSCode extension package. It has three parts:
 
 1. `scripts/notices/native-libraries.md`, kept by hand: the native C libraries the Rust build
-   vendors through `-sys` crates (libgit2, libssh2, OpenSSL, zlib), which cargo-about can't
+   vendors through `-sys` crates (libgit2, libssh2, OpenSSL, zlib, AWS-LC), which cargo-about can't
    see, and the MPL-2.0 source notice for option-ext. Each `-sys` crate version it names must
    match Cargo.lock.
 2. The Rust crates linked into the desktop app and the VSCode sidecar, with their licence
@@ -48,7 +48,7 @@ HEADER = ROOT / "scripts" / "notices" / "native-libraries.md"
 REGENERATE = "python3 scripts/generate-third-party-notices.py"
 
 # The `-sys` crates whose vendored C library the hand-maintained header describes.
-NATIVE_SYS_CRATES = ("libgit2-sys", "libssh2-sys", "openssl-src", "libz-sys")
+NATIVE_SYS_CRATES = ("libgit2-sys", "libssh2-sys", "openssl-src", "libz-sys", "aws-lc-sys")
 
 # The binaries we ship. Their dependency trees cover every other workspace crate.
 SHIPPED_PACKAGES = ("tauri-app", "vscode-sidecar")

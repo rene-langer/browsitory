@@ -1647,10 +1647,16 @@ never holds the repository's commands for the timeout. Nothing waits for a listi
 caller; a create is noted in the operation log when it answers, so the worker waits for it and
 serves the read lane's commands meanwhile, as during a transfer. The client is built lazily on
 such a thread at its first request, because building it inside Tauri's tokio runtime panics.
-TLS is rustls with the ring crypto provider. reqwest is built with
-`rustls-no-provider`, so the client installs ring as rustls's process-wide default once, before
-its first build; if something else installed a provider first (Tauri's updater installs ring
-too), that one stays. Server certificates are checked against the operating system's
+TLS is rustls with the aws-lc-rs crypto provider (#1311), which offers the hybrid post-quantum
+key exchange X25519MLKEM768 first and falls back to X25519 and the NIST curves. reqwest is built
+with `rustls-no-provider`; `pull_requests::install_crypto_provider` installs aws-lc-rs as
+rustls's process-wide default once. Both hosts call it first thing in `main`, and the client
+calls it again before its first build. The first provider installed stays, and Tauri's updater
+plugin installs ring when it finds none, so `main` must come first: the update check then uses
+aws-lc-rs too. ring stays in the desktop app's tree for that fallback; the sidecar has none.
+aws-lc-sys builds its vendored AWS-LC with the C compiler (prebuilt NASM objects on Windows
+x86_64); `.cargo/config.toml` sets `AWS_LC_SYS_USE_SYSTEM=0`, so a build never links an AWS-LC
+installed on the build machine. Server certificates are checked against the operating system's
 certificate store (`rustls-platform-verifier`), not a bundled root list, so a corporate root CA
 the OS trusts works too. The E2E forge fixture server is plain HTTP on `127.0.0.1` and needs no
 certificate.
