@@ -2662,6 +2662,93 @@ describe("DiffPane stash view", () => {
     expect(screen.getAllByRole("button", { name: /^Expand t\d+\.txt$/ })).toHaveLength(FILE_SECTION_STEP + 10);
   });
 
+  describe("a stash's file and hunk actions (#1396)", () => {
+    const stashHunk: DiffHunk = {
+      oldStart: 4,
+      oldLines: 1,
+      newStart: 4,
+      newLines: 1,
+      header: "@@ -4 +4 @@",
+      lines: [
+        { origin: "Remove", content: "old\n" },
+        { origin: "Add", content: "new\n" },
+      ],
+    };
+    function renderStashWithPatch(blockedReason: string | null = null) {
+      const patchActions = { blockedReason, onApplyCommitChange: vi.fn(), onSavePatch: vi.fn() };
+      const actions = stashActions({ onRestoreFile: vi.fn() });
+      const client = fakeClient({
+        getStashFiles: vi.fn(async () => ({ tracked: ["a.txt"], untracked: ["new.txt"], untrackedCommitId: "u1" })),
+        getCommitDiff: vi.fn(async () => [stashHunk]),
+        getBlame: async () => NO_BLAME,
+      });
+      renderCommit(client, "s0", { stashes: [stash], stashActions: actions, patchActions });
+      return { patchActions, actions };
+    }
+
+    it("applies a stashed hunk, or the whole file, to the working tree from the stash commit", async () => {
+      const { patchActions } = renderStashWithPatch();
+      const section = await screen.findByRole("region", { name: "Stash details" });
+      const apply = await within(section).findAllByRole("button", { name: "Apply hunk to working tree" });
+      // The untracked file's whole-file add has no hunk actions; only a.txt's hunk has one.
+      expect(apply).toHaveLength(1);
+      expect(within(section).queryByRole("button", { name: "Revert hunk in working tree" })).toBeNull();
+      fireEvent.click(apply[0]);
+      expect(patchActions.onApplyCommitChange).toHaveBeenLastCalledWith({
+        commitId: "s0",
+        path: "a.txt",
+        oldPath: null,
+        hunk: { oldStart: 4, newStart: 4, contextLines: 3, algorithm: "Default" },
+        reverse: false,
+        stage: false,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Actions for a.txt" }));
+      expect(screen.queryByRole("menuitem", { name: "Revert file in working tree" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Save file as patch…" })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Apply file to working tree and stage" }));
+      expect(patchActions.onApplyCommitChange).toHaveBeenLastCalledWith({
+        commitId: "s0",
+        path: "a.txt",
+        oldPath: null,
+        hunk: null,
+        reverse: false,
+        stage: true,
+      });
+    });
+
+    it("restores a stashed file after asking, leaving the stash in the list", async () => {
+      const { actions } = renderStashWithPatch();
+      fireEvent.click(await screen.findByRole("button", { name: "Actions for a.txt" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Restore file from stash…" }));
+      const dialog = screen.getByRole("dialog", { name: "Restore a.txt from stash", hidden: true });
+      expect(dialog).toHaveTextContent("Replace a.txt in the working tree with its version in this stash?");
+      expect(actions.onRestoreFile).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Restore", hidden: true }));
+      expect(actions.onRestoreFile).toHaveBeenCalledWith("s0", "a.txt", false);
+      expect(actions.onDrop).not.toHaveBeenCalled();
+    });
+
+    it("restores an untracked file of the stash without asking, and offers nothing else", async () => {
+      const { actions, patchActions } = renderStashWithPatch();
+      fireEvent.click(await screen.findByRole("button", { name: "Actions for new.txt" }));
+      expect(screen.queryByRole("menuitem", { name: "Apply file to working tree" })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Restore file from stash" }));
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+      expect(actions.onRestoreFile).toHaveBeenCalledWith("s0", "new.txt", true);
+      expect(patchActions.onApplyCommitChange).not.toHaveBeenCalled();
+    });
+
+    it("disables the file and hunk actions while the repository is busy", async () => {
+      renderStashWithPatch("Another action is running.");
+      const section = await screen.findByRole("region", { name: "Stash details" });
+      expect(await within(section).findByRole("button", { name: "Apply hunk to working tree" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Actions for a.txt" }));
+      expect(screen.getByRole("menuitem", { name: "Apply file to working tree" })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menuitem", { name: "Restore file from stash…" })).toHaveAttribute("aria-disabled", "true");
+    });
+  });
+
   it("expands every file of a stash up to the limit (#1153)", async () => {
     const tracked = Array.from({ length: FILE_EXPAND_LIMIT - 1 }, (_, i) => `t${i}.txt`);
     const { getCommitDiff } = renderStash({ tracked, untracked: ["new.txt"], untrackedCommitId: "u1" });
