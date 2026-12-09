@@ -3604,3 +3604,95 @@ fn an_unreadable_pull_ff_value_fails_the_pull_instead_of_fast_forwarding() {
     assert!(matches!(result, Err(RemoteError::Git(_))), "{result:?}");
     assert_eq!(fixture.local.head().unwrap().target(), head_before);
 }
+
+/// `origin` stored as `work:group/app.git` (push `work:group/push.git`), which
+/// `url.git@gitlab.example.test:.insteadOf work:` expands (#1378).
+fn instead_of_repo() -> (tempfile::TempDir, git2::Repository) {
+    let (dir, repo) = common::init_repo();
+    {
+        let mut config = repo.config().unwrap();
+        config
+            .set_str("url.git@gitlab.example.test:.insteadOf", "work:")
+            .unwrap();
+    }
+    repo.remote("origin", "work:group/app.git").unwrap();
+    repo.remote_set_pushurl("origin", Some("work:group/push.git"))
+        .unwrap();
+    (dir, repo)
+}
+
+fn raw_urls(repo: &git2::Repository) -> (String, Option<String>) {
+    let config = repo.config().unwrap().snapshot().unwrap();
+    (
+        config.get_string("remote.origin.url").unwrap(),
+        config.get_string("remote.origin.pushurl").ok(),
+    )
+}
+
+#[test]
+fn editing_a_remote_keeps_urls_sent_back_as_listed_after_instead_of() {
+    let (_dir, repo) = instead_of_repo();
+    let listed = list_remotes(&repo).unwrap().remove(0);
+    // Listed as `git remote -v` shows them: expanded.
+    assert_eq!(listed.fetch_url, "git@gitlab.example.test:group/app.git");
+
+    update_remote_urls(
+        &repo,
+        "origin",
+        &listed.fetch_url,
+        listed.push_url.as_deref(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        raw_urls(&repo),
+        (
+            "work:group/app.git".to_string(),
+            Some("work:group/push.git".to_string())
+        )
+    );
+}
+
+#[test]
+fn editing_only_the_push_url_keeps_the_stored_fetch_url_shorthand() {
+    let (_dir, repo) = instead_of_repo();
+    let listed = list_remotes(&repo).unwrap().remove(0);
+
+    update_remote_urls(
+        &repo,
+        "origin",
+        &listed.fetch_url,
+        Some("https://example.test/new-push.git"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        raw_urls(&repo),
+        (
+            "work:group/app.git".to_string(),
+            Some("https://example.test/new-push.git".to_string())
+        )
+    );
+}
+
+#[test]
+fn editing_a_remote_to_a_new_url_writes_it_as_typed() {
+    let (_dir, repo) = instead_of_repo();
+    let listed = list_remotes(&repo).unwrap().remove(0);
+
+    update_remote_urls(
+        &repo,
+        "origin",
+        "work:group/other.git",
+        listed.push_url.as_deref(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        raw_urls(&repo),
+        (
+            "work:group/other.git".to_string(),
+            Some("work:group/push.git".to_string())
+        )
+    );
+}

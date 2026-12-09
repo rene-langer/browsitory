@@ -3,19 +3,34 @@
 // the closing toast name the same remote, branch or tags.
 
 import type { UpstreamInfo } from "../ipc/RepoClient";
+import { upstreamName } from "./upstream";
 
 /** What one transfer the user started works on. */
 export type TransferSubject =
   | { kind: "fetch"; remoteName: string }
   | { kind: "fetchAll"; remoteCount: number }
-  | { kind: "pull"; target: string }
+  /** `sync`: the pull is Sync's first step (#1392), for this branch. */
+  | { kind: "pull"; target: string; sync?: string }
   /**
    * `target` is `<remote>/<branch>`, or the remote alone when `push.default` picks the branch.
    * `ahead`: the commits to push, when the push goes to the branch's upstream (else `null`).
+   * `sync`: the push is Sync's second step (#1392), after the pull this says ("Pulled origin/main").
    */
-  | { kind: "push"; localBranch: string; target: string; ahead: number | null; setUpstream: boolean; force: boolean }
+  | {
+      kind: "push";
+      localBranch: string;
+      target: string;
+      ahead: number | null;
+      setUpstream: boolean;
+      force: boolean;
+      sync?: string;
+    }
   /** `names` empty: every tag. */
   | { kind: "pushTags"; remoteName: string; names: string[] }
+  /** Push up to a commit (#1398): `commit` (short id) to `target` (`<remote>/<branch>`). */
+  | { kind: "pushCommit"; commit: string; target: string }
+  /** Push notes (#1377). */
+  | { kind: "pushNotes"; remoteName: string }
   | { kind: "deleteRemoteBranch"; remoteName: string; branchName: string }
   | { kind: "deleteRemoteTag"; remoteName: string; tagName: string; deleteLocal: boolean };
 
@@ -37,11 +52,17 @@ export function transferTitle(subject: TransferSubject): string {
     case "fetchAll":
       return subject.remoteCount === 1 ? "Fetching from the remote" : "Fetching from all remotes";
     case "pull":
+      if (subject.sync !== undefined) return `Syncing ${subject.sync}: pulling from ${subject.target}`;
       return `Pulling from ${subject.target}`;
     case "push":
+      if (subject.sync !== undefined) return `Syncing ${subject.localBranch}: pushing to ${subject.target}`;
       return `${subject.force ? "Force pushing" : "Pushing"} ${subject.localBranch} to ${subject.target}`;
     case "pushTags":
       return `Pushing ${tagsLabel(subject.names)} to ${subject.remoteName}`;
+    case "pushCommit":
+      return `Pushing ${subject.commit} to ${subject.target}`;
+    case "pushNotes":
+      return `Pushing notes to ${subject.remoteName}`;
     case "deleteRemoteBranch":
       return `Deleting ${subject.remoteName}/${subject.branchName}`;
     case "deleteRemoteTag":
@@ -83,7 +104,7 @@ export function transferToast(subject: TransferSubject, upstream: UpstreamInfo |
           : `Fetched from ${plural(subject.remoteCount, "remote")}.`;
       const covers = upstream !== null && (subject.kind === "fetchAll" || upstream.remoteName === subject.remoteName);
       if (!covers || upstream.behind == null) return done(fetched);
-      const tracking = `${upstream.remoteName}/${upstream.remoteBranch}`;
+      const tracking = upstreamName(upstream);
       const { localBranch, behind } = upstream;
       const ahead = upstream.ahead ?? 0;
       // Ahead and behind: a pull has to merge or rebase, which its dialog asks (#999).
@@ -113,10 +134,15 @@ export function transferToast(subject: TransferSubject, upstream: UpstreamInfo |
       if (subject.force) return done(`Force pushed ${subject.localBranch} to ${subject.target}.`);
       if (subject.ahead === 0) return done(`Nothing to push: ${subject.target} already has ${subject.localBranch}.`, "info");
       const what = subject.ahead === null ? subject.localBranch : plural(subject.ahead, "commit");
+      if (subject.sync !== undefined) return done(`${subject.sync}, then pushed ${what} to ${subject.target}.`);
       return done(`Pushed ${what} to ${subject.target}${subject.setUpstream ? " and set it as the upstream" : ""}.`);
     }
     case "pushTags":
       return done(`Pushed ${tagsLabel(subject.names)} to ${subject.remoteName}.`);
+    case "pushCommit":
+      return done(`Pushed ${subject.target} up to ${subject.commit}.`);
+    case "pushNotes":
+      return done(`Pushed notes to ${subject.remoteName}.`);
     case "deleteRemoteBranch":
       return done(`Deleted ${subject.remoteName}/${subject.branchName}.`);
     case "deleteRemoteTag":
@@ -132,7 +158,7 @@ export function pullToast(
   outcome: { kind: "UpToDate" } | { kind: "FastForwarded"; upstreamRef: string },
   upstream: UpstreamInfo | null,
 ): TransferToast {
-  const tracking = upstream === null ? null : `${upstream.remoteName}/${upstream.remoteBranch}`;
+  const tracking = upstream === null ? null : upstreamName(upstream);
   if (outcome.kind === "UpToDate") {
     return {
       message: upstream === null ? "Already up to date." : `${upstream.localBranch} is already up to date with ${tracking}.`,

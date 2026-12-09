@@ -784,6 +784,87 @@ pub(super) fn push_tags<S: CredentialStore + Send + Sync + 'static>(
     complete(&events, op, TransferOperation::PushTags, result);
 }
 
+/// What a `PushCommit` command pushes (#1398), grouped to keep the handler at a readable arity.
+pub(super) struct CommitPush {
+    pub(super) remote_name: String,
+    pub(super) commit_id: String,
+    pub(super) remote_branch: Option<String>,
+    pub(super) no_verify: bool,
+}
+
+pub(super) fn push_commit<S: CredentialStore + Send + Sync + 'static>(
+    host: &mut dyn TransferHost,
+    credentials: &Arc<CredentialService<S>>,
+    push: CommitPush,
+    op: TransferOp,
+    events: Sender<TransferEvent>,
+    reply: Sender<Result<String, ErrorDto>>,
+) {
+    let _ = events.send(TransferEvent::Started {
+        operation_id: op.id.clone(),
+        operation: TransferOperation::PushCommit,
+    });
+    let _ = reply.send(Ok(op.id.clone()));
+    super::hooks::log_skipped_pre_push(host.repo(), push.no_verify);
+    let CommitPush {
+        remote_name,
+        commit_id,
+        remote_branch,
+        no_verify,
+    } = push;
+    let name = remote_name.clone();
+    let result = on_helper(
+        host,
+        credentials,
+        &remote_name,
+        &op,
+        &events,
+        move |repo, provider, reporter, cancel| {
+            git_core::remote::push_commit(
+                repo,
+                &name,
+                &commit_id,
+                remote_branch.as_deref(),
+                no_verify,
+                provider,
+                reporter,
+                cancel,
+            )
+        },
+    );
+    complete(&events, op, TransferOperation::PushCommit, result);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_notes<S: CredentialStore + Send + Sync + 'static>(
+    host: &mut dyn TransferHost,
+    credentials: &Arc<CredentialService<S>>,
+    remote_name: String,
+    no_verify: bool,
+    op: TransferOp,
+    events: Sender<TransferEvent>,
+    reply: Sender<Result<String, ErrorDto>>,
+) {
+    let _ = events.send(TransferEvent::Started {
+        operation_id: op.id.clone(),
+        operation: TransferOperation::PushNotes,
+    });
+    let _ = reply.send(Ok(op.id.clone()));
+    super::hooks::log_skipped_pre_push(host.repo(), no_verify);
+    let name = remote_name.clone();
+    let result = on_helper(
+        host,
+        credentials,
+        &remote_name,
+        &op,
+        &events,
+        move |repo, provider, reporter, cancel| {
+            git_core::remote::push_notes(repo, &name, no_verify, provider, reporter, cancel)
+        },
+    );
+    complete(&events, op, TransferOperation::PushNotes, result);
+}
+
 /// What a `PushBranch` command pushes, grouped to keep the handler at a readable arity.
 pub(super) struct PushTarget {
     pub(super) remote_name: String,
@@ -1094,6 +1175,43 @@ impl WorkerHandle {
         self.request(|reply| Command::PushTags {
             remote_name,
             names,
+            no_verify,
+            operation_id,
+            events,
+            reply,
+        })
+    }
+    /// Pushes the commit `commit_id` to `remote_branch` on `remote_name`, or without one to where
+    /// Push sends the current branch (#1398); the local branch stays.
+    pub fn push_commit(
+        &self,
+        remote_name: String,
+        commit_id: String,
+        remote_branch: Option<String>,
+        no_verify: bool,
+        events: Sender<TransferEvent>,
+    ) -> Result<String, ErrorDto> {
+        let operation_id = self.cancelled.allocate("push");
+        self.request(|reply| Command::PushCommit {
+            remote_name,
+            commit_id,
+            remote_branch,
+            no_verify,
+            operation_id,
+            events,
+            reply,
+        })
+    }
+    /// Pushes the notes ref to the same ref on `remote_name` (#1377).
+    pub fn push_notes(
+        &self,
+        remote_name: String,
+        no_verify: bool,
+        events: Sender<TransferEvent>,
+    ) -> Result<String, ErrorDto> {
+        let operation_id = self.cancelled.allocate("push");
+        self.request(|reply| Command::PushNotes {
+            remote_name,
             no_verify,
             operation_id,
             events,

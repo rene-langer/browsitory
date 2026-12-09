@@ -811,6 +811,7 @@ function BranchTreeContent({
               onCheckout: () => void checkoutRemoteBranch(rowMenu.remoteName, rowMenu.branchName),
               onSetUpstream,
               onRebaseOnto,
+              onMergeBranch,
               onCompareBranch,
               onIsolateGraphBranch,
               shownInGraph: shownRemote.has(`${rowMenu.remoteName}/${rowMenu.branchName}`),

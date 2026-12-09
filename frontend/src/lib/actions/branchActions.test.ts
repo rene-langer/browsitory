@@ -165,15 +165,19 @@ describe("branchDropActions", () => {
     ]);
   });
 
-  it("offers only rebasing when a remote branch is involved", () => {
+  // #1393: a remote branch is merged by its remote-tracking ref, like a local one by name.
+  it("offers merging and rebasing when a remote branch is involved, the natural choice first", () => {
     const onto = { kind: "rebase", onto: "refs/remotes/origin/feature" };
+    const merge = { kind: "merge", name: "refs/remotes/origin/feature" };
     const fromRemote = branchDropActions(free, branches, remote("origin", "feature"), local("main"));
     expect(fromRemote.kind === "menu" && fromRemote.items.map((item) => [item.label, item.run])).toEqual([
+      ["Merge origin/feature into main…", merge],
       ["Rebase main onto origin/feature…", onto],
     ]);
     const ontoRemote = branchDropActions(free, branches, local("main"), remote("origin", "feature"));
     expect(ontoRemote.kind === "menu" && ontoRemote.items.map((item) => [item.label, item.run])).toEqual([
       ["Rebase main onto origin/feature…", onto],
+      ["Merge origin/feature into main…", merge],
     ]);
   });
 

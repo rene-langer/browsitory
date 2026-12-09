@@ -6,6 +6,7 @@ const VERBS: Partial<Record<ShortcutId, string>> = {
   fetch: "fetch",
   pull: "pull",
   push: "push",
+  sync: "sync",
   "stage-all": "stage",
 };
 
@@ -14,6 +15,7 @@ const ABSENT_REASONS: Partial<Record<ShortcutId, string>> = {
   fetch: "No remote configured.",
   pull: "No upstream set for the current branch.",
   push: "Check out a branch to push, and add a remote.",
+  sync: "No upstream set for the current branch.",
   "stage-all": "No changes to stage.",
 };
 

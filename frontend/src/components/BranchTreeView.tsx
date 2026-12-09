@@ -24,6 +24,7 @@ import { currentBranchName, type RowContextMenu } from "./branchMenuItems";
 import type { RemoteBranchCache } from "./useRemoteBranchCache";
 import rowStyles from "./primitives/ListRow.module.css";
 import styles from "./BranchTree.module.css";
+import { upstreamName } from "../lib/upstream";
 
 const LOCAL_FOLDER_KEY = "branchtree.local";
 const LOCAL_ROOT = "folder:local";
@@ -52,7 +53,7 @@ function aheadBehind(branch: BranchInfo): { ahead: number; behind: number; label
   const ahead = branch.ahead ?? null;
   const behind = branch.behind ?? null;
   if (branch.upstream == null || ahead === null || behind === null || (ahead === 0 && behind === 0)) return null;
-  return { ahead, behind, label: `${ahead} ahead, ${behind} behind ${branch.upstream}` };
+  return { ahead, behind, label: `${ahead} ahead, ${behind} behind ${branch.trackingName ?? branch.upstream}` };
 }
 
 /**
@@ -128,7 +129,7 @@ function goneLabel(upstream: string): string {
  */
 function branchTitle(branch: BranchInfo, upstream: UpstreamInfo | null): string {
   if (!branch.isCurrent || upstream === null) return branch.name;
-  return `${branch.name}\nTracks ${upstream.remoteName}/${upstream.remoteBranch}`;
+  return `${branch.name}\nTracks ${upstreamName(upstream)}`;
 }
 
 /**

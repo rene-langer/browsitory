@@ -62,6 +62,8 @@ const TRANSFER_COMMANDS: ReadonlySet<string> = new Set([
   "push_current_branch",
   "force_push_current_branch",
   "push_tags",
+  "push_commit",
+  "push_notes",
   "delete_remote_branch",
   "delete_remote_tag",
   "pull_current_upstream",

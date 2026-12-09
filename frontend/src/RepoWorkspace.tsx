@@ -18,6 +18,7 @@ import type { GraphCommit, RepoClient, SequenceKind, StatusEntry } from "./ipc/R
 import type { CommitMode } from "./lib/commitOptions";
 import { buildPaletteCommands, SWITCH_BRANCH_PICKER_ID, type AppCommands, type CommitCommands } from "./lib/commands";
 import { effectiveFetchPrune } from "./lib/fetchPrune";
+import { upstreamRemoteName } from "./lib/upstream";
 import { readRecentBranches, recordRecentBranch } from "./lib/recentBranches";
 import { useExternalTools } from "./state/useExternalTools";
 import { useRootFiles } from "./state/useRootFiles";
@@ -527,7 +528,7 @@ export function RepoWorkspace({
   const showLinkError = useCallback((message: string) => pushToast(message, { tone: "error" }), [pushToast]);
   const forgeLinks = useForgeLinksValue({
     remotes: appState.state.remotes,
-    upstreamRemote: appState.state.upstream?.remoteName ?? null,
+    upstreamRemote: upstreamRemoteName(appState.state.upstream),
     openExternalUrl: appState.openExternalUrl,
     copy: clipboard.copy,
     onError: showLinkError,
@@ -1259,6 +1260,7 @@ export function RepoWorkspace({
           operationDisabledReason,
           onFetch: appState.fetchRemote,
           onPull: appState.pullCurrentUpstream,
+          onSync: appState.syncCurrentBranch,
           pullPending: appState.state.pendingPull !== null,
           pullStrategy,
           onPush: appState.pushCurrentBranch,

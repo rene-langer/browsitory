@@ -4,6 +4,7 @@ import { errorKind, type PullOutcome, type RemoteAuthMode, type RepoClient, type
 import { recordFetch } from "../lib/autoFetch";
 import { writeFetchPrune } from "../lib/fetchPrune";
 import { upstreamPushBranch, upstreamPushRemote } from "../lib/pushTarget";
+import { upstreamName } from "../lib/upstream";
 import { failureError, type MutationRunner } from "./useMutationRunner";
 import type { HistoryFetch, PullRequestCheckout, PullRequestHead, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
@@ -77,9 +78,30 @@ export interface RemoteTransferActions {
   createTag(name: string, message: string | null, target: string | null): Promise<string | null>;
   deleteTag(name: string): Promise<void>;
   // `noVerify` skips the `pre-push` hook (the hook-failure dialog's retry); default `false`.
-  pushCurrentBranch(remoteName: string, noVerify?: boolean): Promise<void>;
+  pushCurrentBranch(remoteName: string, noVerify?: boolean, sync?: string): Promise<void>;
   pushTags(remoteName: string, names: string[], noVerify?: boolean): Promise<void>;
+  /**
+   * Push up to a commit (#1398): `commitId` to `remoteBranch` on `remoteName`, or with
+   * `remoteBranch` null to where Push sends the current branch (`remoteName` its push remote).
+   */
+  pushCommit(remoteName: string, commitId: string, remoteBranch: string | null, noVerify?: boolean): Promise<void>;
+  /** Push notes (#1377) to `remoteName`. */
+  pushNotes(remoteName: string, noVerify?: boolean): Promise<void>;
   pullCurrentUpstream(): Promise<void>;
+  /**
+   * Sync (#1392): Pull, then, when the pull ended cleanly and the branch is ahead, Push to the
+   * push remote. A diverged pull goes on through its prompt (`pendingPull`); its merge or
+   * rebase reports back with `continueSync`. A pull that stops ends the sync without pushing and
+   * says so (`syncNotice`).
+   */
+  syncCurrentBranch(): Promise<void>;
+  /**
+   * How a sync's diverged pull went on (`mergePull`/`rebasePull`): `pulled` says what it did, and
+   * the push follows; `stopped` is the notice that nothing was pushed. Ignored without a sync.
+   */
+  continueSync(step: { pulled: string } | { stopped: string }): Promise<void>;
+  /** Closes a diverged pull's prompt without pulling; a sync waiting on it stops. */
+  cancelPendingPull(): void;
   /**
    * Fetches a pull request's head commit (#1348), shown as a Fetch of `remoteName`. Resolves the
    * head, or `null` when the fetch failed (the error banner says why) or was cancelled.
@@ -453,7 +475,8 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     [client, refuseTakenName, runOptimisticMutationWithMessage, repoPath],
   );
   const pushCurrentBranch = useCallback(
-    async (remoteName: string, noVerify = false) => {
+    // `sync`: the push is Sync's second step, after the pull this says (#1392).
+    async (remoteName: string, noVerify = false, sync?: string) => {
       // push.default does not choose where the current branch goes on its push remote (e.g.
       // `simple` with a differently named upstream): ask with Push to… (prefilled with that
       // remote and the local name) instead of pushing. The backend refuses such a push too.
@@ -483,6 +506,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
               : null,
           setUpstream: publishing,
           force: false,
+          ...(sync === undefined ? {} : { sync }),
         },
         push: { operation: "PushBranch", remoteName },
         forcePushOfferRemote: remoteName,
@@ -527,6 +551,33 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
         push: { operation: "PushTags", remoteName, names },
       });
       return startTransfer(request, () => client.pushTags(repoPath, remoteName, names, noVerify));
+    },
+    [client, startTransfer, repoPath],
+  );
+  const pushCommit = useCallback(
+    (remoteName: string, commitId: string, remoteBranch: string | null, noVerify = false) => {
+      // Without a remote branch it goes where Push sends the current branch.
+      const { upstream, currentBranch } = latest.current;
+      const branch =
+        remoteBranch ??
+        (upstream !== null && upstreamPushRemote(upstream) === remoteName ? upstreamPushBranch(upstream) : null) ??
+        currentBranch;
+      setState((prev) => ({ ...prev, dialog: withoutDialog(prev.dialog, "push") }));
+      const request = transferRequest("PushCommit", {
+        subject: { kind: "pushCommit", commit: commitId.slice(0, 7), target: branch === null ? remoteName : `${remoteName}/${branch}` },
+        push: { operation: "PushCommit", remoteName, commitId, remoteBranch },
+      });
+      return startTransfer(request, () => client.pushCommit(repoPath, remoteName, commitId, remoteBranch, noVerify));
+    },
+    [client, startTransfer, repoPath, setState],
+  );
+  const pushNotes = useCallback(
+    (remoteName: string, noVerify = false) => {
+      const request = transferRequest("PushNotes", {
+        subject: { kind: "pushNotes", remoteName },
+        push: { operation: "PushNotes", remoteName },
+      });
+      return startTransfer(request, () => client.pushNotes(repoPath, remoteName, noVerify));
     },
     [client, startTransfer, repoPath],
   );
@@ -588,13 +639,27 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     [client, startTransfer, repoPath, setState],
   );
 
-  const pullCurrentUpstream = useCallback(async () => {
+  // A sync (#1392) between its pull and its push: the branch and the upstream it syncs with.
+  const syncing = useRef<{ branch: string; target: string } | null>(null);
+  const endSync = useCallback(
+    (message: string) => {
+      if (syncing.current === null) return;
+      syncing.current = null;
+      setState((prev) => ({ ...prev, syncNotice: { message } }));
+    },
+    [setState],
+  );
+
+  // Pulls; resolves the outcome, or `null` when the pull failed or was cancelled (the error is
+  // shown). `sync`: the pull is Sync's first step, for this branch.
+  const runPull = useCallback(async (sync?: string): Promise<PullOutcome | null> => {
     try {
       // No operation id comes back: the pull's own Starting event is adopted.
       const { upstream } = latest.current;
       const subject: TransferSubject = {
         kind: "pull",
-        target: upstream === null ? "the upstream" : `${upstream.remoteName}/${upstream.remoteBranch}`,
+        target: upstream === null ? "the upstream" : upstreamName(upstream),
+        ...(sync === undefined ? {} : { sync }),
       };
       session.current = requestTransfer(transferRequest("Pull", { subject }));
       setState((prev) => ({
@@ -612,17 +677,18 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
             ? { upstreamRef: outcome.upstreamRef }
             : { upstreamRef: outcome.upstreamRef, noFastForward: true as const };
         setState((prev) => ({ ...prev, pending: false, transferSubject: null, pendingPull }));
-        return;
+        return outcome;
       }
       // A pull fetches the upstream's remote first.
       recordFetch(repoPath);
       await refresh();
       setState((prev) => ({ ...prev, pending: false, transferSubject: null, pullOutcome: outcome }));
+      return outcome;
     } catch (err) {
       // The pull's terminal transfer event says why (`transferFailureMessage`), so it is shown
       // from there: a credential remediation, or "Pull cancelled.".
       const kind = errorKind(err);
-      if (kind === "PullFailed" || kind === "Cancelled") return;
+      if (kind === "PullFailed" || kind === "Cancelled") return null;
       session.current = onTransferRejected();
       setState((prev) => ({
         ...prev,
@@ -633,8 +699,50 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
         pullOutcome: null,
         ...failureError(err),
       }));
+      return null;
     }
   }, [client, refresh, repoPath, setState]);
+  const pullCurrentUpstream = useCallback(async () => {
+    await runPull();
+  }, [runPull]);
+
+  const continueSync = useCallback(
+    async (step: { pulled: string } | { stopped: string }) => {
+      const sync = syncing.current;
+      if (sync === null) return;
+      if ("stopped" in step) {
+        endSync(step.stopped);
+        return;
+      }
+      syncing.current = null;
+      // Ahead as the pull left it: the state's refresh may not have rendered yet.
+      const upstream = await client.getCurrentUpstream(repoPath).catch(() => null);
+      if (upstream === null || upstream.ahead === 0) return;
+      latest.current = { ...latest.current, upstream };
+      await pushCurrentBranch(upstreamPushRemote(upstream), false, step.pulled);
+    },
+    [client, endSync, pushCurrentBranch, repoPath],
+  );
+  const syncCurrentBranch = useCallback(async () => {
+    const { upstream, currentBranch } = latest.current;
+    if (upstream === null) return;
+    const branch = currentBranch ?? upstream.localBranch;
+    const target = upstreamName(upstream);
+    syncing.current = { branch, target };
+    setState((prev) => ({ ...prev, syncNotice: null }));
+    const outcome = await runPull(branch);
+    if (outcome === null) {
+      endSync("Sync stopped: the pull didn't finish, so nothing was pushed.");
+      return;
+    }
+    // A diverged pull asks or merges/rebases first; `continueSync` hears how it went.
+    if (outcome.kind === "Diverged" || outcome.kind === "NoFastForward") return;
+    await continueSync({ pulled: outcome.kind === "FastForwarded" ? `Pulled ${target}` : `${branch} was up to date with ${target}` });
+  }, [continueSync, endSync, runPull, setState]);
+  const cancelPendingPull = useCallback(() => {
+    setState((prev) => ({ ...prev, pendingPull: null }));
+    endSync("Sync stopped: the pull was cancelled, so nothing was pushed.");
+  }, [endSync, setState]);
   const fetchPullRequest = useCallback(
     async (remoteName: string, pullRequest: PullRequestCheckout): Promise<PullRequestHead | null> => {
       try {
@@ -690,6 +798,11 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     deleteTag,
     pushCurrentBranch,
     pushTags,
+    pushCommit,
+    pushNotes,
+    syncCurrentBranch,
+    continueSync,
+    cancelPendingPull,
     pullCurrentUpstream,
     fetchPullRequest,
     clearPendingPull,

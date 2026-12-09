@@ -180,6 +180,10 @@ pub enum TransferOperation {
     PushBranch,
     ForcePushBranch,
     PushTags,
+    /// A commit pushed to a remote branch, the local branch left where it is (#1398).
+    PushCommit,
+    /// The notes ref pushed to the same ref on a remote (#1377).
+    PushNotes,
     DeleteRemoteBranch,
     DeleteRemoteTag,
     Clone,
@@ -398,6 +402,10 @@ pub struct UpstreamInfo {
     /// Where pushing `local_branch` to `push_remote` lands under `push.default` (see
     /// `resolve_push_target`); `None` when that needs the user's choice.
     pub push_branch: Option<String>,
+    /// The tracking ref by its short name, as git's `%(upstream:short)` names it (#1412): `main`
+    /// for `remote = .`, `mirror/feature` for a remote whose fetch refspec stores it there;
+    /// `None` when no fetch refspec maps the upstream.
+    pub tracking_name: Option<String>,
 }
 
 /// Where a push of a local branch to a remote lands: as the remote's `remote.<name>.push`
@@ -782,6 +790,21 @@ pub(crate) fn upstream_tracking_ref(
     tracking_ref_of(repo, remote_name, &source).ok().flatten()
 }
 
+/// The [`upstream_tracking_ref`] by its short name, as git's `%(upstream:short)` (#1412):
+/// without `refs/heads/` or `refs/remotes/`.
+pub(crate) fn upstream_tracking_name(
+    repo: &Repository,
+    remote_name: &str,
+    remote_branch: &str,
+) -> Option<String> {
+    let tracking = upstream_tracking_ref(repo, remote_name, remote_branch)?;
+    let short = tracking
+        .strip_prefix("refs/heads/")
+        .or_else(|| tracking.strip_prefix("refs/remotes/"))
+        .unwrap_or(&tracking);
+    Some(short.to_string())
+}
+
 /// The tips of `local_branch` and of its [`upstream_tracking_ref`], or `None` when either
 /// cannot be resolved.
 pub(crate) fn tracking_pair(
@@ -972,6 +995,9 @@ pub enum RemoteError {
     UpstreamNotTracked { remote: String, branch: String },
     #[error("push was rejected because it was not a fast-forward")]
     NonFastForward,
+    /// Push notes (#1377) without a notes ref `{0}`: nothing to push, nothing was sent.
+    #[error("there are no notes in {0} to push")]
+    NoNotes(String),
     #[error("the remote rejected a pushed reference")]
     RejectedRemoteRef,
     #[error("the remote branch changed since the last fetch")]
@@ -2228,6 +2254,110 @@ pub fn push_tags(
     )
 }
 
+/// Pushes the commit `commit_id` (a full id) to `refs/heads/<remote_branch>` on `remote_name`,
+/// or without `remote_branch` to where Push sends the current branch (its `remote.<name>.push`
+/// refs, else `push.default`'s branch), as `git push <remote> <commit>:<branch>` does (#1398).
+/// The local branch stays; the remote-tracking ref follows the pushed commit. Never forced (a
+/// `+` of a push refspec included): a non-fast-forward is `NonFastForward`. `cancel` behaves as
+/// for `push_current_branch`. Runs the `pre-push` hook unless `no_verify`, with the commit id as
+/// the local ref, as git passes it.
+#[allow(clippy::too_many_arguments)]
+pub fn push_commit(
+    repo: &Repository,
+    remote_name: &str,
+    commit_id: &str,
+    remote_branch: Option<&str>,
+    no_verify: bool,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    if !crate::merge::is_full_object_id(commit_id) {
+        return Err(git2::Error::from_str("a commit is pushed by its full id").into());
+    }
+    let commit = repo.find_commit(git2::Oid::from_str(commit_id)?)?;
+    let destinations = match remote_branch {
+        Some(branch) => {
+            validate_branch_name(branch)?;
+            vec![format!("refs/heads/{branch}")]
+        }
+        None => {
+            let local = current_local_branch_name(repo)?;
+            match configured_push_target(repo, &local, remote_name)? {
+                Some(PushTarget::Refs { destinations, .. }) => destinations
+                    .into_iter()
+                    .map(|destination| destination.reference)
+                    .collect(),
+                Some(_) => {
+                    return Err(RemoteError::PushRefspecSkipsBranch {
+                        remote: remote_name.to_string(),
+                        local_branch: local,
+                    })
+                }
+                None => {
+                    let (_, target) = current_push_destination(repo, remote_name)?;
+                    validate_branch_name(&target)?;
+                    vec![format!("refs/heads/{target}")]
+                }
+            }
+        }
+    };
+    let refspecs: Vec<String> = destinations
+        .iter()
+        .map(|destination| format!("{}:{destination}", commit.id()))
+        .collect();
+    push_refs(
+        repo,
+        &PushRequest {
+            remote_name,
+            refspecs: &refspecs,
+            operation: TransferOperation::PushCommit,
+            leases: Vec::new(),
+            no_verify,
+        },
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// Pushes the notes ref Add/Edit note writes (`core.notesRef`, else `refs/notes/commits`) to the
+/// same ref on `remote_name`, as `git push <remote> refs/notes/commits` does (#1377). Without
+/// that ref, `NoNotes` and nothing is sent. Never forced: notes that don't fast-forward the
+/// remote's are `NonFastForward`. `cancel` behaves as for `push_current_branch`. Runs the
+/// `pre-push` hook unless `no_verify`.
+pub fn push_notes(
+    repo: &Repository,
+    remote_name: &str,
+    no_verify: bool,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let notes_ref = crate::notes::editable_notes_ref(repo);
+    match repo.find_reference(&notes_ref) {
+        Ok(_) => {}
+        Err(error) if error.code() == ErrorCode::NotFound => {
+            return Err(RemoteError::NoNotes(notes_ref))
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let refspec = format!("{notes_ref}:{notes_ref}");
+    push_refs(
+        repo,
+        &PushRequest {
+            remote_name,
+            refspecs: &[refspec],
+            operation: TransferOperation::PushNotes,
+            leases: Vec::new(),
+            no_verify,
+        },
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
 pub fn pull_after_fetch(
     repo: &Repository,
     remote_name: &str,
@@ -2623,15 +2753,19 @@ pub fn update_remote_urls(
     fetch_url: &str,
     push_url: Option<&str>,
 ) -> Result<(), RemoteError> {
+    // As loaded, `url.<base>.insteadOf` already applied: what `list_remotes` showed (#1378).
     let remote = repo.find_remote(name)?;
-    let stored_fetch_url = remote.url()?.to_string();
-    let stored_push_url = remote.pushurl()?.map(str::to_string);
+    let loaded_fetch_url = remote.url()?.to_string();
+    let loaded_push_url = remote.pushurl()?.map(str::to_string);
     drop(remote);
-    let keeps_fetch_url = is_listed_form_of_hidden(fetch_url, &stored_fetch_url);
-    let keeps_push_url = match (push_url, stored_push_url.as_deref()) {
-        (Some(push_url), Some(stored)) => is_listed_form_of_hidden(push_url, stored),
+    // A URL sent back as it was listed is kept as stored: its user information hidden (#1081),
+    // or its shorthand expanded by `insteadOf`, which must keep applying.
+    let keeps_fetch_url = fetch_url == listed_url(&loaded_fetch_url);
+    let keeps_push_url = match (push_url, loaded_push_url.as_deref()) {
+        (Some(push_url), Some(loaded)) => push_url == listed_url(loaded),
         _ => false,
     };
+    let stored_push_url = loaded_push_url;
     if !keeps_fetch_url {
         validate_url(fetch_url)?;
     }
@@ -2694,6 +2828,7 @@ pub fn current_upstream_cached(
         &remote_name,
         &remote_branch,
     )?;
+    let tracking_name = upstream_tracking_name(repo, &remote_name, &remote_branch);
     Ok(Some(UpstreamInfo {
         local_branch,
         push_remote,
@@ -2701,6 +2836,7 @@ pub fn current_upstream_cached(
         remote_branch,
         ahead,
         behind,
+        tracking_name,
         push_branch,
     }))
 }
@@ -2781,6 +2917,7 @@ pub fn remote_upstreams_cached(
             remote_name,
             &remote_branch,
         )?;
+        let tracking_name = upstream_tracking_name(repo, remote_name, &remote_branch);
         upstreams.push(UpstreamInfo {
             local_branch: local_branch.to_string(),
             remote_name: remote_name.to_string(),
@@ -2788,6 +2925,7 @@ pub fn remote_upstreams_cached(
             remote_branch,
             ahead,
             behind,
+            tracking_name,
             push_branch,
         });
     }
@@ -3340,12 +3478,6 @@ fn listed_url(url: &str) -> String {
 }
 
 const HIDDEN_USER_INFO: &str = "***";
-
-/// Whether `url` is the listed form of a `stored` URL whose user information is hidden: Edit
-/// remote sends it back unchanged, and the stored URL is then kept.
-fn is_listed_form_of_hidden(url: &str, stored: &str) -> bool {
-    url_contains_embedded_credentials(stored) && url == listed_url(stored)
-}
 
 /// `url` without user information, for keying a saved HTTPS token: libgit2 asks for credentials
 /// with the URL as configured, and `list_remotes` shows a hidden one as `***`.

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { GitBranch, PanelLeft, RefreshCw } from "lucide-react";
 import type { UpstreamInfo } from "../ipc/RepoClient";
+import { upstreamName } from "../lib/upstream";
 import type { SplitViewLeftState } from "./primitives/SplitView";
 import { ariaKeyShortcuts, shortcutLabel, withShortcutLabel } from "../lib/keybindings";
 import { useKeymap } from "../lib/keymap";
@@ -122,7 +123,7 @@ function BranchChip({
           : unbornBranch !== null
             ? `${unbornBranch} (no commits yet)`
             : "no branch"));
-  const tracking = current !== null && upstream !== null ? `${upstream.remoteName}/${upstream.remoteBranch}` : null;
+  const tracking = current !== null && upstream !== null ? upstreamName(upstream) : null;
   const label = `Current branch ${name}${tracking === null ? "" : `, tracking ${tracking}`}. Switch branch…`;
   return (
     <button type="button" className={styles.branchChip} aria-label={label} title="Switch branch, or create one" onClick={onOpenSwitcher}>

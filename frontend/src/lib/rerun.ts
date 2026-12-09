@@ -11,6 +11,10 @@ export interface RerunActions {
   pushCurrentBranch(remoteName: string, noVerify: boolean): unknown;
   pushBranch(remoteName: string, localBranch: string, remoteBranch: string, setUpstream: boolean, noVerify: boolean): unknown;
   pushTags(remoteName: string, names: string[], noVerify: boolean): unknown;
+  /** Push up to a commit (#1398). */
+  pushCommit?(remoteName: string, commitId: string, remoteBranch: string | null, noVerify: boolean): unknown;
+  /** Push notes (#1377). */
+  pushNotes?(remoteName: string, noVerify: boolean): unknown;
   /** Runs the user command `commandId` on `context`, as its menu item would (#894). */
   runUserCommand?(commandId: string, context: UserCommandContext): unknown;
 }
@@ -38,6 +42,12 @@ export function runRerun(rerun: Rerun, actions: RerunActions): void {
       return;
     case "PushTags":
       void actions.pushTags(rerun.remoteName, rerun.names, rerun.noVerify);
+      return;
+    case "PushCommit":
+      void actions.pushCommit?.(rerun.remoteName, rerun.commitId, rerun.remoteBranch, rerun.noVerify);
+      return;
+    case "PushNotes":
+      void actions.pushNotes?.(rerun.remoteName, rerun.noVerify);
       return;
     case "UserCommand":
       void actions.runUserCommand?.(rerun.commandId, rerun.context);
