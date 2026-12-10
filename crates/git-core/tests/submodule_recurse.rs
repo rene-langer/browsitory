@@ -927,6 +927,7 @@ fn a_submodule_branch_with_its_own_commit_is_reported_not_rebased() {
     let fixture = fixture();
     let (ours, _theirs) = diverged(&fixture, "l", false);
     let sub = ours.join("sub");
+    identity(&sub);
     git_ok(&sub, &["switch", "-q", "-c", "work"]);
     std::fs::write(sub.join("w"), "w\n").unwrap();
     git_ok(&sub, &["add", "w"]);
