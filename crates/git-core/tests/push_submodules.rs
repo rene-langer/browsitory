@@ -1,7 +1,7 @@
 //! `push.recurseSubmodules` and `submodule.recurse` on Push and Push to… (#1442), compared with
-//! git 2.56 in a twin set up the same way. Push is `git push origin` (each submodule then gets
-//! `git push origin`), Push to… `git push origin <local>:<remote>` (each submodule gets the same
-//! refspec):
+//! git 2.56 in a twin set up the same way. Push is `git push origin`, Push to…
+//! `git push origin <local>:<remote>`; each submodule gets the refspec the superproject pushes
+//! (for Push, `refs/heads/main:refs/heads/main` from `push.default`), whatever its own HEAD:
 //!
 //! - `no` (the default) pushes the superproject alone.
 //! - `check` refuses when a commit to push records a submodule commit no remote-tracking ref of
@@ -321,10 +321,15 @@ fn the_later_of_the_two_settings_decides() {
     if !test_support::require_tool("git") {
         return;
     }
-    // `submodule.recurse` written after `push.recurseSubmodules=check`: on-demand.
+    // `submodule.recurse` after `push.recurseSubmodules=check`: on-demand. (`git config` would
+    // put `submodule.recurse` into the `[submodule]` section the clone wrote first.)
     let (ours, theirs) = twins(&|world| {
-        world.config(&["push.recurseSubmodules", "check"]);
-        world.config(&["submodule.recurse", "true"]);
+        std::fs::write(
+            world.work().join(".git").join("order.cfg"),
+            "[push]\n\trecurseSubmodules = check\n[submodule]\n\trecurse = true\n",
+        )
+        .unwrap();
+        world.config(&["include.path", "order.cfg"]);
     });
     ours.push().unwrap();
     assert!(theirs.git(&["push", "-q", "origin"]));
@@ -361,10 +366,60 @@ fn a_submodule_that_cant_be_pushed_stops_the_superprojects_push() {
     if !test_support::require_tool("git") {
         return;
     }
-    // A detached submodule HEAD: its `git push origin` has no branch to push.
+    // Someone else pushed to `sub.git`'s `main`: the submodule's push isn't a fast-forward.
+    let (ours, theirs) = twins(&|world| {
+        world.config(&["push.recurseSubmodules", "on-demand"]);
+        let other = world.dir.path().join("other");
+        git_ok(
+            world.dir.path(),
+            &["clone", "-q", "sub.git", other.to_str().unwrap()],
+        );
+        identity(&other);
+        git_ok(
+            &other,
+            &["commit", "-q", "--allow-empty", "-m", "sub elsewhere"],
+        );
+        git_ok(&other, &["push", "-q", "origin", "main"]);
+    });
+    let error = ours.push().unwrap_err();
+    assert!(!theirs.git(&["push", "-q", "origin"]));
+    assert_eq!(ours.state(), theirs.state());
+    let expected = "sub.git [refs/heads/main sub elsewhere] super.git [refs/heads/main add sub]";
+    assert!(ours.state().starts_with(expected), "{}", ours.state());
+    let message = error.to_string();
+    assert!(
+        message.contains("Unable to push submodule 'sub'"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_detached_submodule_pushes_the_branch_the_superproject_pushes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
     let (ours, theirs) = twins(&|world| {
         world.config(&["push.recurseSubmodules", "on-demand"]);
         git_ok(&world.work().join("sub"), &["checkout", "-q", "--detach"]);
+    });
+    ours.push().unwrap();
+    assert!(theirs.git(&["push", "-q", "origin"]));
+    assert_eq!(ours.state(), theirs.state());
+    let expected = "sub.git [refs/heads/main sub two] super.git [refs/heads/main bump sub]";
+    assert!(ours.state().starts_with(expected), "{}", ours.state());
+}
+
+#[test]
+fn a_submodule_branch_without_the_commit_still_refuses_after_its_push() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // `sub two` is on `feature`; the submodule's `main`, which the push sends, is `sub one`.
+    let (ours, theirs) = twins(&|world| {
+        world.config(&["push.recurseSubmodules", "on-demand"]);
+        let sub = world.work().join("sub");
+        git_ok(&sub, &["checkout", "-q", "-b", "feature"]);
+        git_ok(&sub, &["branch", "-q", "-f", "main", "origin/main"]);
     });
     let error = ours.push().unwrap_err();
     assert!(!theirs.git(&["push", "-q", "origin"]));
@@ -372,7 +427,30 @@ fn a_submodule_that_cant_be_pushed_stops_the_superprojects_push() {
     assert!(ours.state().starts_with(UNTOUCHED), "{}", ours.state());
     let message = error.to_string();
     assert!(
-        message.contains("Unable to push submodule 'sub'"),
+        message.contains("can not be found on any remote") && message.contains("sub"),
+        "{message}"
+    );
+}
+
+#[test]
+fn push_refuses_when_a_submodule_lacks_the_branch_before_pushing_anything() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (ours, theirs) = twins(&|world| {
+        world.config(&["push.recurseSubmodules", "on-demand"]);
+        git_ok(
+            &world.work().join("sub"),
+            &["branch", "-q", "-m", "main", "work"],
+        );
+    });
+    let error = ours.push().unwrap_err();
+    assert!(!theirs.git(&["push", "-q", "origin"]));
+    assert_eq!(ours.state(), theirs.state());
+    assert!(ours.state().starts_with(UNTOUCHED), "{}", ours.state());
+    let message = error.to_string();
+    assert!(
+        message.contains("sub") && message.contains("main"),
         "{message}"
     );
 }
