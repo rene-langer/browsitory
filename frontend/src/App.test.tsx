@@ -4610,6 +4610,14 @@ describe("App external tools", () => {
     expect(await screen.findByRole("menuitem", { name: "Open .gitignore" })).toBeInTheDocument();
   });
 
+  it("the repo tab menu opens .git/info/exclude (#1418)", async () => {
+    const openInfoExclude = vi.fn(async () => {});
+    render(<App client={toolsClient({ getRootFiles: async () => [], openInfoExclude })} />);
+    fireEvent.contextMenu(await screen.findByRole("tab", { name: "a" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open .git/info/exclude" }));
+    await waitFor(() => expect(openInfoExclude).toHaveBeenCalledWith("/repos/a"));
+  });
+
   it("the tab menu shows an editor failure inline and offers no root files for a bare repository (#624)", async () => {
     const openInEditor = vi.fn(async () => {
       throw new Error("No editor is configured.");

@@ -3986,6 +3986,42 @@ fn root_files_are_listed_and_created_through_the_sidecar() {
     );
 }
 
+/// #1418: the extension host asks for `.git/info/exclude`'s path (created when missing), then
+/// opens it in VSCode. #1420: forgetting a recorded resolution goes through the sidecar.
+#[test]
+fn info_exclude_and_forget_resolution_go_through_the_sidecar() {
+    let (_guard, config_dir) = ConfigDirGuard::new();
+    let (dir, _repo) = init_repo();
+    let _ = std::fs::remove_dir_all(dir.path().join(".git/info"));
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn_with_config_dir(&config_dir);
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    let exclude = sidecar.call(
+        2,
+        "info_exclude_file",
+        serde_json::json!({"repoPath": repo_path}),
+    );
+    let path = exclude["result"].as_str().unwrap_or_else(|| panic!("{exclude}"));
+    assert_eq!(
+        std::path::Path::new(path).canonicalize().unwrap(),
+        dir.path().join(".git/info/exclude").canonicalize().unwrap()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), b"");
+
+    write_file(dir.path(), "a.txt", "a\n");
+    let refused = sidecar.call(
+        3,
+        "forget_resolution",
+        serde_json::json!({"repoPath": repo_path, "path": "a.txt"}),
+    );
+    assert_eq!(
+        refused["error"]["message"],
+        "rerere is off in this repository.",
+        "{refused}"
+    );
+}
+
 #[test]
 fn mark_resolved_round_trips_through_the_sidecar() {
     let (_guard, config_dir) = ConfigDirGuard::new();

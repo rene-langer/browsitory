@@ -466,6 +466,25 @@ pub fn status_entries() -> Cases<git_core::status::StatusEntry> {
             index_executable: None,
         },
     ));
+    // A conflict git's rerere recorded, whose resolution it records at the commit (#1420).
+    cases.push(case(
+        "recording-resolution",
+        git_core::status::StatusEntry {
+            path: "src/lib.rs".to_string(),
+            old_path: None,
+            staged: false,
+            kind: StatusKind::Conflicted,
+            untracked_folder: false,
+            external_filter: None,
+            working_tree_encoding: None,
+            intent_to_add: false,
+            merge_driver: None,
+            reused_resolution: false,
+            recording_resolution: true,
+            non_utf8_path: false,
+            index_executable: None,
+        },
+    ));
     // A file whose name isn't UTF-8, named as git quotes it (#1354).
     cases.push(case(
         "non-utf8-path",
