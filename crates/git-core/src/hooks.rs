@@ -365,7 +365,8 @@ pub fn run_reported(
 
 /// `post-rewrite <how>` (`amend` or `rebase`) with git's input: an `<old> <new>` line per
 /// rewritten commit (#1360). Not run when nothing was rewritten, as in git. Its failure changes
-/// nothing; the reporter logs it.
+/// nothing; the reporter logs it. Right before it the rewritten commits' notes are copied, as
+/// git copies them there (`notes.rewriteRef`, #1439).
 pub fn run_post_rewrite(
     repo: &Repository,
     how: &str,
@@ -375,6 +376,7 @@ pub fn run_post_rewrite(
     if rewritten.is_empty() {
         return;
     }
+    crate::notes::copy_for_rewrite(repo, how, rewritten);
     let input: String = rewritten
         .iter()
         .map(|(old, new)| format!("{old} {new}\n"))
