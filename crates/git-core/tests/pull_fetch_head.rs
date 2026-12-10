@@ -113,7 +113,8 @@ fn a_pull_fast_forwards_to_fetch_head_as_git_pull_does() {
     }
     let (root, loc) = repos(false);
     let theirs = twin(root.path(), &loc);
-    git(&theirs, &["pull", "-q"]);
+    // Without arguments: git's reflog message names them (`pull -q: Fast-forward`).
+    git(&theirs, &["pull"]);
     git(&loc, &["fetch", "-q"]);
     let repo = Repository::open(&loc).unwrap();
 
@@ -141,7 +142,8 @@ fn a_diverged_pull_merges_fetch_head_with_git_pull_s_message() {
     }
     let (root, loc) = repos(true);
     let theirs = twin(root.path(), &loc);
-    git(&theirs, &["pull", "-q", "--no-rebase", "--no-edit"]);
+    // Browsitory's merge leaves its commit to the commit box, as `--no-commit`.
+    git(&theirs, &["pull", "-q", "--no-rebase", "--no-commit"]);
     git(&loc, &["fetch", "-q"]);
     let repo = Repository::open(&loc).unwrap();
 
@@ -163,12 +165,16 @@ fn a_diverged_pull_merges_fetch_head_with_git_pull_s_message() {
     .unwrap();
     assert_eq!(merged, MergeOutcome::Merged);
 
-    assert_eq!(
-        git(&loc, &["log", "-1", "--format=%B"]),
-        git(&theirs, &["log", "-1", "--format=%B"])
+    let read =
+        |dir: &Path, file: &str| std::fs::read_to_string(dir.join(".git").join(file)).unwrap();
+    assert_eq!(read(&loc, "MERGE_MSG"), read(&theirs, "MERGE_MSG"));
+    assert!(
+        read(&loc, "MERGE_MSG").starts_with("Merge branch 'feature' of "),
+        "{}",
+        read(&loc, "MERGE_MSG")
     );
-    assert_eq!(rev(&loc, "HEAD^2"), rev(&theirs, "HEAD^2"));
-    assert_eq!(rev(&loc, "HEAD^{tree}"), rev(&theirs, "HEAD^{tree}"));
+    assert_eq!(read(&loc, "MERGE_HEAD"), read(&theirs, "MERGE_HEAD"));
+    assert_eq!(git(&loc, &["write-tree"]), git(&theirs, &["write-tree"]));
 }
 
 #[test]
