@@ -5,9 +5,10 @@
 //! amend, after `post-commit`. A failing `post-rewrite` changes nothing.
 //!
 //! The rebased commits get new ids (another committer time), so each `<new>` id is compared as
-//! the subject of its commit. git's own sequencer also runs `post-rewrite amend` for the
-//! commits it amends while squashing or rewording; Browsitory's rebase builds those commits in
-//! one go, so the comparisons leave git's `amend` runs during a rebase out.
+//! the subject of its commit, or ([`normalized_log`]) by the order the new commits appear. As
+//! git's sequencer, a rebase also runs `post-checkout` when it detaches at its base, and
+//! `post-commit` and, for each commit it amends while squashing or rewording,
+//! `post-rewrite amend` (#1368).
 
 #![cfg(unix)]
 
@@ -35,8 +36,7 @@ fn commit_file(dir: &Path, name: &str, contents: &str, message: &str) {
     git(dir, &["commit", "-q", "-m", message]);
 }
 
-/// The rebase's hooks. Not `post-commit`: git's sequencer runs it for each commit a rebase
-/// makes, which Browsitory's rebase doesn't.
+/// The rebase's own hooks (see [`SEQUENCER`] for those of its commits and checkout).
 const REBASE: [&str; 2] = ["pre-rebase", "post-rewrite"];
 /// An amend's.
 const AMEND: [&str; 2] = ["post-commit", "post-rewrite"];
@@ -172,13 +172,18 @@ fn a_rebase_that_squashes_and_drops_lists_what_git_lists() {
     let (dir, repo) = repo();
     install_hooks(dir.path(), &REBASE, &[]);
     let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
     git_interactive(twin_dir.path(), "2s/^pick/squash/;3s/^pick/drop/", "true");
 
     let actions = [("t2", RebaseAction::Squash), ("t3", RebaseAction::Drop)];
     let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
 
     assert_eq!(step, RebaseStepResult::Done);
-    let ours = log(dir.path(), false);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        normalized_log(twin_dir.path(), &known)
+    );
+    let ours = log(dir.path(), true);
     assert_eq!(ours, log(twin_dir.path(), true));
     let old = |name: &str| id(dir.path(), &format!("topic@{{1}}{name}"));
     assert_eq!(
@@ -200,6 +205,7 @@ fn a_rebase_that_rewords_lists_what_git_lists() {
     let (dir, repo) = repo();
     install_hooks(dir.path(), &REBASE, &[]);
     let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
     git_interactive(twin_dir.path(), "1s/^pick/reword/", "sed -i -e 1s/.*/T1/");
 
     let actions = [(
@@ -211,7 +217,11 @@ fn a_rebase_that_rewords_lists_what_git_lists() {
     let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
 
     assert_eq!(step, RebaseStepResult::Done);
-    let ours = log(dir.path(), false);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        normalized_log(twin_dir.path(), &known)
+    );
+    let ours = log(dir.path(), true);
     assert_eq!(ours, log(twin_dir.path(), true));
     assert_eq!(ours[2], format!("{} -> T1", id(dir.path(), "topic@{1}~2")));
 }
