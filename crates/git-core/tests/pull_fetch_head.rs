@@ -207,3 +207,95 @@ fn a_diverged_pull_rebases_onto_fetch_head_as_git_pull_rebase_does() {
         git(&theirs, &["log", "--format=%s"])
     );
 }
+
+struct Quiet;
+
+impl git_core::remote::TransferReporter for Quiet {
+    fn report(&mut self, _event: git_core::remote::TransferProgress) {}
+}
+
+struct NoCredentials;
+
+impl git_core::remote::CredentialProvider for NoCredentials {
+    fn credential(
+        &mut self,
+        _url: &str,
+        _username: Option<&str>,
+        _allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        Err(git2::Error::from_str("no credentials for a local remote"))
+    }
+}
+
+/// The entries of `dir`'s `FETCH_HEAD` marked for merge: each commit and the remote ref its
+/// description names, without the URL.
+fn for_merge(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(".git").join("FETCH_HEAD"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let id = fields.next()?;
+            let marked = fields.next()?.is_empty();
+            let description = fields.next()?.split(" of ").next()?;
+            marked.then(|| format!("{id} {description}"))
+        })
+        .collect()
+}
+
+/// Browsitory's own fetch for the pull writes `FETCH_HEAD` as git's does: only the merge ref
+/// marked for merge, and the pull then fast-forwards to it.
+#[test]
+fn the_pull_s_fetch_marks_only_the_merge_ref_for_merge_as_git_fetch_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (root, loc) = repos(false);
+    // A refspec for a branch `up` doesn't have, whose tracking ref the fetch prunes.
+    git(
+        &loc,
+        &[
+            "config",
+            "--add",
+            "remote.origin.fetch",
+            "+refs/heads/gone/*:refs/remotes/origin/gone/*",
+        ],
+    );
+    git(&loc, &["config", "fetch.prune", "true"]);
+    git(&loc, &["update-ref", "refs/remotes/origin/gone/x", "HEAD"]);
+    let theirs = twin(root.path(), &loc);
+    git(&theirs, &["fetch", "-q"]);
+    let repo = Repository::open(&loc).unwrap();
+
+    git_core::remote::fetch_for_pull(
+        &repo,
+        "origin",
+        "feature",
+        String::new(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+    let marked = for_merge(&loc);
+    let outcome = pull_after_fetch(&repo, "origin", "feature").unwrap();
+
+    assert_eq!(marked, for_merge(&theirs));
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    // The remote's own refspecs are fetched and pruned too.
+    let main = "refs/remotes/origin/main";
+    assert_eq!(rev(&loc, main), rev(&theirs, main));
+    assert_eq!(rev(&loc, main), rev(&root.path().join("up"), "main"));
+    assert!(repo.find_reference("refs/remotes/origin/gone/x").is_err());
+    assert!(Repository::open(&theirs)
+        .unwrap()
+        .find_reference("refs/remotes/origin/gone/x")
+        .is_err());
+    assert_eq!(
+        outcome,
+        PullOutcome::FastForwarded {
+            upstream_ref: "FETCH_HEAD".to_string()
+        }
+    );
+    assert_eq!(rev(&loc, "HEAD"), rev(&root.path().join("up"), "feature"));
+}
