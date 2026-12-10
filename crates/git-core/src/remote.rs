@@ -975,6 +975,10 @@ pub enum RemoteError {
          rebases. Unstage them, then try again."
     )]
     UnbornWithStagedChanges,
+    /// `merge.verifySignatures` and the commit a pull would fast-forward to has no good,
+    /// trusted signature (#1440), refused with git's words; nothing changed.
+    #[error(transparent)]
+    Unverified(#[from] crate::signing::UnverifiedCommit),
     /// A pull request fetch (#1348) whose remote doesn't advertise `{0}`; nothing was written.
     #[error("the remote has no {0}; the pull request may be closed or its branch deleted")]
     MissingRemoteRef(String),
@@ -2571,6 +2575,11 @@ fn pull_fetched(
     }
     if pull_wants_merge_commit(repo, &local_branch)? {
         return Ok(PullOutcome::NoFastForward { upstream_ref });
+    }
+    // `git pull` fast-forwards with `git merge --ff-only`, which verifies, also when the pull
+    // would rebase (#1440).
+    if crate::merge::verifies_signatures(repo) {
+        crate::signing::refuse_unverified_merge(repo, upstream_oid)?;
     }
     // `git pull` fast-forwards with `git merge --ff-only`, which stashes first with
     // `merge.autoStash`, or with `rebase.autoStash` when the pull rebases (#1332).

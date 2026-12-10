@@ -654,6 +654,8 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
         | git_core::remote::RemoteError::CaseConfig(_)
         | git_core::remote::RemoteError::DetachedHead
         | git_core::remote::RemoteError::UnbornWithStagedChanges
+        // git's words, naming the commit by its short id (#1440).
+        | git_core::remote::RemoteError::Unverified(_)
         // A file another program holds open; the pull was rolled back (#321).
         | git_core::remote::RemoteError::HeldOpen(_)
         // The submodules' paths and errors, as Update all says them (#1403).

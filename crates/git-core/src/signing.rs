@@ -515,6 +515,61 @@ pub fn verify_tag_with(
     verify_payload(repo, &signature, &data[..start], &opts)
 }
 
+/// A merge's tip commit refused under `merge.verifySignatures` (#1440), with git's message.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
+pub struct UnverifiedCommit(pub String);
+
+/// git's `verify_merge_signature`: `commit` passes with a good signature from a trusted key
+/// (`SignatureStatus::Good`, as the commit details show it), else it is refused with git's
+/// message. An SSH signature without `gpg.ssh.allowedSignersFile` can't be checked, which git
+/// treats as no signature. Where git says "allegedly by (null)" (it knows no signer), the
+/// message leaves the signer out; a bad SSH signature names the allowed signer whose key made it.
+pub(crate) fn refuse_unverified_merge(
+    repo: &Repository,
+    commit: Oid,
+) -> Result<(), UnverifiedCommit> {
+    let short = repo
+        .find_object(commit, None)
+        .and_then(|object| object.short_id())
+        .ok()
+        .and_then(|short| short.as_str().ok().map(str::to_string))
+        .unwrap_or_else(|| commit.to_string());
+    let none = || format!("Commit {short} does not have a GPG signature.");
+    let signer = |signature: &CommitSignature, verb: &str| match &signature.signer {
+        Some(signer) => format!("Commit {short} has {verb} allegedly by {signer}."),
+        None => format!("Commit {short} has {verb}."),
+    };
+    let message = match verify_commit(repo, &commit.to_string()) {
+        Ok(signature) => match signature.status {
+            SignatureStatus::Good => return Ok(()),
+            SignatureStatus::GoodUntrusted
+                if signature.format == Some(SignatureFormat::Ssh)
+                    && !allowed_signers_configured(repo) =>
+            {
+                none()
+            }
+            SignatureStatus::GoodUntrusted => {
+                signer(&signature, "an untrusted GPG signature,").replace(",.", ".")
+            }
+            SignatureStatus::Bad => signer(&signature, "a bad GPG signature"),
+            _ => none(),
+        },
+        Err(_) => none(),
+    };
+    Err(UnverifiedCommit(message))
+}
+
+/// Whether the user's config names an allowed signers file (one in the repository's own config
+/// isn't read, #1121).
+fn allowed_signers_configured(repo: &Repository) -> bool {
+    crate::remote_url_includes::config(repo)
+        .ok()
+        .and_then(|config| crate::tools::trusted_string(&config, ALLOWED_SIGNERS).ok())
+        .flatten()
+        .is_some()
+}
+
 fn is_not_found(error: &git2::Error) -> bool {
     error.code() == ErrorCode::NotFound
 }
