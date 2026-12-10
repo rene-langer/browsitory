@@ -316,3 +316,188 @@ fn fetch_all_creates_each_remote_head_as_git_does() {
     );
     assert_eq!(heads(dir.path()), heads(twin_dir.path()));
 }
+
+/// Keeps what the fetch would have the operation log say.
+#[derive(Default)]
+struct Notes(Vec<String>);
+
+impl TransferReporter for Notes {
+    fn report(&mut self, _event: TransferProgress) {}
+    fn note(&mut self, text: &str) {
+        self.0.push(text.to_string());
+    }
+}
+
+/// Fetches here, noting what the fetch says, and `git fetch origin` in a twin made before;
+/// returns both remote HEADs, the notes and git's output.
+fn fetch_noting_and_git(
+    dir: &Path,
+    repo: &git2::Repository,
+) -> (String, String, Vec<String>, Vec<String>) {
+    let (twin_dir, _twin) = common::twin(dir);
+    let mut notes = Notes::default();
+    fetch_remote(
+        repo,
+        "origin",
+        None,
+        "fetch".into(),
+        &mut NoCredentials,
+        &mut notes,
+        &|| false,
+    )
+    .unwrap();
+    let output = test_support::git(twin_dir.path(), &["fetch", "origin"]);
+    assert!(output.status.success(), "{output:?}");
+    let printed = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    (
+        remote_head(dir),
+        remote_head(twin_dir.path()),
+        notes.0,
+        printed,
+    )
+}
+
+/// `warn` leaves the ref as `create` does and says that the remote's HEAD names another branch,
+/// in git's words.
+#[test]
+fn follow_remote_head_warn_says_that_the_remote_head_moved_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "warn")]);
+    fetch(&repo);
+    git(
+        dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    let (ours, theirs, notes, printed) = fetch_noting_and_git(dir.path(), &repo);
+
+    assert_eq!(
+        printed,
+        ["'HEAD' at 'origin' is 'develop', but we have 'main' locally."],
+        "git"
+    );
+    assert_eq!(notes, printed);
+    assert_eq!(ours, theirs);
+}
+
+/// `warn` on a remote HEAD that names no branch (a commit) says so, in git's words.
+#[test]
+fn follow_remote_head_warn_names_a_detached_remote_head_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "warn")]);
+    fetch(&repo);
+    git(
+        dir.path(),
+        &[
+            "update-ref",
+            "--no-deref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    let (ours, theirs, notes, printed) = fetch_noting_and_git(dir.path(), &repo);
+
+    let commit = stdout(dir.path(), &["rev-parse", "refs/remotes/origin/main"]);
+    assert_eq!(
+        printed,
+        [format!(
+            "'HEAD' at 'origin' is 'develop', but we have a detached HEAD pointing to '{}' \
+             locally.",
+            commit.trim()
+        )],
+        "git"
+    );
+    assert_eq!(notes, printed);
+    assert_eq!(ours, theirs);
+}
+
+/// `warn` says nothing when the ref names the remote's branch, nor when it creates it, nor with
+/// `warn-if-not-<branch>` for the branch the remote's HEAD names.
+#[test]
+fn follow_remote_head_warn_says_nothing_otherwise_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "warn")]);
+    let (created_ours, created_theirs, created_notes, created_printed) =
+        fetch_noting_and_git(dir.path(), &repo);
+    let (same_ours, same_theirs, same_notes, same_printed) =
+        fetch_noting_and_git(dir.path(), &repo);
+    git(
+        dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    git(
+        dir.path(),
+        &[
+            "config",
+            "remote.origin.followRemoteHEAD",
+            "warn-if-not-develop",
+        ],
+    );
+    let (except_ours, except_theirs, except_notes, except_printed) =
+        fetch_noting_and_git(dir.path(), &repo);
+
+    let none: [String; 0] = [];
+    assert_eq!(created_printed, none, "git");
+    assert_eq!(same_printed, none, "git");
+    assert_eq!(except_printed, none, "git");
+    assert_eq!(created_notes, none);
+    assert_eq!(same_notes, none);
+    assert_eq!(except_notes, none);
+    assert!(created_theirs.starts_with("symbolic: refs/remotes/origin/develop\n"));
+    assert_eq!(created_ours, created_theirs);
+    assert_eq!(same_ours, same_theirs);
+    assert_eq!(except_ours, except_theirs);
+}
+
+/// `always` writes its reflog entry also when the ref already named the remote's branch.
+#[test]
+fn follow_remote_head_always_logs_an_unchanged_ref_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "always")]);
+    fetch(&repo);
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert!(theirs.ends_with("log: fetch\nfetch\n"), "git: {theirs}");
+    assert_eq!(ours, theirs);
+}
+
+/// Without `core.logAllRefUpdates` no reflog is written.
+#[test]
+fn without_log_all_ref_updates_no_reflog_is_written_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("core.logAllRefUpdates", "false")]);
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert!(theirs.ends_with("log: "), "git: {theirs}");
+    assert_eq!(ours, theirs);
+}
