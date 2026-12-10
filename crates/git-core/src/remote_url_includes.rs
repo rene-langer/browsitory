@@ -679,6 +679,85 @@ mod tests {
         assert_eq!(rebuilt.get_string("user.email").unwrap(), "one@example.com");
     }
 
+    /// A repository whose user config (added to its config object at the global level) includes
+    /// `work.inc`, which sets `core.excludesfile`, for its `origin`.
+    fn repo_with_user_include(dir: &Path) -> (Repository, PathBuf) {
+        let repo = Repository::init(dir.join("r")).unwrap();
+        repo.remote("origin", "https://example.com/work/x.git")
+            .unwrap();
+        let work = dir.join("work.inc");
+        std::fs::write(&work, "[core]\n\texcludesfile = /one\n").unwrap();
+        let user = dir.join("user.gitconfig");
+        std::fs::write(
+            &user,
+            format!(
+                "[includeIf \"hasconfig:remote.*.url:https://example.com/work/**\"]\n\tpath = {}\n",
+                work.to_str().unwrap().replace('\\', "/")
+            ),
+        )
+        .unwrap();
+        let mut config = repo.config().unwrap();
+        config.add_file(&user, ConfigLevel::Global, true).unwrap();
+        (repo, work)
+    }
+
+    /// libgit2's config follows a change to the included file at the next reload.
+    #[test]
+    fn a_reload_after_the_included_file_changed_gives_libgit2_the_new_setting() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (repo, work) = repo_with_user_include(dir.path());
+        let excludes = |repo: &Repository| {
+            repo.config()
+                .unwrap()
+                .get_string("core.excludesfile")
+                .unwrap()
+        };
+
+        reload(&repo).unwrap();
+        let first = excludes(&repo);
+        reload(&repo).unwrap();
+        let again = excludes(&repo);
+        std::fs::write(&work, "[core]\n\texcludesfile = /two\n").unwrap();
+        reload(&repo).unwrap();
+        let changed = excludes(&repo);
+
+        assert_eq!((first.as_str(), again.as_str()), ("/one", "/one"));
+        assert_eq!(changed, "/two");
+    }
+
+    fn rewritten(rules: &str, url: &str, suffix: &str) -> Option<String> {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("c");
+        std::fs::write(&path, rules).unwrap();
+        instead_of(&Config::open(&path).unwrap(), url, suffix).unwrap()
+    }
+
+    /// libgit2's and git's rules: the longest matching value wins, wherever it stands; a value
+    /// that isn't a prefix of the URL, or is empty, never applies.
+    #[test]
+    fn instead_of_takes_the_longest_matching_base() {
+        let rules = "[url \"short:\"]\n\tinsteadOf = https://a/\n\
+                     [url \"long:\"]\n\tinsteadOf = https://a/b/\n\
+                     [url \"later:\"]\n\tinsteadOf = https://a/\n\
+                     [url \"other:\"]\n\tinsteadOf = https://z/a/b/c/\n\
+                     [url \"empty:\"]\n\tinsteadOf =\n\
+                     [url \"push:\"]\n\tpushInsteadOf = https://a/b/c/\n";
+        assert_eq!(
+            rewritten(rules, "https://a/b/c/x", "insteadof").as_deref(),
+            Some("long:c/x")
+        );
+        assert_eq!(
+            rewritten(rules, "https://a/x", "insteadof").as_deref(),
+            Some("short:x")
+        );
+        assert_eq!(rewritten(rules, "https://q/x", "insteadof"), None);
+        assert_eq!(
+            rewritten(rules, "https://a/b/c/x", "pushinsteadof").as_deref(),
+            Some("push:x")
+        );
+        assert_eq!(rewritten(rules, "https://a/x", "pushinsteadof"), None);
+    }
+
     #[test]
     fn include_paths_resolve_as_in_git() {
         let origin = Path::new("/home/me/.gitconfig");

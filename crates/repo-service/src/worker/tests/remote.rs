@@ -1877,6 +1877,40 @@ fn pull_of_an_upstream_no_refspec_maps_fast_forwards_to_fetch_head() {
     assert!(repo.find_reference("refs/remotes/origin/incoming").is_err());
 }
 
+/// #1413: the pull's fetch also fetches what the remote's refspecs map, pruning with
+/// `fetch.prune`, as `git pull`'s fetch does.
+#[test]
+fn pull_of_an_upstream_no_refspec_maps_fetches_and_prunes_the_remote_s_own_refs() {
+    let (local_dir, _incoming) = untracked_upstream(false);
+    let repo = Repository::open(local_dir.path()).unwrap();
+    let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+    let head = common_head(&repo);
+    // A refspec for a branch the remote no longer has: its tracking ref is stale.
+    repo.remote_add_fetch("origin", "+refs/heads/gone:refs/remotes/origin/gone")
+        .unwrap();
+    repo.reference("refs/remotes/origin/gone", head, false, "test")
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_bool("fetch.prune", true)
+        .unwrap();
+    drop(repo);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+    worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect("pull the upstream through FETCH_HEAD");
+
+    let repo = Repository::open(local_dir.path()).unwrap();
+    let tracking = repo
+        .find_reference(&format!("refs/remotes/origin/{branch}"))
+        .expect("the remote's own refspec fetched");
+    assert_eq!(tracking.target(), Some(head));
+    assert!(repo.find_reference("refs/remotes/origin/gone").is_err());
+}
+
 /// #1413: a diverged branch is offered the merge or rebase of `FETCH_HEAD`.
 #[test]
 fn pull_of_a_diverged_upstream_no_refspec_maps_offers_fetch_head() {
