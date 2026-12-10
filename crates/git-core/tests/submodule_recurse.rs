@@ -10,13 +10,20 @@
 //! - A pull updates every initialized submodule to its recorded commit afterwards (git's
 //!   `git submodule update --recursive --checkout`), up to date or fast-forwarded.
 //! - A merge leaves the submodules alone: `git merge` doesn't read `submodule.recurse`.
+//! - A pull's rebase (Pull has diverged → Rebase, #1411) updates them once it is done, as
+//!   `git pull --rebase` runs `git submodule update --recursive --rebase` (a submodule's branch
+//!   moves with it), and refuses before anything changes when local commits record a submodule
+//!   change. A rebase that stopped at a conflict moves none when continued, as git's.
 
 mod common;
 
 use std::path::{Path, PathBuf};
 
 use git_core::branch::{checkout_commit, switch_branch};
+use git_core::hooks::HookOptions;
 use git_core::merge::{start_merge, FastForward, MergeOptions, MergeOutcome};
+use git_core::pull_rebase::{rebase_merges, start_pull_rebase};
+use git_core::rebase::{rebase_continue, RebaseStepResult};
 use git_core::remote::{
     fetch_remote, pull_after_fetch, CredentialProvider, PullOutcome, TransferProgress,
     TransferReporter,
@@ -648,4 +655,263 @@ fn toward_a_commit_the_submodule_lacks_any_changed_file_refuses_the_switch() {
         "{}",
         state(&clone)
     );
+}
+
+fn fetch(clone: &Path) {
+    fetch_remote(
+        &open(clone),
+        "origin",
+        None,
+        String::new(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+}
+
+/// Twin clones of `main` that diverge from the upstream: each commits `name` (`local\n`) on
+/// `main`, while `sup`'s `main` moves to `other` (which records `sub` at `s2`), with a commit
+/// writing `name` as `up\n` on top when `conflict`. Both clones have fetched.
+fn diverged(fixture: &Fixture, name: &str, conflict: bool) -> (PathBuf, PathBuf) {
+    let (ours, theirs) = fixture.twins("main", &|clone| {
+        std::fs::write(clone.join(name), "local\n").unwrap();
+        git_ok(clone, &["add", name]);
+        git_ok(clone, &["commit", "-q", "-m", "local"]);
+    });
+    let sup = fixture.sup();
+    let mut upstream = fixture.commit_of("other");
+    if conflict {
+        git_ok(&sup, &["switch", "-q", "--no-recurse-submodules", "other"]);
+        std::fs::write(sup.join(name), "up\n").unwrap();
+        git_ok(&sup, &["add", name]);
+        git_ok(&sup, &["commit", "-q", "-m", "upstream"]);
+        upstream = git_ok(&sup, &["rev-parse", "HEAD"]);
+        git_ok(&sup, &["switch", "-q", "--no-recurse-submodules", "main"]);
+    }
+    git_ok(&sup, &["update-ref", "refs/heads/main", &upstream]);
+    fetch(&ours);
+    git_ok(&theirs, &["fetch", "-q", "origin"]);
+    (ours, theirs)
+}
+
+const UPSTREAM: &str = "refs/remotes/origin/main";
+
+fn pull_rebase(clone: &Path) -> Result<RebaseStepResult, git_core::rebase::RebaseError> {
+    start_pull_rebase(&open(clone), UPSTREAM, HookOptions::default()).map(|(_, step)| step)
+}
+
+/// Twin clones of `main` whose own commit records `sub` at `s2`.
+fn with_local_submodule_commit(fixture: &Fixture, prepare: &dyn Fn(&Path)) -> (PathBuf, PathBuf) {
+    fixture.twins("main", &|clone| {
+        prepare(clone);
+        let sub = clone.join("sub");
+        git_ok(&sub, &["fetch", "-q", "origin"]);
+        git_ok(&sub, &["checkout", "-q", "--detach", &fixture.s2]);
+        git_ok(&sub, &["submodule", "update", "-q", "--recursive"]);
+        git_ok(clone, &["commit", "-q", "-am", "local bump"]);
+    })
+}
+
+#[test]
+fn a_diverged_pull_s_rebase_moves_the_submodules_as_git_pull_rebase_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "l", false);
+
+    assert_eq!(pull_rebase(&ours).unwrap(), RebaseStepResult::Done);
+    git_ok(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(sub_head(&ours), fixture.s2);
+    assert_eq!(
+        git_ok(&ours.join("sub/inner"), &["rev-parse", "HEAD"]),
+        fixture.i2
+    );
+    assert!(state(&ours).ends_with("status []"), "{}", state(&ours));
+}
+
+#[test]
+fn a_diverged_pull_with_rebase_merges_moves_the_submodules_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "l", false);
+
+    let step = rebase_merges(&open(&ours), UPSTREAM, HookOptions::default()).unwrap();
+    git_ok(
+        &theirs,
+        &["pull", "-q", "--rebase=merges", "origin", "main"],
+    );
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(sub_head(&ours), fixture.s2);
+}
+
+/// `git pull --rebase` runs `git submodule update --rebase`: a submodule on a branch keeps it,
+/// the branch fast-forwarded to the recorded commit.
+#[test]
+fn a_pull_s_rebase_moves_a_submodule_s_branch_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "l", false);
+    for clone in [&ours, &theirs] {
+        git_ok(&clone.join("sub"), &["switch", "-q", "-c", "work"]);
+    }
+
+    assert_eq!(pull_rebase(&ours).unwrap(), RebaseStepResult::Done);
+    git_ok(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+
+    assert_eq!(state(&ours), state(&theirs));
+    assert!(state(&ours).contains(" work t="), "{}", state(&ours));
+    assert_eq!(sub_head(&ours), fixture.s2);
+}
+
+/// The same for a pull that fast-forwards while `pull.rebase` is set.
+#[test]
+fn a_fast_forward_pull_with_pull_rebase_moves_a_submodule_s_branch_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = fixture.twins("main", &|clone| {
+        git_ok(clone, &["config", "pull.rebase", "true"]);
+        git_ok(&clone.join("sub"), &["switch", "-q", "-c", "work"]);
+    });
+    git_ok(
+        &fixture.sup(),
+        &["update-ref", "refs/heads/main", &fixture.commit_of("other")],
+    );
+
+    let outcome = pull(&ours).unwrap();
+    git_ok(&theirs, &["pull", "-q", "origin", "main"]);
+
+    assert!(
+        matches!(outcome, PullOutcome::FastForwarded { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(state(&ours), state(&theirs));
+    assert!(state(&ours).contains(" work t="), "{}", state(&ours));
+}
+
+/// A rebase that stops at a conflict is no longer the pull's once continued: git's
+/// `rebase --continue` moves no submodule.
+#[test]
+fn a_pull_s_rebase_continued_after_a_conflict_leaves_the_submodules_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "f", true);
+
+    let (mut rebase, step) =
+        start_pull_rebase(&open(&ours), UPSTREAM, HookOptions::default()).unwrap();
+    assert!(
+        matches!(step, RebaseStepResult::Conflicted { .. }),
+        "{step:?}"
+    );
+    git_fails(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+    for clone in [&ours, &theirs] {
+        std::fs::write(clone.join("f"), "resolved\n").unwrap();
+        git_ok(clone, &["add", "f"]);
+    }
+    let step = rebase_continue(&open(&ours), &mut rebase).unwrap();
+    let output = test_support::git_command(&theirs)
+        .args(["rebase", "--continue"])
+        .env("GIT_EDITOR", "true")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(sub_head(&ours), fixture.s1);
+}
+
+/// Local commits that record a submodule change refuse `git pull --rebase` (and
+/// `--rebase=merges`) with `submodule.recurse`: nothing changes.
+#[test]
+fn local_submodule_commits_refuse_a_pull_s_rebase_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = with_local_submodule_commit(&fixture, &|_| {});
+    git_ok(
+        &fixture.sup(),
+        &["commit", "-q", "--allow-empty", "-m", "upstream"],
+    );
+    fetch(&ours);
+    git_ok(&theirs, &["fetch", "-q", "origin"]);
+    let before = state(&ours);
+    let head = git_ok(&ours, &["rev-parse", "HEAD"]);
+
+    let error = pull_rebase(&ours).unwrap_err();
+    git_fails(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+    let merges = rebase_merges(&open(&ours), UPSTREAM, HookOptions::default()).unwrap_err();
+    git_fails(
+        &theirs,
+        &["pull", "-q", "--rebase=merges", "origin", "main"],
+    );
+
+    for error in [error.to_string(), merges.to_string()] {
+        assert!(
+            error.contains("locally recorded submodule modifications")
+                && error.contains("Nothing changed"),
+            "{error}"
+        );
+    }
+    assert_eq!(state(&ours), before);
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(git_ok(&ours, &["rev-parse", "HEAD"]), head);
+    assert_eq!(open(&ours).state(), git2::RepositoryState::Clean);
+}
+
+/// git refuses also when the branch is ahead of the upstream (up to date).
+#[test]
+fn local_submodule_commits_refuse_an_up_to_date_pull_with_pull_rebase_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = with_local_submodule_commit(&fixture, &|clone| {
+        git_ok(clone, &["config", "pull.rebase", "true"]);
+    });
+    let before = state(&ours);
+
+    let error = pull(&ours).unwrap_err();
+    git_fails(&theirs, &["pull", "-q", "origin", "main"]);
+
+    let message = error.to_string();
+    assert!(
+        message.contains("locally recorded submodule modifications"),
+        "{message}"
+    );
+    assert_eq!(state(&ours), before);
+    assert_eq!(state(&ours), state(&theirs));
+}
+
+/// Without `submodule.recurse` the pull rebases as before and the submodules stay.
+#[test]
+fn without_the_setting_a_pull_s_rebase_leaves_the_submodules_alone() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "l", false);
+    for clone in [&ours, &theirs] {
+        git_ok(clone, &["config", "submodule.recurse", "false"]);
+    }
+
+    assert_eq!(pull_rebase(&ours).unwrap(), RebaseStepResult::Done);
+    git_ok(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(sub_head(&ours), fixture.s1);
 }
