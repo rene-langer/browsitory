@@ -1,0 +1,318 @@
+//! A fetch sets `refs/remotes/<remote>/HEAD` to the branch the remote's HEAD names, as
+//! `git fetch` does since git 2.48 (#1437), under `remote.<name>.followRemoteHEAD` (else
+//! `fetch.followRemoteHEAD`): `create` (the default) only when it is missing, `always` also when
+//! it names another branch, `never` not at all. Each test runs the same fetch on a twin with the
+//! git CLI and compares the outcome.
+
+mod common;
+
+use std::path::Path;
+
+use git_core::remote::{
+    fetch_all, fetch_remote, CredentialProvider, RemoteError, TransferProgress, TransferReporter,
+};
+
+struct Quiet;
+
+impl TransferReporter for Quiet {
+    fn report(&mut self, _event: TransferProgress) {}
+}
+
+struct NoCredentials;
+
+impl CredentialProvider for NoCredentials {
+    fn credential(
+        &mut self,
+        _url: &str,
+        _username: Option<&str>,
+        _allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        Err(git2::Error::from_str("no credentials for a local remote"))
+    }
+}
+
+fn no_credentials_for(_remote: &str) -> Result<Box<dyn CredentialProvider>, RemoteError> {
+    Ok(Box::new(NoCredentials))
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    common::git_ok(dir, args);
+}
+
+fn stdout(dir: &Path, args: &[&str]) -> String {
+    let output = test_support::git(dir, args);
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The remote: `develop` (its HEAD) and `main`, at one commit.
+fn upstream() -> tempfile::TempDir {
+    let (dir, repo) = common::init_repo();
+    common::write_file(dir.path(), "f", "one\n");
+    common::commit_all(&repo, "one");
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("develop", &head, true).unwrap();
+    repo.branch("main", &head, true).unwrap();
+    repo.set_head("refs/heads/develop").unwrap();
+    dir
+}
+
+/// A repository with the remote `origin` at `up`, nothing fetched yet, and `settings`.
+fn ours(up: &Path, settings: &[(&str, &str)]) -> (tempfile::TempDir, git2::Repository) {
+    let (dir, repo) = common::init_repo();
+    repo.remote("origin", up.to_str().unwrap()).unwrap();
+    for (key, value) in settings {
+        git(dir.path(), &["config", key, value]);
+    }
+    (dir, repo)
+}
+
+fn fetch(repo: &git2::Repository) {
+    fetch_remote(
+        repo,
+        "origin",
+        None,
+        "fetch".into(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+}
+
+/// What `refs/remotes/origin/HEAD` is: the ref it names, else its commit, else nothing; and its
+/// reflog messages.
+fn remote_head(dir: &Path) -> String {
+    let symbolic = stdout(dir, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
+    let direct = stdout(
+        dir,
+        &["rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD"],
+    );
+    let log = stdout(
+        dir,
+        &["reflog", "show", "--format=%gs", "refs/remotes/origin/HEAD"],
+    );
+    format!("symbolic: {symbolic}direct: {direct}log: {log}")
+}
+
+/// Fetches here and `git fetch origin` in a twin made before; returns both remote HEADs.
+fn fetch_and_git(dir: &Path, repo: &git2::Repository) -> (String, String) {
+    let (twin_dir, _twin) = common::twin(dir);
+    fetch(repo);
+    git(twin_dir.path(), &["fetch", "-q", "origin"]);
+    (remote_head(dir), remote_head(twin_dir.path()))
+}
+
+#[test]
+fn a_fetch_creates_the_missing_remote_head_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[]);
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert!(
+        theirs.starts_with("symbolic: refs/remotes/origin/develop\n"),
+        "git: {theirs}"
+    );
+    assert_eq!(ours, theirs);
+}
+
+/// The default branch then comes from the remote (#1437): Clean up branches measures "merged"
+/// against `origin/develop`, not a local `main`.
+#[test]
+fn after_a_fetch_the_default_branch_is_the_remote_s() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[]);
+    common::write_file(dir.path(), "g", "local\n");
+    common::commit_all(&repo, "local");
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("main", &head, true).unwrap();
+
+    fetch(&repo);
+
+    let cleanup = git_core::branch::branch_cleanup(&repo, None).unwrap();
+    assert_eq!(
+        cleanup.target.as_deref(),
+        Some("refs/remotes/origin/develop")
+    );
+}
+
+#[test]
+fn a_fetch_leaves_a_remote_head_that_names_another_branch_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[]);
+    fetch(&repo);
+    git(
+        dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert!(
+        theirs.starts_with("symbolic: refs/remotes/origin/main\n"),
+        "git: {theirs}"
+    );
+    assert_eq!(ours, theirs);
+}
+
+#[test]
+fn follow_remote_head_always_moves_it_to_the_remote_s_branch_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "always")]);
+    fetch(&repo);
+    git(
+        dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert!(
+        theirs.starts_with("symbolic: refs/remotes/origin/develop\n"),
+        "git: {theirs}"
+    );
+    assert_eq!(ours, theirs);
+}
+
+#[test]
+fn follow_remote_head_never_creates_nothing_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("remote.origin.followRemoteHEAD", "never")]);
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert_eq!(theirs, "symbolic: direct: log: ", "git");
+    assert_eq!(ours, theirs);
+}
+
+/// `fetch.followRemoteHEAD` is the default for every remote; the remote's own setting wins.
+#[test]
+fn fetch_follow_remote_head_is_the_default_the_remote_s_setting_wins_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[("fetch.followRemoteHEAD", "never")]);
+    let (never_ours, never_theirs) = fetch_and_git(dir.path(), &repo);
+    git(
+        dir.path(),
+        &["config", "remote.origin.followRemoteHEAD", "create"],
+    );
+
+    let (create_ours, create_theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert_eq!(never_theirs, "symbolic: direct: log: ", "git");
+    assert_eq!(never_ours, never_theirs);
+    assert!(
+        create_theirs.starts_with("symbolic: refs/remotes/origin/develop\n"),
+        "git: {create_theirs}"
+    );
+    assert_eq!(create_ours, create_theirs);
+}
+
+/// A value git doesn't know is ignored: the default, `create`.
+#[test]
+fn an_unknown_follow_remote_head_value_is_ignored_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(
+        up.path(),
+        &[
+            ("fetch.followRemoteHEAD", "never"),
+            ("remote.origin.followRemoteHEAD", "Always"),
+        ],
+    );
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert_eq!(theirs, "symbolic: direct: log: ", "git");
+    assert_eq!(ours, theirs);
+}
+
+/// A remote HEAD that names a branch the fetch refspecs don't bring in leaves nothing to point
+/// at.
+#[test]
+fn a_remote_head_outside_the_fetched_branches_is_not_created_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(
+        up.path(),
+        &[(
+            "remote.origin.fetch",
+            "+refs/heads/main:refs/remotes/origin/main",
+        )],
+    );
+
+    let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+    assert_eq!(theirs, "symbolic: direct: log: ", "git");
+    assert_eq!(ours, theirs);
+}
+
+/// Fetch all sets each remote's HEAD.
+#[test]
+fn fetch_all_creates_each_remote_head_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(up.path(), &[]);
+    repo.remote("second", up.path().to_str().unwrap()).unwrap();
+    let (twin_dir, _twin) = common::twin(dir.path());
+
+    fetch_all(
+        &repo,
+        None,
+        "all".into(),
+        &mut no_credentials_for,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+    git(twin_dir.path(), &["fetch", "-q", "--all"]);
+
+    let heads = |dir: &Path| {
+        stdout(
+            dir,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(symref)",
+                "refs/remotes/*/HEAD",
+            ],
+        )
+    };
+    assert_eq!(
+        heads(twin_dir.path()),
+        "refs/remotes/origin/HEAD refs/remotes/origin/develop\n\
+         refs/remotes/second/HEAD refs/remotes/second/develop\n",
+        "git"
+    );
+    assert_eq!(heads(dir.path()), heads(twin_dir.path()));
+}
