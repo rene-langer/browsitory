@@ -413,9 +413,17 @@ fn persist_https<S: CredentialStore>(
 ) -> Result<(), String> {
     // Profile first: if it fails, no orphan keychain entry is left behind.
     let repo = git2::Repository::open(&outcome.path).map_err(|error| error.to_string())?;
+    // The clone's one remote: `origin`, or what `clone.defaultRemoteName` names (#1443).
+    let remotes = repo.remotes().map_err(|error| error.to_string())?;
+    let remote = remotes
+        .iter()
+        .flatten()
+        .flatten()
+        .next()
+        .ok_or_else(|| "the clone has no remote".to_string())?;
     set_remote_auth_profile(
         &repo,
-        "origin",
+        remote,
         RemoteAuthMode::HttpsToken {
             username: input.username.clone(),
         },
