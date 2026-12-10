@@ -118,10 +118,8 @@ pub fn forget(repo: &Repository, path: &str) -> Result<(), ForgetError> {
     }
     let no_resolution = || ForgetError::NoResolution(path.to_string());
     let variant = found.ok_or_else(no_resolution)?;
-    match std::fs::remove_file(cache.path(&hex, variant, "postimage")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(no_resolution()),
-        result => result?,
-    }
+    // `resolved_by` just read this postimage.
+    std::fs::remove_file(cache.path(&hex, variant, "postimage"))?;
     std::fs::write(cache.path(&hex, variant, "preimage"), &conflict.text)?;
     session.insert(
         path.as_bytes().to_vec(),
