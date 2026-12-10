@@ -275,6 +275,10 @@ pub trait TransferReporter {
     /// Told of each local ref a pruning fetch deleted (a remote-tracking branch, or a tag with
     /// pruneTags, #1334), by its full name.
     fn pruned(&mut self, _reference: &str) {}
+
+    /// Told of what git would print about a fetch that the operation log should say, in git's
+    /// words: `followRemoteHEAD=warn`'s note that the remote's HEAD names another branch (#1437).
+    fn note(&mut self, _text: &str) {}
 }
 
 pub trait CredentialProvider {
@@ -1457,6 +1461,11 @@ fn fetch_with(
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
+    // As `git fetch <remote>`, not a fetch of given refspecs (#1437).
+    let head_branch = match only {
+        None => advertised_head_branch(connection.list()?),
+        Some(_) => None,
+    };
     if only.is_some() {
         let advertised: Vec<String> = connection
             .list()?
@@ -1567,7 +1576,124 @@ fn fetch_with(
             .prune(Some(callbacks))
             .map_err(|error| cancellation_or(cancel, error))?;
     }
+    if let Some(branch) = head_branch {
+        follow_remote_head(repo, &settings, remote_name, &branch)?;
+    }
     Ok(())
+}
+
+/// How a fetch treats `refs/remotes/<remote>/HEAD` (#1437): `remote.<name>.followRemoteHEAD`,
+/// else `fetch.followRemoteHEAD`, as git 2.48+ reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FollowRemoteHead {
+    /// Create it when missing (git's default).
+    Create,
+    /// Also move it when the remote's HEAD names another branch.
+    Always,
+    /// Leave it alone.
+    Never,
+}
+
+fn follow_remote_head_setting(
+    config: &git2::Config,
+    remote_name: &str,
+) -> Result<FollowRemoteHead, git2::Error> {
+    for key in [
+        format!("remote.{remote_name}.followRemoteHEAD"),
+        "fetch.followRemoteHEAD".to_string(),
+    ] {
+        // git ignores a value it doesn't know (case matters), keeping what came before.
+        let mode = match config_string(config, &key)?.as_deref() {
+            Some("create") => FollowRemoteHead::Create,
+            Some("always") => FollowRemoteHead::Always,
+            Some("never") => FollowRemoteHead::Never,
+            Some(value) if value == "warn" || value.starts_with("warn-if-not-") => {
+                FollowRemoteHead::Create
+            }
+            _ => continue,
+        };
+        return Ok(mode);
+    }
+    Ok(FollowRemoteHead::Create)
+}
+
+/// The branch a remote's HEAD names, as `git fetch` finds it: the branch its symbolic HEAD names,
+/// else the one branch at HEAD's commit; `None` without HEAD, for an unborn HEAD, or when several
+/// branches are at its commit.
+fn advertised_head_branch(heads: &[git2::RemoteHead<'_>]) -> Option<String> {
+    let head = heads.iter().find(|head| head.name() == "HEAD")?;
+    let mut branches = heads
+        .iter()
+        .filter(|branch| branch.name().starts_with("refs/heads/"));
+    let found: Vec<&str> = match head.symref_target() {
+        Some(target) => branches
+            .find(|branch| branch.name() == target)
+            .map(|branch| branch.name())
+            .into_iter()
+            .collect(),
+        None => branches
+            .filter(|branch| branch.oid() == head.oid())
+            .map(|branch| branch.name())
+            .collect(),
+    };
+    match found.as_slice() {
+        [one] => one.strip_prefix("refs/heads/").map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Points `refs/remotes/<remote>/HEAD` at `refs/remotes/<remote>/<branch>` once that exists, as
+/// `git fetch` does after the fetch, under the remote's `followRemoteHEAD`; reflog `fetch`.
+fn follow_remote_head(
+    repo: &Repository,
+    config: &git2::Config,
+    remote_name: &str,
+    branch: &str,
+) -> Result<(), RemoteError> {
+    let mode = follow_remote_head_setting(config, remote_name)?;
+    if mode == FollowRemoteHead::Never {
+        return Ok(());
+    }
+    let head = format!("refs/remotes/{remote_name}/HEAD");
+    let target = format!("refs/remotes/{remote_name}/{branch}");
+    if repo.find_reference(&target).is_err() {
+        return Ok(());
+    }
+    let exists = match repo.find_reference(&head) {
+        Ok(_) => true,
+        Err(error) if error.code() == ErrorCode::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if !exists || mode == FollowRemoteHead::Always {
+        repo.reference_symbolic(&head, &target, true, "fetch")?;
+        log_remote_head(repo, config, &head)?;
+    }
+    Ok(())
+}
+
+/// git's reflog entry `fetch` for the remote's HEAD, which libgit2 writes for no symbolic ref
+/// but `HEAD`: under `core.logAllRefUpdates` (on by default outside a bare repository), also
+/// when the ref already named that branch, as git writes it. Without an identity it is left out.
+fn log_remote_head(
+    repo: &Repository,
+    config: &git2::Config,
+    head: &str,
+) -> Result<(), git2::Error> {
+    let logs = match config_string(config, "core.logAllRefUpdates")? {
+        Some(value) if value.eq_ignore_ascii_case("always") => true,
+        Some(value) => git2::Config::parse_bool(value).unwrap_or(false),
+        None => !repo.is_bare(),
+    };
+    let Ok(committer) = crate::identity::committer(repo) else {
+        return Ok(());
+    };
+    if !logs {
+        return Ok(());
+    }
+    let commit = repo.refname_to_id(head)?;
+    let mut reflog = repo.reflog(head)?;
+    reflog.append(commit, &committer, Some("fetch"))?;
+    reflog.write()
 }
 
 /// Classifies a failed transfer: libgit2 reports a callback-initiated abort as an ordinary
