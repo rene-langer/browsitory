@@ -45,9 +45,11 @@ impl CredentialProvider for NoCredentials {
 const WORK: &str = "https://browsitory-test.invalid/work/";
 
 /// The folder of this binary's global config, its included file and the repositories the
-/// included `insteadOf`/`pushInsteadOf` point to.
+/// included `insteadOf`/`pushInsteadOf` point to; `push-mirror/` is served over HTTP, as
+/// libgit2 pushes to a path through the remote's URL, never its push URL.
 struct Fixture {
     dir: PathBuf,
+    server: test_support::HttpGitServer,
 }
 
 impl Fixture {
@@ -67,7 +69,8 @@ fn slashed(path: &Path) -> String {
 }
 
 /// The global config (`includeIf "hasconfig:remote.*.url:<WORK>**"` → `work.inc`: an
-/// `insteadOf` to `mirror/`, a `pushInsteadOf` to `push-mirror/`, `core.excludesFile` (which
+/// `insteadOf` to `mirror/`, a `pushInsteadOf` to `push-mirror/` served over HTTP,
+/// `core.excludesFile` (which
 /// ignores `*.work-ignored`) and `core.autocrlf = true`), `mirror/x.git` with one commit on
 /// `main`, and an empty `push-mirror/x.git`. Made once per run of this binary.
 fn fixture() -> &'static Fixture {
@@ -76,8 +79,9 @@ fn fixture() -> &'static Fixture {
         let root = test_support::paths().home.parent().unwrap().to_path_buf();
         let dir = root.join("hasconfig-libgit2");
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let fixture = Fixture { dir };
+        std::fs::create_dir_all(dir.join("push-mirror")).unwrap();
+        let server = test_support::HttpGitServer::start(&dir.join("push-mirror"), None);
+        let fixture = Fixture { dir, server };
         let dir = &fixture.dir;
         std::fs::write(dir.join("work.ignore"), "*.work-ignored\n").unwrap();
         std::fs::write(
@@ -87,7 +91,7 @@ fn fixture() -> &'static Fixture {
                  [url \"{push}/\"]\n\tpushInsteadOf = {WORK}\n\
                  [core]\n\texcludesFile = {ignore}\n\tautocrlf = true\n",
                 mirror = slashed(&dir.join("mirror")),
-                push = slashed(&dir.join("push-mirror")),
+                push = fixture.server.base,
                 ignore = slashed(&dir.join("work.ignore")),
             ),
         )
@@ -222,7 +226,7 @@ fn the_listed_urls_are_rewritten_by_included_insteadof_as_git_remote_get_url_doe
     let fetch_url = git(dir.path(), &["remote", "get-url", "origin"]);
     let push_url = git(dir.path(), &["remote", "get-url", "--push", "origin"]);
     assert_eq!(fetch_url.trim(), slashed(&fixture().mirror()), "git");
-    assert_eq!(push_url.trim(), slashed(&fixture().push_mirror()), "git");
+    assert_eq!(push_url.trim(), fixture().server.url("x.git"), "git");
     assert_eq!(remotes[0].fetch_url, fetch_url.trim());
     assert_eq!(remotes[0].push_url.as_deref(), Some(push_url.trim()));
 }
