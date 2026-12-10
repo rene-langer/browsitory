@@ -636,3 +636,421 @@ fn assert_rebase_merges_hooks_as_git_pull(path: &Path) -> Vec<String> {
     assert_eq!(ours, log(twin_dir.path(), false));
     ours
 }
+
+/// Every hook git's sequencer runs after a commit or a checkout, with the rebase's own (#1368).
+const SEQUENCER: [&str; 4] = ["pre-rebase", "post-checkout", "post-commit", "post-rewrite"];
+
+/// The commits `dir` has now (every ref and reflog), by id: their subjects.
+fn known_commits(dir: &Path) -> std::collections::HashMap<String, String> {
+    git_out(dir, &["log", "--all", "--reflog", "--format=%H %s"])
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(id, subject)| (id.to_string(), subject.to_string()))
+        .collect()
+}
+
+/// The hook log with each commit id replaced: one of `known` by `<subject>`, a commit the
+/// operation made by `new<n>`, numbered in the order they first appear. git's commits and
+/// Browsitory's have other ids (another committer time), so this compares which commit each
+/// hook got, intermediate ones included.
+fn normalized_log(dir: &Path, known: &std::collections::HashMap<String, String>) -> Vec<String> {
+    let text = std::fs::read_to_string(dir.join(".git/hook-log")).unwrap_or_default();
+    let mut made: Vec<String> = Vec::new();
+    text.lines()
+        .map(|line| {
+            line.split(' ')
+                .map(|word| {
+                    let is_id = word.len() == 40 && word.bytes().all(|b| b.is_ascii_hexdigit());
+                    if !is_id {
+                        return word.to_string();
+                    }
+                    if let Some(subject) = known.get(word) {
+                        return format!("<{subject}>");
+                    }
+                    let n = match made.iter().position(|id| id == word) {
+                        Some(n) => n,
+                        None => {
+                            made.push(word.to_string());
+                            made.len() - 1
+                        }
+                    };
+                    format!("new{}", n + 1)
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+/// [`repo`] with the sequencer's hooks, its twin, and the commits both have.
+fn sequencer_twins() -> (
+    tempfile::TempDir,
+    Repository,
+    tempfile::TempDir,
+    std::collections::HashMap<String, String>,
+) {
+    let (dir, repo) = repo();
+    install_hooks(dir.path(), &SEQUENCER, &[]);
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
+    (dir, repo, twin_dir, known)
+}
+
+#[test]
+fn a_rebase_runs_post_checkout_and_post_commit_as_git_s_sequencer_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git(twin_dir.path(), &["rebase", "-q", "main"]);
+
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &[])).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(
+        ours,
+        [
+            "pre-rebase 1 main",
+            "post-checkout 3 <t3> <m> 1",
+            "post-commit 0 ",
+            "post-commit 0 ",
+            "post-commit 0 ",
+            "post-rewrite 1 rebase",
+            "<t1> new1",
+            "<t2> new2",
+            "<t3> new3",
+        ]
+    );
+}
+
+/// git's squash and fixup amend the commit before, each amend a `post-commit` and a
+/// `post-rewrite amend <before> <after>`.
+#[test]
+fn a_rebase_that_squashes_runs_post_rewrite_amend_per_step_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git_interactive(twin_dir.path(), "2s/^pick/squash/;3s/^pick/fixup/", "true");
+
+    let actions = [("t2", RebaseAction::Squash), ("t3", RebaseAction::Fixup)];
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(
+        ours,
+        [
+            "pre-rebase 1 main",
+            "post-checkout 3 <t3> <m> 1",
+            "post-commit 0 ",
+            "post-commit 0 ",
+            "post-rewrite 1 amend",
+            "new1 new2",
+            "post-commit 0 ",
+            "post-rewrite 1 amend",
+            "new2 new3",
+            "post-rewrite 1 rebase",
+            "<t1> new3",
+            "<t2> new3",
+            "<t3> new3",
+        ]
+    );
+}
+
+/// A dropped commit between the leader and its fixup changes nothing.
+#[test]
+fn a_fixup_past_a_dropped_commit_runs_the_hooks_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git_interactive(twin_dir.path(), "2s/^pick/drop/;3s/^pick/fixup/", "true");
+
+    let actions = [("t2", RebaseAction::Drop), ("t3", RebaseAction::Fixup)];
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        normalized_log(twin_dir.path(), &known)
+    );
+}
+
+/// git picks a reworded commit, then amends it with the new message.
+#[test]
+fn a_rebase_that_rewords_runs_the_hooks_of_git_s_pick_and_amend() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git_interactive(twin_dir.path(), "2s/^pick/reword/", "sed -i -e 1s/.*/T2/");
+
+    let actions = [(
+        "t2",
+        RebaseAction::Reword {
+            message: "T2\n".to_string(),
+        },
+    )];
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(
+        ours[3..8],
+        [
+            "post-commit 0 ",
+            "post-commit 0 ",
+            "post-rewrite 1 amend",
+            "new1 new2",
+            "post-commit 0 ",
+        ]
+    );
+}
+
+#[test]
+fn a_reworded_leader_squashed_runs_the_hooks_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git_interactive(
+        twin_dir.path(),
+        "1s/^pick/reword/;2s/^pick/squash/",
+        "sed -i -e 1s/.*/T1/",
+    );
+
+    let actions = [
+        (
+            "t1",
+            RebaseAction::Reword {
+                message: "T1\n".to_string(),
+            },
+        ),
+        ("t2", RebaseAction::Squash),
+    ];
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        normalized_log(twin_dir.path(), &known)
+    );
+}
+
+/// The step Continue commits runs `post-commit` too; a fixup that stopped at a conflict is
+/// amended, as git's `rebase --continue` amends it.
+#[test]
+fn continuing_after_a_conflict_runs_the_hooks_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for (sequence, actions) in [
+        ("", vec![]),
+        (
+            "4s/^pick/fixup/;5s/^pick/fixup/",
+            vec![("t4", RebaseAction::Fixup), ("t5", RebaseAction::Fixup)],
+        ),
+    ] {
+        let (dir, repo) = repo();
+        commit_file(dir.path(), "m", "topic's m\n", "t4");
+        commit_file(dir.path(), "t5", "t5\n", "t5");
+        install_hooks(dir.path(), &SEQUENCER, &[]);
+        let (twin_dir, _twin) = common::twin(dir.path());
+        let known = known_commits(dir.path());
+        let output = test_support::git_command(twin_dir.path())
+            .args(["rebase", "-q", "-i", "main"])
+            .env("GIT_SEQUENCE_EDITOR", format!("sed -i -e '{sequence}'"))
+            .env("GIT_EDITOR", "true")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "git should stop at the conflict");
+
+        let (mut state, step) =
+            git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+        assert!(
+            matches!(step, RebaseStepResult::Conflicted { .. }),
+            "{step:?}"
+        );
+        for path in [dir.path(), twin_dir.path()] {
+            common::write_file(path, "m", "resolved\n");
+            git(path, &["add", "m"]);
+        }
+        let output = test_support::git_command(twin_dir.path())
+            .args(["rebase", "--continue"])
+            .env("GIT_EDITOR", "true")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let step = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+        assert_eq!(step, RebaseStepResult::Done);
+        assert_eq!(
+            normalized_log(dir.path(), &known),
+            normalized_log(twin_dir.path(), &known),
+            "{sequence}"
+        );
+    }
+}
+
+/// A branch behind the base: git fast-forwards it, running `post-checkout` only.
+#[test]
+fn a_rebase_that_fast_forwards_runs_post_checkout_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    git(dir.path(), &["switch", "-q", "-c", "behind", "main~1"]);
+    install_hooks(dir.path(), &SEQUENCER, &[]);
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
+    git(twin_dir.path(), &["rebase", "-q", "main"]);
+
+    let (_, step) = git_core::rebase::start_rebase(&repo, "main", Vec::new()).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(ours, ["pre-rebase 1 main", "post-checkout 3 <a> <m> 1"]);
+}
+
+/// `--no-verify` skips `pre-rebase` only.
+#[test]
+fn no_verify_keeps_post_checkout_and_post_commit_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, twin_dir, known) = sequencer_twins();
+    git(twin_dir.path(), &["rebase", "-q", "--no-verify", "main"]);
+
+    let hooks = HookOptions {
+        no_verify: true,
+        ..HookOptions::default()
+    };
+    let (_, step) =
+        git_core::rebase::start_rebase_with(&repo, "main", plan(&repo, &[]), hooks).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(ours[0], "post-checkout 3 <t3> <m> 1");
+}
+
+/// An edit stop holds the step's changes staged, uncommitted (#882, #884): its commit, and its
+/// `post-commit`, come with Continue, and a changed step is one commit, not git's pick and
+/// amend. Owner decision (#1368): git runs `post-commit` at the stop and, for a changed step,
+/// `post-commit` and `post-rewrite amend` at Continue.
+#[test]
+fn an_edit_stop_commits_its_step_once_at_continue() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo, _twin_dir, known) = sequencer_twins();
+    let actions = [("t2", RebaseAction::Edit)];
+    let (mut state, step) =
+        git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+    assert_eq!(step, RebaseStepResult::PausedForEdit);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        [
+            "pre-rebase 1 main",
+            "post-checkout 3 <t3> <m> 1",
+            "post-commit 0 "
+        ]
+    );
+    common::write_file(dir.path(), "t2", "more\n");
+    git(dir.path(), &["add", "t2"]);
+
+    let step = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(
+        normalized_log(dir.path(), &known)[3..],
+        [
+            "post-commit 0 ",
+            "post-commit 0 ",
+            "post-rewrite 1 rebase",
+            "<t1> new1",
+            "<t2> new2",
+            "<t3> new3",
+        ]
+    );
+}
+
+/// `git pull --rebase`: `post-checkout <tip> <upstream> 1`, `post-commit` per commit.
+#[test]
+fn a_pull_s_rebase_runs_post_checkout_and_post_commit_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_up, dir) = pulled_clone(
+        |path| {
+            commit_file(path, "l1", "l\n", "l1");
+            commit_file(path, "l2", "l\n", "l2");
+        },
+        |up| commit_file(up, "u", "u\n", "u1"),
+    );
+    install_hooks(dir.path(), &SEQUENCER, &[]);
+    let repo = Repository::open(dir.path()).unwrap();
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
+    git(twin_dir.path(), &["pull", "-q", "--rebase"]);
+
+    let (_, step) = git_core::pull_rebase::start_pull_rebase(
+        &repo,
+        "refs/remotes/origin/main",
+        HookOptions::default(),
+    )
+    .unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(ours[1], "post-checkout 3 <l2> <u1> 1");
+}
+
+/// `git pull --rebase=merges`: `post-commit` for the merge it makes again too.
+#[test]
+fn a_pull_with_rebase_merges_runs_post_checkout_and_post_commit_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (_up, dir) = pulled_clone(
+        |path| {
+            git(path, &["switch", "-q", "-c", "side"]);
+            commit_file(path, "s", "s\n", "s1");
+            git(path, &["switch", "-q", "main"]);
+            commit_file(path, "l", "l\n", "l1");
+            git(
+                path,
+                &["merge", "-q", "--no-edit", "-m", "merge side", "side"],
+            );
+        },
+        |up| commit_file(up, "u", "u\n", "u1"),
+    );
+    install_hooks(dir.path(), &SEQUENCER, &[]);
+    let repo = Repository::open(dir.path()).unwrap();
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
+    git(twin_dir.path(), &["pull", "-q", "--rebase=merges"]);
+
+    let step = git_core::pull_rebase::rebase_merges(
+        &repo,
+        "refs/remotes/origin/main",
+        HookOptions::default(),
+    )
+    .unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    let ours = normalized_log(dir.path(), &known);
+    assert_eq!(ours, normalized_log(twin_dir.path(), &known));
+    assert_eq!(ours[1], "post-checkout 3 <merge side> <u1> 1");
+    assert_eq!(
+        ours.iter().filter(|line| *line == "post-commit 0 ").count(),
+        3
+    );
+}
