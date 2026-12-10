@@ -524,3 +524,113 @@ fn push_to_refuses_when_a_submodule_lacks_the_local_branch() {
     let message = error.to_string();
     assert!(message.contains("topic"), "{message}");
 }
+
+#[test]
+fn a_false_setting_pushes_the_superproject_alone() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for value in ["false", "no", "off", "0"] {
+        let (ours, theirs) = twins(&|world| world.config(&["push.recurseSubmodules", value]));
+        ours.push().unwrap();
+        assert!(theirs.git(&["push", "-q", "origin"]), "{value}");
+        assert_eq!(ours.state(), theirs.state(), "{value}");
+        let expected = "sub.git [refs/heads/main sub one] super.git [refs/heads/main bump sub]";
+        assert!(
+            ours.state().starts_with(expected),
+            "{value}: {}",
+            ours.state()
+        );
+    }
+}
+
+/// `inner.git` inside `sub.git` inside `super.git`, cloned as `work`, with the unpushed commits
+/// `inner two`, `sub two` (recording it) and `bump sub` (recording that); the superproject is
+/// `on-demand`, `sub` itself `only`.
+fn nested_world() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let make = |name: &str, submodule: Option<&str>| {
+        let src = root.join(format!("{name}src"));
+        std::fs::create_dir(&src).unwrap();
+        git_ok(&src, &["init", "-q", "-b", "main"]);
+        identity(&src);
+        let first = format!("{name} one");
+        match submodule {
+            Some(inner) => {
+                let url = root.join(format!("{inner}.git"));
+                git_ok(
+                    &src,
+                    &["submodule", "add", "-q", url.to_str().unwrap(), inner],
+                );
+                git_ok(&src, &["commit", "-q", "-m", &first]);
+            }
+            None => {
+                git_ok(&src, &["commit", "-q", "--allow-empty", "-m", &first]);
+            }
+        }
+        let bare = format!("{name}.git");
+        git_ok(
+            root,
+            &["clone", "-q", "--bare", &format!("{name}src"), &bare],
+        );
+    };
+    make("inner", None);
+    make("sub", Some("inner"));
+    make("super", Some("sub"));
+    git_ok(
+        root,
+        &["clone", "-q", "--recurse-submodules", "super.git", "work"],
+    );
+    let work = root.join("work");
+    let sub = work.join("sub");
+    let inner = sub.join("inner");
+    for repo in [&work, &sub, &inner] {
+        identity(repo);
+    }
+    git_ok(&inner, &["checkout", "-q", "main"]);
+    git_ok(
+        &inner,
+        &["commit", "-q", "--allow-empty", "-m", "inner two"],
+    );
+    git_ok(&sub, &["checkout", "-q", "main"]);
+    git_ok(&sub, &["add", "inner"]);
+    git_ok(&sub, &["commit", "-q", "-m", "sub two"]);
+    git_ok(&work, &["add", "sub"]);
+    git_ok(&work, &["commit", "-q", "-m", "bump sub"]);
+    git_ok(&work, &["config", "push.recurseSubmodules", "on-demand"]);
+    git_ok(&sub, &["config", "push.recurseSubmodules", "only"]);
+    dir
+}
+
+fn subjects(root: &Path) -> String {
+    ["inner", "sub", "super"]
+        .map(|name| {
+            git_ok(
+                &root.join(format!("{name}.git")),
+                &["log", "-1", "--format=%s", "main"],
+            )
+        })
+        .join(", ")
+}
+
+#[test]
+fn a_submodules_own_only_setting_means_on_demand_there() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let ours = nested_world();
+    let theirs = nested_world();
+    push_current_branch(
+        &Repository::open(ours.path().join("work")).unwrap(),
+        "origin",
+        false,
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+    git_ok(&theirs.path().join("work"), &["push", "-q", "origin"]);
+    assert_eq!(subjects(ours.path()), subjects(theirs.path()));
+    assert_eq!(subjects(ours.path()), "inner two, sub two, bump sub");
+}
