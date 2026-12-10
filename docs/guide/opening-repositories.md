@@ -96,6 +96,10 @@ folder and offers to open the result. The rest of this section is about the desk
   credentials** action (right-click the remote in the Branches sidebar).
 
 ??? note "Details"
+    The new remote is named after `clone.defaultRemoteName` in your git config, `origin` when
+    it isn't set, as `git clone` names it; a name no remote can have stops the clone before
+    anything is made.
+
     Submodules are cloned with their full history even when **Only the latest** is chosen. A
     clone with **Only this branch** and the full history downloads the other branches' tags
     with it (libgit2 always fetches every tag then) and keeps only the tags on the branch, as
