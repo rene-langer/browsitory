@@ -643,8 +643,9 @@ fn rebase_continue_can_be_retried_after_the_squash_collapse_fails_to_sign() {
     ];
     let (mut state, result) = git_core::rebase::start_rebase(&repo, &onto, plan).unwrap();
     assert_eq!(result, RebaseStepResult::PausedForEdit);
-    // Signer calls on continue: 1 = step a, 2 = step b, 3 = the collapse commit (fails), 4 = retry.
-    let program = flaky_ssh_program(keys.path(), 3);
+    // Signer calls on continue: 1 = step a, 2 = step b amending it into the group's commit
+    // (fails, #1368), 3 = retry.
+    let program = flaky_ssh_program(keys.path(), 2);
     common::user_config(&repo)
         .set_str("gpg.ssh.program", program.to_str().unwrap())
         .unwrap();
