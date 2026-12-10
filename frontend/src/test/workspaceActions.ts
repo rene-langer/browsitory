@@ -66,6 +66,7 @@ const ACTION_KEYS: Record<keyof WorkspaceActions, true> = {
   onResolveConflict: true,
   onResolveAddDeleteConflict: true,
   onMarkResolved: true,
+  onForgetResolution: true,
   onResolveWholeFile: true,
   onResolveWholeFiles: true,
   onMarkResolvedPaths: true,

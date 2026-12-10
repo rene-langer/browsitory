@@ -69,6 +69,8 @@ export interface MergeRebaseActions {
    * is left alone ("MarkersRemain"). `null` means it failed; the error is in `state.error`.
    */
   markResolved(path: string, force: boolean): Promise<MarkResolvedOutcome | null>;
+  /** "Forget recorded resolution" (#1420): `git rerere forget <path>`. */
+  forgetResolution(path: string): Promise<void>;
   /**
    * Takes one side's whole file for each of `paths` (#1395): the files left out (a symbolic link
    * or submodule conflict), or `null` when it failed (the error is in `state.error`).
@@ -238,6 +240,10 @@ export function useMergeRebaseActions(
       }, failedOperation.markResolved(path));
       return outcome;
     },
+    [client, runMutation, repoPath],
+  );
+  const forgetResolution = useCallback(
+    (path: string) => runMutation(() => client.forgetResolution(repoPath, path), failedOperation.forgetResolution(path)),
     [client, runMutation, repoPath],
   );
   const resolveWholeFiles = useCallback(
@@ -429,6 +435,7 @@ export function useMergeRebaseActions(
     resolveAddDeleteConflict,
     resolveWholeFile,
     markResolved,
+    forgetResolution,
     resolveWholeFiles,
     markResolvedPaths,
     abortMerge,

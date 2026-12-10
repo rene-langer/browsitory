@@ -41,9 +41,16 @@ export interface StatusEntry {
   /**
    * `true` on a conflicted file whose file on disk git's rerere resolved with a resolution
    * recorded earlier (#1404): no conflict markers are left, and marking it resolved keeps that
-   * resolution. Absent on every other entry.
+   * resolution. Also `true` on a staged file whose content such a resolution gave
+   * (`rerere.autoUpdate` staged it, #1421). Absent on every other entry.
    */
   reusedResolution?: boolean;
+  /**
+   * `true` on the conflicted or staged entry of a file git's rerere recorded the conflict of
+   * and records the resolution of at the next commit (`git rerere status`, #1420). Absent on
+   * every other entry.
+   */
+  recordingResolution?: boolean;
   /**
    * `true` on an entry whose file name isn't valid UTF-8 (#1354): `path` is git's quoting of it
    * (`caf\351.txt`), a name to show, so Browsitory offers no action on it. Absent on every other
@@ -2590,12 +2597,18 @@ export interface RepoClient {
   // `openInEditor` can open it; an existing file is left as it is. No other name or path, and
   // never through a symbolic link (#624).
   createRootFile(repoPath: string, name: RootFileName): Promise<void>;
+  // Opens `.git/info/exclude` (the main repository's for a linked worktree) in the editor,
+  // creating it empty when missing (#1418).
+  openInfoExclude(repoPath: string): Promise<void>;
   openDiffTool(repoPath: string, path: string, source: DiffSource): Promise<void>;
   // Resolves when the tool exits on desktop, and at once with "HandedOff" in VSCode.
   openMergeTool(repoPath: string, path: string): Promise<MergeToolOutcome>;
   // With `force: false` a file that still has conflict markers is never staged
   // ("MarkersRemain"); the caller asks and retries with `force: true`.
   markResolved(repoPath: string, path: string, force: boolean): Promise<MarkResolvedOutcome>;
+  // `git rerere forget <path>` (#1420): the recorded resolution of the file's conflict is
+  // dropped, and the next one is recorded at the commit. The index and the file stay as they are.
+  forgetResolution(repoPath: string, path: string): Promise<void>;
   // `markResolved` for each of `paths` (#1395): resolves with the ones left conflicted because
   // they still contain conflict markers (always none with `force: true`).
   markResolvedPaths(repoPath: string, paths: string[], force: boolean): Promise<string[]>;

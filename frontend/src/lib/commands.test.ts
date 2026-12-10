@@ -245,6 +245,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     resolveConflict: vi.fn(),
     resolveAddDeleteConflict: vi.fn(),
     markResolved: vi.fn(),
+    forgetResolution: vi.fn(),
     resolveWholeFile: vi.fn(),
     resolveWholeFiles: vi.fn(),
     markResolvedPaths: vi.fn(),

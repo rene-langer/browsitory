@@ -105,6 +105,11 @@ creates an empty file at the root and opens it; it never overwrites an existing 
 repository has no work tree, so neither item is offered there. In VSCode the file opens in
 VSCode.
 
+**Open .git/info/exclude** opens the file git reads for ignore patterns that apply on this
+computer only (where **Ignore on this computer only** writes them). Browsitory creates it,
+empty, when it is missing. In a linked worktree it is the main repository's file, shared by all
+its worktrees, as `git rev-parse --git-path info/exclude` names it.
+
 ## Diff and merge tools
 
 Browsitory uses the diff and merge tools from your git config, like `git difftool` and `git

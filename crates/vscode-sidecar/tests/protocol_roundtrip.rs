@@ -4002,7 +4002,9 @@ fn info_exclude_and_forget_resolution_go_through_the_sidecar() {
         "info_exclude_file",
         serde_json::json!({"repoPath": repo_path}),
     );
-    let path = exclude["result"].as_str().unwrap_or_else(|| panic!("{exclude}"));
+    let path = exclude["result"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{exclude}"));
     assert_eq!(
         std::path::Path::new(path).canonicalize().unwrap(),
         dir.path().join(".git/info/exclude").canonicalize().unwrap()
@@ -4016,8 +4018,7 @@ fn info_exclude_and_forget_resolution_go_through_the_sidecar() {
         serde_json::json!({"repoPath": repo_path, "path": "a.txt"}),
     );
     assert_eq!(
-        refused["error"]["message"],
-        "rerere is off in this repository.",
+        refused["error"]["message"], "rerere is off in this repository.",
         "{refused}"
     );
 }
