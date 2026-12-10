@@ -461,6 +461,11 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "lock busy=Repository",
         ),
+        (cmd!(InfoExcludeFile), "lock busy=Repository"),
+        (
+            cmd!(ForgetResolution { path: s("a.txt") }),
+            "lock busy=Repository",
+        ),
         (
             cmd!(Commit {
                 message: s("Fix it\n\nBody"),

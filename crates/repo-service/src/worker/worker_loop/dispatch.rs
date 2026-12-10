@@ -240,6 +240,10 @@ where
             Command::CreateRootFile { name, reply } => {
                 tools::create_root_file(&self.repo, name, reply)
             }
+            Command::InfoExcludeFile { reply } => tools::info_exclude_file(&self.repo, reply),
+            Command::ForgetResolution { path, reply } => {
+                merge::forget_resolution(&self.repo, path, reply)
+            }
             Command::Commit {
                 message,
                 no_verify,

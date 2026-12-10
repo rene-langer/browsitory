@@ -151,6 +151,15 @@ pub(super) fn mark_resolved(
     let _ = reply
         .send(git_core::merge::mark_resolved(repo, &path, force).map_err(ErrorDto::from_error));
 }
+pub(super) fn forget_resolution(
+    repo: &git2::Repository,
+    path: String,
+    reply: Sender<Result<(), ErrorDto>>,
+) {
+    let _ = (repo, path, reply);
+    unimplemented!()
+}
+
 pub(super) fn resolve_whole_file(
     repo: &git2::Repository,
     path: String,
@@ -219,6 +228,12 @@ impl WorkerHandle {
             side,
             reply: tx,
         })
+    }
+
+    /// `git rerere forget <path>` (#1420): the recorded resolution of `path`'s conflict is
+    /// dropped and the next one is recorded.
+    pub fn forget_resolution(&self, path: String) -> Result<(), ErrorDto> {
+        self.request(|tx| Command::ForgetResolution { path, reply: tx })
     }
 
     /// Stages a conflicted file; without `force`, reports leftover conflict markers instead.
