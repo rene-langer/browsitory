@@ -2163,11 +2163,11 @@ SUCH DAMAGE.
 
 Rust crates linked into the desktop app and the VSCode extension's `bin/vscode-sidecar`, on every platform Browsitory is built for. Where a crate offers a choice of licences, Browsitory uses it under the one shown.
 
-- **Apache-2.0**: aws-lc-sys 0.47.0, constant_time_eq 0.6.2, dpi 0.1.2, dunce 1.0.5, ring 0.17.14, sync_wrapper 1.0.3, tao 0.37.3
+- **Apache-2.0**: aws-lc-sys 0.47.0, constant_time_eq 0.6.2, dpi 0.1.2, dunce 1.0.5, ring 0.17.14, sync_wrapper 1.0.3, tao 0.38.0
 - **BSD-3-Clause**: alloc-no-stdlib 3.0.0, alloc-stdlib 0.3.0, aws-lc-sys 0.47.0, brotli 9.1.5, subtle 2.6.1
 - **CC0-1.0**: notify 8.2.2
 - **ISC**: aws-lc-rs 1.19.0, aws-lc-sys 0.47.0, inotify 0.11.5, inotify-sys 0.1.8, ring 0.17.14, rustls-webpki 0.103.17, untrusted 0.9.0
-- **MIT**: adler2 2.0.1, aes 0.9.4, aho-corasick 1.1.5, anyhow 1.0.105, apple-native-keyring-store 1.0.3, async-broadcast 0.7.2, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atk 0.18.2, atk-sys 0.18.2, atomic-waker 1.1.2, aws-lc-sys 0.47.0, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.12.2, block-padding 0.4.2, block2 0.6.2, blocking 1.7.0, brotli 9.1.5, brotli-decompressor 6.4.2, byteorder 1.5.1, bytes 1.12.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, cbc 0.2.1, cfb 0.14.0, cfg-if 1.0.5, cipher 0.5.2, cmov 0.5.4, concurrent-queue 2.5.0, const-oid 0.10.3, cookie 0.18.3, core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, cpubits 0.1.1, cpufeatures 0.3.2, crc32fast 1.5.6, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, crypto-common 0.2.2, ctor 1.0.14, ctutils 0.4.9, dbus 0.9.12, deranged 0.5.9, digest 0.11.3, directories 6.0.0, dirs 7.0.0, dirs-sys 0.5.0, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, embed_plist 1.2.2, endi 1.1.1, enumflags2 0.7.12, equivalent 1.0.3, erased-serde 0.4.11, errno 0.3.15, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, fern 0.7.1, field-offset 0.3.6, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, fontconfig-parser 0.5.9, fontdb 0.24.0, foreign-types 0.5.0, foreign-types-shared 0.3.1, form_urlencoded 1.2.3, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-lite 2.7.0, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk 0.18.2, gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2, gdkx11-sys 0.18.2, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.4, gio 0.18.4, gio-sys 0.18.1, git2 0.21.0, glib 0.18.5, glib-sys 0.18.1, glob 0.3.4, gobject-sys 0.18.0, gtk 0.18.2, gtk-sys 0.18.2, hashbrown 0.17.2, hex 0.4.3, hkdf 0.13.0, hmac 0.13.0, http 1.6.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, hybrid-array 0.4.16, hyper 1.13.1, hyper-rustls 0.27.10, hyper-util 0.1.22, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, infer 0.22.0, inout 0.2.6, ipnet 2.12.3, is-docker 0.2.0, is-wsl 0.4.0, itoa 1.0.19, javascriptcore-rs 1.1.2, javascriptcore-rs-sys 1.1.1, json-patch 4.2.0, jsonptr 0.7.1, keyboard-types 0.8.3, keyring 4.2.0, keyring-core 1.1.0, libc 0.2.191, libdbus-sys 0.2.7, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, libz-sys 1.1.33, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, memchr 2.8.4, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, minisign-verify 0.3.2, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mio 1.2.5, muda 0.20.0, nix 0.32.0, notify-types 2.3.1, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-conv 0.2.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_threads 0.1.8, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, once_cell 1.21.4, open 5.4.5, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, ordered-stream 0.2.0, osakit 0.3.1, pango 0.18.3, pango-sys 0.18.0, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, phf 0.13.1, phf_shared 0.13.1, pin-project-lite 0.2.19, piper 0.2.5, plist 1.10.5, png 0.18.1, polling 3.12.0, powerfmt 0.2.1, proc-macro2 1.0.107, quick-xml 0.42.0, quote 1.0.47, raw-window-handle 0.6.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, reqwest 0.13.5, rfd 0.17.2, roxmltree 0.21.2, rustix 1.1.6, rustls 0.23.48, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, same-file 1.0.6, scopeguard 1.2.0, secret-service 5.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, serde_spanned 1.1.3, serde_with 3.25.0, serialize-to-javascript 0.1.2, sha2 0.11.3, signal-hook-registry 1.4.9, simd-adler32 0.3.10, siphasher 1.0.5, slab 0.4.12, smallvec 1.16.6, socket2 0.6.5, softbuffer 0.4.8, soup3 0.5.0, soup3-sys 0.5.0, stable_deref_trait 1.2.1, syn 3.0.10, system-configuration 0.8.0, system-configuration-sys 0.6.0, tar 0.4.46, tauri 2.12.7, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.12.4, tauri-runtime-wry 2.12.5, tauri-utils 2.10.4, tempfile 3.27.0, thiserror 1.0.69, thiserror 2.0.21, time 0.3.55, time-core 0.1.9, tinyvec 1.13.3, tokio 1.54.1, tokio-rustls 0.26.6, tokio-util 0.7.20, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, try-lock 0.2.5, typed-path 0.13.0, typeid 1.0.3, typenum 1.20.1, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, url 2.5.9, urlpattern 0.6.0, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, walkdir 2.5.1, want 0.3.2, web-time 1.1.0, webkit2gtk 2.0.2, webkit2gtk-sys 2.0.2, webview2-com 0.39.1, webview2-com-sys 0.39.1, winapi-util 0.1.11, window-vibrancy 0.8.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-native-keyring-store 1.1.0, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6, winnow 1.0.5, wry 0.57.4, x11 2.21.0, x11-dl 2.21.0, xattr 1.7.0, zbus 5.19.0, zbus-secret-service-keyring-store 1.0.1, zbus_names 4.3.5, zcheapstr 1.4.0, zeroize 1.9.2, zip 9.9.0, zmij 1.0.23, zvariant 5.15.1, zvariant_utils 4.2.0
+- **MIT**: adler2 2.0.1, aes 0.9.4, aho-corasick 1.1.5, anyhow 1.0.105, apple-native-keyring-store 1.0.3, async-broadcast 0.7.2, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atk 0.19.0, atk-sys 0.19.0, atomic-waker 1.1.2, aws-lc-sys 0.47.0, base64 0.23.1, bitflags 2.13.2, block-buffer 0.12.2, block-padding 0.4.2, block2 0.6.2, blocking 1.7.0, brotli 9.1.5, brotli-decompressor 6.4.2, byteorder 1.5.1, bytes 1.12.2, cairo-rs 0.22.11, cairo-sys-rs 0.22.9, cbc 0.2.1, cfb 0.14.0, cfg-if 1.0.5, cipher 0.5.2, cmov 0.5.4, concurrent-queue 2.5.0, const-oid 0.10.3, cookie 0.18.3, core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, cpubits 0.1.1, cpufeatures 0.3.2, crc32fast 1.5.6, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, crypto-common 0.2.2, ctor 1.0.14, ctutils 0.4.9, dbus 0.9.12, deranged 0.5.9, digest 0.11.3, directories 6.0.0, dirs 7.0.0, dirs-sys 0.5.0, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, embed_plist 1.2.2, endi 1.1.1, enumflags2 0.7.12, equivalent 1.0.3, erased-serde 0.4.11, errno 0.3.15, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, fern 0.7.1, field-offset 0.3.6, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, fontconfig-parser 0.5.9, fontdb 0.24.0, foreign-types 0.5.0, foreign-types-shared 0.3.1, form_urlencoded 1.2.3, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-lite 2.7.0, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk 0.19.0, gdk-pixbuf 0.22.11, gdk-pixbuf-sys 0.22.9, gdk-sys 0.19.0, gdkwayland-sys 0.19.0, gdkx11 0.19.0, gdkx11-sys 0.19.0, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.4, gio 0.22.11, gio-sys 0.22.11, git2 0.21.0, glib 0.22.11, glib-sys 0.22.11, glob 0.3.4, gobject-sys 0.22.9, gtk 0.19.0, gtk-sys 0.19.0, hashbrown 0.17.2, hex 0.4.3, hkdf 0.13.0, hmac 0.13.0, http 1.6.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, hybrid-array 0.4.16, hyper 1.13.1, hyper-rustls 0.27.10, hyper-util 0.1.22, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, infer 0.22.0, inout 0.2.6, ipnet 2.12.3, is-docker 0.2.0, is-wsl 0.4.0, itoa 1.0.19, javascriptcore-rs 2.1.0, javascriptcore-rs-sys 2.1.0, json-patch 5.0.0, jsonptr 0.8.2, keyboard-types 0.8.3, keyring 4.2.0, keyring-core 1.1.0, libc 0.2.191, libdbus-sys 0.2.7, libgit2-sys 0.18.8+1.9.7, libssh2-sys 0.3.4, libz-sys 1.1.33, linux-raw-sys 0.12.1, lock_api 0.4.14, log 0.4.35, memchr 2.8.4, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, minisign-verify 0.3.2, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mio 1.2.5, muda 0.22.2, nix 0.32.0, notify-types 2.3.1, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-conv 0.2.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_threads 0.1.8, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-web-kit 0.3.2, once_cell 1.21.4, open 5.4.5, openssl-probe 0.1.6, openssl-probe 0.2.2, openssl-sys 0.9.118, ordered-stream 0.2.0, osakit 0.3.1, pango 0.22.9, pango-sys 0.22.11, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, phf 0.14.0, phf_shared 0.14.0, pin-project-lite 0.2.19, piper 0.2.5, plist 1.10.5, png 0.18.1, polling 3.12.0, powerfmt 0.2.1, proc-macro2 1.0.107, quick-xml 0.42.0, quote 1.0.47, raw-window-handle 0.6.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, reqwest 0.13.5, rfd 0.18.0, roxmltree 0.21.2, rustix 1.1.6, rustls 0.23.48, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, same-file 1.0.6, scopeguard 1.2.0, secret-service 5.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, serde_spanned 1.1.3, serde_with 3.25.0, serialize-to-javascript 0.1.2, sha2 0.11.3, signal-hook-registry 1.4.9, simd-adler32 0.3.10, siphasher 1.0.5, slab 0.4.12, smallvec 1.16.6, socket2 0.6.5, softbuffer 0.4.8, soup3 0.9.0, soup3-sys 0.9.0, stable_deref_trait 1.2.1, syn 3.0.10, system-configuration 0.8.0, system-configuration-sys 0.6.0, tar 0.4.46, tauri 2.13.0, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0, tempfile 3.27.0, thiserror 2.0.21, time 0.3.55, time-core 0.1.9, tinyvec 1.13.3, tokio 1.54.1, tokio-rustls 0.26.6, tokio-util 0.7.20, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, try-lock 0.2.5, typed-path 0.13.0, typeid 1.0.3, typenum 1.20.1, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, url 2.5.9, urlpattern 0.6.0, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, walkdir 2.5.1, want 0.3.2, web-time 1.1.0, webkit2gtk 3.1.0, webkit2gtk-sys 3.1.0, webview2-com 0.39.1, webview2-com-sys 0.39.1, winapi-util 0.1.11, window-vibrancy 0.8.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-native-keyring-store 1.1.0, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6, winnow 1.0.5, wry 0.58.2, x11 2.21.0, x11-dl 2.21.0, xattr 1.7.0, zbus 5.19.0, zbus-secret-service-keyring-store 1.0.1, zbus_names 4.3.5, zcheapstr 1.4.0, zeroize 1.9.2, zip 9.9.0, zmij 1.0.23, zvariant 5.15.1, zvariant_utils 4.2.0
 - **MPL-2.0**: option-ext 0.2.0
 - **Unicode-3.0**: icu_collections 2.4.0, icu_locale_core 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, unicode-ident 1.0.27, unicode-normalization 0.1.26, writeable 0.6.4, yoke 0.8.4, zerofrom 0.1.8, zerotrie 0.2.5, zerovec 0.11.9
 - **Zlib**: slotmap 1.1.1
@@ -2254,7 +2254,7 @@ limitations under the License.
 
 ### Apache-2.0: dpi 0.1.2 and 1 more
 
-Used by: dpi 0.1.2, tao 0.37.3.
+Used by: dpi 0.1.2, tao 0.38.0.
 
 ```text
 Apache License
@@ -3827,9 +3827,9 @@ Used by: untrusted 0.9.0.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### MIT: adler2 2.0.1 and 43 more
+### MIT: adler2 2.0.1 and 42 more
 
-Used by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, endi 1.1.1, erased-serde 0.4.11, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, x11 2.21.0, x11-dl 2.21.0, zmij 1.0.23, zvariant_utils 4.2.0.
+Used by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, endi 1.1.1, erased-serde 0.4.11, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.19, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, semver 1.0.28, serde 1.0.230, serde-untagged 0.1.9, serde_core 1.0.230, serde_json 1.0.157, syn 3.0.10, thiserror 2.0.21, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, x11 2.21.0, x11-dl 2.21.0, zmij 1.0.23, zvariant_utils 4.2.0.
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -3978,9 +3978,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: atk 0.18.2 and 20 more
+### MIT: atk 0.19.0 and 20 more
 
-Used by: atk 0.18.2, atk-sys 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk 0.18.2, gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2, gdkx11-sys 0.18.2, gio 0.18.4, gio-sys 0.18.1, glib 0.18.5, glib-sys 0.18.1, gobject-sys 0.18.0, gtk 0.18.2, gtk-sys 0.18.2, pango 0.18.3, pango-sys 0.18.0, siphasher 1.0.5.
+Used by: atk 0.19.0, atk-sys 0.19.0, cairo-rs 0.22.11, cairo-sys-rs 0.22.9, gdk 0.19.0, gdk-pixbuf 0.22.11, gdk-pixbuf-sys 0.22.9, gdk-sys 0.19.0, gdkwayland-sys 0.19.0, gdkx11 0.19.0, gdkx11-sys 0.19.0, gio 0.22.11, gio-sys 0.22.11, glib 0.22.11, glib-sys 0.22.11, gobject-sys 0.22.9, gtk 0.19.0, gtk-sys 0.19.0, pango 0.22.9, pango-sys 0.22.11, siphasher 1.0.5.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -4111,9 +4111,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: bitflags 1.3.2 and 13 more
+### MIT: bitflags 2.13.2 and 12 more
 
-Used by: bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12.
+Used by: bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12.
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -4175,9 +4175,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: block2 0.6.2 and 43 more
+### MIT: block2 0.6.2 and 44 more
 
-Used by: block2 0.6.2, brotli-decompressor 6.4.2, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, minisign-verify 0.3.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, webview2-com 0.39.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6.
+Used by: block2 0.6.2, brotli-decompressor 6.4.2, dispatch2 0.3.1, dlopen2 0.8.2, dpi 0.1.2, minisign-verify 0.3.2, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-web-kit 0.3.2, tauri-plugin-dialog 2.9.0, tauri-plugin-fs 2.8.0, tauri-plugin-log 2.10.2, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, webview2-com 0.39.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_msvc 0.52.6.
 
 ```text
 MIT License
@@ -5824,9 +5824,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: javascriptcore-rs 1.1.2
+### MIT: javascriptcore-rs 2.1.0
 
-Used by: javascriptcore-rs 1.1.2.
+Used by: javascriptcore-rs 2.1.0.
 
 ```text
 The MIT License (MIT)
@@ -5853,9 +5853,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: javascriptcore-rs-sys 1.1.1 and 2 more
+### MIT: javascriptcore-rs-sys 2.1.0 and 2 more
 
-Used by: javascriptcore-rs-sys 1.1.1, soup3 0.5.0, soup3-sys 0.5.0.
+Used by: javascriptcore-rs-sys 2.1.0, soup3 0.9.0, soup3-sys 0.9.0.
 
 ```text
 The MIT License (MIT)
@@ -5881,9 +5881,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: json-patch 4.2.0
+### MIT: json-patch 5.0.0
 
-Used by: json-patch 4.2.0.
+Used by: json-patch 5.0.0.
 
 ```text
 MIT License
@@ -5909,9 +5909,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: jsonptr 0.7.1
+### MIT: jsonptr 0.8.2
 
-Used by: jsonptr 0.7.1.
+Used by: jsonptr 0.8.2.
 
 ```text
 MIT License
@@ -6334,9 +6334,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: muda 0.20.0
+### MIT: muda 0.22.2
 
-Used by: muda 0.20.0.
+Used by: muda 0.22.2.
 
 ```text
 MIT License
@@ -6538,9 +6538,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: phf 0.13.1 and 1 more
+### MIT: phf 0.14.0 and 1 more
 
-Used by: phf 0.13.1, phf_shared 0.13.1.
+Used by: phf 0.14.0, phf_shared 0.14.0.
 
 ```text
 The MIT License (MIT)
@@ -6733,9 +6733,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT: rfd 0.17.2
+### MIT: rfd 0.18.0
 
-Used by: rfd 0.17.2.
+Used by: rfd 0.18.0.
 
 ```text
 MIT License
@@ -6761,9 +6761,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: rfd 0.17.2
+### MIT: rfd 0.18.0
 
-Used by: rfd 0.17.2.
+Used by: rfd 0.18.0.
 
 ```text
 MIT License
@@ -7363,9 +7363,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: tauri 2.12.7 and 3 more
+### MIT: tauri 2.13.0 and 3 more
 
-Used by: tauri 2.12.7, tauri-runtime 2.12.4, tauri-runtime-wry 2.12.5, tauri-utils 2.10.4.
+Used by: tauri 2.13.0, tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0.
 
 ```text
 MIT License
@@ -7867,9 +7867,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT: webkit2gtk 2.0.2
+### MIT: webkit2gtk 3.1.0
 
-Used by: webkit2gtk 2.0.2.
+Used by: webkit2gtk 3.1.0.
 
 ```text
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -7894,9 +7894,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: webkit2gtk-sys 2.0.2
+### MIT: webkit2gtk-sys 3.1.0
 
-Used by: webkit2gtk-sys 2.0.2.
+Used by: webkit2gtk-sys 3.1.0.
 
 ```text
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -7972,9 +7972,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT: wry 0.57.4
+### MIT: wry 0.58.2
 
-Used by: wry 0.57.4.
+Used by: wry 0.58.2.
 
 ```text
 MIT License
