@@ -948,3 +948,33 @@ fn a_submodule_branch_with_its_own_commit_is_reported_not_rebased() {
         fixture.commit_of("other")
     );
 }
+
+/// What repo-service runs once the commit of a pull's clean merge landed: the submodules
+/// checked out at their recorded commits, as after `git pull`'s merge commit.
+#[test]
+fn updating_the_submodules_after_a_pull_s_merge_moves_them_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = diverged(&fixture, "l", false);
+    let options = MergeOptions {
+        fast_forward: FastForward::Allow,
+        squash: false,
+        pull: true,
+    };
+    assert_eq!(
+        start_merge(&open(&ours), UPSTREAM, options).unwrap(),
+        MergeOutcome::Merged
+    );
+    git_ok(&ours, &["commit", "-q", "--no-edit"]);
+
+    git_core::merge::update_submodules_after_pull(&open(&ours)).unwrap();
+    git_ok(
+        &theirs,
+        &["pull", "-q", "--no-rebase", "--no-edit", "origin", "main"],
+    );
+
+    assert_eq!(state(&ours), state(&theirs));
+    assert_eq!(sub_head(&ours), fixture.s2);
+}

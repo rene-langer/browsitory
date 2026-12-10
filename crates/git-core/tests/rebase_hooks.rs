@@ -1064,3 +1064,57 @@ fn a_pull_with_rebase_merges_runs_post_checkout_and_post_commit_as_git_pull_does
         3
     );
 }
+
+/// A reword that stopped at a conflict lands with its new message once continued, in one
+/// commit, as git's `rebase --continue` commits it.
+#[test]
+fn a_reword_continued_after_a_conflict_runs_the_hooks_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo();
+    commit_file(dir.path(), "m", "topic's m\n", "t4");
+    install_hooks(dir.path(), &SEQUENCER, &[]);
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let known = known_commits(dir.path());
+    let output = test_support::git_command(twin_dir.path())
+        .args(["rebase", "-q", "-i", "main"])
+        .env("GIT_SEQUENCE_EDITOR", "sed -i -e '4s/^pick/reword/'")
+        .env("GIT_EDITOR", "sed -i -e 1s/.*/T4/")
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "git should stop at the conflict");
+
+    let actions = [(
+        "t4",
+        RebaseAction::Reword {
+            message: "T4\n".to_string(),
+        },
+    )];
+    let (mut state, step) =
+        git_core::rebase::start_rebase(&repo, "main", plan(&repo, &actions)).unwrap();
+    assert!(
+        matches!(step, RebaseStepResult::Conflicted { .. }),
+        "{step:?}"
+    );
+    for path in [dir.path(), twin_dir.path()] {
+        common::write_file(path, "m", "resolved\n");
+        git(path, &["add", "m"]);
+    }
+    let output = test_support::git_command(twin_dir.path())
+        .args(["rebase", "--continue"])
+        .env("GIT_EDITOR", "sed -i -e 1s/.*/T4/")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let step = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+    assert_eq!(step, RebaseStepResult::Done);
+    assert_eq!(
+        normalized_log(dir.path(), &known),
+        normalized_log(twin_dir.path(), &known)
+    );
+    for path in [dir.path(), twin_dir.path()] {
+        assert_eq!(git_out(path, &["log", "-1", "--format=%s"]), "T4\n");
+    }
+}

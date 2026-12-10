@@ -1441,8 +1441,7 @@ fn land_current_step(
     let group_parent = state
         .group_start_parent
         .filter(|start| *start != parent.id());
-    let amends_group =
-        matches!(entry.action, RebaseAction::Squash | RebaseAction::Fixup) && message.is_none();
+    let amends_group = matches!(entry.action, RebaseAction::Squash | RebaseAction::Fixup);
     if let (true, Some(group_parent)) = (amends_group, group_parent) {
         let leader =
             repo.find_commit(Oid::from_str(&state.plan[group_leader(state)?].commit_id)?)?;
