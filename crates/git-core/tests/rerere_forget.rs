@@ -352,6 +352,15 @@ fn the_status_marks_what_git_rerere_status_and_remaining_list() {
         .collect();
     assert_eq!(recording, lines(&git(dir.path(), &["rerere", "status"])));
     assert_eq!(remaining, lines(&git(dir.path(), &["rerere", "remaining"])));
+
+    // Edited again after staging: only h's staged entry carries the mark, not its unstaged one.
+    std::fs::write(dir.path().join("h"), "by hand, edited\n").unwrap();
+    let h: Vec<(bool, bool)> = status(&repo)
+        .into_iter()
+        .filter(|entry| entry.path == "h")
+        .map(|entry| (entry.staged, entry.recording_resolution))
+        .collect();
+    assert_eq!(h, [(true, true), (false, false)]);
 }
 
 #[test]
