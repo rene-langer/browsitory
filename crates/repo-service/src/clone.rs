@@ -582,6 +582,47 @@ mod tests {
         );
     }
 
+    /// A clone's remote is named by `clone.defaultRemoteName` (#1443): the profile goes to that
+    /// remote, not to an `origin` the clone doesn't have.
+    #[test]
+    fn persist_https_sets_the_profile_of_the_clone_s_own_remote() {
+        let (_src, url) = bare_source();
+        let target = tempfile::TempDir::new().unwrap();
+        let dest = target.path().join("c");
+        let cloned = CloneService::with_store_factory(SharedStore::default)
+            .clone_repo(
+                "clone-1",
+                options(&url, dest.clone()),
+                None,
+                mpsc::channel().0,
+            )
+            .unwrap();
+        let repo = git2::Repository::open(&dest).unwrap();
+        repo.remote_rename("origin", "upstream").unwrap();
+        let service = crate::credentials::CredentialService::new(SharedStore::default());
+        let input = HttpsCredentialInput {
+            username: "alice".into(),
+            token: "tok".into(),
+        };
+
+        super::persist_https(
+            &service,
+            "https://example.test/r.git",
+            &cloned.outcome,
+            &input,
+        )
+        .unwrap();
+
+        let repo = git2::Repository::open(&dest).unwrap();
+        assert_eq!(
+            git_core::remote::remote_auth_profile(&repo, "upstream").unwrap(),
+            Some(git_core::remote::RemoteAuthMode::HttpsToken {
+                username: "alice".into()
+            })
+        );
+        assert!(repo.find_remote("origin").is_err());
+    }
+
     #[test]
     fn a_token_that_was_never_offered_is_not_saved_and_not_a_failure() {
         // The file:// fixture never challenges for credentials, like a public repo.
