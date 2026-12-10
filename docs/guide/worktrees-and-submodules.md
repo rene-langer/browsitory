@@ -79,6 +79,8 @@ setting says), and the same inside it; a pull checks out every initialized submo
 recorded commit, also when the branch was up to date. A merge doesn't, as `git merge` doesn't. A
 switch or checkout is refused before anything changes when such a submodule has staged changes
 or changed files the move would overwrite; commit or stash them in the submodule first.
+`submodule.recurse` also makes a push send unpushed submodule commits first (see
+[Submodules with a push](branches-and-remotes.md#pushing-and-upstreams)).
 
 ??? note "Details"
     A submodule that can't be moved after the switch, checkout, reset or pull is named in the

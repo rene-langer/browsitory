@@ -485,6 +485,10 @@ impl<S: CredentialStore, A: SshAgent> CredentialProvider for RemoteCredentialPro
             None => git2::Cred::default(),
         }
     }
+
+    fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
+        std::mem::replace(&mut self.profile, profile)
+    }
 }
 
 #[cfg(test)]

@@ -112,6 +112,9 @@ Browsitory runs some programs that you choose or that the repository asks for: G
 editor, terminal, diff and merge tools, the [SSH program](external-tools.md#ssh-program) for
 SSH remotes, GPG or SSH to sign commits, and
 [your own commands](user-commands.md). What those programs do on the network is up to them.
+When Git is installed, Browsitory also runs `git maintenance run --auto` after commits, fetches
+and merges, as Git does, to repack the repository
+([Repacking](branches-and-remotes.md#fetching)); it works on the repository only.
 
 ## Data kept on your computer
 

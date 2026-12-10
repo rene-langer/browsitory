@@ -1068,6 +1068,9 @@ pub enum RemoteError {
     /// commit (#1403).
     #[error(transparent)]
     SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
+    /// `push.recurseSubmodules` stopped a push (#1442); nothing of the superproject was sent.
+    #[error(transparent)]
+    Submodules(#[from] crate::push_submodules::SubmodulePushError),
 }
 
 impl RemoteError {
@@ -1761,7 +1764,8 @@ pub fn delete_tag(repo: &Repository, name: &str) -> Result<(), RemoteError> {
 /// `push.autoSetupRemote` says so (`auto_sets_upstream`). `cancel` is
 /// checked once connected and at `push_negotiation` (before any data is sent); a cancel requested
 /// after that is ignored so a push that lands is never reported as cancelled — see `push_refs`.
-/// Runs the `pre-push` hook unless `no_verify`.
+/// Runs the `pre-push` hook unless `no_verify`. `push.recurseSubmodules` pushes or checks the
+/// submodules first, as `git push <remote>` does (see `push_submodules`).
 pub fn push_current_branch(
     repo: &Repository,
     remote_name: &str,
@@ -1771,6 +1775,7 @@ pub fn push_current_branch(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let local = current_local_branch_name(repo)?;
+    let mode = crate::push_submodules::mode(repo, false)?;
     match configured_push_target(repo, &local, remote_name)? {
         Some(PushTarget::Refs { destinations, .. }) => {
             let refspecs: Vec<String> = destinations
@@ -1778,6 +1783,13 @@ pub fn push_current_branch(
                 .map(|destination| {
                     let force = if destination.force { "+" } else { "" };
                     format!("{force}refs/heads/{local}:{}", destination.reference)
+                })
+                .collect();
+            let branches = destinations
+                .into_iter()
+                .map(|destination| crate::push_submodules::BranchPush {
+                    local: local.clone(),
+                    destination: destination.reference,
                 })
                 .collect();
             return push_refs(
@@ -1788,6 +1800,7 @@ pub fn push_current_branch(
                     operation: TransferOperation::PushBranch,
                     leases: Vec::new(),
                     no_verify,
+                    submodules: Some(crate::push_submodules::Recursion { mode, branches }),
                 },
                 credentials,
                 reporter,
@@ -1808,26 +1821,94 @@ pub fn push_current_branch(
         &local,
         remote_name,
     )? {
-        return push_branch(
+        return push_branch_with(
             repo,
             remote_name,
             &local,
             &local,
             true,
             no_verify,
+            Some(mode),
             credentials,
             reporter,
             cancel,
         );
     }
     let (local, target) = current_push_destination(repo, remote_name)?;
-    push_branch(
+    push_branch_with(
         repo,
         remote_name,
         &local,
         &target,
         false,
         no_verify,
+        Some(mode),
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// Where Push sends the current branch of `repo` to `remote_name`, as `push_current_branch`
+/// resolves it: what its submodules are asked to push (#1442).
+pub(crate) fn current_branch_pushes(
+    repo: &Repository,
+    remote_name: &str,
+) -> Result<Vec<crate::push_submodules::BranchPush>, RemoteError> {
+    let local = current_local_branch_name(repo)?;
+    let destinations = match configured_push_target(repo, &local, remote_name)? {
+        Some(PushTarget::Refs { destinations, .. }) => destinations
+            .into_iter()
+            .map(|destination| destination.reference)
+            .collect(),
+        Some(_) => Vec::new(),
+        None => {
+            let config = crate::remote_url_includes::config(repo)?;
+            if auto_sets_upstream(repo, &config, &local, remote_name)? {
+                vec![format!("refs/heads/{local}")]
+            } else {
+                let (_, target) = current_push_destination(repo, remote_name)?;
+                vec![format!("refs/heads/{target}")]
+            }
+        }
+    };
+    Ok(destinations
+        .into_iter()
+        .map(|destination| crate::push_submodules::BranchPush {
+            local: local.clone(),
+            destination,
+        })
+        .collect())
+}
+
+/// A submodule's push for its superproject's push with `push.recurseSubmodules` (#1442), as
+/// git's `git push <remote> <refspecs>` in the submodule: each of `branches` to its destination,
+/// never forced, its `pre-push` run, its own setting applied with `only` read as `on-demand`.
+pub(crate) fn push_into_submodule(
+    repo: &Repository,
+    remote_name: &str,
+    branches: &[crate::push_submodules::BranchPush],
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let refspecs: Vec<String> = branches
+        .iter()
+        .map(|branch| format!("refs/heads/{}:{}", branch.local, branch.destination))
+        .collect();
+    push_refs(
+        repo,
+        &PushRequest {
+            remote_name,
+            refspecs: &refspecs,
+            operation: TransferOperation::PushBranch,
+            leases: Vec::new(),
+            no_verify: false,
+            submodules: Some(crate::push_submodules::Recursion {
+                mode: crate::push_submodules::mode(repo, true)?,
+                branches: branches.to_vec(),
+            }),
+        },
         credentials,
         reporter,
         cancel,
@@ -1839,6 +1920,7 @@ pub fn push_current_branch(
 /// branch still points where our `refs/remotes/<remote>/<target>` says it did at the last fetch
 /// (a missing tracking ref means "must not exist on the remote"). A mismatch is
 /// `RemoteError::StaleLease`, remote untouched. Runs the `pre-push` hook unless `no_verify`.
+/// The submodules are pushed (never forced) or checked first as for `push_current_branch`.
 pub fn force_push_current_branch(
     repo: &Repository,
     remote_name: &str,
@@ -1848,6 +1930,7 @@ pub fn force_push_current_branch(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let local = current_local_branch_name(repo)?;
+    let mode = crate::push_submodules::mode(repo, false)?;
     let destinations = match configured_push_target(repo, &local, remote_name)? {
         Some(PushTarget::Refs { destinations, .. }) => destinations
             .into_iter()
@@ -1867,6 +1950,7 @@ pub fn force_push_current_branch(
     };
     let mut refspecs = Vec::new();
     let mut leases = Vec::new();
+    let mut branches = Vec::new();
     for dst in destinations {
         // What our remote-tracking ref says the remote has; none means "must not exist".
         let expected = tracking_ref_of(repo, remote_name, &dst)?
@@ -1874,6 +1958,10 @@ pub fn force_push_current_branch(
             .and_then(|reference| reference.target())
             .unwrap_or(git2::Oid::ZERO_SHA1);
         refspecs.push(format!("+refs/heads/{local}:{dst}"));
+        branches.push(crate::push_submodules::BranchPush {
+            local: local.clone(),
+            destination: dst.clone(),
+        });
         leases.push((dst, expected));
     }
     push_refs(
@@ -1884,6 +1972,7 @@ pub fn force_push_current_branch(
             operation: TransferOperation::ForcePushBranch,
             leases,
             no_verify,
+            submodules: Some(crate::push_submodules::Recursion { mode, branches }),
         },
         credentials,
         reporter,
@@ -1968,6 +2057,9 @@ pub fn set_branch_upstream(
 /// non-fast-forward is `NonFastForward`). With `set_upstream`, a push that lands also makes that
 /// remote branch the local branch's upstream; a failed push leaves the config untouched.
 /// `cancel` behaves as for `push_current_branch`. Runs the `pre-push` hook unless `no_verify`.
+/// `push.recurseSubmodules` pushes or checks the submodules first, as
+/// `git push <remote> <local>:<remote>` does; with `only` nothing else is pushed and no upstream
+/// set (see `push_submodules`).
 #[allow(clippy::too_many_arguments)]
 pub fn push_branch(
     repo: &Repository,
@@ -1980,9 +2072,39 @@ pub fn push_branch(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
+    let mode = crate::push_submodules::mode(repo, false)?;
+    push_branch_with(
+        repo,
+        remote_name,
+        local_branch,
+        remote_branch,
+        set_upstream,
+        no_verify,
+        Some(mode),
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// `push_branch` with the `push.recurseSubmodules` setting `submodules` read.
+#[allow(clippy::too_many_arguments)]
+fn push_branch_with(
+    repo: &Repository,
+    remote_name: &str,
+    local_branch: &str,
+    remote_branch: &str,
+    set_upstream: bool,
+    no_verify: bool,
+    submodules: Option<crate::push_submodules::Recurse>,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
     repo.find_branch(local_branch, BranchType::Local)?;
     validate_branch_name(remote_branch)?;
-    let refspec = format!("refs/heads/{local_branch}:refs/heads/{remote_branch}");
+    let destination = format!("refs/heads/{remote_branch}");
+    let refspec = format!("refs/heads/{local_branch}:{destination}");
     push_refs(
         repo,
         &PushRequest {
@@ -1991,12 +2113,20 @@ pub fn push_branch(
             operation: TransferOperation::PushBranch,
             leases: Vec::new(),
             no_verify,
+            submodules: submodules.map(|mode| crate::push_submodules::Recursion {
+                mode,
+                branches: vec![crate::push_submodules::BranchPush {
+                    local: local_branch.to_string(),
+                    destination,
+                }],
+            }),
         },
         credentials,
         reporter,
         cancel,
     )?;
-    if set_upstream {
+    let only_submodules = submodules == Some(crate::push_submodules::Recurse::Only);
+    if set_upstream && !only_submodules {
         set_branch_upstream(repo, local_branch, remote_name, remote_branch)?;
     }
     Ok(())
@@ -2025,6 +2155,7 @@ pub fn delete_remote_branch(
             operation: TransferOperation::DeleteRemoteBranch,
             leases: Vec::new(),
             no_verify,
+            submodules: None,
         },
         credentials,
         reporter,
@@ -2064,6 +2195,7 @@ pub fn delete_remote_tag(
             operation: TransferOperation::DeleteRemoteTag,
             leases: Vec::new(),
             no_verify,
+            submodules: None,
         },
         credentials,
         reporter,
@@ -2254,6 +2386,7 @@ pub fn push_tags(
             operation: TransferOperation::PushTags,
             leases: Vec::new(),
             no_verify,
+            submodules: None,
         },
         credentials,
         reporter,
@@ -2321,6 +2454,7 @@ pub fn push_commit(
             operation: TransferOperation::PushCommit,
             leases: Vec::new(),
             no_verify,
+            submodules: None,
         },
         credentials,
         reporter,
@@ -2358,6 +2492,7 @@ pub fn push_notes(
             operation: TransferOperation::PushNotes,
             leases: Vec::new(),
             no_verify,
+            submodules: None,
         },
         credentials,
         reporter,
@@ -3092,6 +3227,8 @@ struct PushRequest<'a> {
     leases: Vec<(String, git2::Oid)>,
     /// Skip the `pre-push` hook.
     no_verify: bool,
+    /// A branch push's `push.recurseSubmodules` step (#1442), run after `pre-push`.
+    submodules: Option<crate::push_submodules::Recursion>,
 }
 
 /// What the push callbacks found, for [`push_outcome`] to turn into the push's result.
@@ -3103,6 +3240,10 @@ struct PushState {
     stale_lease: Cell<bool>,
     /// `pre-push` failed or couldn't run.
     hook_failure: RefCell<Option<RemoteError>>,
+    /// The submodules weren't pushed, or `check` found some to push (#1442).
+    submodule_failure: RefCell<Option<RemoteError>>,
+    /// `push.recurseSubmodules=only`: the submodules were pushed, the superproject is left.
+    superproject_left: Cell<bool>,
     /// The remote rejected a ref (a non-fast-forward wins over other rejections).
     rejection: Cell<Option<TransferErrorKind>>,
 }
@@ -3201,6 +3342,7 @@ fn push_refs(
             run_pre_push,
             updates,
             cancel,
+            &credentials,
             &reporter,
             &state,
         )
@@ -3285,6 +3427,7 @@ fn negotiate(
     run_pre_push: bool,
     updates: &[git2::PushUpdate<'_>],
     cancel: &dyn Fn() -> bool,
+    credentials: &RefCell<&mut dyn CredentialProvider>,
     reporter: &RefCell<&mut dyn TransferReporter>,
     state: &PushState,
 ) -> Result<(), git2::Error> {
@@ -3349,6 +3492,36 @@ fn negotiate(
             }
         }
     }
+    // git pushes or checks the submodules here: after `pre-push`, before anything is sent. The
+    // commits are what each ref would be set to, those already on the remote included.
+    if let Some(recursion) = &request.submodules {
+        let tips: Vec<git2::Oid> = updates
+            .iter()
+            .map(|update| update.dst())
+            .filter(|id| !id.is_zero())
+            .collect();
+        let mut credentials = credentials.borrow_mut();
+        let mut reporter = reporter.borrow_mut();
+        match crate::push_submodules::push_first(
+            repo,
+            request.remote_name,
+            &tips,
+            recursion,
+            &mut **credentials,
+            &mut **reporter,
+            cancel,
+        ) {
+            Ok(true) => {}
+            Ok(false) => {
+                state.superproject_left.set(true);
+                return Err(git2::Error::from_str("only the submodules are pushed"));
+            }
+            Err(error) => {
+                *state.submodule_failure.borrow_mut() = Some(error);
+                return Err(git2::Error::from_str("the submodules weren't pushed"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -3394,6 +3567,10 @@ fn push_outcome(pushed: Result<(), git2::Error>, state: &PushState) -> Result<()
             Err(RemoteError::Cancelled)
         } else if let Some(failure) = state.hook_failure.borrow_mut().take() {
             Err(failure)
+        } else if let Some(failure) = state.submodule_failure.borrow_mut().take() {
+            Err(failure)
+        } else if state.superproject_left.get() {
+            Ok(())
         } else if error.code() == ErrorCode::NotFastForward {
             Err(RemoteError::NonFastForward)
         } else {

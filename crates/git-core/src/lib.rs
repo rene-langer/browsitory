@@ -49,6 +49,7 @@ mod patch_mail;
 pub mod pick;
 pub mod process;
 pub mod pull_rebase;
+pub mod push_submodules;
 mod raw_path;
 mod reach;
 pub mod rebase;

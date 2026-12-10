@@ -391,7 +391,8 @@ found as libgit2's automatic lookup finds it, `network::proxy_options`), push an
 fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branch.autoSetupMerge`/
 `autoSetupRebase`, `init.defaultBranch`, `rebase.autoStash`, `merge.autoStash`,
 `rebase.updateRefs`, `commit.template`, `commit.cleanup`, `core.commentChar`, `core.hooksPath`,
-`hook.<name>.*`, `submodule.recurse`, `merge.log`, `merge.suppressDest`,
+`hook.<name>.*`, `submodule.recurse`, `push.recurseSubmodules`, `maintenance.auto`, `merge.log`,
+`merge.suppressDest`,
 `status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
 `mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
 driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
@@ -3366,6 +3367,41 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   merge and rebase after `Diverged` go through `start_merge`/`pull_rebase` and don't recurse yet (#1411).
   A command as `update` in `.gitmodules` makes git die in `status`, `submodule status` and
   `submodule update` alike (#1374), which `list_submodules` and every Update match.
+- **`push.recurseSubmodules` (#1442).** `push_submodules` follows git 2.56's `transport_push`.
+  `push_current_branch`, `force_push_current_branch` and `push_branch` read the setting before
+  connecting (`mode`: the later of `push.recurseSubmodules` and `submodule.recurse` in config
+  order decides, as git's single variable does; a bad value is refused) and pass a `Recursion`
+  with the branch pushes they resolved (`BranchPush`: local branch, destination ref) in the
+  `PushRequest`. `negotiate` runs it after `pre-push` and before anything is sent, with the
+  negotiation's new ids as the tips: `unpushed` walks them minus `refs/remotes/<remote>/*`,
+  takes the gitlinks each commit changes against every parent (combined-diff style, none for a
+  root commit) and keeps the submodules that are checked out, have the commits reachable from
+  a ref, have remote-tracking refs, and lack the commits on all of them (git's
+  `submodule_needs_pushing`). `check` refuses (`SubmodulePushError::Unpushed`); `on-demand` and
+  `only` check every submodule for the remote and branches first (`push-check`), then push the
+  same `BranchPush`es in each (`remote::push_into_submodule`, never forced, its `pre-push` run,
+  its own setting with `only` read as `on-demand`) with the superproject's reporter and
+  provider, switched to the submodule remote's auth profile (`CredentialProvider::swap_profile`),
+  then check again. A failure aborts the superproject's negotiation (`PushState::
+  submodule_failure`); `only` aborts it as a success (`superproject_left`) and sets no upstream.
+  The nested push calls the reporter's `connected`/`writing` again, so the worker's phase goes
+  back to `Transferring` while it connects; abandoning then is still safe, since the
+  superproject's negotiation fails once `writing` answers `false`. The worker refuses the same
+  cases before starting the transfer (`push_submodules::refusal`, from the remote-tracking refs)
+  so the message reaches the UI; `pre-push` doesn't run then, where git runs it before refusing.
+  Submodules are found by their path in each commit rather than by name through that commit's
+  `.gitmodules`, which differs from git only for a submodule moved since.
+- **Automatic maintenance (#1438).** libgit2 has no gc, so `git_core::maintenance` builds git's
+  own `git maintenance run --auto --quiet` (without `--detach`, unknown before git 2.47), and
+  only when `maintenance.auto` isn't false (an unreadable value runs nothing) and git is on
+  `PATH`. The worker (`worker::maintenance`) starts it after the commands git 2.56 runs it after
+  (commit and amend, fetch of any kind including a pull's and the background one, a merge that
+  fast-forwards, applying patches as commits; not a cherry-pick, revert, rebase, stash or reset),
+  when the operation log says the command succeeded (a pull stopped at diverged branches
+  counts), once the reply went out, on a thread that waits for the child. Thresholds
+  (`gc.auto`, `gc.autoPackLimit`, `maintenance.strategy`) are git's to apply. Without git
+  nothing repacks and stderr says so once. In unit tests it runs only where the repository sets
+  `maintenance.auto=true`.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
   checked-out submodule's fetch of its target from `origin`, the recursive preflight's fetch from
   the configured URL, nested ones) asks the caller's provider through
