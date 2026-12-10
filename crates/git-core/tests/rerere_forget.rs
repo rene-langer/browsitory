@@ -43,7 +43,10 @@ fn repo_with(files: &[(&str, &str, &str, &str)], auto_update: bool) -> (TempDir,
         ("core.hooksPath", ".git/hooks"),
         ("core.autocrlf", "false"),
         ("rerere.enabled", "true"),
-        ("rerere.autoUpdate", if auto_update { "true" } else { "false" }),
+        (
+            "rerere.autoUpdate",
+            if auto_update { "true" } else { "false" },
+        ),
     ] {
         git(path, &["config", key, value]);
     }
@@ -155,8 +158,16 @@ fn forgetting_a_replayed_resolution_leaves_what_git_rerere_forget_leaves() {
     let (twin, _) = common::twin(dir.path());
     git_conflicted(twin.path(), &["merge", "feat"]);
     git(twin.path(), &["rerere", "forget", "f"]);
-    assert_eq!(merge(&repo), MergeOutcome::Conflicted { files: vec!["f".into()] });
-    assert_eq!(std::fs::read_to_string(dir.path().join("f")).unwrap(), "wrong\n");
+    assert_eq!(
+        merge(&repo),
+        MergeOutcome::Conflicted {
+            files: vec!["f".into()]
+        }
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("f")).unwrap(),
+        "wrong\n"
+    );
 
     forget(&repo, "f").unwrap();
 
@@ -213,7 +224,10 @@ fn after_forgetting_the_next_resolution_is_recorded_and_replayed() {
     assert_eq!(rerere_state(dir.path()), rerere_state(twin.path()));
     git(dir.path(), &["reset", "-q", "--hard", "HEAD~1"]);
     merge(&repo);
-    assert_eq!(std::fs::read_to_string(dir.path().join("f")).unwrap(), "right\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("f")).unwrap(),
+        "right\n"
+    );
 }
 
 #[test]

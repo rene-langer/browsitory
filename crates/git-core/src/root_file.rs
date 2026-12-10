@@ -37,9 +37,18 @@ pub fn existing_root_files(workdir: &Path) -> Vec<String> {
 
 /// The repository's `info/exclude` ([`crate::stage::info_exclude_path`], the main repository's
 /// for a linked worktree), created empty with its folder when missing, for the editor (#1418).
+/// Never follows a link there, as [`create_root_file`].
 pub fn info_exclude_file(repo: &git2::Repository) -> Result<PathBuf, RootFileError> {
-    let _ = repo;
-    unimplemented!()
+    const NAME: &str = ".git/info/exclude";
+    let path = crate::stage::info_exclude_path(repo);
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|source| RootFileError::Io {
+            name: NAME.to_string(),
+            source,
+        })?;
+    }
+    create_new(&path, NAME)?;
+    Ok(path)
 }
 
 /// Creates an empty `name`, one of `ROOT_FILES`, at the work tree root. Never overwrites: an
@@ -50,21 +59,26 @@ pub fn create_root_file(workdir: &Path, name: &str) -> Result<(), RootFileError>
     if !ROOT_FILES.contains(&name) {
         return Err(RootFileError::NotAllowed);
     }
-    let path = workdir.join(name);
-    let error = match File::create_new(&path) {
+    create_new(&workdir.join(name), name)
+}
+
+/// Creates the empty file `path` (shown as `name`) unless a regular file is there; anything else
+/// there is refused. See [`create_root_file`].
+fn create_new(path: &Path, name: &str) -> Result<(), RootFileError> {
+    let error = match File::create_new(path) {
         Ok(_) => return Ok(()),
         Err(error) => error,
     };
-    if error.kind() != ErrorKind::AlreadyExists {
-        return Err(RootFileError::Io {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Ok(()),
+        // Windows answers a folder there with "access denied", not "already exists".
+        Ok(_) => Err(RootFileError::NotAFile(name.to_string())),
+        Err(_) if error.kind() == ErrorKind::AlreadyExists => {
+            Err(RootFileError::NotAFile(name.to_string()))
+        }
+        Err(_) => Err(RootFileError::Io {
             name: name.to_string(),
             source: error,
-        });
-    }
-    let is_file = std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file());
-    if is_file {
-        Ok(())
-    } else {
-        Err(RootFileError::NotAFile(name.to_string()))
+        }),
     }
 }

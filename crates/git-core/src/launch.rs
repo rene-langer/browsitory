@@ -648,19 +648,7 @@ pub fn prepare_editor(
     if std::fs::symlink_metadata(&file).is_err() {
         return Err(OpenError::Missing(rel.to_string()));
     }
-    let os = Os::current();
-    let has_editor = configured.is_some_and(|c| !c.trim().is_empty());
-    // Only inspect the file when its verdict matters (no editor configured).
-    let runnable = !has_editor && file_may_run(&file, os);
-    editor_target(
-        configured,
-        os,
-        CommandStyle::native(),
-        &file,
-        line,
-        workdir,
-        runnable,
-    )
+    prepare_editor_on(&file, line, workdir, configured)
 }
 
 /// "Open in editor" of `file`, which the caller found (not a path from IPC): a git dir file such
@@ -670,8 +658,28 @@ pub fn prepare_editor_at(
     workdir: &Path,
     configured: Option<&str>,
 ) -> Result<EditorTarget, OpenError> {
-    let _ = (file, workdir, configured);
-    unimplemented!()
+    prepare_editor_on(file, None, workdir, configured)
+}
+
+fn prepare_editor_on(
+    file: &Path,
+    line: Option<u32>,
+    workdir: &Path,
+    configured: Option<&str>,
+) -> Result<EditorTarget, OpenError> {
+    let os = Os::current();
+    let has_editor = configured.is_some_and(|c| !c.trim().is_empty());
+    // Only inspect the file when its verdict matters (no editor configured).
+    let runnable = !has_editor && file_may_run(file, os);
+    editor_target(
+        configured,
+        os,
+        CommandStyle::native(),
+        file,
+        line,
+        workdir,
+        runnable,
+    )
 }
 
 pub fn prepare_terminal(workdir: &Path, configured: Option<&str>) -> Result<Invocation, OpenError> {
@@ -1483,10 +1491,7 @@ mod tests {
         else {
             panic!("no editor command");
         };
-        assert_eq!(
-            invocation.argv.last(),
-            Some(&exclude.display().to_string())
-        );
+        assert_eq!(invocation.argv.last(), Some(&exclude.display().to_string()));
     }
 
     #[test]
