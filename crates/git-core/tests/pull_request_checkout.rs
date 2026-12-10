@@ -169,6 +169,45 @@ fn a_github_pull_request_from_a_fork_is_fetched_from_its_pull_ref() {
     );
 }
 
+/// A pull request's fetch fetches its refs only: the remote's other branches stay as they
+/// were, and nothing is pruned, also with `fetch.prune`.
+#[test]
+fn a_pull_request_fetch_fetches_only_its_refs_and_prunes_nothing() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let forge = forge();
+    let main_before = rev(forge.local.path(), "refs/remotes/origin/main");
+    commit_file(forge._work.path(), "m", "m\n");
+    git(
+        forge._work.path(),
+        &["push", "-q", forge.bare.path().to_str().unwrap(), "main"],
+    );
+    git(forge.local.path(), &["config", "fetch.prune", "true"]);
+    git(
+        forge.local.path(),
+        &["update-ref", "refs/remotes/origin/gone", &main_before],
+    );
+
+    fetch(
+        &forge,
+        &PullRequestSource::PullRef {
+            number: 12,
+            branch: None,
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        target(&forge.repo, "refs/remotes/origin/main"),
+        Some(main_before.clone())
+    );
+    assert_eq!(
+        target(&forge.repo, "refs/remotes/origin/gone"),
+        Some(main_before)
+    );
+}
+
 /// A pull request from the same repository: its source branch is fetched too and is the
 /// upstream, so pull and push work as on any branch.
 #[test]
