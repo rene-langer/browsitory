@@ -160,7 +160,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: pnpm audit
@@ -211,7 +211,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -598,7 +598,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: env.RUN_STEPS == 'true'
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -653,7 +653,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: env.RUN_STEPS == 'true'
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: extension/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -715,7 +715,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       # The bundler downloads WiX and NSIS (Windows) and the AppImage tools (Linux) from GitHub
@@ -797,7 +797,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -870,7 +870,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: env.RUN_STEPS == 'true'
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -966,7 +966,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: env.RUN_STEPS == 'true'
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -1097,7 +1097,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: env.RUN_STEPS == 'true'
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
