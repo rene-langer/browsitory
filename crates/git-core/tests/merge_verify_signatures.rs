@@ -397,6 +397,12 @@ fn an_ssh_signature_without_allowed_signers_is_refused_as_git_does() {
     assert_eq!(error.to_string(), theirs);
 }
 
+/// git prints its unknown signer with the C library's `printf("%s", NULL)`: glibc's `(null)`,
+/// the Windows CRT's `(NULL)`.
+fn null_signer(message: &str) -> String {
+    message.replace("(NULL)", "(null)")
+}
+
 /// A key the allowed signers don't list: git says the signature is untrusted, "allegedly by
 /// (null)"; the app leaves out the signer it doesn't know.
 #[test]
@@ -413,7 +419,7 @@ fn a_commit_signed_by_an_unlisted_key_is_refused_as_untrusted() {
 
     let short = side_short(signed.dir.path());
     assert_eq!(
-        refusal(&theirs),
+        null_signer(&refusal(&theirs)),
         format!("Commit {short} has an untrusted GPG signature, allegedly by (null)."),
         "git"
     );
@@ -448,7 +454,7 @@ fn a_commit_with_a_bad_signature_is_refused_as_bad() {
     let short = stdout(signed.dir.path(), &["rev-parse", "--short", "forged"]);
     let short = short.trim();
     assert_eq!(
-        refusal(&theirs),
+        null_signer(&refusal(&theirs)),
         format!("Commit {short} has a bad GPG signature allegedly by (null)."),
         "git"
     );
