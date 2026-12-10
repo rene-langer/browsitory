@@ -2778,18 +2778,29 @@ of a detached start, then git's `bisect_clean_state`).
   (`ErrorDto::from_rebase_error`), and `no_verify` (`noVerify` on StartRebase, PullRebase and
   FoldStaged) skips it. Fold runs it after committing the fixup, which a refusal takes back.
   `RebaseState::rewritten` collects `(old, new)` as steps land (`after_landed`: a squash/fixup
-  group maps every member to the collapsed commit; a step that added nothing isn't listed; a
+  group maps every member to the group's commit; a step that added nothing isn't listed; a
   split maps the commit to its last part), persisted in rebase.json (version 5), and `finish`
   runs `hooks::run_post_rewrite(.., "rebase", ..)` once the branch moved, before the autostash
   comes back; `rebase_merges` lists its commits in git's `--rebase-merges` todo order
   (`todo_order`). `rewrite_head` (amend, Reword of HEAD) and Fold into HEAD run
-  `post-rewrite amend` after `post-commit`. git's sequencer also runs `post-rewrite amend` for
-  each commit it amends while squashing or rewording, and `post-commit` and `post-checkout`
-  during a rebase; Browsitory builds those commits differently and runs none of them. All of
-  these report under the rebase's `HookSource::Pick` operation; `post-rewrite`'s result is
-  ignored.
-  `post-checkout`/`post-merge` run in the `repo-service` worker after successful commands only,
-  so undo restores and other git-core internals never trigger them. Add worktree runs
+  `post-rewrite amend` after `post-commit`. As git's sequencer (#1368), a rebase runs
+  `post-checkout <tip> <onto> 1` once `start_clean_rebase` detached at its base
+  (`hooks::run_post_checkout`, also with `no_verify`), and `land_current_step` runs
+  `post-commit` after each commit, including the step Continue lands. A `Reword` reached
+  without a pause is committed as picked and then amended with its message, and each
+  squash/fixup member amends the group's commit so far (a commit on `group_start_parent` with
+  the leader's author and `group_message`): both through `land_amend`, which moves HEAD and runs
+  `post-commit` and `post-rewrite amend <before> <after>`, so the reflog has git's entries too.
+  `after_landed` then keeps that last amend as the group's commit (`is_group_commit`) and only
+  collapses a chain committed by hand. An edit stop keeps its step uncommitted (#882, #884), so
+  it is one commit at Continue where git picks at the stop and amends (owner decision, pinned
+  by `an_edit_stop_commits_its_step_once_at_continue`). `rebase_merges` builds its commits in
+  memory, so it runs `post-checkout`, a `post-commit` per commit made and `post-rewrite` once
+  the branch moved. git also runs `prepare-commit-msg` for each commit and `pre-commit`/
+  `commit-msg` for a reword's amend; Browsitory's rebase doesn't (#1444). All of these report
+  under the rebase's `HookSource::Pick` operation; the post hooks' results are ignored.
+  Otherwise `post-checkout`/`post-merge` run in the `repo-service` worker after successful
+  commands only, so undo restores and other git-core internals never trigger them. Add worktree runs
   `post-checkout <zero id> <new HEAD> 1` in the new worktree after its checkout
   (`worker::worktree::check_out`, on a `switch-<n>` operation, #1360); a merge into an unborn
   branch runs no `post-merge`, as git (#1361). Each runs on its

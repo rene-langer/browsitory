@@ -577,6 +577,8 @@ fn start_clean_rebase(
         true,
         &format!("rebase (start): checkout {onto}"),
     )?;
+    // As git's rebase once it detached at its base (#1368).
+    crate::hooks::run_post_checkout(repo, original_tip, onto_commit.id(), &mut hooks);
 
     let mut state = RebaseState {
         plan,
@@ -834,7 +836,7 @@ fn continue_resumed(
     resume: Resume,
 ) -> Result<RebaseStepResult, RebaseError> {
     let result = match resume {
-        Resume::Land => land_or_close_split(repo, state, message, hooks).and_then(|()| {
+        Resume::Land => land_or_close_split(repo, state, message, hooks, true).and_then(|()| {
             // As the `git commit` of `git rebase --continue` records the resolution (#1404).
             crate::rerere::run(repo);
             state.cursor += 1;
@@ -868,18 +870,20 @@ fn continue_resumed(
 /// Lands the paused step from the index, except at an edit stop with nothing staged (#884): a
 /// split whose parts took every change commits no last part, and an edit that left nothing of
 /// the commit drops it, as Drop would (owner decision). Either way the step simply ends.
+/// `resumed`: Continue lands the paused step.
 fn land_or_close_split(
     repo: &Repository,
     state: &mut RebaseState,
     message: Option<&str>,
     hooks: &mut HookOptions<'_>,
+    resumed: bool,
 ) -> Result<(), RebaseError> {
     if adds_nothing(repo, state)? {
         // A split whose parts took every change rewrote the commit into them.
         let landed = state.split_parts > 0;
         return after_landed(repo, state, hooks, landed);
     }
-    land_current_step(repo, state, message, hooks)
+    land_current_step(repo, state, message, hooks, resumed)
 }
 
 /// The applied step at the cursor adds nothing to HEAD and is left out, as `git rebase` drops a
@@ -1300,7 +1304,7 @@ fn advance(
             return Ok(RebaseStepResult::PausedForEdit);
         }
 
-        land_or_close_split(repo, state, None, hooks)?;
+        land_or_close_split(repo, state, None, hooks, false)?;
         state.cursor += 1;
     }
 }
@@ -1401,32 +1405,30 @@ fn ends_a_group(plan: &[RebasePlanEntry], index: usize) -> bool {
     )
 }
 
-/// Commits the currently-staged result for `plan[state.cursor]` as a real intermediate commit
-/// (parent = current `HEAD`, author preserved from the original commit, committer = the current
-/// user) — then, if this entry ends a squash/fixup group, collapses the whole group's chain of
-/// intermediate commits into one final commit reparented onto `group_start_parent`, carrying the
-/// group leader's `combined_message` and the group leader's author (not this last member's). The
-/// leader is found by walking backward from this entry to the nearest preceding entry that's
-/// neither `Squash`/`Fixup` nor `Drop` (a `Drop` never lands a commit, so it can't be the leader
-/// either, even if one sits between the leader and the group) — guaranteed to exist, since
-/// `validate_plan` rejects a plan whose first non-`Drop` entry is `Squash`/`Fixup`.
+/// Commits the currently-staged result for `plan[state.cursor]` (author preserved from the
+/// original commit, committer = the current user), running `post-commit` after each commit as
+/// git's sequencer does (#1368):
 ///
-/// `message`, when given, replaces the step's own (Continue at an edit stop, #882).
+/// - a pick (or the last part of an edit) commits on HEAD;
+/// - a `Reword` reached without a pause commits as picked, then amends that commit with the new
+///   message, as git picks and then amends it (`post-rewrite amend`);
+/// - a `Squash`/`Fixup` member amends the group's commit so far: a commit on
+///   `group_start_parent` with the step's tree, the group leader's author and the group's
+///   message ([`group_message`]), as git's `commit --amend` (`post-rewrite amend <before>
+///   <after>`). A member with no group commit before it (the leader left out) commits on HEAD.
+///
+/// When the entry ends the group, `after_landed` keeps that last amend as the group's commit.
+/// `message`, when given, replaces the step's own (Continue at an edit stop, #882); `resumed`:
+/// Continue lands the paused step, which git commits once, a reword included.
 fn land_current_step(
     repo: &Repository,
     state: &mut RebaseState,
     message: Option<&str>,
     hooks: &mut HookOptions<'_>,
+    resumed: bool,
 ) -> Result<(), RebaseError> {
     let entry = state.plan[state.cursor].clone();
     let original_commit = repo.find_commit(Oid::from_str(&entry.commit_id)?)?;
-    let message = match (message, &entry.action) {
-        (Some(message), _) => message.to_string(),
-        (None, RebaseAction::Reword { message }) => message.clone(),
-        // In UTF-8, as git replays it (#1149).
-        (None, _) => crate::message_text::message(&original_commit),
-    };
-
     // Re-read the index from disk: a terminal `git add` during the pause must be seen.
     let mut index = repo.index()?;
     index.read(false)?;
@@ -1434,24 +1436,166 @@ fn land_current_step(
     let tree = repo.find_tree(tree_id)?;
     let parent = repo.head()?.peel_to_commit()?;
     let committer = crate::identity::committer(repo)?;
+    let action = action_name(&entry.action);
+
+    let group_parent = state
+        .group_start_parent
+        .filter(|start| *start != parent.id());
+    let amends_group =
+        matches!(entry.action, RebaseAction::Squash | RebaseAction::Fixup) && message.is_none();
+    if let (true, Some(group_parent)) = (amends_group, group_parent) {
+        let leader =
+            repo.find_commit(Oid::from_str(&state.plan[group_leader(state)?].commit_id)?)?;
+        let amended = crate::commit::create_signed_reporting(
+            repo,
+            hooks,
+            None,
+            &crate::message_text::author(&leader)?,
+            &committer,
+            &group_message(repo, state)?,
+            &tree,
+            &[&repo.find_commit(group_parent)?],
+        )?;
+        land_amend(repo, state, hooks, action, parent.id(), amended)?;
+        return after_landed(repo, state, hooks, true);
+    }
+
+    let reword = match (&entry.action, message) {
+        (RebaseAction::Reword { message }, None) => Some(message.clone()),
+        _ => None,
+    };
+    let message = match (message, &reword) {
+        (Some(message), _) => message.to_string(),
+        (None, Some(reworded)) if resumed => reworded.clone(),
+        // In UTF-8, as git replays it (#1149).
+        (None, _) => crate::message_text::message(&original_commit),
+    };
+    let author = crate::message_text::author(&original_commit)?;
+    if let (Some(reworded), false) = (&reword, resumed) {
+        // Both commits are written (and signed) before HEAD moves, so a signer that fails
+        // leaves the step unlanded, to apply again, never half reworded.
+        let picked = crate::commit::create_signed_reporting(
+            repo,
+            hooks,
+            None,
+            &author,
+            &committer,
+            &message,
+            &tree,
+            &[&parent],
+        )?;
+        let amended = crate::commit::create_signed_reporting(
+            repo,
+            hooks,
+            None,
+            &author,
+            &committer,
+            reworded,
+            &tree,
+            &[&parent],
+        )?;
+        let picked_commit = repo.find_commit(picked)?;
+        repo.reference_matching(
+            "HEAD",
+            picked,
+            true,
+            parent.id(),
+            &step_reflog(action, &picked_commit),
+        )?;
+        state.expected_head = picked;
+        crate::commit::run_post_commit(repo, hooks);
+        land_amend(repo, state, hooks, action, picked, amended)?;
+        return after_landed(repo, state, hooks, true);
+    }
     crate::commit::create_signed_reporting(
         repo,
         hooks,
         Some(crate::signing::HeadUpdate {
             expected: Some(parent.id()),
-            reflog_operation: &format!("rebase ({})", action_name(&entry.action)),
+            reflog_operation: &format!("rebase ({action})"),
         }),
-        &crate::message_text::author(&original_commit)?,
+        &author,
         &committer,
         &message,
         &tree,
         &[&parent],
     )?;
-    // Re-baseline the drift check right away: the collapse below can fail (e.g. the signer is
-    // cancelled), and a retried Continue must see the HEAD this step just landed, not a stale
-    // one that would read as `HeadMoved`.
+    // Re-baseline the drift check right away: the collapse in `after_landed` can fail (e.g. the
+    // signer is cancelled), and a retried Continue must see the HEAD this step just landed, not
+    // a stale one that would read as `HeadMoved`.
     state.expected_head = repo.head()?.peel_to_commit()?.id();
+    crate::commit::run_post_commit(repo, hooks);
     after_landed(repo, state, hooks, true)
+}
+
+/// Moves HEAD from `before` to `amended`, a commit replacing it, then runs `post-commit` and
+/// `post-rewrite amend <before> <amended>`, as git's sequencer after a `commit --amend`.
+fn land_amend(
+    repo: &Repository,
+    state: &mut RebaseState,
+    hooks: &mut HookOptions<'_>,
+    action: &str,
+    before: Oid,
+    amended: Oid,
+) -> Result<(), RebaseError> {
+    let commit = repo.find_commit(amended)?;
+    repo.reference_matching("HEAD", amended, true, before, &step_reflog(action, &commit))?;
+    state.expected_head = amended;
+    crate::commit::run_post_commit(repo, hooks);
+    crate::hooks::run_post_rewrite(repo, "amend", &[(before, amended)], hooks);
+    Ok(())
+}
+
+/// The index of the leader of the squash/fixup group the cursor is in: the nearest entry at or
+/// before it that's neither `Squash`/`Fixup` (a group member) nor `Drop` (never landed, so it
+/// can't be the leader either). Guaranteed to exist: `validate_plan` rejects a plan whose first
+/// non-`Drop` entry is `Squash`/`Fixup`.
+fn group_leader(state: &RebaseState) -> Result<usize, RebaseError> {
+    (0..=state.cursor)
+        .rev()
+        .find(|&i| {
+            !matches!(
+                state.plan[i].action,
+                RebaseAction::Squash | RebaseAction::Fixup | RebaseAction::Drop
+            )
+        })
+        .ok_or_else(|| {
+            RebaseError::InvalidPlan(
+                "a squash/fixup group has no leader — validate_plan should have rejected this \
+                 plan"
+                    .to_string(),
+            )
+        })
+}
+
+/// `head` is the group's commit already: on `group_parent`, with the group's message and the
+/// leader's author, as the members' amends leave it.
+fn is_group_commit(
+    head: &git2::Commit<'_>,
+    group_parent: Oid,
+    message: &str,
+    author: &git2::Signature<'_>,
+) -> bool {
+    let theirs = head.author();
+    head.parent_ids().eq([group_parent])
+        && crate::message_text::message(head) == message
+        && theirs.name_bytes() == author.name_bytes()
+        && theirs.email_bytes() == author.email_bytes()
+        && theirs.when() == author.when()
+}
+
+/// The message of the group's commit: the leader's `combined_message`, else a `Reword`ed
+/// leader's new message (what the user asked this commit to say), else the leader's own. Never
+/// the last member's: the leader is the semantically-original commit for the whole group.
+fn group_message(repo: &Repository, state: &RebaseState) -> Result<String, RebaseError> {
+    let leader = &state.plan[group_leader(state)?];
+    Ok(match (&leader.combined_message, &leader.action) {
+        (Some(message), _) => message.clone(),
+        (None, RebaseAction::Reword { message }) => message.clone(),
+        (None, _) => {
+            crate::message_text::message(&repo.find_commit(Oid::from_str(&leader.commit_id)?)?)
+        }
+    })
 }
 
 /// What follows a landed step (committed here, or by hand and adopted; `landed` is false for
@@ -1466,42 +1610,14 @@ fn after_landed(
 ) -> Result<(), RebaseError> {
     let committer = crate::identity::committer(repo)?;
     if ends_a_group(&state.plan, state.cursor) {
-        // Walk backward to the nearest preceding entry that's neither `Squash`/`Fixup` (a group
-        // member) nor `Drop` (never landed, so it can't be the leader either) — that's the group
-        // leader. Guaranteed to exist: `validate_plan` rejects a plan whose first non-`Drop`
-        // entry is `Squash`/`Fixup`.
-        let leader_index = (0..=state.cursor)
-            .rev()
-            .find(|&i| {
-                !matches!(
-                    state.plan[i].action,
-                    RebaseAction::Squash | RebaseAction::Fixup | RebaseAction::Drop
-                )
-            })
-            .ok_or_else(|| {
-                RebaseError::InvalidPlan(
-                    "a squash/fixup group has no leader — validate_plan should have rejected \
-                     this plan"
-                        .to_string(),
-                )
-            })?;
-        // The collapsed commit keeps the LEADER's author and message, not the last group
-        // member's — `original_commit`/`message` at this point belong to this step's own (last)
-        // commit, which is the wrong one; the leader is the semantically-original commit for the
-        // whole group.
+        let leader_index = group_leader(state)?;
+        // The group's commit keeps the LEADER's author and message, not the last member's.
         let leader_commit =
             repo.find_commit(Oid::from_str(&state.plan[leader_index].commit_id)?)?;
-        let combined_message = state.plan[leader_index]
-            .combined_message
-            .clone()
-            .unwrap_or_else(|| match &state.plan[leader_index].action {
-                // A `Reword`ed leader's new message is what the user asked this commit to say,
-                // so it wins over the leader's original message as the implicit fallback.
-                RebaseAction::Reword { message } => message.clone(),
-                _ => crate::message_text::message(&leader_commit),
-            });
+        let combined_message = group_message(repo, state)?;
+        let leader_author = crate::message_text::author(&leader_commit)?;
 
-        let final_tree = repo.head()?.peel_to_commit()?.tree()?;
+        let head = repo.head()?.peel_to_commit()?;
         let group_parent = repo.find_commit(state.group_start_parent.ok_or_else(|| {
             RebaseError::InvalidPlan(
                 "ends_a_group fired without a recorded group_start_parent — internal rebase \
@@ -1511,25 +1627,32 @@ fn after_landed(
         })?)?;
         // Every step of the group added nothing and was left out (#1150): no commit, as git
         // leaves none.
-        if repo.head()?.peel_to_commit()?.id() != group_parent.id() {
-            // No `HeadUpdate` here: libgit2 rejects a ref-updating commit() whose
-            // first parent isn't the ref's *current* target, and the current target is the last
-            // intermediate commit in the group's chain, not `group_parent` — that's the whole
-            // point of the collapse (reparenting past that chain). Create the commit untethered,
+        let final_oid = if head.id() == group_parent.id() {
+            None
+        } else if is_group_commit(&head, group_parent.id(), &combined_message, &leader_author) {
+            // The members amended the group's commit as they landed (#1368): it is the one.
+            Some(head.id())
+        } else {
+            // A chain to collapse (steps committed by hand during a pause). No `HeadUpdate`:
+            // libgit2 rejects a ref-updating commit() whose first parent isn't the ref's
+            // *current* target, the last commit of the chain. Create the commit untethered,
             // then move HEAD to it directly.
             let final_oid = crate::commit::create_signed_reporting(
                 repo,
                 hooks,
                 None,
-                &crate::message_text::author(&leader_commit)?,
+                &leader_author,
                 &committer,
                 &combined_message,
-                &final_tree,
+                &head.tree()?,
                 &[&group_parent],
             )?;
             let final_commit = repo.find_commit(final_oid)?;
             let action = action_name(&state.plan[state.cursor].action);
             repo.reference("HEAD", final_oid, true, &step_reflog(action, &final_commit))?;
+            Some(final_oid)
+        };
+        if let Some(final_oid) = final_oid {
             // Every commit of the group became this one, as git lists them.
             for entry in &state.plan[leader_index..=state.cursor] {
                 if entry.action != RebaseAction::Drop {

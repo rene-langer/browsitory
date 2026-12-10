@@ -11,7 +11,7 @@ Browsitory runs your repository's client-side git hooks the way git does:
 | `post-checkout` | switch branches, check out a commit, or add a worktree (it runs in the new worktree) |
 | `post-merge` | after a merge commit, a fast-forward or a squash, or a pull with a fast-forward |
 | `applypatch-msg`, `pre-applypatch`, `post-applypatch` | apply a patch file with **Apply as commits** (see [Patches](patches.md#apply-a-patch-file)) |
-| `pre-rebase`, `post-rewrite` | rebase: **Rebase current branch onto here…** (the planner), the commit menu's one-click edits, **Fold staged changes into this commit**, and pull with rebase (`post-rewrite` once the rebase is done, also after Continue) |
+| `pre-rebase`, `post-checkout`, `post-commit`, `post-rewrite` | rebase: **Rebase current branch onto here…** (the planner), the commit menu's one-click edits, **Fold staged changes into this commit**, and pull with rebase (`post-rewrite rebase` once the rebase is done, also after Continue) |
 | `post-rewrite` | amend, **Reword…** on the latest commit, or fold staged changes into it |
 
 Hooks come from `core.hooksPath` (a relative path is relative to the repository root) or
@@ -83,14 +83,19 @@ runs none either, as `git merge` does.
 commit id, as from `git pull --rebase`). `post-rewrite` gets `rebase` or `amend` and, on its
 input, a line `<old id> <new id>` for each rewritten commit: commits squashed or fixed up
 together all map to the commit they became, and dropped commits and commits that became empty
-aren't listed. While a rebase's hooks run, the strip at the top of the repository shows them
-with **Cancel**; cancelling `pre-rebase` stops the rebase before it starts.
+aren't listed. As in git, a rebase also runs `post-checkout <old tip> <base> 1` when it starts
+on its base, `post-commit` after each commit it makes, and, for a reworded commit and each
+commit squashed or fixed up into the one before, `post-rewrite amend` with the commit before
+and after. While a rebase's hooks run, the strip at the top of the repository shows them with
+**Cancel**; cancelling `pre-rebase` stops the rebase before it starts.
 
 ??? note "Details"
-    git's own rebase also runs `post-rewrite amend` for each intermediate commit it amends while
-    squashing or rewording, and `post-commit` for each commit and `post-checkout` when it
-    starts. Browsitory builds those commits in one go and runs none of these during a rebase;
-    the `post-rewrite rebase` at the end lists the same commits as git's.
+    At an **Edit** stop the commit isn't made until you continue: `post-commit` runs then, once,
+    where git runs it at the stop and, if you changed the commit, again with
+    `post-rewrite amend` when you continue. With pull's `pull.rebase=merges`, the rebase's
+    hooks run once the branch moved, in git's order. git also runs `prepare-commit-msg` for each
+    commit a rebase makes, and `pre-commit` and `commit-msg` for a reworded one; Browsitory's
+    rebase doesn't.
 Finishing a paused merge, cherry-pick or revert with Commit runs the commit hooks. The commit
 that concludes a merge Browsitory staged without conflicts runs what `git merge` runs:
 `pre-merge-commit` instead of `pre-commit`, `.git/MERGE_MSG` for `prepare-commit-msg` and

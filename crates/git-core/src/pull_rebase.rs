@@ -289,6 +289,8 @@ fn rebase_merges_clean(
     let mut new_ids: HashMap<Oid, Oid> = HashMap::new();
     // The commits that became empty and were left out: `post-rewrite` doesn't list them.
     let mut left_out: HashSet<Oid> = HashSet::new();
+    // The commits made, each one `post-commit` once the branch moved (#1368).
+    let mut made = 0;
     for id in &order {
         let commit = repo.find_commit(*id)?;
         let parents: Vec<Oid> = commit
@@ -367,6 +369,7 @@ fn rebase_merges_clean(
             &parent_refs,
         )?;
         new_ids.insert(*id, new_id);
+        made += 1;
     }
 
     // A branch behind `onto` replays nothing and moves to it, as git fast-forwards it.
@@ -392,6 +395,12 @@ fn rebase_merges_clean(
         .filter(|id| !dropped.contains(id) && !left_out.contains(id))
         .map(|id| (id, new_ids[&id]))
         .collect();
+    // git's sequencer runs these as it detaches at `onto` and makes each commit; this rebase
+    // makes its commits in memory first, so they run in that order once the branch moved.
+    crate::hooks::run_post_checkout(repo, original_tip, onto_id, &mut hooks);
+    for _ in 0..made {
+        crate::commit::run_post_commit(repo, &mut hooks);
+    }
     crate::hooks::run_post_rewrite(repo, "rebase", &rewritten, &mut hooks);
     Ok(RebaseStepResult::Done)
 }
