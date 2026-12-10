@@ -87,8 +87,7 @@ pub(super) fn create_root_file(
 }
 
 pub(super) fn info_exclude_file(repo: &git2::Repository, reply: Sender<Result<PathBuf, ErrorDto>>) {
-    let _ = (repo, reply);
-    unimplemented!()
+    let _ = reply.send(git_core::root_file::info_exclude_file(repo).map_err(ErrorDto::from_error));
 }
 
 /// The variables' values for a user command (#894): the work tree root (the git folder of a bare

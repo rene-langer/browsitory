@@ -156,8 +156,7 @@ pub(super) fn forget_resolution(
     path: String,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = (repo, path, reply);
-    unimplemented!()
+    let _ = reply.send(git_core::rerere::forget(repo, &path).map_err(ErrorDto::from_error));
 }
 
 pub(super) fn resolve_whole_file(
