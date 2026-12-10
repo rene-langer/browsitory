@@ -1536,7 +1536,8 @@ fn fetch_with(
 ) -> Result<(), RemoteError> {
     let mut remote = match only.and_then(|only| only.url.as_deref()) {
         Some(url) => repo.remote_anonymous(url)?,
-        None => repo.find_remote(remote_name)?,
+        // Its URL as an included `insteadOf` rewrites it (#1409).
+        None => crate::remote_url_includes::find_remote(repo, remote_name)?,
     };
     let refspecs = match only {
         Some(only) if only.with_configured => {
@@ -2749,7 +2750,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
     let config = crate::remote_url_includes::config(repo)?;
     let mut remotes = Vec::new();
     for name in repo.remotes()?.iter().flatten().flatten() {
-        let remote = repo.find_remote(name)?;
+        let remote = crate::remote_url_includes::find_remote(repo, name)?;
         remotes.push(RemoteInfo {
             name: name.to_string(),
             fetch_url: listed_url(remote.url()?),
@@ -2907,7 +2908,7 @@ pub fn update_remote_urls(
     push_url: Option<&str>,
 ) -> Result<(), RemoteError> {
     // As loaded, `url.<base>.insteadOf` already applied: what `list_remotes` showed (#1378).
-    let remote = repo.find_remote(name)?;
+    let remote = crate::remote_url_includes::find_remote(repo, name)?;
     let loaded_fetch_url = remote.url()?.to_string();
     let loaded_push_url = remote.pushurl()?.map(str::to_string);
     drop(remote);
@@ -3260,7 +3261,8 @@ fn push_refs(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
-    let mut remote = repo.find_remote(request.remote_name)?;
+    // Its URLs as an included `insteadOf`/`pushInsteadOf` rewrites them (#1409).
+    let mut remote = crate::remote_url_includes::find_remote(repo, request.remote_name)?;
     let push_url = remote
         .pushurl()
         .ok()

@@ -12,6 +12,10 @@
 //! libgit2 can't add a file in the middle of another, so when an include matches, every level is
 //! rebuilt from its entries in order, with the included file's entries spliced in at the
 //! `path` entry, written to a temporary file per level and read back as a snapshot.
+//!
+//! What libgit2 reads itself (#1409): [`find_remote`] rewrites a remote's URLs by the
+//! `insteadOf` settings [`config`] reads, and [`reload`] gives libgit2 a config whose levels
+//! outside the repository are rebuilt the same way.
 
 use std::path::{Path, PathBuf};
 
@@ -39,21 +43,8 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
     if !entries.iter().any(|entry| pattern(&entry.name).is_some()) {
         return Ok(config);
     }
-    let urls: Vec<&[u8]> = entries
-        .iter()
-        .filter(|entry| is_remote_url(&entry.name))
-        .filter_map(|entry| entry.value.as_deref())
-        .collect();
-    let matches = |name: &str| {
-        pattern(name).is_some_and(|pattern| {
-            let flags = crate::wildmatch::Flags {
-                pathname: true,
-                casefold: false,
-            };
-            urls.iter()
-                .any(|url| crate::wildmatch::wildmatch(pattern.as_bytes(), url, flags))
-        })
-    };
+    let urls = remote_urls(&entries);
+    let matches = |name: &str| include_matches(&urls, name);
     if !entries.iter().any(|entry| matches(&entry.name)) {
         return Ok(config);
     }
@@ -101,8 +92,265 @@ pub(crate) fn config(repo: &Repository) -> Result<Config, git2::Error> {
     })
 }
 
+/// Each `remote.*.url` value of `entries`.
+fn remote_urls(entries: &[Entry]) -> Vec<&[u8]> {
+    entries
+        .iter()
+        .filter(|entry| is_remote_url(&entry.name))
+        .filter_map(|entry| entry.value.as_deref())
+        .collect()
+}
+
+/// Whether `name` is a `hasconfig:remote.*.url` include line whose pattern one of `urls`
+/// matches.
+fn include_matches(urls: &[&[u8]], name: &str) -> bool {
+    pattern(name).is_some_and(|pattern| {
+        let flags = crate::wildmatch::Flags {
+            pathname: true,
+            casefold: false,
+        };
+        urls.iter()
+            .any(|url| crate::wildmatch::wildmatch(pattern.as_bytes(), url, flags))
+    })
+}
+
 /// Each level of a rebuilt config and its text.
 type Levels = Vec<(ConfigLevel, Vec<u8>)>;
+
+/// What [`reload`] gave libgit2 for one repository: the repository's own config, the levels
+/// rebuilt for libgit2, the folder holding their files, and the config made with them.
+struct Given {
+    own: Config,
+    levels: Levels,
+    folder: tempfile::TempDir,
+    config: Config,
+}
+
+thread_local! {
+    /// By the repository's git folder.
+    static GIVEN: std::cell::RefCell<std::collections::HashMap<PathBuf, Given>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Makes `repo` read its config afresh (see `repo::reload_core_settings`), and makes the
+/// settings libgit2 reads itself (`core.autocrlf`, `core.excludesFile`, `http.followRedirects`
+/// and the rest) come from the files `hasconfig:remote.*.url` includes too (#1409): libgit2 is
+/// given the repository's config with each level outside the repository (system, XDG, global)
+/// that holds a matching include replaced by its rebuilt file, as [`config`] rebuilds it. The
+/// repository's own levels stay the files they are, so writes still go there; an include in
+/// them is one libgit2's reads still miss. Without a matching include libgit2 keeps the
+/// repository's own config.
+pub(crate) fn reload(repo: &Repository) -> Result<(), git2::Error> {
+    let key = repo.path().to_path_buf();
+    let previous = GIVEN.with(|given| given.borrow_mut().remove(&key));
+    let (own, previous) = match previous {
+        Some(given) => {
+            let Given {
+                own,
+                levels,
+                folder,
+                config,
+            } = given;
+            (own, Some((levels, folder, config)))
+        }
+        None => (repo.config()?, None),
+    };
+    let given = shared_levels(repo, &own).and_then(|levels| match levels {
+        None => Ok(None),
+        Some(levels) => give(repo, levels, previous).map(Some),
+    });
+    match given {
+        Ok(Some((levels, folder, config))) => {
+            GIVEN.with(|given| {
+                given.borrow_mut().insert(
+                    key,
+                    Given {
+                        own,
+                        levels,
+                        folder,
+                        config,
+                    },
+                )
+            });
+            Ok(())
+        }
+        Ok(None) => {
+            // Another config, then its own again: libgit2's cached settings are read afresh.
+            repo.set_config(&Config::new()?)?;
+            repo.set_config(&own)
+        }
+        Err(error) => {
+            let _ = repo.set_config(&own);
+            Err(error)
+        }
+    }
+}
+
+/// Sets the config made of `repo`'s own and `levels` as `repo`'s; `previous`, the one given
+/// last, is set again when it was made of the same levels and its files are still there.
+fn give(
+    repo: &Repository,
+    levels: Levels,
+    previous: Option<(Levels, tempfile::TempDir, Config)>,
+) -> Result<(Levels, tempfile::TempDir, Config), git2::Error> {
+    let file =
+        |folder: &tempfile::TempDir, index: usize| folder.path().join(format!("{index}.gitconfig"));
+    if let Some((given_levels, folder, config)) = previous {
+        let kept = (0..given_levels.len()).all(|index| file(&folder, index).is_file());
+        if given_levels == levels && kept {
+            repo.set_config(&Config::new()?)?;
+            repo.set_config(&config)?;
+            return Ok((levels, folder, config));
+        }
+    }
+    let io = |error: std::io::Error| {
+        git2::Error::from_str(&format!("could not read git config: {error}"))
+    };
+    let folder = tempfile::TempDir::new().map_err(io)?;
+    // A config of its own, read as libgit2 reads a repository's, so the one `repo` keeps isn't
+    // changed.
+    let mut config = Repository::open(repo.path())?.config()?;
+    for (index, (level, text)) in levels.iter().enumerate() {
+        std::fs::write(file(&folder, index), text).map_err(io)?;
+        config.add_file(&file(&folder, index), *level, true)?;
+    }
+    // An added level's write order is its level, ahead of the repository's own; libgit2 writes
+    // a repository's config to its local level only.
+    let mut local = libgit2_sys::GIT_CONFIG_LEVEL_LOCAL;
+    // SAFETY: the config is live; libgit2 reads the one level.
+    let code = unsafe { git_config_set_writeorder(config.raw(), &mut local, 1) };
+    if code < 0 {
+        return Err(git2::Error::last_error(code));
+    }
+    repo.set_config(&config)?;
+    Ok((levels, folder, config))
+}
+
+/// The rebuilt text of each level of `own` outside the repository that holds an include
+/// `hasconfig:remote.*.url` matches; `None` when none does.
+fn shared_levels(repo: &Repository, own: &Config) -> Result<Option<Levels>, git2::Error> {
+    let entries = entries(own)?;
+    if !entries.iter().any(|entry| pattern(&entry.name).is_some()) {
+        return Ok(None);
+    }
+    let urls = remote_urls(&entries);
+    let matches = |name: &str| include_matches(&urls, name);
+    let shared = |level: ConfigLevel| {
+        matches!(
+            level,
+            ConfigLevel::ProgramData | ConfigLevel::System | ConfigLevel::XDG | ConfigLevel::Global
+        )
+    };
+    let mut wanted: Vec<ConfigLevel> = Vec::new();
+    for entry in &entries {
+        if shared(entry.level) && matches(&entry.name) && !wanted.contains(&entry.level) {
+            wanted.push(entry.level);
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(None);
+    }
+    let mut levels: Levels = Vec::new();
+    for level in wanted {
+        let mut text = Vec::new();
+        for entry in entries.iter().filter(|entry| entry.level == level) {
+            add(repo, &mut text, entry, &matches, 0)?;
+        }
+        levels.push((level, text));
+    }
+    Ok(Some(levels))
+}
+
+// Not bound by libgit2-sys; part of libgit2's API (since 1.4; `set_writeorder` since 1.8).
+extern "C" {
+    fn git_config_set_writeorder(
+        config: *mut libgit2_sys::git_config,
+        levels: *mut libgit2_sys::git_config_level_t,
+        len: usize,
+    ) -> std::ffi::c_int;
+    fn git_remote_set_instance_url(
+        remote: *mut libgit2_sys::git_remote,
+        url: *const std::ffi::c_char,
+    ) -> std::ffi::c_int;
+    fn git_remote_set_instance_pushurl(
+        remote: *mut libgit2_sys::git_remote,
+        url: *const std::ffi::c_char,
+    ) -> std::ffi::c_int;
+}
+
+/// `repo.find_remote(name)` with its URLs rewritten by `url.<base>.insteadOf` and
+/// `pushInsteadOf` as [`config`] reads them (#1409): libgit2 rewrites them when it loads the
+/// remote, from a config without these includes. The rules are libgit2's (`apply_insteadof`),
+/// which are git's: the longest matching base wins; a `pushurl` is rewritten by `insteadOf`,
+/// a remote without one pushes to its URL rewritten by `pushInsteadOf` when one matches.
+pub(crate) fn find_remote<'r>(
+    repo: &'r Repository,
+    name: &str,
+) -> Result<git2::Remote<'r>, git2::Error> {
+    let remote = repo.find_remote(name)?;
+    let config = config(repo)?;
+    let last = |key: &str| -> Result<Option<String>, git2::Error> {
+        match config.get_string(key) {
+            Ok(value) if !value.is_empty() => Ok(Some(value)),
+            Ok(_) => Ok(None),
+            Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    };
+    let Some(url) = last(&format!("remote.{name}.url"))? else {
+        return Ok(remote);
+    };
+    let fetch_url = instead_of(&config, &url, "insteadof")?.unwrap_or_else(|| url.clone());
+    let push_url = match last(&format!("remote.{name}.pushurl"))? {
+        Some(push_url) => Some(instead_of(&config, &push_url, "insteadof")?.unwrap_or(push_url)),
+        None => instead_of(&config, &url, "pushinsteadof")?,
+    };
+    if remote.url_bytes() != fetch_url.as_bytes() {
+        let url = std::ffi::CString::new(fetch_url)
+            .map_err(|_| git2::Error::from_str("remote URL holds a NUL"))?;
+        // SAFETY: the remote is live; libgit2 copies the URL.
+        let code = unsafe { git_remote_set_instance_url(remote.raw(), url.as_ptr()) };
+        if code < 0 {
+            return Err(git2::Error::last_error(code));
+        }
+    }
+    if let Some(push_url) = push_url {
+        if remote.pushurl_bytes() != Some(push_url.as_bytes()) {
+            let url = std::ffi::CString::new(push_url)
+                .map_err(|_| git2::Error::from_str("remote URL holds a NUL"))?;
+            // SAFETY: as above.
+            let code = unsafe { git_remote_set_instance_pushurl(remote.raw(), url.as_ptr()) };
+            if code < 0 {
+                return Err(git2::Error::last_error(code));
+            }
+        }
+    }
+    Ok(remote)
+}
+
+/// `url` with the longest `url.<base>.<suffix>` value it starts with replaced by `<base>`;
+/// `None` when none matches.
+fn instead_of(config: &Config, url: &str, suffix: &str) -> Result<Option<String>, git2::Error> {
+    let mut best: Option<(usize, String)> = None;
+    let mut iter = config.entries(Some(&format!("url\\..*\\.{suffix}")))?;
+    while let Some(entry) = iter.next() {
+        let entry = entry?;
+        let name = String::from_utf8_lossy(entry.name_bytes()).into_owned();
+        let Some(base) = name
+            .strip_prefix("url.")
+            .and_then(|rest| rest.strip_suffix(&format!(".{suffix}")))
+        else {
+            continue;
+        };
+        let value = String::from_utf8_lossy(entry.value_bytes()).into_owned();
+        let shorter = best.as_ref().is_some_and(|(len, _)| value.len() <= *len);
+        if value.is_empty() || !url.starts_with(&value) || shorter {
+            continue;
+        }
+        best = Some((value.len(), format!("{base}{}", &url[value.len()..])));
+    }
+    Ok(best.map(|(_, url)| url))
+}
 
 thread_local! {
     /// The levels of the last rebuilt config and the folder holding their files.

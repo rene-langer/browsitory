@@ -394,9 +394,24 @@ fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branc
 `hook.<name>.*`, `submodule.recurse`, `merge.log`, `merge.suppressDest`,
 `status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
 `mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
-driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
-`core.autocrlf`, `core.ignorecase`, `core.attributesFile`, `core.excludesFile`,
-`http.followRedirects` …) still sees libgit2's view (#1409).
+driver names. Writes still go to `repo.config()`. What libgit2 reads itself (#1409):
+`url.<base>.insteadOf`/`pushInsteadOf` are applied again from that config where Browsitory
+loads a remote to fetch, push or list it (`remote_url_includes::find_remote`, libgit2's
+`apply_insteadof` rules, set with `git_remote_set_instance_url`/`_pushurl`, which libgit2-sys
+doesn't bind). For the rest (`core.autocrlf`, `core.eol`, `core.filemode`, `core.ignorecase`,
+`core.attributesFile`, `core.excludesFile`, `http.followRedirects` …) `repo::reload_core_settings`,
+which the worker runs before every command, gives libgit2 a config of its own
+(`remote_url_includes::reload`): the repository's config opened afresh, each level outside the
+repository (ProgramData, system, XDG, global) that holds a matching include replaced (`force`)
+by its rebuilt file, and the write order set to the local level, as libgit2 sets it for a
+repository (`git_config_set_writeorder`; an added level would otherwise take the writes). The
+repository's own config object is kept and given back once no include matches. Left out: an
+include in the repository's own config (`.git/config`, `config.worktree`), as that level must
+stay the file writes go to; libgit2 reads `core.attributesFile`/`core.excludesFile` once per
+`Repository` (its attribute cache); and transfers run on a `Repository` the helper thread
+opens, without this config, so `http.followRedirects` from such an include isn't applied there.
+libgit2's local transport pushes to the remote's URL even when its push URL differs
+(`local_push`), with or without an include. Pinned in `tests/hasconfig_libgit2.rs`.
 
 ## The `RepoClient` IPC boundary
 
