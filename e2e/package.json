@@ -20,7 +20,7 @@
     "@wdio/spec-reporter": "^10",
     "@wdio/types": "^10",
     "tsx": "^4",
-    "typescript": "~6.0.2",
+    "typescript": "~7.0.0",
     "webdriverio": "^10"
   }
 }
