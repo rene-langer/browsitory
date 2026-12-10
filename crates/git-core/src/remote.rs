@@ -284,6 +284,13 @@ pub trait CredentialProvider {
         username: Option<&str>,
         allowed: CredentialType,
     ) -> Result<Cred, git2::Error>;
+
+    /// Uses `profile` (another remote's, a submodule's on a recursive push, #1442) from here on
+    /// and returns the one it used, to swap back afterwards. A provider without profiles keeps
+    /// asking as it did.
+    fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
+        profile
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

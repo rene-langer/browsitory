@@ -33,6 +33,7 @@ pub mod line_history;
 mod line_patch;
 pub mod locate;
 mod mailmap;
+pub mod maintenance;
 pub mod merge;
 mod merge_driver;
 mod merge_msg;
