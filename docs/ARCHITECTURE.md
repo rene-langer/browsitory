@@ -1961,7 +1961,11 @@ certificate.
     `git commit --fixup`'s `commit: fixup! <subject>`; a new branch (also a worktree's)
     `branch: Created from <start point>` (`branch::create_branch_at`; a full `refs/heads/` or
     `refs/remotes/` start point is shortened to what one types for git), where libgit2 writes
-    the commit's id. Compared with git in `tests/operation_reflog.rs`.
+    the commit's id. Compared with git in `tests/operation_reflog.rs`. The subject in these
+    messages (and in a rebase step's `rebase (<action>): …`) is the message's first line, as git
+    cuts it (`message_text::first_line`, #1414), not libgit2's summary, which joins the first
+    paragraph's lines; `fixup! <subject>` is the fixup commit's own first line, so it keeps
+    git's joined `%s` (`tests/reflog_first_line.rs`).
   - The signer runs before any ref moves, so on failure HEAD and refs never move. Config errors
     (unsupported `gpg.format`, missing SSH key) are checked first and touch nothing, including for
     cherry-pick/revert, which validate before staging. A signer-program failure during

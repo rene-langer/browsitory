@@ -77,7 +77,10 @@ pub fn fold_staged_into(
             &parents,
         )?;
         // As `git commit --amend` writes it (#1406).
-        let reflog = format!("commit (amend): {}", crate::message_text::summary(&target));
+        let reflog = format!(
+            "commit (amend): {}",
+            crate::message_text::first_line(&target)
+        );
         move_branch(repo, &branch_ref, head.id(), amended, &reflog)?;
         crate::hooks::run_post_rewrite(repo, "amend", &[(head.id(), amended)], &mut hooks);
         return Ok((None, RebaseStepResult::Done));

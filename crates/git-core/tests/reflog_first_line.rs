@@ -144,7 +144,10 @@ fn a_cherry_pick_s_reflog_message_takes_the_first_line_as_git_does() {
     let repo = Repository::open(ours.path()).unwrap();
     let outcome =
         git_core::pick::cherry_pick(&repo, &picked, None, HookOptions::default()).unwrap();
-    assert!(matches!(outcome, PickOutcome::Committed { .. }), "{outcome:?}");
+    assert!(
+        matches!(outcome, PickOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
 
     let messages = assert_as_git(ours.path(), theirs.path(), 1);
     assert_eq!(messages, ["cherry-pick: line one"]);
