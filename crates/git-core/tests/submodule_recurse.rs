@@ -915,3 +915,35 @@ fn without_the_setting_a_pull_s_rebase_leaves_the_submodules_alone() {
     assert_eq!(state(&ours), state(&theirs));
     assert_eq!(sub_head(&ours), fixture.s1);
 }
+
+/// A submodule branch with a commit of its own: git's `--rebase` rebases it onto the recorded
+/// commit; Browsitory, as Update does with `rebase` (#1356), names that submodule as not moved
+/// and leaves it as it is. The superproject's rebase is done. Owner decision (#1411).
+#[test]
+fn a_submodule_branch_with_its_own_commit_is_reported_not_rebased() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, _theirs) = diverged(&fixture, "l", false);
+    let sub = ours.join("sub");
+    git_ok(&sub, &["switch", "-q", "-c", "work"]);
+    std::fs::write(sub.join("w"), "w\n").unwrap();
+    git_ok(&sub, &["add", "w"]);
+    git_ok(&sub, &["commit", "-q", "-m", "w"]);
+    let own = git_ok(&sub, &["rev-parse", "HEAD"]);
+
+    let error = pull_rebase(&ours).unwrap_err();
+
+    let message = error.to_string();
+    assert!(
+        message.contains("sub") && message.contains("submodule.recurse"),
+        "{message}"
+    );
+    assert_eq!(sub_head(&ours), own);
+    assert_eq!(git_ok(&ours, &["log", "-1", "--format=%s"]), "local");
+    assert_eq!(
+        git_ok(&ours, &["rev-parse", "HEAD~1"]),
+        fixture.commit_of("other")
+    );
+}

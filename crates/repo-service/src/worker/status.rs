@@ -543,6 +543,7 @@ pub(super) fn commit(
         sign_off,
         git_core::commit::CommitOptions::default(),
         set,
+        false,
         op,
         events,
         reply,
@@ -556,7 +557,10 @@ pub(super) fn commit(
 /// reply: reported (the commit box shows it running) and cancellable like `post-commit` (#178).
 /// Its result, a cancel included, never changes the outcome, and "Skip hooks" doesn't skip it
 /// (as `git merge --no-verify`).
-/// `options`: Commit all or a commit with no changes (#1349).
+/// `options`: Commit all or a commit with no changes (#1349). `pull_merge`: the clean merge is
+/// a pull's; once its commit landed (and after `post-merge`) the submodules move as after
+/// `git pull`'s merge commit (#1411). A submodule that can't is the reply's error: the commit
+/// stands.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn commit_with_options(
     repo: &mut git2::Repository,
@@ -566,6 +570,7 @@ pub(super) fn commit_with_options(
     sign_off: bool,
     options: git_core::commit::CommitOptions,
     set: git_core::commit::CommitHookSet,
+    pull_merge: bool,
     op: super::remote::TransferOp,
     events: Sender<super::HookEvent>,
     reply: Sender<Result<git_core::commit::CommitOutcome, ErrorDto>>,
@@ -611,8 +616,15 @@ pub(super) fn commit_with_options(
             },
         );
     }
+    let concluded_pull = pull_merge && result.as_ref().is_ok_and(|committed| committed.merge_hooks);
+    let mut answer = commit_reply(result.map(|committed| committed.commit_id));
+    if concluded_pull {
+        if let Err(error) = git_core::merge::update_submodules_after_pull(repo) {
+            answer = Err(ErrorDto::from_error(error));
+        }
+    }
     op.clear();
-    let _ = reply.send(commit_reply(result.map(|committed| committed.commit_id)));
+    let _ = reply.send(answer);
     committed
 }
 

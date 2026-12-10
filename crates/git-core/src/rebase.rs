@@ -117,6 +117,13 @@ pub enum RebaseError {
     /// The `pre-rebase` hook was cancelled; nothing changed.
     #[error("{0}")]
     Hook(#[from] crate::hooks::HookError),
+    /// A pull's rebase with `submodule.recurse`: local commits record a submodule change
+    /// (#1411); nothing changed.
+    #[error(transparent)]
+    SubmoduleCommits(#[from] crate::submodule::SubmoduleCommitsToRebase),
+    /// A pull's rebase is done, but `submodule.recurse` couldn't move every submodule (#1411).
+    #[error(transparent)]
+    SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
 }
 
 /// The refusal copy for [`RebaseError::RestLeft`]: the first path, and how many others there are.

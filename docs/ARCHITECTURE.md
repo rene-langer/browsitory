@@ -3361,9 +3361,20 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   trees; failures are collected by path into `SubmodulesNotUpdated` (the operation itself is
   done). `pull_after_fetch` runs `update_after_pull` (every initialized submodule, recursively)
   after `UpToDate` and `FastForwarded`, as `git pull` runs `git submodule update --recursive
-  --checkout`. `start_merge` doesn't: `git merge` ignores `submodule.recurse`. A hard reset keeps
-  a submodule's local changes (the safe checkout) where git's forced one drops them; the pull's
-  merge and rebase after `Diverged` go through `start_merge`/`pull_rebase` and don't recurse yet (#1411).
+  --checkout`, or with `rebase` (a pull that rebases) Update's `rebase` mode (a fast-forward of
+  the submodule's branch or detached HEAD, else `UpdateNeedsBranchWork`), as `--rebase` (#1411).
+  `start_merge` doesn't: `git merge` ignores `submodule.recurse`. After `Diverged` (#1411):
+  `start_pull_rebase` and `rebase_merges` run `update_after_pull(rebase)` when they finish in one
+  go (a rebase continued after a conflict doesn't, as `git rebase --continue` doesn't), and
+  refuse first with `SubmoduleCommitsToRebase` when HEAD's commits since the upstream and its
+  fork point add or change a gitlink (git's `submodule_touches_in_range`; a merge counts a
+  gitlink differing from every parent), as `pull_fetched` does for a branch ahead. "Pull →
+  Merge" (`MergeOptions::pull`): repo-service runs `merge::update_submodules_after_pull` after
+  the post-merge of a fast-forward, and remembers the pull on its `CleanMerge`, so the commit
+  concluding it does so after `post-merge`; a failure is that commit's error, the commit
+  stands. A conflicted pull merge isn't a `CleanMerge`, so its commit moves nothing, as git. A
+  hard reset keeps a submodule's local changes (the safe checkout) where git's forced one drops
+  them.
   A command as `update` in `.gitmodules` makes git die in `status`, `submodule status` and
   `submodule update` alike (#1374), which `list_submodules` and every Update match.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a
