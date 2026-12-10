@@ -4,7 +4,7 @@
 
 use std::fs::File;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
@@ -33,6 +33,13 @@ pub fn existing_root_files(workdir: &Path) -> Vec<String> {
         .filter(|name| std::fs::symlink_metadata(workdir.join(name)).is_ok())
         .map(|name| name.to_string())
         .collect()
+}
+
+/// The repository's `info/exclude` ([`crate::stage::info_exclude_path`], the main repository's
+/// for a linked worktree), created empty with its folder when missing, for the editor (#1418).
+pub fn info_exclude_file(repo: &git2::Repository) -> Result<PathBuf, RootFileError> {
+    let _ = repo;
+    unimplemented!()
 }
 
 /// Creates an empty `name`, one of `ROOT_FILES`, at the work tree root. Never overwrites: an

@@ -45,6 +45,9 @@ pub struct StatusEntry {
     /// earlier (#1404, `rerere::annotate`): the file has no conflict markers left, and marking
     /// it resolved keeps that resolution.
     pub reused_resolution: bool,
+    /// git's rerere lists the file in its session (`MERGE_RR`, what `git rerere status` lists,
+    /// #1420): it recorded the conflict and records the resolution at the next commit.
+    pub recording_resolution: bool,
     /// The path (or a rename's old path) isn't valid UTF-8 (#1354): `path` is only a name to
     /// show, git's quoting of the bytes (`caf\351.txt`), and no command can act on it.
     pub non_utf8_path: bool,
@@ -116,6 +119,7 @@ fn new_file(path: String) -> StatusEntry {
         intent_to_add: false,
         merge_driver: None,
         reused_resolution: false,
+        recording_resolution: false,
         non_utf8_path: false,
         index_executable: None,
     }

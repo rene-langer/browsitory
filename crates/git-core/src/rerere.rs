@@ -66,6 +66,27 @@ pub(crate) fn clear(repo: &Repository) {
     let _ = clear_session(repo);
 }
 
+/// Why [`forget`] did nothing.
+#[derive(Debug, thiserror::Error)]
+pub enum ForgetError {
+    #[error("rerere is off in this repository.")]
+    Off,
+    #[error("Another git command is using rerere's state (MERGE_RR.lock exists).")]
+    Busy,
+    #[error("'{0}' isn't a conflict rerere knows.")]
+    NotConflicted(String),
+    #[error("There is no recorded resolution for '{0}'.")]
+    NoResolution(String),
+    #[error("Couldn't forget the resolution: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// git's `rerere forget <path>` (#1420): see the module docs.
+pub fn forget(repo: &Repository, path: &str) -> Result<(), ForgetError> {
+    let _ = (repo, path);
+    unimplemented!()
+}
+
 /// Sets `StatusEntry::reused_resolution` on each conflicted entry whose file a recorded
 /// resolution resolved: rerere is on, the session (`MERGE_RR`) doesn't list the file (rerere
 /// lists the conflicts it couldn't resolve), the work-tree file has no conflict hunks, and the
