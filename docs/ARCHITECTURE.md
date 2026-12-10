@@ -2541,7 +2541,9 @@ of a detached start, then git's `bisect_clean_state`).
   `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
   message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
   `--- <file>`). The `Date:` header is read by `git_date::parse`, as `git am` hands it to git's
-  `parse_date` (#1374); one it can't read dates the commit now, where `git am` refuses it (#1410).
+  `parse_date` (#1374); a mail with one it can't read is refused, before any mail of the file is
+  applied, as `git am` stops with `invalid date format` (`PatchError::InvalidDate`, #1410). A
+  mail without `Date:` is dated now, as by `git am` (`tests/patch_mail_date.rs`).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
