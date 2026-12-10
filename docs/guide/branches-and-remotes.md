@@ -460,6 +460,10 @@ changing nothing. With a rebase configured, it refuses while changes are staged,
     `branch.<name>.remote = .`) is named as `git branch -vv` names it: "Tracks main", "Pull from
     main". So is an upstream your remote's fetch refspec stores elsewhere ("mirror/feature").
     **Fetch** on such a branch fetches the first remote: a local upstream has nothing to fetch.
+    An upstream no fetch refspec of its remote stores at all is pulled as `git pull` pulls it:
+    the pull fetches that branch into `FETCH_HEAD` only, and fast-forwards to, merges or rebases
+    onto `FETCH_HEAD` (named so in the pull's dialog), with git's merge message
+    ("Merge branch 'feature' of …").
 
     With `pull.rebase=merges` the pull keeps your merge commits, as `git pull --rebase=merges`
     does: each side of a merge is replayed onto the upstream and merged again, with the merge's

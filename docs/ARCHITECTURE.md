@@ -1706,9 +1706,18 @@ certificate.
   `branch.<name>.merge` to (`+refs/heads/*:refs/remotes/mirror/*` gives
   `refs/remotes/mirror/<branch>`), never an assumed `refs/remotes/<remote>/<branch>` (kept only
   for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
-  it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
-  `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
-  it). Pull fetches nothing for `remote = .`. The displayed upstream is the tracking ref's short
+  it. A merge ref no refspec maps has none: no counts, not gone. Pull then does what `git pull`
+  does (#1413): its fetch (`remote::fetch_for_pull`) adds the merge ref, without a destination
+  and first, to the remote's own refspecs (`ExplicitFetch::with_configured`), so libgit2 writes
+  it as `FETCH_HEAD`'s first line; every other entry is then marked `not-for-merge`, as git
+  writes them (libgit2 marks each entry of a refspec without wildcards for merge).
+  `pull_after_fetch` reads the commit from that entry and answers with `upstream_ref`
+  `FETCH_HEAD`, which the merge (`merge::resolve_target`, named by `merge_msg` as `FETCH_HEAD`
+  names it, "Merge branch 'x' of <url>") and the rebase (`revparse`, the first line; no fork
+  point, as git has none without a tracking ref) take. `FETCH_HEAD` is parsed by Browsitory
+  (`remote::fetch_head_merge`): git2's `fetchhead_foreach` panics on an entry without a ref
+  name. Without such an entry Pull refuses with `RemoteError::UpstreamNotTracked`. Pull fetches
+  nothing for `remote = .`. The displayed upstream is the tracking ref's short
   name (#1412, `UpstreamInfo`/`BranchInfo::tracking_name`, git's `%(upstream:short)`: `main`
   for `remote = .`, `mirror/feature`), `<remote>/<branch>` only without one (the frontend's
   `lib/upstream.ts`); `BranchInfo.upstream` stays `<remote>/<branch>` for forge links. The
