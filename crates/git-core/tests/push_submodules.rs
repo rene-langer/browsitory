@@ -634,3 +634,58 @@ fn a_submodules_own_only_setting_means_on_demand_there() {
     assert_eq!(subjects(ours.path()), subjects(theirs.path()));
     assert_eq!(subjects(ours.path()), "inner two, sub two, bump sub");
 }
+
+/// What `refusal` says before a push starts, for each setting.
+fn refusal_of(world: &World) -> Option<String> {
+    git_core::push_submodules::refusal(
+        &world.repo(),
+        "origin",
+        git_core::push_submodules::SubmodulePush::CurrentBranch,
+    )
+    .map(|error| error.to_string())
+}
+
+#[test]
+fn refusal_names_what_the_push_would_refuse_before_it_starts() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let world = World::new();
+    // The submodule has no `origin` and the setting is off: nothing to refuse.
+    git_ok(
+        &world.work().join("sub"),
+        &["remote", "rename", "origin", "up"],
+    );
+    assert_eq!(refusal_of(&world), None);
+
+    world.config(&["push.recurseSubmodules", "on-demand"]);
+    let message = refusal_of(&world).unwrap();
+    assert!(message.contains("has no remote 'origin'"), "{message}");
+
+    git_ok(
+        &world.work().join("sub"),
+        &["remote", "rename", "up", "origin"],
+    );
+    assert_eq!(refusal_of(&world), None);
+
+    world.config(&["push.recurseSubmodules", "check"]);
+    let message = refusal_of(&world).unwrap();
+    assert!(
+        message.contains("can not be found on any remote") && message.contains("sub"),
+        "{message}"
+    );
+    let to = git_core::push_submodules::refusal(
+        &world.repo(),
+        "origin",
+        git_core::push_submodules::SubmodulePush::Branch {
+            local: "main",
+            remote: "other",
+        },
+    );
+    assert!(to.is_some());
+
+    world.config(&["push.recurseSubmodules", "sometimes"]);
+    let message = refusal_of(&world).unwrap();
+    assert!(message.contains("push.recurseSubmodules"), "{message}");
+    assert!(world.state().starts_with(UNTOUCHED), "{}", world.state());
+}
