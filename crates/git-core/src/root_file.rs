@@ -3,7 +3,6 @@
 //! missing. There is no general file creation: only these two names, only at the root.
 
 use std::fs::File;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -73,9 +72,6 @@ fn create_new(path: &Path, name: &str) -> Result<(), RootFileError> {
         Ok(meta) if meta.file_type().is_file() => Ok(()),
         // Windows answers a folder there with "access denied", not "already exists".
         Ok(_) => Err(RootFileError::NotAFile(name.to_string())),
-        Err(_) if error.kind() == ErrorKind::AlreadyExists => {
-            Err(RootFileError::NotAFile(name.to_string()))
-        }
         Err(_) => Err(RootFileError::Io {
             name: name.to_string(),
             source: error,
