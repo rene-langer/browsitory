@@ -52,9 +52,8 @@ the others, put it there yourself:
     `browsitory.cmd` beside it). An update replaces it with `browsitory`: the Windows installers
     remove `tauri-app.exe` and `browsitory.cmd` and move the Start-menu and desktop shortcuts to
     the new program. A taskbar pin may need to be made again, and an alias or script of your
-    own that names `tauri-app` needs the new name. The `.deb` and `.rpm` keep a
-    `/usr/bin/tauri-app` that starts `browsitory`, so the app can restart after the update from
-    0.25.0.
+    own that names `tauri-app` needs the new name. On Linux, a `.deb` or `.rpm` update straight
+    from 0.25.0 closes the app instead of restarting it: start it again from the menu.
 
 **Updates.** The desktop app checks for new versions by itself and offers to restart when one
 is ready (see [The main window](main-window.md)). To check only when you ask, clear **Check for

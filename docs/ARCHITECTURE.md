@@ -4542,8 +4542,10 @@ per platform:
 - macOS: the update replaces the whole `.app`; Tauri's restart reads `CFBundleExecutable` from
   the new `Info.plist`, so it starts `browsitory`.
 - `.deb`/`.rpm`: the 0.25.0 app restarts after its update by running the path it was started
-  from, `/usr/bin/tauri-app`. So the packages keep that path as `linux/tauri-app`, a script that
-  `exec`s `/usr/bin/browsitory` (not a symlink, which would make the window `tauri-app`).
+  from, `/usr/bin/tauri-app`. 0.26.0 shipped that path as a script that `exec`ed
+  `/usr/bin/browsitory`; 0.27.0 dropped it (#1426, owner's decision), so an update straight
+  from 0.25.0 to 0.27.0 or later quits after installing instead of restarting, and the user
+  starts the app again.
 - AppImage: the update replaces the file in place, and the restart runs `$APPIMAGE`.
 
 The Windows install folder on `PATH` gives a `browsitory` command directly, so `browsitory.cmd`
