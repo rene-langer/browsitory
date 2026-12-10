@@ -41,16 +41,17 @@ fn packed_repo() -> (TempDir, Repository) {
     (dir, repo)
 }
 
-/// Whether the packs were repacked within `limit`.
+/// Whether the three packs were repacked within `limit`: fewer packs, or (on Windows, where the
+/// worker's open repository keeps git from deleting the packs it replaced) a new one beside them.
 fn repacked_within(dir: &Path, limit: Duration) -> bool {
     let start = Instant::now();
     while start.elapsed() < limit {
-        if packs(dir) < 3 {
+        if packs(dir) != 3 {
             return true;
         }
         thread::sleep(Duration::from_millis(50));
     }
-    packs(dir) < 3
+    packs(dir) != 3
 }
 
 const RUNS: Duration = Duration::from_secs(20);
