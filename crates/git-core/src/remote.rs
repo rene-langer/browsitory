@@ -1577,14 +1577,17 @@ fn fetch_with(
             .map_err(|error| cancellation_or(cancel, error))?;
     }
     if let Some(branch) = head_branch {
-        follow_remote_head(repo, &settings, remote_name, &branch)?;
+        let note = follow_remote_head(repo, &settings, remote_name, &branch)?;
+        if let Some(note) = note {
+            reporter.borrow_mut().note(&note);
+        }
     }
     Ok(())
 }
 
 /// How a fetch treats `refs/remotes/<remote>/HEAD` (#1437): `remote.<name>.followRemoteHEAD`,
 /// else `fetch.followRemoteHEAD`, as git 2.48+ reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum FollowRemoteHead {
     /// Create it when missing (git's default).
     Create,
@@ -1592,6 +1595,9 @@ enum FollowRemoteHead {
     Always,
     /// Leave it alone.
     Never,
+    /// As `Create`, and say when it names another branch than the remote's HEAD, unless that
+    /// is the branch given (`warn-if-not-<branch>`).
+    Warn(Option<String>),
 }
 
 fn follow_remote_head_setting(
@@ -1607,8 +1613,9 @@ fn follow_remote_head_setting(
             Some("create") => FollowRemoteHead::Create,
             Some("always") => FollowRemoteHead::Always,
             Some("never") => FollowRemoteHead::Never,
-            Some(value) if value == "warn" || value.starts_with("warn-if-not-") => {
-                FollowRemoteHead::Create
+            Some("warn") => FollowRemoteHead::Warn(None),
+            Some(value) if value.starts_with("warn-if-not-") => {
+                FollowRemoteHead::Warn(value.strip_prefix("warn-if-not-").map(str::to_string))
             }
             _ => continue,
         };
@@ -1644,31 +1651,55 @@ fn advertised_head_branch(heads: &[git2::RemoteHead<'_>]) -> Option<String> {
 
 /// Points `refs/remotes/<remote>/HEAD` at `refs/remotes/<remote>/<branch>` once that exists, as
 /// `git fetch` does after the fetch, under the remote's `followRemoteHEAD`; reflog `fetch`.
+/// What `warn` says, in git's words, when the ref names another branch or a commit.
 fn follow_remote_head(
     repo: &Repository,
     config: &git2::Config,
     remote_name: &str,
     branch: &str,
-) -> Result<(), RemoteError> {
+) -> Result<Option<String>, RemoteError> {
     let mode = follow_remote_head_setting(config, remote_name)?;
     if mode == FollowRemoteHead::Never {
-        return Ok(());
+        return Ok(None);
     }
     let head = format!("refs/remotes/{remote_name}/HEAD");
     let target = format!("refs/remotes/{remote_name}/{branch}");
     if repo.find_reference(&target).is_err() {
-        return Ok(());
+        return Ok(None);
     }
-    let exists = match repo.find_reference(&head) {
-        Ok(_) => true,
-        Err(error) if error.code() == ErrorCode::NotFound => false,
+    let current = match repo.find_reference(&head) {
+        Ok(reference) => Some(reference),
+        Err(error) if error.code() == ErrorCode::NotFound => None,
         Err(error) => return Err(error.into()),
     };
-    if !exists || mode == FollowRemoteHead::Always {
+    let Some(current) = current else {
         repo.reference_symbolic(&head, &target, true, "fetch")?;
         log_remote_head(repo, config, &head)?;
+        return Ok(None);
+    };
+    match mode {
+        FollowRemoteHead::Always => {
+            repo.reference_symbolic(&head, &target, true, "fetch")?;
+            log_remote_head(repo, config, &head)?;
+            Ok(None)
+        }
+        FollowRemoteHead::Warn(quiet_for) if quiet_for.as_deref() != Some(branch) => {
+            let ours = match current.symbolic_target()? {
+                Some(name) => match name.strip_prefix(&format!("refs/remotes/{remote_name}/")) {
+                    Some(ours) if ours != branch => format!("'{ours}'"),
+                    _ => return Ok(None),
+                },
+                None => match current.target() {
+                    Some(commit) => format!("a detached HEAD pointing to '{commit}'"),
+                    None => return Ok(None),
+                },
+            };
+            Ok(Some(format!(
+                "'HEAD' at '{remote_name}' is '{branch}', but we have {ours} locally."
+            )))
+        }
+        _ => Ok(None),
     }
-    Ok(())
 }
 
 /// git's reflog entry `fetch` for the remote's HEAD, which libgit2 writes for no symbolic ref
