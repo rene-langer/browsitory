@@ -351,8 +351,10 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
     sets a remote's URL itself. The other settings Browsitory reads come from such a file too
     (proxy and certificates, `http.extraHeader`, push, pull and fetch settings, the commit
-    template, hooks folder …); settings that libgit2, the Git library Browsitory uses, applies
-    by itself, such as `url.<base>.insteadOf` and `core.autocrlf`, don't.
+    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`. Settings
+    that libgit2, the Git library Browsitory uses, applies by itself, such as `core.autocrlf`
+    and `core.excludesFile`, come from such a file when it is included from your user or system
+    git config, not from the repository's own `.git/config`.
 
     Without any email setting, the `EMAIL` environment variable gives the email, unless
     `user.useConfigOnly` is set. Where git guesses a missing name or email from your system,

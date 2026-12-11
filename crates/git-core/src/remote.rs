@@ -784,10 +784,7 @@ pub(crate) fn upstream_tracking_ref(
     remote_name: &str,
     remote_branch: &str,
 ) -> Option<String> {
-    let source = match remote_branch.starts_with("refs/") {
-        true => remote_branch.to_string(),
-        false => format!("refs/heads/{remote_branch}"),
-    };
+    let source = merge_source(remote_branch);
     if remote_name == "." {
         return Some(source);
     }
@@ -795,6 +792,66 @@ pub(crate) fn upstream_tracking_ref(
         return Some(format!("refs/remotes/{remote_name}/{remote_branch}"));
     }
     tracking_ref_of(repo, remote_name, &source).ok().flatten()
+}
+
+/// The remote's ref an upstream `remote_branch` names: itself when a full ref, else the branch.
+fn merge_source(remote_branch: &str) -> String {
+    match remote_branch.starts_with("refs/") {
+        true => remote_branch.to_string(),
+        false => format!("refs/heads/{remote_branch}"),
+    }
+}
+
+/// The upstream a pull of a merge ref no fetch refspec maps reconciles with (#1413).
+pub(crate) const FETCH_HEAD: &str = "FETCH_HEAD";
+
+/// The commit `FETCH_HEAD` marks for merge from the remote's ref `source`, as `git pull` reads
+/// what its fetch wrote (#1413); `None` without such an entry.
+fn fetched_for_merge(repo: &Repository, source: &str) -> Option<git2::Oid> {
+    fetch_head_merge(repo, Some(source)).map(|(_, _, id)| id)
+}
+
+/// The first entry of `FETCH_HEAD` marked for merge (from the remote's ref `source` when
+/// given): the remote's ref (`None` for an entry that names none), its URL and the commit; what
+/// `git merge FETCH_HEAD` merges. Read here, not with libgit2's `fetchhead_foreach`, whose
+/// binding panics on an entry without a ref name.
+pub(crate) fn fetch_head_merge(
+    repo: &Repository,
+    source: Option<&str>,
+) -> Option<(Option<String>, String, git2::Oid)> {
+    let text = std::fs::read_to_string(repo.path().join(FETCH_HEAD)).ok()?;
+    text.lines().find_map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        let id = git2::Oid::from_str(fields.next()?).ok()?;
+        if !fields.next()?.is_empty() {
+            return None;
+        }
+        let (name, url) = fetch_head_description(fields.next()?);
+        if source.is_some_and(|source| name.as_deref() != Some(source)) {
+            return None;
+        }
+        Some((name, url, id))
+    })
+}
+
+/// A `FETCH_HEAD` line's description as `git fetch` writes it (`branch 'x' of <url>`, `tag`,
+/// `remote-tracking branch`, `'<ref>' of <url>`, or the URL alone): the full ref and the URL.
+fn fetch_head_description(description: &str) -> (Option<String>, String) {
+    let kinds = [
+        ("branch '", "refs/heads/"),
+        ("tag '", "refs/tags/"),
+        ("remote-tracking branch '", "refs/remotes/"),
+        ("'", ""),
+    ];
+    for (kind, prefix) in kinds {
+        let Some(rest) = description.strip_prefix(kind) else {
+            continue;
+        };
+        if let Some((name, url)) = rest.split_once("' of ") {
+            return (Some(format!("{prefix}{name}")), url.to_string());
+        }
+    }
+    (None, description.to_string())
 }
 
 /// The [`upstream_tracking_ref`] by its short name, as git's `%(upstream:short)` (#1412):
@@ -1141,6 +1198,70 @@ pub fn fetch_remote(
     )
 }
 
+/// The fetch of a pull of `remote_branch` (`branch.<name>.merge`) from `remote_name`, as
+/// `git pull` runs it: [`fetch_remote`], and when no fetch refspec of the remote maps the merge
+/// ref, that ref too, into `FETCH_HEAD` only and marked for merge (#1413), where
+/// [`pull_after_fetch`] reads it. A merge ref the remote doesn't have fails the fetch
+/// (`MissingRemoteRef`, git: "couldn't find remote ref") before anything is written.
+pub fn fetch_for_pull(
+    repo: &Repository,
+    remote_name: &str,
+    remote_branch: &str,
+    operation_id: String,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let source = merge_source(remote_branch);
+    let only = match upstream_tracking_ref(repo, remote_name, remote_branch) {
+        Some(_) => None,
+        None => Some(ExplicitFetch {
+            refspecs: vec![source.clone()],
+            url: None,
+            with_configured: true,
+        }),
+    };
+    fetch_with(
+        repo,
+        remote_name,
+        only.as_ref(),
+        None,
+        0,
+        TransferOperation::Fetch,
+        &operation_id,
+        credentials,
+        reporter,
+        cancel,
+    )?;
+    if only.is_some() {
+        mark_only_for_merge(repo, &source)?;
+    }
+    Ok(())
+}
+
+/// Marks every `FETCH_HEAD` entry but `source`'s `not-for-merge`, as `git fetch` writes it for a
+/// pull: libgit2 marks each entry of a refspec without wildcards for merge, so `git merge
+/// FETCH_HEAD` would merge them all.
+fn mark_only_for_merge(repo: &Repository, source: &str) -> Result<(), RemoteError> {
+    let path = repo.path().join(FETCH_HEAD);
+    let io = |error: std::io::Error| git2::Error::from_str(&format!("FETCH_HEAD: {error}"));
+    let text = std::fs::read_to_string(&path).map_err(io)?;
+    let mut marked = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let mut fields = line.splitn(3, '\t');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(id), Some(""), Some(description))
+                if fetch_head_description(description.trim_end()).0.as_deref() != Some(source) =>
+            {
+                marked.push_str(&format!("{id}\tnot-for-merge\t{description}"));
+            }
+            _ => marked.push_str(line),
+        }
+    }
+    std::fs::write(&path, marked).map_err(io)?;
+    Ok(())
+}
+
 /// `fetch_remote`, reporting progress as `operation` (the background fetch reports its own).
 #[allow(clippy::too_many_arguments)]
 pub fn fetch_remote_as(
@@ -1429,9 +1550,25 @@ fn fetch_with(
 ) -> Result<(), RemoteError> {
     let mut remote = match only.and_then(|only| only.url.as_deref()) {
         Some(url) => repo.remote_anonymous(url)?,
-        None => repo.find_remote(remote_name)?,
+        // Its URL as an included `insteadOf` rewrites it (#1409).
+        None => crate::remote_url_includes::find_remote(repo, remote_name)?,
     };
     let refspecs = match only {
+        Some(only) if only.with_configured => {
+            let mut configured = fetch_refspecs(&repo.config()?, &remote, remote_name)?;
+            if configured.is_empty() {
+                configured = remote
+                    .fetch_refspecs()?
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .map(str::to_string)
+                    .collect();
+            }
+            // The explicit ones first: libgit2 writes `FETCH_HEAD` in this order, and git reads
+            // its first line as the revision `FETCH_HEAD`, the one `git pull` merges.
+            only.refspecs.iter().cloned().chain(configured).collect()
+        }
         Some(only) => only.refspecs.clone(),
         None => fetch_refspecs(&repo.config()?, &remote, remote_name)?,
     };
@@ -1471,13 +1608,13 @@ fn fetch_with(
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
-    if only.is_some() {
+    if let Some(only) = only {
         let advertised: Vec<String> = connection
             .list()?
             .iter()
             .map(|head| head.name().to_string())
             .collect();
-        for refspec in &refspecs {
+        for refspec in &only.refspecs {
             let source = refspec
                 .trim_start_matches('+')
                 .split_once(':')
@@ -1572,7 +1709,7 @@ fn fetch_with(
         )
         .map_err(|error| cancellation_or(cancel, error))?;
     let prune = match prune {
-        _ if only.is_some() => false,
+        _ if only.is_some_and(|only| !only.with_configured) => false,
         Some(prune) => prune,
         None => effective_prune(&settings, remote_name)?,
     };
@@ -2295,7 +2432,11 @@ pub fn fetch_pull_request(
             (refspecs, ref_name, None, Some(url.clone()))
         }
     };
-    let only = ExplicitFetch { refspecs, url };
+    let only = ExplicitFetch {
+        refspecs,
+        url,
+        with_configured: false,
+    };
     fetch_with(
         repo,
         remote_name,
@@ -2319,9 +2460,12 @@ pub fn fetch_pull_request(
 /// A fetch of these refspecs only (each `+<remote ref>:<local ref>`, no wildcards), from
 /// `url` when given (a fork, #1348) with the named remote's settings, else from the remote.
 /// Every remote ref must exist: a missing one fails the fetch before anything is written.
+/// `with_configured`: the remote's own refspecs are fetched too, after these, as a plain fetch
+/// fetches them (pruned as it prunes); `git pull`'s fetch of a merge ref they don't map (#1413).
 struct ExplicitFetch {
     refspecs: Vec<String>,
     url: Option<String>,
+    with_configured: bool,
 }
 
 /// The local ref `remote_name`'s fetch refspecs map `refs/heads/<branch>` to, if any.
@@ -2536,14 +2680,24 @@ fn pull_fetched(
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
-    let upstream_ref =
-        upstream_tracking_ref(repo, remote_name, remote_branch).ok_or_else(|| {
-            RemoteError::UpstreamNotTracked {
-                remote: remote_name.to_string(),
-                branch: remote_branch.to_string(),
+    let (upstream_ref, upstream_commit) =
+        match upstream_tracking_ref(repo, remote_name, remote_branch) {
+            Some(tracking) => {
+                let commit = repo.find_reference(&tracking)?.peel_to_commit()?;
+                (tracking, commit)
             }
-        })?;
-    let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
+            // No refspec maps it: what `fetch_for_pull` fetched into `FETCH_HEAD` (#1413).
+            None => {
+                let fetched =
+                    fetched_for_merge(repo, &merge_source(remote_branch)).ok_or_else(|| {
+                        RemoteError::UpstreamNotTracked {
+                            remote: remote_name.to_string(),
+                            branch: remote_branch.to_string(),
+                        }
+                    })?;
+                (FETCH_HEAD.to_string(), repo.find_commit(fetched)?)
+            }
+        };
     let rebases = pull_rebases(repo);
     if let Some(branch_ref) = unborn_branch_ref(repo)? {
         return pull_into_unborn(repo, &branch_ref, &upstream_commit, upstream_ref, rebases);
@@ -2752,7 +2906,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, RemoteError> {
     let config = crate::remote_url_includes::config(repo)?;
     let mut remotes = Vec::new();
     for name in repo.remotes()?.iter().flatten().flatten() {
-        let remote = repo.find_remote(name)?;
+        let remote = crate::remote_url_includes::find_remote(repo, name)?;
         remotes.push(RemoteInfo {
             name: name.to_string(),
             fetch_url: listed_url(remote.url()?),
@@ -2910,7 +3064,7 @@ pub fn update_remote_urls(
     push_url: Option<&str>,
 ) -> Result<(), RemoteError> {
     // As loaded, `url.<base>.insteadOf` already applied: what `list_remotes` showed (#1378).
-    let remote = repo.find_remote(name)?;
+    let remote = crate::remote_url_includes::find_remote(repo, name)?;
     let loaded_fetch_url = remote.url()?.to_string();
     let loaded_push_url = remote.pushurl()?.map(str::to_string);
     drop(remote);
@@ -3269,7 +3423,8 @@ fn push_refs(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
-    let mut remote = repo.find_remote(request.remote_name)?;
+    // Its URLs as an included `insteadOf`/`pushInsteadOf` rewrites them (#1409).
+    let mut remote = crate::remote_url_includes::find_remote(repo, request.remote_name)?;
     let push_url = remote
         .pushurl()
         .ok()

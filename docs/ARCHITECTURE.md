@@ -395,9 +395,24 @@ fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branc
 `merge.suppressDest`,
 `status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
 `mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
-driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
-`core.autocrlf`, `core.ignorecase`, `core.attributesFile`, `core.excludesFile`,
-`http.followRedirects` …) still sees libgit2's view (#1409).
+driver names. Writes still go to `repo.config()`. What libgit2 reads itself (#1409):
+`url.<base>.insteadOf`/`pushInsteadOf` are applied again from that config where Browsitory
+loads a remote to fetch, push or list it (`remote_url_includes::find_remote`, libgit2's
+`apply_insteadof` rules, set with `git_remote_set_instance_url`/`_pushurl`, which libgit2-sys
+doesn't bind). For the rest (`core.autocrlf`, `core.eol`, `core.filemode`, `core.ignorecase`,
+`core.attributesFile`, `core.excludesFile`, `http.followRedirects` …) `repo::reload_core_settings`,
+which the worker runs before every command, gives libgit2 a config of its own
+(`remote_url_includes::reload`): the repository's config opened afresh, each level outside the
+repository (ProgramData, system, XDG, global) that holds a matching include replaced (`force`)
+by its rebuilt file, and the write order set to the local level, as libgit2 sets it for a
+repository (`git_config_set_writeorder`; an added level would otherwise take the writes). The
+repository's own config object is kept and given back once no include matches. Left out: an
+include in the repository's own config (`.git/config`, `config.worktree`), as that level must
+stay the file writes go to; libgit2 reads `core.attributesFile`/`core.excludesFile` once per
+`Repository` (its attribute cache); and transfers run on a `Repository` the helper thread
+opens, without this config, so `http.followRedirects` from such an include isn't applied there.
+libgit2's local transport pushes to the remote's URL even when its push URL differs
+(`local_push`), with or without an include. Pinned in `tests/hasconfig_libgit2.rs`.
 
 ## The `RepoClient` IPC boundary
 
@@ -1707,9 +1722,18 @@ certificate.
   `branch.<name>.merge` to (`+refs/heads/*:refs/remotes/mirror/*` gives
   `refs/remotes/mirror/<branch>`), never an assumed `refs/remotes/<remote>/<branch>` (kept only
   for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
-  it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
-  `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
-  it). Pull fetches nothing for `remote = .`. The displayed upstream is the tracking ref's short
+  it. A merge ref no refspec maps has none: no counts, not gone. Pull then does what `git pull`
+  does (#1413): its fetch (`remote::fetch_for_pull`) adds the merge ref, without a destination
+  and first, to the remote's own refspecs (`ExplicitFetch::with_configured`), so libgit2 writes
+  it as `FETCH_HEAD`'s first line; every other entry is then marked `not-for-merge`, as git
+  writes them (libgit2 marks each entry of a refspec without wildcards for merge).
+  `pull_after_fetch` reads the commit from that entry and answers with `upstream_ref`
+  `FETCH_HEAD`, which the merge (`merge::resolve_target`, named by `merge_msg` as `FETCH_HEAD`
+  names it, "Merge branch 'x' of <url>") and the rebase (`revparse`, the first line; no fork
+  point, as git has none without a tracking ref) take. `FETCH_HEAD` is parsed by Browsitory
+  (`remote::fetch_head_merge`): git2's `fetchhead_foreach` panics on an entry without a ref
+  name. Without such an entry Pull refuses with `RemoteError::UpstreamNotTracked`. Pull fetches
+  nothing for `remote = .`. The displayed upstream is the tracking ref's short
   name (#1412, `UpstreamInfo`/`BranchInfo::tracking_name`, git's `%(upstream:short)`: `main`
   for `remote = .`, `mirror/feature`), `<remote>/<branch>` only without one (the frontend's
   `lib/upstream.ts`); `BranchInfo.upstream` stays `<remote>/<branch>` for forge links. The
@@ -1962,7 +1986,11 @@ certificate.
     `git commit --fixup`'s `commit: fixup! <subject>`; a new branch (also a worktree's)
     `branch: Created from <start point>` (`branch::create_branch_at`; a full `refs/heads/` or
     `refs/remotes/` start point is shortened to what one types for git), where libgit2 writes
-    the commit's id. Compared with git in `tests/operation_reflog.rs`.
+    the commit's id. Compared with git in `tests/operation_reflog.rs`. The subject in these
+    messages (and in a rebase step's `rebase (<action>): …`) is the message's first line, as git
+    cuts it (`message_text::first_line`, #1414), not libgit2's summary, which joins the first
+    paragraph's lines; `fixup! <subject>` is the fixup commit's own first line, so it keeps
+    git's joined `%s` (`tests/reflog_first_line.rs`).
   - The signer runs before any ref moves, so on failure HEAD and refs never move. Config errors
     (unsupported `gpg.format`, missing SSH key) are checked first and touch nothing, including for
     cherry-pick/revert, which validate before staging. A signer-program failure during
@@ -2538,7 +2566,9 @@ of a detached start, then git's `bisect_clean_state`).
   `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
   message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
   `--- <file>`). The `Date:` header is read by `git_date::parse`, as `git am` hands it to git's
-  `parse_date` (#1374); one it can't read dates the commit now, where `git am` refuses it (#1410).
+  `parse_date` (#1374); a mail with one it can't read is refused, before any mail of the file is
+  applied, as `git am` stops with `invalid date format` (`PatchError::InvalidDate`, #1410). A
+  mail without `Date:` is dated now, as by `git am` (`tests/patch_mail_date.rs`).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
