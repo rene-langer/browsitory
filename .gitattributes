@@ -1,2 +1,0 @@
-# Shipped in the Linux packages as /usr/bin/tauri-app (#1391): a CRLF shebang wouldn't run.
-crates/tauri-app/linux/tauri-app text eol=lf

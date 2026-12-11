@@ -84,6 +84,10 @@ pub enum PatchError {
     OperationInProgress,
     #[error("Set your name and email for commits before applying a patch as commits.")]
     MissingIdentity,
+    /// "Apply as commits": the `Date:` header of the mail `subject` is one git can't read, which
+    /// `git am` refuses (#1410).
+    #[error("The mail \"{subject}\" has a date git can't read (invalid date format: {date}). Nothing was applied.")]
+    InvalidDate { subject: String, date: String },
     /// "Apply as commits" (#747): `applypatch-msg` or `pre-applypatch` rejected the mail
     /// `subject` (or couldn't start), so the whole patch was taken back. `output` is what the
     /// user sees.
@@ -768,6 +772,12 @@ fn commit_mails(
         .map(|part| crate::patch_mail::parse(part))
         .collect::<Option<Vec<_>>>()
         .ok_or(PatchError::NotMails)?;
+    if let Some(mail) = mails.iter().find(|mail| mail.invalid_date.is_some()) {
+        return Err(PatchError::InvalidDate {
+            subject: mail.subject.clone(),
+            date: mail.invalid_date.clone().unwrap_or_default(),
+        });
+    }
     if repo.state() != git2::RepositoryState::Clean {
         return Err(PatchError::OperationInProgress);
     }
@@ -785,7 +795,7 @@ fn commit_mails(
     Ok(mails)
 }
 
-/// Commits the index as `mail` on HEAD: the mail's author and date (now, when it has none),
+/// Commits the index as `mail` on HEAD: the mail's author and date (now, when it has no `Date:`),
 /// `message`, the current user as committer. `reload_index`: a hook ran and may have staged
 /// files, so the index is read from disk first.
 fn commit_mail(

@@ -678,6 +678,19 @@ fn resolve_target<'r>(
         let annotated = repo.find_annotated_commit(commit.id())?;
         return Ok((commit, annotated));
     }
+    // A pull's upstream no refspec maps (#1413): its entry marked for merge.
+    if target == crate::remote::FETCH_HEAD {
+        let (_, _, id) = crate::remote::fetch_head_merge(repo, None).ok_or_else(|| {
+            git2::Error::new(
+                git2::ErrorCode::NotFound,
+                git2::ErrorClass::Reference,
+                "FETCH_HEAD names no commit to merge",
+            )
+        })?;
+        let commit = repo.find_commit(id)?;
+        let annotated = repo.find_annotated_commit(id)?;
+        return Ok((commit, annotated));
+    }
     let refname = if target.starts_with("refs/") {
         target.to_string()
     } else {

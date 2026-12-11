@@ -397,9 +397,24 @@ fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`, `follow
 `merge.suppressDest`,
 `status.showUntrackedFiles`, `diff.renameLimit`, `blame.ignoreRevsFile`, `notes.displayRef`,
 `mailmap.*`, `versionsort.suffix`, the diff and merge tool settings, and the filter and merge
-driver names. Writes still go to `repo.config()`. What libgit2 reads itself (`url.<base>.insteadOf`,
-`core.autocrlf`, `core.ignorecase`, `core.attributesFile`, `core.excludesFile`,
-`http.followRedirects` …) still sees libgit2's view (#1409).
+driver names. Writes still go to `repo.config()`. What libgit2 reads itself (#1409):
+`url.<base>.insteadOf`/`pushInsteadOf` are applied again from that config where Browsitory
+loads a remote to fetch, push or list it (`remote_url_includes::find_remote`, libgit2's
+`apply_insteadof` rules, set with `git_remote_set_instance_url`/`_pushurl`, which libgit2-sys
+doesn't bind). For the rest (`core.autocrlf`, `core.eol`, `core.filemode`, `core.ignorecase`,
+`core.attributesFile`, `core.excludesFile`, `http.followRedirects` …) `repo::reload_core_settings`,
+which the worker runs before every command, gives libgit2 a config of its own
+(`remote_url_includes::reload`): the repository's config opened afresh, each level outside the
+repository (ProgramData, system, XDG, global) that holds a matching include replaced (`force`)
+by its rebuilt file, and the write order set to the local level, as libgit2 sets it for a
+repository (`git_config_set_writeorder`; an added level would otherwise take the writes). The
+repository's own config object is kept and given back once no include matches. Left out: an
+include in the repository's own config (`.git/config`, `config.worktree`), as that level must
+stay the file writes go to; libgit2 reads `core.attributesFile`/`core.excludesFile` once per
+`Repository` (its attribute cache); and transfers run on a `Repository` the helper thread
+opens, without this config, so `http.followRedirects` from such an include isn't applied there.
+libgit2's local transport pushes to the remote's URL even when its push URL differs
+(`local_push`), with or without an include. Pinned in `tests/hasconfig_libgit2.rs`.
 
 ## The `RepoClient` IPC boundary
 
@@ -1709,9 +1724,18 @@ certificate.
   `branch.<name>.merge` to (`+refs/heads/*:refs/remotes/mirror/*` gives
   `refs/remotes/mirror/<branch>`), never an assumed `refs/remotes/<remote>/<branch>` (kept only
   for a remote that isn't configured). Ahead/behind, `[gone]`, Clean up branches and Pull read
-  it. A merge ref no refspec maps has none: no counts, not gone, and Pull refuses with
-  `RemoteError::UpstreamNotTracked` (`git pull` would fetch that ref into `FETCH_HEAD` and merge
-  it). Pull fetches nothing for `remote = .`. The displayed upstream is the tracking ref's short
+  it. A merge ref no refspec maps has none: no counts, not gone. Pull then does what `git pull`
+  does (#1413): its fetch (`remote::fetch_for_pull`) adds the merge ref, without a destination
+  and first, to the remote's own refspecs (`ExplicitFetch::with_configured`), so libgit2 writes
+  it as `FETCH_HEAD`'s first line; every other entry is then marked `not-for-merge`, as git
+  writes them (libgit2 marks each entry of a refspec without wildcards for merge).
+  `pull_after_fetch` reads the commit from that entry and answers with `upstream_ref`
+  `FETCH_HEAD`, which the merge (`merge::resolve_target`, named by `merge_msg` as `FETCH_HEAD`
+  names it, "Merge branch 'x' of <url>") and the rebase (`revparse`, the first line; no fork
+  point, as git has none without a tracking ref) take. `FETCH_HEAD` is parsed by Browsitory
+  (`remote::fetch_head_merge`): git2's `fetchhead_foreach` panics on an entry without a ref
+  name. Without such an entry Pull refuses with `RemoteError::UpstreamNotTracked`. Pull fetches
+  nothing for `remote = .`. The displayed upstream is the tracking ref's short
   name (#1412, `UpstreamInfo`/`BranchInfo::tracking_name`, git's `%(upstream:short)`: `main`
   for `remote = .`, `mirror/feature`), `<remote>/<branch>` only without one (the frontend's
   `lib/upstream.ts`); `BranchInfo.upstream` stays `<remote>/<branch>` for forge links. The
@@ -1964,7 +1988,11 @@ certificate.
     `git commit --fixup`'s `commit: fixup! <subject>`; a new branch (also a worktree's)
     `branch: Created from <start point>` (`branch::create_branch_at`; a full `refs/heads/` or
     `refs/remotes/` start point is shortened to what one types for git), where libgit2 writes
-    the commit's id. Compared with git in `tests/operation_reflog.rs`.
+    the commit's id. Compared with git in `tests/operation_reflog.rs`. The subject in these
+    messages (and in a rebase step's `rebase (<action>): …`) is the message's first line, as git
+    cuts it (`message_text::first_line`, #1414), not libgit2's summary, which joins the first
+    paragraph's lines; `fixup! <subject>` is the fixup commit's own first line, so it keeps
+    git's joined `%s` (`tests/reflog_first_line.rs`).
   - The signer runs before any ref moves, so on failure HEAD and refs never move. Config errors
     (unsupported `gpg.format`, missing SSH key) are checked first and touch nothing, including for
     cherry-pick/revert, which validate before staging. A signer-program failure during
@@ -2548,7 +2576,9 @@ of a detached start, then git's `bisect_clean_state`).
   `check_inbody_header` (#1362; `tests/patch_inbody_headers.rs` against `git am`), and ends the
   message at `patchbreak`'s lines (`diff -`, `Index: `, `---` with only blanks after it,
   `--- <file>`). The `Date:` header is read by `git_date::parse`, as `git am` hands it to git's
-  `parse_date` (#1374); one it can't read dates the commit now, where `git am` refuses it (#1410).
+  `parse_date` (#1374); a mail with one it can't read is refused, before any mail of the file is
+  applied, as `git am` stops with `invalid date format` (`PatchError::InvalidDate`, #1410). A
+  mail without `Date:` is dated now, as by `git am` (`tests/patch_mail_date.rs`).
 - To git a paused Browsitory rebase is a cherry-pick on a detached HEAD: an edit or conflict
   stop is `CherryPick` with `CHERRY_PICK_HEAD` = the step (plus `MERGE_MSG` and, for a conflict,
   the conflicted index); an error stop (a step refused, e.g. a local edit in the way) is `Clean`.
@@ -3761,10 +3791,23 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   session doesn't list, whose work-tree file has no conflict hunks, and whose stages' conflict id
   (their text merge, as `git rerere forget` computes it) has a variant with both images; the
   Changes pane tags the row ("previous resolution") and explains it above the file
-  (`lib/reusedResolution`). Not ported: `git rerere forget`/`diff`/`status`/`remaining` and gc
-  (#1420), a note naming the files `autoUpdate` staged (#1421), per-operation
-  `--rerere-autoupdate`, replay through a configured merge driver (text merge only). Twinned
-  with git 2.56.1 in `tests/rerere.rs`.
+  (`lib/reusedResolution`). It also sets `reused_resolution` on a staged entry (#1421) whose
+  index blob is what a recorded resolution gives the conflict of its resolve-undo stages
+  (libgit2's `REUC`, read through `git_index_reuc_get_bypath`, which git2 doesn't wrap): what
+  `rerere.autoUpdate` staged ("Staged 'f' using previous resolution"), by the app or by git;
+  derived from the repository, not from the operation's outcome, so it lasts until the commit
+  and needs no field on every conflicted outcome. `recording_resolution` marks the conflicted
+  or staged entry of each file `MERGE_RR` lists (`git rerere status`); the conflicted entries
+  without `reused_resolution` are `git rerere remaining`. `rerere::forget` is
+  `rerere_forget_one_path` (#1420, the file menu's "Forget recorded resolution"): the conflict
+  rebuilt from the index's stages, or from the resolve-undo record once staged (git's
+  `unmerge_index`, in memory only), the first variant whose images resolve it loses its
+  postimage, its preimage is rewritten and `MERGE_RR` lists the file; index and work tree stay.
+  Refused (nothing changes) with rerere off, `MERGE_RR.lock` held, no conflict or no
+  resolution, where git exits quietly or with an error. Not ported: `git rerere diff`, gc (git
+  gc prunes the shared cache), per-operation `--rerere-autoupdate`, replay through a configured
+  merge driver (text merge only). Twinned with git 2.56.1 in `tests/rerere.rs` and
+  `tests/rerere_forget.rs`.
 - Folder/link pairs in the index (#157): `stage_file` of `d/f` below a symlinked `d` removes
   `d/f`'s stage-0 entry (stages its deletion; git sees no file there) and reads nothing through
   the link; conflict entries there are still refused (`BeyondSymlink`), as are hunk and line
@@ -3819,6 +3862,12 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `repo.commondir()/info/exclude`, the file `git rev-parse --git-path info/exclude` names (a
   linked worktree shares its main repository's), creating `info/`, and replaces the file whole
   (`write_git_file`: a temporary file renamed over it), so a link there is refused, not followed.
+  **Open .git/info/exclude** (#1418, after the root files in the tab menu and the palette) can't
+  go through `open_in_editor`, whose path must lie in the work tree: the worker's
+  `InfoExcludeFile` (`root_file::info_exclude_file`) creates the same file empty when missing
+  (`create_new`, never through a link) and names it; the desktop's `open_info_exclude` opens it
+  with `launch::prepare_editor_at`, and the extension host's asks the sidecar's host-only
+  `info_exclude_file`, then opens it in VSCode.
   `set_executable` rewrites the stage-0 entry's mode with the same blob and stat data, as
   `git update-index --cacheinfo` does: git's own `--chmod` first re-stages the work tree file,
   which would fold unstaged edits into the index, so the app doesn't. Links, gitlinks, untracked
@@ -4622,8 +4671,10 @@ per platform:
 - macOS: the update replaces the whole `.app`; Tauri's restart reads `CFBundleExecutable` from
   the new `Info.plist`, so it starts `browsitory`.
 - `.deb`/`.rpm`: the 0.25.0 app restarts after its update by running the path it was started
-  from, `/usr/bin/tauri-app`. So the packages keep that path as `linux/tauri-app`, a script that
-  `exec`s `/usr/bin/browsitory` (not a symlink, which would make the window `tauri-app`).
+  from, `/usr/bin/tauri-app`. 0.26.0 shipped that path as a script that `exec`ed
+  `/usr/bin/browsitory`; 0.27.0 dropped it (#1426, owner's decision), so an update straight
+  from 0.25.0 to 0.27.0 or later quits after installing instead of restarting, and the user
+  starts the app again.
 - AppImage: the update replaces the file in place, and the restart runs `$APPIMAGE`.
 
 The Windows install folder on `PATH` gives a `browsitory` command directly, so `browsitory.cmd`

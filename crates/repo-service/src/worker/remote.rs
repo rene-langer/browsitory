@@ -491,6 +491,7 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
         // (`remote = .`, #1407) has nothing to fetch.
         if upstream.remote_name != "." {
             let name = upstream.remote_name.clone();
+            let branch = upstream.remote_branch.clone();
             let operation_id = op.id.clone();
             on_helper(
                 host,
@@ -499,10 +500,11 @@ pub(super) fn pull<S: CredentialStore + Send + Sync + 'static>(
                 &op,
                 &events,
                 move |repo, provider, reporter, cancel| {
-                    git_core::remote::fetch_remote(
+                    // A merge ref no refspec maps goes into `FETCH_HEAD` (#1413).
+                    git_core::remote::fetch_for_pull(
                         repo,
                         &name,
-                        None,
+                        &branch,
                         operation_id,
                         provider,
                         reporter,

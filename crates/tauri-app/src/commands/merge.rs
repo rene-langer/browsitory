@@ -172,3 +172,15 @@ pub async fn mark_resolved(
         .await?
         .into())
 }
+
+/// `git rerere forget <path>` (#1420).
+#[tauri::command]
+pub async fn forget_resolution(
+    repo_path: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    repo_worker(&state, &repo_path)?
+        .call(move |w| w.forget_resolution(path))
+        .await
+}

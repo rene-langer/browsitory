@@ -580,6 +580,23 @@ describe("SidecarBridge", () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it("opens .git/info/exclude in VSCode at the path the sidecar names (#1418)", async () => {
+    const { bridge, child, postToWebview, openFile } = createBridge();
+    const open = bridge.handleWebviewMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "open_info_exclude",
+      params: { repoPath: "/repos/wt" },
+    });
+    await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(1));
+    const request = writtenRequest(child, 0);
+    expect(request).toMatchObject({ method: "info_exclude_file", params: { repoPath: "/repos/wt" } });
+    child.stdout.push(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, result: "/repos/main/.git/info/exclude" })}\n`);
+    await open;
+    expect(openFile).toHaveBeenCalledWith("/repos/main/.git/info/exclude", null);
+    expect(postToWebview).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, result: null });
+  });
+
   it("opens files, terminals, diffs and merges through VSCode using the sidecar's work tree root", async () => {
     const { bridge, child, postToWebview, openFile, revealInOS, createTerminal, openDiff, openMergeEditor } =
       createBridge({ mergeEditorOpened: false });

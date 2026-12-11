@@ -65,9 +65,9 @@ pub use history::{
     reset_to_commit, revert_commit, revert_many,
 };
 pub use merge::{
-    abort_merge, get_conflict_hunks, get_merge_message, get_merge_options, get_merge_preview,
-    mark_resolved, mark_resolved_paths, resolve_add_delete_conflict, resolve_conflict,
-    resolve_whole_file, resolve_whole_files, set_merge_options, start_merge,
+    abort_merge, forget_resolution, get_conflict_hunks, get_merge_message, get_merge_options,
+    get_merge_preview, mark_resolved, mark_resolved_paths, resolve_add_delete_conflict,
+    resolve_conflict, resolve_whole_file, resolve_whole_files, set_merge_options, start_merge,
 };
 pub use notes::{get_note, set_note};
 pub use oplog::list_operations;
@@ -105,8 +105,8 @@ pub use submodule::{
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,
-    open_diff_tool, open_in_editor, open_merge_tool, open_terminal, reveal_in_file_manager,
-    set_external_tool_settings,
+    open_diff_tool, open_in_editor, open_info_exclude, open_merge_tool, open_terminal,
+    reveal_in_file_manager, set_external_tool_settings,
 };
 pub use tree::{
     export_archive, get_commit_tree, get_file_at_commit, restore_file_version, restore_stash_file,

@@ -2076,7 +2076,7 @@ fn action_name(action: &RebaseAction) -> &'static str {
 fn step_reflog(action: &str, commit: &git2::Commit<'_>) -> String {
     format!(
         "rebase ({action}): {}",
-        crate::message_text::summary(commit)
+        crate::message_text::first_line(commit)
     )
 }
 

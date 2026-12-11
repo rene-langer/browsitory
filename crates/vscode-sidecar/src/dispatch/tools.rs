@@ -124,6 +124,19 @@ pub(super) fn create_root_file(
     Ok(Value::Null)
 }
 
+/// Internal: not on `RepoClient`. The extension host's Open .git/info/exclude (#1418) asks for
+/// the file's path (created empty when missing), then opens it in VSCode.
+pub(super) fn info_exclude_file(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    let path = worker_handle(repos, &params.repo_path)?.info_exclude_file()?;
+    Ok(Value::String(path.to_string_lossy().into_owned()))
+}
+
+/// `git rerere forget <path>` (#1420).
+pub(super) fn forget_resolution(params: RepoFileParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    worker_handle(repos, &params.repo_path)?.forget_resolution(params.path)?;
+    Ok(Value::Null)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct FileSidesParams {

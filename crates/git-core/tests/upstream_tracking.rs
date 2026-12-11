@@ -218,9 +218,10 @@ fn pull_from_a_local_upstream_behind_it_fast_forwards_as_git_pull_does() {
 }
 
 /// A merge ref no fetch refspec of the remote maps has no upstream tracking ref: git shows no
-/// `[gone]`; Browsitory shows no counts, offers no cleanup, and its Pull refuses, saying why in
-/// words, not with libgit2's "reference not found". (`git pull` fetches the merge ref into
-/// `FETCH_HEAD` and merges that, which Browsitory's Pull doesn't do.)
+/// `[gone]`; Browsitory shows no counts and offers no cleanup. Pull reads such an upstream from
+/// `FETCH_HEAD`, as `git pull` does (#1413, `tests/pull_fetch_head.rs`); without a `FETCH_HEAD`
+/// entry for it (nothing fetched it) it refuses, saying why in words, not with libgit2's
+/// "reference not found".
 #[test]
 fn an_upstream_no_refspec_maps_is_not_gone_and_pull_says_why() {
     if !test_support::require_tool("git") {
@@ -236,6 +237,7 @@ fn an_upstream_no_refspec_maps_is_not_gone_and_pull_says_why() {
             "+refs/heads/main:refs/remotes/mirror/main",
         ],
     );
+    std::fs::remove_file(loc.join(".git").join("FETCH_HEAD")).unwrap();
 
     let branches = list_branches(&repo).unwrap();
     let error = pull_after_fetch(&repo, "origin", "feature").unwrap_err();

@@ -642,6 +642,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     openTerminal: (repoPath: string) => call<void>("open_terminal", { repoPath }),
     getRootFiles: (repoPath: string) => call<RootFileName[] | null>("get_root_files", { repoPath }),
     createRootFile: (repoPath: string, name: RootFileName) => call<void>("create_root_file", { repoPath, name }),
+    openInfoExclude: (repoPath: string) => call<void>("open_info_exclude", { repoPath }),
+    forgetResolution: (repoPath: string, path: string) => call<void>("forget_resolution", { repoPath, path }),
     openDiffTool: (repoPath: string, path: string, source: DiffSource) =>
       call<void>("open_diff_tool", { repoPath, path, source }),
     openMergeTool: (repoPath: string, path: string) =>

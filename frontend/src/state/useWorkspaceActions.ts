@@ -87,6 +87,9 @@ export interface WorkspaceActions {
   // Conflicts.
   onResolveConflict: (path: string, resolvedContent: string) => void;
   onResolveAddDeleteConflict: (path: string, choice: FileConflictChoice) => void;
+  // "Forget recorded resolution" (#1420) on a file git's rerere resolved. Omitted, the item doesn't
+  // show.
+  onForgetResolution?: (path: string) => void;
   // "Mark resolved" on a conflicted file's merge tool notice.
   onMarkResolved?: (path: string, force: boolean) => Promise<MarkResolvedOutcome | null>;
   // The conflict pane's "Use ours/theirs (whole file)".

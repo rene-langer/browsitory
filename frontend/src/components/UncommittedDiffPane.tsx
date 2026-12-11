@@ -45,7 +45,7 @@ import { ChevronDown, ChevronRight, Minus, Plus } from "lucide-react";
 import { GoToNotice } from "./GoToNotice";
 import { externalFiltersNotice, isLeftOut, leftOut, leftOutNotice } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
-import { reusedResolutionReason } from "../lib/reusedResolution";
+import { recordingResolutionReason, reusedResolutionNote } from "../lib/reusedResolution";
 import { hasNonUtf8Path, nonUtf8Notice } from "../lib/nonUtf8Paths";
 import { stableMemo } from "../lib/stableMemo";
 
@@ -1222,7 +1222,12 @@ export function UncommittedDiffPane({
       )}
       {entry.reusedResolution === true && (
         <p className={styles.filterNote} role="note">
-          {reusedResolutionReason}
+          {reusedResolutionNote(entry)}
+        </p>
+      )}
+      {entry.recordingResolution === true && (
+        <p className={styles.filterNote} role="note">
+          {recordingResolutionReason}
         </p>
       )}
     </>

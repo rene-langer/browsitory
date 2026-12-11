@@ -947,6 +947,10 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("ignore_paths", { repoPath: "/repo", patterns: ["*.log", "/out/"] });
     await tauriRepoClient.excludePaths("/repo", ["/scratch.txt"]);
     expect(invoke).toHaveBeenLastCalledWith("exclude_paths", { repoPath: "/repo", patterns: ["/scratch.txt"] });
+    await tauriRepoClient.openInfoExclude("/repo");
+    expect(invoke).toHaveBeenLastCalledWith("open_info_exclude", { repoPath: "/repo" });
+    await tauriRepoClient.forgetResolution("/repo", "f.txt");
+    expect(invoke).toHaveBeenLastCalledWith("forget_resolution", { repoPath: "/repo", path: "f.txt" });
     await tauriRepoClient.stopTracking("/repo", [".env", "build"], { file: "Local", patterns: ["/.env", "/build/"] });
     expect(invoke).toHaveBeenLastCalledWith("stop_tracking", {
       repoPath: "/repo",

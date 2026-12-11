@@ -314,6 +314,8 @@ methods!(|params, repos, stdout, route| {
     "check_merge_target" => read check_merge_target(RepoFileParams, repos),
     "get_root_files" => free get_root_files(RepoPathParams, repos),
     "create_root_file" => main create_root_file(CreateRootFileParams, repos),
+    "info_exclude_file" => main info_exclude_file(RepoPathParams, repos),
+    "forget_resolution" => main forget_resolution(RepoFileParams, repos),
     "get_graph_remote_branch_selection" => free get_graph_remote_branch_selection(RepoPathParams),
     "set_graph_remote_branch_selection" => free set_graph_remote_branch_selection(
         SetGraphRemoteBranchSelectionParams

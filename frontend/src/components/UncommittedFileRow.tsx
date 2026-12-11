@@ -20,7 +20,7 @@ import { useMarkResolved } from "./useMarkResolved";
 import { statusLetter } from "../lib/statusLetter";
 import { unconvertible } from "../lib/externalFilters";
 import { mergeDriverReason } from "../lib/mergeDrivers";
-import { reusedResolutionReason } from "../lib/reusedResolution";
+import { reusedResolutionNote } from "../lib/reusedResolution";
 import { EditStagedDialog } from "./EditStagedDialog";
 import { StopTrackingDialog } from "./StopTrackingDialog";
 
@@ -86,6 +86,7 @@ export function UncommittedFileRow({
     onExcludePaths,
     onStopTracking,
     onSetExecutable,
+    onForgetResolution,
   } = useWorkspaceActions();
   const onCopyPatch = patchActions?.onCopyPatch;
   const [editingStaged, setEditingStaged] = useState(false);
@@ -124,6 +125,8 @@ export function UncommittedFileRow({
         return setStoppingTracking(true);
       case "setExecutable":
         return onSetExecutable?.([entry.path], action.executable);
+      case "forgetResolution":
+        return onForgetResolution?.(entry.path);
       case "stageSelection":
       case "unstageSelection":
       case "discardSelection":
@@ -171,6 +174,7 @@ export function UncommittedFileRow({
               exclude: onExcludePaths !== undefined,
               stopTracking: onStopTracking !== undefined,
               setExecutable: onSetExecutable !== undefined,
+              forgetResolution: onForgetResolution !== undefined,
             },
           ),
           ...(userCommands === null
@@ -242,7 +246,7 @@ export function UncommittedFileRow({
           </span>
         )}
         {entry.reusedResolution === true && (
-          <span className={styles.folderNote} title={reusedResolutionReason}>
+          <span className={styles.folderNote} title={reusedResolutionNote(entry)}>
             previous resolution
           </span>
         )}

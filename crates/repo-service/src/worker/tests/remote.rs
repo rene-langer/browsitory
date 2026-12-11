@@ -1846,3 +1846,145 @@ fn pull_from_a_local_upstream_fast_forwards_without_a_fetch() {
 fn common_head(repo: &Repository) -> git2::Oid {
     repo.head().unwrap().peel_to_commit().unwrap().id()
 }
+
+/// The repository as its own `origin` fetching only `refs/heads/<checked-out branch>`; the
+/// checked-out branch tracks `origin`'s `incoming`, one commit ahead (`diverged`: and the branch
+/// one commit of its own), which no fetch refspec maps (#1413). Returns `incoming`'s commit.
+fn untracked_upstream(diverged: bool) -> (TempDir, git2::Oid) {
+    let (local_dir, repo) = init_repo();
+    write_file(local_dir.path(), "README.md", "initial commit\n");
+    commit_all(&repo, "initial commit");
+    let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+    let incoming = {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let mut builder = repo.treebuilder(Some(&head.tree().unwrap())).unwrap();
+        let blob = repo.blob(b"incoming\n").unwrap();
+        builder.insert("incoming.txt", blob, 0o100_644).unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let signature = repo.signature().unwrap();
+        repo.commit(
+            Some("refs/heads/incoming"),
+            &signature,
+            &signature,
+            "incoming",
+            &tree,
+            &[&head],
+        )
+        .unwrap()
+    };
+    if diverged {
+        write_file(local_dir.path(), "mine.txt", "mine\n");
+        commit_all(&repo, "mine");
+    }
+    repo.remote_with_fetch(
+        "origin",
+        local_dir.path().to_str().unwrap(),
+        &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"),
+    )
+    .unwrap();
+    let mut config = repo.config().unwrap();
+    config
+        .set_str(&format!("branch.{branch}.remote"), "origin")
+        .unwrap();
+    config
+        .set_str(&format!("branch.{branch}.merge"), "refs/heads/incoming")
+        .unwrap();
+    drop(config);
+    (local_dir, incoming)
+}
+
+/// The commit `FETCH_HEAD` marks for merge, and the one `FETCH_HEAD` names as a revision (its
+/// first line, as git reads it).
+fn fetch_head(repo: &Repository) -> (Option<git2::Oid>, git2::Oid) {
+    let mut for_merge = None;
+    repo.fetchhead_foreach(|_, _, id, is_merge| {
+        if is_merge {
+            for_merge = Some(*id);
+        }
+        true
+    })
+    .unwrap();
+    let first = repo.revparse_single("FETCH_HEAD").unwrap().id();
+    (for_merge, first)
+}
+
+/// #1413: as `git pull` does, Pull fetches an upstream no fetch refspec maps into `FETCH_HEAD`
+/// and fast-forwards to it.
+#[test]
+fn pull_of_an_upstream_no_refspec_maps_fast_forwards_to_fetch_head() {
+    let (local_dir, incoming) = untracked_upstream(false);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+    let outcome = worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect("pull the upstream through FETCH_HEAD");
+
+    assert_eq!(
+        outcome,
+        git_core::remote::PullOutcome::FastForwarded {
+            upstream_ref: "FETCH_HEAD".into()
+        }
+    );
+    let repo = Repository::open(local_dir.path()).unwrap();
+    assert_eq!(common_head(&repo), incoming);
+    assert_eq!(fetch_head(&repo), (Some(incoming), incoming));
+    assert!(repo.find_reference("refs/remotes/origin/incoming").is_err());
+}
+
+/// #1413: the pull's fetch also fetches what the remote's refspecs map, pruning with
+/// `fetch.prune`, as `git pull`'s fetch does.
+#[test]
+fn pull_of_an_upstream_no_refspec_maps_fetches_and_prunes_the_remote_s_own_refs() {
+    let (local_dir, _incoming) = untracked_upstream(false);
+    let repo = Repository::open(local_dir.path()).unwrap();
+    let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+    let head = common_head(&repo);
+    // A refspec for a branch the remote no longer has: its tracking ref is stale.
+    repo.remote_add_fetch("origin", "+refs/heads/gone:refs/remotes/origin/gone")
+        .unwrap();
+    repo.reference("refs/remotes/origin/gone", head, false, "test")
+        .unwrap();
+    repo.config()
+        .unwrap()
+        .set_bool("fetch.prune", true)
+        .unwrap();
+    drop(repo);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+    worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect("pull the upstream through FETCH_HEAD");
+
+    let repo = Repository::open(local_dir.path()).unwrap();
+    let tracking = repo
+        .find_reference(&format!("refs/remotes/origin/{branch}"))
+        .expect("the remote's own refspec fetched");
+    assert_eq!(tracking.target(), Some(head));
+    assert!(repo.find_reference("refs/remotes/origin/gone").is_err());
+}
+
+/// #1413: a diverged branch is offered the merge or rebase of `FETCH_HEAD`.
+#[test]
+fn pull_of_a_diverged_upstream_no_refspec_maps_offers_fetch_head() {
+    let (local_dir, incoming) = untracked_upstream(true);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+    let outcome = worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect("pull the upstream through FETCH_HEAD");
+
+    assert_eq!(
+        outcome,
+        git_core::remote::PullOutcome::Diverged {
+            upstream_ref: "FETCH_HEAD".into()
+        }
+    );
+    let repo = Repository::open(local_dir.path()).unwrap();
+    assert_eq!(fetch_head(&repo), (Some(incoming), incoming));
+}

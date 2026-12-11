@@ -92,6 +92,8 @@ use commands::{list_pinned_repos, pin_recent_repo, unpin_recent_repo};
 use commands::recover_from_failed_update;
 // Open or create .gitignore and .gitattributes (#624).
 use commands::{create_root_file, get_root_files};
+// Open .git/info/exclude (#1418) and forget a recorded resolution (#1420).
+use commands::{forget_resolution, open_info_exclude};
 // Collapse merges in the commit graph (#617).
 use commands::{get_graph_collapse_merges, get_merged_commits, set_graph_collapse_merges};
 // Read a patch file dropped on the window (#649).
@@ -323,6 +325,8 @@ commands![
     open_in_editor,
     get_root_files,
     create_root_file,
+    open_info_exclude,
+    forget_resolution,
     reveal_in_file_manager,
     open_terminal,
     open_diff_tool,
