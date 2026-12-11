@@ -44,6 +44,8 @@ export type FileAction =
   | { kind: "useOursSelection" }
   | { kind: "useTheirsSelection" }
   | { kind: "markResolvedSelection" }
+  // "Forget recorded resolution" (#1420) of a file git's rerere resolved.
+  | { kind: "forgetResolution" }
   // The history of the file's folder (#1023): in the read-only file menu, not a header button.
   | { kind: "folderHistory" };
 
@@ -71,6 +73,8 @@ export interface FileIndexActions {
   stopTracking?: boolean;
   /** "Mark as executable" / "Mark as not executable" by the index mode. */
   setExecutable?: boolean;
+  /** "Forget recorded resolution" on a file git's rerere resolved (#1420). */
+  forgetResolution?: boolean;
 }
 
 /**
@@ -181,6 +185,9 @@ export function fileMenuItems(
         group: "file",
       });
     }
+  }
+  if (index.forgetResolution === true && entry.reusedResolution === true) {
+    items.push({ label: "Forget recorded resolution", onSelect: () => onPick({ kind: "forgetResolution" }), group: "file" });
   }
   if (tools !== undefined) items.push(...fileToolItems(entry, onPick, tools));
   return items;

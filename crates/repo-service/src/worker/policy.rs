@@ -298,7 +298,8 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         // time with the other window's commands and never inside one of its operations (#233):
         // worktrees and submodules, dropping a stash (its check of which stash sits at the index
         // runs under the lock), conflict resolution (the paused operation's entry covers it), and
-        // an empty new file the user then edits, with nothing in it to undo (#624). Add submodule
+        // an empty new file the user then edits, with nothing in it to undo (#624, #1418), and
+        // forgetting a recorded resolution, which writes only rerere's cache (#1420). Add submodule
         // isn't recorded either (#1258): its clone, `.git/modules` and config lie outside the
         // snapshots, so an undo would only unstage the gitlink and leave the rest.
         Command::RemoveWorktree { .. }
@@ -316,7 +317,9 @@ pub(super) fn of(command: &Command) -> CommandPolicy {
         | Command::ResolveWholeFile { .. }
         | Command::ResolveWholeFiles { .. }
         | Command::MarkResolvedPaths { .. }
-        | Command::CreateRootFile { .. } => P::locked(),
+        | Command::CreateRootFile { .. }
+        | Command::InfoExcludeFile { .. }
+        | Command::ForgetResolution { .. } => P::locked(),
 
         // Changes the undo stack doesn't cover that write no index, work tree or local ref
         // (#233): remotes and their settings, credentials, transfers and forge calls. Git's own
@@ -780,6 +783,8 @@ pub(super) fn reply_of(command: &mut Command) -> Option<&mut dyn Reply> {
         StopTracking,
         SetExecutable,
         CreateRootFile,
+        InfoExcludeFile,
+        ForgetResolution,
         Commit,
         ListBranches,
         CreateBranch,

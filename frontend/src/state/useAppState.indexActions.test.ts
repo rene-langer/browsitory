@@ -16,6 +16,34 @@ function countingClient(overrides: Parameters<typeof transferClient>[0]) {
   return { client, reads };
 }
 
+describe("useAppState forgetResolution (#1420)", () => {
+  it("forgets the file's recorded resolution and refreshes once", async () => {
+    const forgetResolution = vi.fn(async () => {});
+    const { client, reads } = countingClient({ forgetResolution });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+    await act(() => result.current.refresh());
+    const before = reads.status;
+
+    await act(() => result.current.forgetResolution("f.txt"));
+
+    expect(forgetResolution).toHaveBeenCalledWith(TEST_REPO_PATH, "f.txt");
+    expect(reads.status - before).toBe(1);
+    expect(result.current.state.error).toBeNull();
+  });
+
+  it("names the file when forgetting fails", async () => {
+    const forgetResolution = vi.fn(async () => {
+      throw new Error("There is no recorded resolution for 'f.txt'.");
+    });
+    const { client } = countingClient({ forgetResolution });
+    const { result } = renderHook(() => useAppState(client, TEST_REPO_PATH));
+
+    await act(() => result.current.forgetResolution("f.txt"));
+
+    expect(JSON.stringify(result.current.state.error)).toContain("Couldn't forget the recorded resolution of f.txt");
+  });
+});
+
 describe("useAppState index actions (#1394, #1399)", () => {
   it("excludePaths writes every pattern in one call and refreshes once", async () => {
     const excludePaths = vi.fn(async () => {});

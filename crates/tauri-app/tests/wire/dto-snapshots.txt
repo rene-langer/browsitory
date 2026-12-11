@@ -13,6 +13,7 @@ StatusEntry/working-tree-encoding {"path":"setup.ps1","oldPath":null,"staged":fa
 StatusEntry/intent-to-add {"path":"new.txt","oldPath":null,"staged":false,"kind":"New","intentToAdd":true}
 StatusEntry/merge-driver {"path":"version.txt","oldPath":null,"staged":false,"kind":"Conflicted","mergeDriver":"ours"}
 StatusEntry/reused-resolution {"path":"src/lib.rs","oldPath":null,"staged":false,"kind":"Conflicted","reusedResolution":true}
+StatusEntry/recording-resolution {"path":"src/lib.rs","oldPath":null,"staged":false,"kind":"Conflicted","recordingResolution":true}
 StatusEntry/non-utf8-path {"path":"caf\\351.txt","oldPath":null,"staged":false,"kind":"New","nonUtf8Path":true}
 StatusEntry/index-executable {"path":"run.sh","oldPath":null,"staged":false,"kind":"Modified","indexExecutable":true}
 StatusEntry/index-not-executable {"path":"run.sh","oldPath":null,"staged":false,"kind":"Modified","indexExecutable":false}

@@ -32,16 +32,10 @@
     },
     "linux": {
       "deb": {
-        "desktopTemplate": "linux/browsitory.desktop",
-        "files": {
-          "/usr/bin/tauri-app": "linux/tauri-app"
-        }
+        "desktopTemplate": "linux/browsitory.desktop"
       },
       "rpm": {
-        "desktopTemplate": "linux/browsitory.desktop",
-        "files": {
-          "/usr/bin/tauri-app": "linux/tauri-app"
-        }
+        "desktopTemplate": "linux/browsitory.desktop"
       }
     },
     "windows": {

@@ -183,6 +183,9 @@ forget_forge_token/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"messag
 forget_https_credential/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RemoteNameParams","data":{"kind":"Other","message":"invalid type: null, expected struct RemoteNameParams"}}}
 forget_https_credential/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 forget_https_credential/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RemoteNameParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RemoteNameParams"}}}
+forget_resolution/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RepoFileParams","data":{"kind":"Other","message":"invalid type: null, expected struct RepoFileParams"}}}
+forget_resolution/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
+forget_resolution/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RepoFileParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RepoFileParams"}}}
 get_appearance_settings/absent {"jsonrpc":"2.0","id":7,"result":{"codeFont":null,"codeFontSize":null,"dateFormat":"Iso","tabSize":4,"timeFormat":"System","uiSize":"Normal"}}
 get_appearance_settings/empty {"jsonrpc":"2.0","id":7,"result":{"codeFont":null,"codeFontSize":null,"dateFormat":"Iso","tabSize":4,"timeFormat":"System","uiSize":"Normal"}}
 get_appearance_settings/string {"jsonrpc":"2.0","id":7,"result":{"codeFont":null,"codeFontSize":null,"dateFormat":"Iso","tabSize":4,"timeFormat":"System","uiSize":"Normal"}}
@@ -357,6 +360,9 @@ ignore_path/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"inv
 ignore_paths/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct IgnorePathsParams","data":{"kind":"Other","message":"invalid type: null, expected struct IgnorePathsParams"}}}
 ignore_paths/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 ignore_paths/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct IgnorePathsParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct IgnorePathsParams"}}}
+info_exclude_file/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: null, expected struct RepoPathParams"}}}
+info_exclude_file/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
+info_exclude_file/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RepoPathParams"}}}
 init_all_submodules/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct AllSubmodulesParams","data":{"kind":"Other","message":"invalid type: null, expected struct AllSubmodulesParams"}}}
 init_all_submodules/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 init_all_submodules/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct AllSubmodulesParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct AllSubmodulesParams"}}}

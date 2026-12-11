@@ -1045,6 +1045,45 @@ describe("resolutions git's rerere reused (#1404)", () => {
     fireEvent.click(within(unstagedList()).getByRole("option", { name: /^z\.txt/ }));
     await waitFor(() => expect(screen.queryByText(/resolution recorded earlier/)).toBeNull());
   });
+
+  it("says a staged file holds the resolution rerere.autoUpdate staged (#1421)", async () => {
+    const staged: StatusEntry = { ...entry("f.txt", true, "Modified"), reusedResolution: true };
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={[staged]} />);
+    const stagedList = screen.getByRole("listbox", { name: "Staged changes" });
+    const row = within(stagedList).getByRole("option", { name: /^f\.txt/ });
+    expect(within(row).getByText("previous resolution")).toHaveAttribute(
+      "title",
+      expect.stringContaining("staged with a resolution recorded earlier"),
+    );
+    fireEvent.click(row);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("staged with a resolution recorded earlier");
+    expect(note).toHaveTextContent("Forget recorded resolution");
+  });
+
+  it("says rerere records how a conflict is resolved (#1420)", async () => {
+    const recording: StatusEntry = { ...entry("g.txt", false, "Conflicted"), recordingResolution: true };
+    render(<Pane client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")} status={[recording]} />);
+    fireEvent.click(within(unstagedList()).getByRole("option", { name: /^g\.txt/ }));
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("records how you resolve this conflict when you commit");
+  });
+
+  it("forgets a reused resolution from the file's menu (#1420)", async () => {
+    const onForgetResolution = vi.fn();
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[reused, entry("z.txt", false, "Conflicted")]}
+        actions={{ onForgetResolution }}
+      />,
+    );
+    // Without external tools a conflict without a reused resolution has no actions at all.
+    expect(within(unstagedList()).queryByRole("button", { name: "Actions for z.txt" })).toBeNull();
+    fireEvent.click(within(unstagedList()).getByRole("button", { name: "Actions for f.txt" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Forget recorded resolution" }));
+    expect(onForgetResolution).toHaveBeenCalledWith("f.txt");
+  });
 });
 
 describe("UncommittedDiffPane: Edit staged version… (#1261)", () => {

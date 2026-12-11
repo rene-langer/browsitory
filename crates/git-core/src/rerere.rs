@@ -27,7 +27,9 @@
 //! left it and never fails the operation.
 //!
 //! [`annotate`] marks a conflicted file whose work-tree file a recorded resolution resolved
-//! (by the app or by git), so the app can say so.
+//! (by the app or by git), a staged file whose content one gave (`rerere.autoUpdate`), and the
+//! files the session lists (`git rerere status`), so the app can say so. [`forget`] is
+//! `git rerere forget <path>`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
@@ -66,16 +68,85 @@ pub(crate) fn clear(repo: &Repository) {
     let _ = clear_session(repo);
 }
 
-/// Sets `StatusEntry::reused_resolution` on each conflicted entry whose file a recorded
-/// resolution resolved: rerere is on, the session (`MERGE_RR`) doesn't list the file (rerere
-/// lists the conflicts it couldn't resolve), the work-tree file has no conflict hunks, and the
-/// cache holds a resolution for the conflict its stages make (computed as `git rerere forget`
-/// does).
+/// Why [`forget`] did nothing.
+#[derive(Debug, thiserror::Error)]
+pub enum ForgetError {
+    #[error("rerere is off in this repository.")]
+    Off,
+    #[error("Another git command is using rerere's state (MERGE_RR.lock exists).")]
+    Busy,
+    #[error("'{0}' isn't a conflict rerere knows.")]
+    NotConflicted(String),
+    #[error("There is no recorded resolution for '{0}'.")]
+    NoResolution(String),
+    #[error("Couldn't forget the resolution: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// git's `rerere forget <path>` (#1420): the recorded resolution that resolves `path`'s conflict
+/// loses its postimage, its preimage is the conflict again, and the session lists the file, so
+/// the next commit records how it is resolved then. The conflict comes from the index's stages,
+/// or from its resolve-undo record once the file was staged (`rerere.autoUpdate`), as git's
+/// `unmerge_index` brings it back in memory; neither the index nor the work tree changes.
+pub fn forget(repo: &Repository, path: &str) -> Result<(), ForgetError> {
+    if settings(repo, true).is_none() {
+        return Err(ForgetError::Off);
+    }
+    let lock = Lock::take(repo).ok_or(ForgetError::Busy)?;
+    let mut session = read_merge_rr(repo)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "corrupt MERGE_RR"))?;
+    let not_conflicted = || ForgetError::NotConflicted(path.to_string());
+    let index = repo.index().map_err(|_| not_conflicted())?;
+    let stages = index_stages(&index, path)
+        .or_else(|| resolve_undo_stages(&index, path))
+        .ok_or_else(not_conflicted)?;
+    let conflict = conflict_of_stages(repo, &stages, path, marker_size(repo, path))
+        .ok_or_else(not_conflicted)?;
+    let hex = to_hex(&conflict.id);
+    let mut cache = Cache::new(repo);
+    let count = cache.status(&hex).len();
+    let mut found = None;
+    for variant in 0..count {
+        if cache.status(&hex)[variant] & HAS_BOTH != HAS_BOTH {
+            continue;
+        }
+        std::fs::write(cache.path(&hex, variant, "thisimage"), &conflict.text)?;
+        if resolved_by(&cache, &hex, variant, &conflict.text, path).is_some() {
+            found = Some(variant);
+            break;
+        }
+    }
+    let no_resolution = || ForgetError::NoResolution(path.to_string());
+    let variant = found.ok_or_else(no_resolution)?;
+    // `resolved_by` just read this postimage.
+    std::fs::remove_file(cache.path(&hex, variant, "postimage"))?;
+    std::fs::write(cache.path(&hex, variant, "preimage"), &conflict.text)?;
+    session.insert(
+        path.as_bytes().to_vec(),
+        Id {
+            hex,
+            variant: Some(variant),
+        },
+    );
+    lock.commit(repo, &merge_rr_bytes(&session))?;
+    Ok(())
+}
+
+/// Marks what rerere knows of the files of `entries`, when it is on:
+/// - `StatusEntry::recording_resolution` on the conflicted or staged entry of each file the
+///   session (`MERGE_RR`) lists: what `git rerere status` lists.
+/// - `StatusEntry::reused_resolution` on each conflicted entry whose file a recorded resolution
+///   resolved: the session doesn't list the file (rerere lists the conflicts it couldn't
+///   resolve), the work-tree file has no conflict hunks, and the cache holds a resolution for
+///   the conflict its stages make (computed as `git rerere forget` does).
+/// - `StatusEntry::reused_resolution` on each staged entry whose content a recorded resolution
+///   gave (#1421): the session doesn't list the file, and a resolution of the conflict its
+///   resolve-undo stages make, replayed, is what is staged.
 pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {
-    if !entries
-        .iter()
-        .any(|entry| entry.kind == StatusKind::Conflicted && !entry.non_utf8_path)
-    {
+    let known = |entry: &StatusEntry| {
+        (entry.kind == StatusKind::Conflicted || entry.staged) && !entry.non_utf8_path
+    };
+    if !entries.iter().any(known) {
         return;
     }
     let Some(workdir) = repo.workdir() else {
@@ -87,15 +158,20 @@ pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {
     let Some(session) = read_merge_rr(repo) else {
         return;
     };
-    let Ok(index) = repo.index() else {
+    let Ok(mut index) = repo.index() else {
         return;
     };
+    if index.read(false).is_err() {
+        return;
+    }
     let mut cache = Cache::new(repo);
-    for entry in entries
-        .iter_mut()
-        .filter(|entry| entry.kind == StatusKind::Conflicted && !entry.non_utf8_path)
-    {
+    for entry in entries.iter_mut().filter(|entry| known(entry)) {
         if session.contains_key(entry.path.as_bytes()) {
+            entry.recording_resolution = true;
+            continue;
+        }
+        if entry.kind != StatusKind::Conflicted {
+            entry.reused_resolution = staged_from_resolution(repo, &index, &mut cache, &entry.path);
             continue;
         }
         let size = marker_size(repo, &entry.path);
@@ -104,8 +180,10 @@ pub(crate) fn annotate(repo: &Repository, entries: &mut [StatusEntry]) {
         if !resolved {
             continue;
         }
-        if let Some(id) = staged_conflict_id(repo, &index, &entry.path, size) {
-            let hex = to_hex(&id);
+        if let Some(conflict) = index_stages(&index, &entry.path)
+            .and_then(|stages| conflict_of_stages(repo, &stages, &entry.path, size))
+        {
+            let hex = to_hex(&conflict.id);
             entry.reused_resolution = cache
                 .status(&hex)
                 .iter()
@@ -694,17 +772,10 @@ fn replay(
     if std::fs::write(&thisimage, &this.text).is_err() {
         return false;
     }
-    let postimage = cache.path(hex, variant, "postimage");
-    let (Ok(base), Ok(other)) = (
-        std::fs::read(cache.path(hex, variant, "preimage")),
-        std::fs::read(&postimage),
-    ) else {
+    let Some(merged) = resolved_by(cache, hex, variant, &this.text, rel) else {
         return false;
     };
-    let Some(merged) = merge_text(&base, &this.text, &other, rel) else {
-        return false;
-    };
-    touch(&postimage);
+    touch(&cache.path(hex, variant, "postimage"));
     matches!(
         crate::worktree_guard::write_beneath(workdir, rel, &merged),
         Ok(true)
@@ -765,32 +836,90 @@ fn clear_session(repo: &Repository) -> Option<()> {
     Some(())
 }
 
-/// The conflict id git's `rerere forget` computes for `path` from its stages: their text merge
-/// (an add/add conflict against an empty base), normalized. `None` when it isn't a conflict of
-/// two regular text files.
-fn staged_conflict_id(
+/// A conflict's blobs: the common ancestor's (when there is one), ours and theirs, each side a
+/// regular file (git's `find_conflict`).
+struct Stages {
+    ancestor: Option<git2::Oid>,
+    ours: git2::Oid,
+    theirs: git2::Oid,
+}
+
+impl Stages {
+    fn new(
+        ancestor: Option<(u32, git2::Oid)>,
+        ours: Option<(u32, git2::Oid)>,
+        theirs: Option<(u32, git2::Oid)>,
+    ) -> Option<Self> {
+        let ((our_mode, ours), (their_mode, theirs)) = (ours?, theirs?);
+        (is_file(our_mode) && is_file(their_mode)).then(|| Stages {
+            ancestor: ancestor.map(|(_, id)| id),
+            ours,
+            theirs,
+        })
+    }
+}
+
+/// `path`'s conflict stages in the index.
+fn index_stages(index: &git2::Index, path: &str) -> Option<Stages> {
+    let conflict = index.conflict_get(Path::new(path)).ok()?;
+    let side = |entry: Option<git2::IndexEntry>| entry.map(|entry| (entry.mode, entry.id));
+    Stages::new(
+        side(conflict.ancestor),
+        side(conflict.our),
+        side(conflict.their),
+    )
+}
+
+/// libgit2's resolve-undo record (git's `REUC` index extension), which git2 doesn't wrap:
+/// the stages a conflict had before it was resolved, a mode of 0 for a missing one.
+#[repr(C)]
+struct ReucEntry {
+    mode: [u32; 3],
+    oid: [libgit2_sys::git_oid; 3],
+    path: *mut std::ffi::c_char,
+}
+
+extern "C" {
+    fn git_index_reuc_get_bypath(
+        index: *mut libgit2_sys::git_index,
+        path: *const std::ffi::c_char,
+    ) -> *const ReucEntry;
+}
+
+/// The stages `path` had before it was resolved, from the index's resolve-undo record, as git's
+/// `unmerge_index` brings them back.
+fn resolve_undo_stages(index: &git2::Index, path: &str) -> Option<Stages> {
+    use git2::Binding;
+    let path = std::ffi::CString::new(path).ok()?;
+    // SAFETY: `index` is a live index; the entry it returns belongs to the index and is copied
+    // out before the index can change.
+    let entry = unsafe { git_index_reuc_get_bypath(index.raw(), path.as_ptr()).as_ref()? };
+    let stage = |at: usize| {
+        // SAFETY: a `git_oid` of the live entry.
+        (entry.mode[at] != 0).then(|| {
+            (entry.mode[at], unsafe {
+                git2::Oid::from_raw(&entry.oid[at])
+            })
+        })
+    };
+    Stages::new(stage(0), stage(1), stage(2))
+}
+
+/// `path`'s conflict as git's `handle_cache` rebuilds it from `stages`: their text merge
+/// (against an empty base without an ancestor), normalized. `None` unless that has conflict
+/// hunks (a binary side merges without markers).
+fn conflict_of_stages(
     repo: &Repository,
-    index: &git2::Index,
+    stages: &Stages,
     path: &str,
     size: usize,
-) -> Option<[u8; 20]> {
-    let conflict = index.conflicts().ok()?.flatten().find(|conflict| {
-        conflict
-            .our
-            .as_ref()
-            .is_some_and(|our| our.path == path.as_bytes())
-    })?;
-    let (our, their) = (conflict.our?, conflict.their?);
-    if !is_file(our.mode) || !is_file(their.mode) {
-        return None;
-    }
-    let base = match &conflict.ancestor {
-        Some(ancestor) => repo.find_blob(ancestor.id).ok()?.content().to_vec(),
+) -> Option<Normalized> {
+    let base = match stages.ancestor {
+        Some(ancestor) => repo.find_blob(ancestor).ok()?.content().to_vec(),
         None => Vec::new(),
     };
-    // A binary side merges without conflict markers: no id.
-    let ours = repo.find_blob(our.id).ok()?;
-    let theirs = repo.find_blob(their.id).ok()?;
+    let ours = repo.find_blob(stages.ours).ok()?;
+    let theirs = repo.find_blob(stages.theirs).ok()?;
     let mut base_input = git2::MergeFileInput::new();
     base_input.content(&base).path(path);
     let mut ours_input = git2::MergeFileInput::new();
@@ -802,7 +931,52 @@ fn staged_conflict_id(
     let merged =
         git2::merge_file(&base_input, &ours_input, &theirs_input, Some(&mut options)).ok()?;
     let normalized = normalize(merged.content(), size);
-    (normalized.scan == Scan::Conflicts).then_some(normalized.id)
+    (normalized.scan == Scan::Conflicts).then_some(normalized)
+}
+
+/// Whether the staged `path` is what a recorded resolution of the conflict it had (its
+/// resolve-undo stages) gives: `rerere.autoUpdate` staged it, or it was staged as rerere left
+/// it (#1421).
+fn staged_from_resolution(
+    repo: &Repository,
+    index: &git2::Index,
+    cache: &mut Cache,
+    path: &str,
+) -> bool {
+    let Some(stages) = resolve_undo_stages(index, path) else {
+        return false;
+    };
+    let size = marker_size(repo, path);
+    let Some(conflict) = conflict_of_stages(repo, &stages, path, size) else {
+        return false;
+    };
+    let Some(staged) = index
+        .get_path(Path::new(path), 0)
+        .and_then(|entry| repo.find_blob(entry.id).ok())
+    else {
+        return false;
+    };
+    let hex = to_hex(&conflict.id);
+    let count = cache.status(&hex).len();
+    // `resolved_by` reads both images, so a variant without either one gives nothing.
+    (0..count).any(|variant| {
+        resolved_by(cache, &hex, variant, &conflict.text, path)
+            .is_some_and(|merged| merged == staged.content())
+    })
+}
+
+/// git's `try_merge`: the normalized conflict `this` merged with `variant`'s preimage as the
+/// base and its postimage as the other side; `None` when that conflicts or an image is missing.
+fn resolved_by(
+    cache: &Cache,
+    hex: &str,
+    variant: usize,
+    this: &[u8],
+    path: &str,
+) -> Option<Vec<u8>> {
+    let base = std::fs::read(cache.path(hex, variant, "preimage")).ok()?;
+    let other = std::fs::read(cache.path(hex, variant, "postimage")).ok()?;
+    merge_text(&base, this, &other, path)
 }
 
 fn to_hex(id: &[u8; 20]) -> String {

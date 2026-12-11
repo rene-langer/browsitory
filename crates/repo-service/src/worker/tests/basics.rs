@@ -406,6 +406,22 @@ fn root_files_are_listed_and_created_through_the_worker() {
     assert!(!dir.path().join("notes.txt").exists());
 }
 
+/// #1418: `.git/info/exclude` for the editor, created when missing.
+#[test]
+fn info_exclude_is_found_and_created_through_the_worker() {
+    let (dir, _repo) = init_repo();
+    let _ = std::fs::remove_dir_all(dir.path().join(".git/info"));
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+
+    let path = worker.handle().info_exclude_file().unwrap();
+
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        dir.path().join(".git/info/exclude").canonicalize().unwrap()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+}
+
 #[test]
 fn a_bare_repository_has_no_root_files() {
     let dir = TempDir::new().unwrap();

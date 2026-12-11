@@ -153,6 +153,7 @@ fn status_entry_dto_always_serializes_old_path() {
         intent_to_add: false,
         merge_driver: None,
         reused_resolution: false,
+        recording_resolution: false,
         non_utf8_path: false,
         index_executable: None,
     });
@@ -171,6 +172,7 @@ fn status_entry_dto_always_serializes_old_path() {
         intent_to_add: false,
         merge_driver: None,
         reused_resolution: false,
+        recording_resolution: false,
         non_utf8_path: false,
         index_executable: None,
     });

@@ -1,4 +1,0 @@
-#!/bin/sh
-# Up to 0.25.0 the app was /usr/bin/tauri-app, and it restarts after an in-app update by running
-# that path (#1391). exec keeps the program name browsitory, which the window class follows.
-exec /usr/bin/browsitory "$@"

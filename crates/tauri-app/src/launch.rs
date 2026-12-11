@@ -278,35 +278,19 @@ mod tests {
         );
     }
 
-    /// An app up to 0.25.0 restarts after its in-app `.deb`/`.rpm` update by running the path
-    /// it was started from, `/usr/bin/tauri-app` (#1391). The packages keep that path as a
-    /// script that hands over to `/usr/bin/browsitory` by `exec`, so the window still names
-    /// itself `browsitory` (a symlink would make it `tauri-app`).
+    /// The `.deb`/`.rpm` ship only `/usr/bin/browsitory` (#1426): the `/usr/bin/tauri-app`
+    /// script that let 0.25.0's updater restart the app (#1391) is gone, so an update straight
+    /// from 0.25.0 quits instead of restarting.
     #[test]
-    fn the_linux_packages_keep_tauri_app_for_the_restart_after_an_update() {
+    fn the_linux_packages_ship_no_tauri_app_command() {
         let conf: serde_json::Value =
             serde_json::from_str(&packaging_file("tauri.conf.json")).expect("tauri.conf.json");
         for package in ["deb", "rpm"] {
-            assert_eq!(
-                conf["bundle"]["linux"][package]["files"]["/usr/bin/tauri-app"], "linux/tauri-app",
-                "{package}"
-            );
+            let bundle = &conf["bundle"]["linux"][package];
+            assert!(bundle.get("files").is_none(), "{package}: {bundle}");
         }
-        let command = packaging_file("linux/tauri-app");
-        assert!(command.starts_with("#!/bin/sh\n"), "{command}");
-        assert!(
-            command.contains("\nexec /usr/bin/browsitory \"$@\"\n"),
-            "{command}"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("linux/tauri-app");
-            let metadata = std::fs::symlink_metadata(path).expect("linux/tauri-app");
-            assert!(metadata.file_type().is_file(), "linux/tauri-app is a link");
-            let mode = metadata.permissions().mode();
-            assert_eq!(mode & 0o111, 0o111, "linux/tauri-app isn't executable");
-        }
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(!manifest.join("linux/tauri-app").exists());
     }
 
     /// The `.exe` installer removes what an install up to 0.25.0 leaves in the folder (#1391):

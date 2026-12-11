@@ -416,6 +416,59 @@ fn a_fast_forward_only_merge_of_a_diverged_branch_answers_not_fast_forward() {
     assert!(!output.status.success(), "{output:?}");
 }
 
+/// #1420: a resolution rerere replayed is forgotten through the worker, as `git rerere forget`.
+#[test]
+fn a_replayed_resolution_is_forgotten_through_the_worker() {
+    let (dir, repo) = conflicting_branches();
+    repo.config()
+        .unwrap()
+        .set_bool("rerere.enabled", true)
+        .unwrap();
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let merge = || {
+        handle
+            .start_merge(
+                "feature".into(),
+                git_core::merge::MergeOptions::default(),
+                no_events(),
+            )
+            .unwrap()
+    };
+    let main = repo.head().unwrap().target().unwrap().to_string();
+    merge();
+    write_file(dir.path(), "a.txt", "wrong\n");
+    handle.mark_resolved("a.txt".into(), false).unwrap();
+    handle
+        .commit("merged".into(), false, Vec::new(), no_events())
+        .unwrap();
+    handle
+        .reset_to_commit(main, git_core::reset::ResetMode::Hard)
+        .unwrap();
+    merge();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "wrong\n"
+    );
+    let marks = || -> Vec<(bool, bool)> {
+        handle
+            .get_status()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.reused_resolution, entry.recording_resolution))
+            .collect()
+    };
+    assert_eq!(marks(), [(true, false)]);
+
+    handle.forget_resolution("a.txt".into()).unwrap();
+
+    assert_eq!(marks(), [(false, true)]);
+    assert_eq!(
+        handle.forget_resolution("a.txt".into()).unwrap_err(),
+        crate::wire::ErrorDto::from("There is no recorded resolution for 'a.txt'.")
+    );
+}
+
 /// `git -c protocol.file.allow=always <args>` in `dir`, which must succeed; its trimmed output.
 fn sub_git(dir: &Path, args: &[&str]) -> String {
     let mut all = vec!["-c", "protocol.file.allow=always"];

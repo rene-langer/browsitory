@@ -24,6 +24,18 @@ enum Source {
 impl Source {
     /// `target` as `merge::start_merge` takes it: a local branch name, a full ref or a commit id.
     fn of(repo: &Repository, target: &str, pull: bool) -> Self {
+        // A pull's upstream no refspec maps (#1413): named as `FETCH_HEAD` names it.
+        if target == crate::remote::FETCH_HEAD {
+            if let Some((Some(name), url, _)) = crate::remote::fetch_head_merge(repo, None) {
+                if let Some(branch) = name.strip_prefix("refs/heads/") {
+                    let url = fetch_head_url(&url);
+                    return Source::Pulled {
+                        branch: branch.to_string(),
+                        url,
+                    };
+                }
+            }
+        }
         if let Some(short) = target.strip_prefix("refs/remotes/") {
             if pull {
                 if let Some((branch, url)) = pulled_branch(repo, target) {

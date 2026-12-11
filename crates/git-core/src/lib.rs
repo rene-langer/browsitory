@@ -58,7 +58,7 @@ pub mod reflog;
 pub mod remote;
 mod remote_url_includes;
 pub mod repo;
-mod rerere;
+pub mod rerere;
 pub mod reset;
 pub mod resolve_batch;
 pub mod root_file;

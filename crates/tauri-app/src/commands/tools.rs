@@ -67,6 +67,30 @@ pub async fn create_root_file(
         .await
 }
 
+/// Opens the repository's `.git/info/exclude` (the main repository's for a linked worktree) in
+/// the editor, creating it empty when missing (#1418). It lies outside the work tree, so the
+/// worker finds it instead of `launch::resolve_in_workdir`.
+#[tauri::command]
+pub async fn open_info_exclude(
+    repo_path: String,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorDto> {
+    let worker = repo_worker(&state, &repo_path)?;
+    let workdir = worker.signal().workdir()?;
+    let file = worker.call(|w| w.info_exclude_file()).await?;
+    let editor = tool_settings()?.editor;
+    match launch::prepare_editor_at(&file, &workdir, editor.as_deref())
+        .map_err(ErrorDto::from_error)?
+    {
+        EditorTarget::Command(invocation) => {
+            Ok(launch::run_invocation(&invocation, &workdir).map_err(ErrorDto::from_error)?)
+        }
+        EditorTarget::SystemDefault(file) => {
+            Ok(tauri_plugin_opener::open_path(file, None::<&str>).map_err(ErrorDto::from_error)?)
+        }
+    }
+}
+
 /// Shows a file (or the work tree root for `null`) in the system file manager. A deleted file
 /// reveals its nearest existing parent folder.
 #[tauri::command]

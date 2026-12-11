@@ -323,8 +323,9 @@ pub struct HeadUpdate<'a> {
     pub reflog_operation: &'a str,
 }
 
-/// libgit2's `git_reference__update_for_commit` message: `<op><type>: <summary>`, where type is
-/// ` (initial)` for a parentless commit and ` (merge)` for one with two or more parents.
+/// libgit2's `git_reference__update_for_commit` message: `<op><type>: <subject>`, where type is
+/// ` (initial)` for a parentless commit and ` (merge)` for one with two or more parents. The
+/// subject is the message's first line, as git writes it (#1414).
 fn reflog_message(operation: &str, commit: &Commit<'_>) -> String {
     let kind = match commit.parent_count() {
         0 => " (initial)",
@@ -333,7 +334,7 @@ fn reflog_message(operation: &str, commit: &Commit<'_>) -> String {
     };
     format!(
         "{operation}{kind}: {}",
-        crate::message_text::summary(commit)
+        crate::message_text::first_line(commit)
     )
 }
 

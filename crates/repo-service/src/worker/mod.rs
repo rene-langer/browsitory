@@ -416,6 +416,15 @@ pub(crate) enum Command {
         name: String,
         reply: Sender<Result<(), ErrorDto>>,
     },
+    /// The common dir's `info/exclude`, created empty when missing, for the editor (#1418).
+    InfoExcludeFile {
+        reply: Sender<Result<PathBuf, ErrorDto>>,
+    },
+    /// `git rerere forget <path>` (#1420).
+    ForgetResolution {
+        path: String,
+        reply: Sender<Result<(), ErrorDto>>,
+    },
     Commit {
         message: String,
         no_verify: bool,

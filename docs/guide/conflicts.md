@@ -192,17 +192,25 @@ conflict again the same way, as git does. A merge, pull, cherry-pick, revert, re
 stash apply that meets a conflict resolved before writes that resolution into the file. The
 operation still stops: the file's row says "previous resolution", and a note above it says the
 file holds a resolution recorded earlier. Check it, then mark it resolved. With
-`rerere.autoUpdate` set, the file is staged as well and leaves the conflict list.
+`rerere.autoUpdate` set, the file is staged as well and leaves the conflict list; its staged row
+still says "previous resolution", as git says "Staged 'f' using previous resolution".
 
 Your resolution is recorded when you commit (or **Continue** a rebase, cherry-pick or revert).
-Browsitory and git share the record: a resolution you made in a terminal is reused in
-Browsitory, and one you made in Browsitory is reused by git.
+A conflict whose resolution will be recorded says so above the file. Browsitory and git share
+the record: a resolution you made in a terminal is reused in Browsitory, and one you made in
+Browsitory is reused by git.
+
+When a recorded resolution is wrong, choose **Forget recorded resolution** in the file's menu
+(on a row that says "previous resolution"). Browsitory drops it, as `git rerere forget` does,
+and records your next resolution of that conflict instead. The file itself stays as it is: fix
+it, mark it resolved (or stage it again) and commit.
 
 ??? note "Details"
     A conflict is recognized by its conflicting lines, not by the file's name or the branches;
     the lines around it may differ, as long as the recorded resolution still applies to them.
     Only conflicts in text files that both sides changed are recorded. Aborting a merge,
     cherry-pick or revert forgets the conflicts of that operation that weren't resolved yet;
-    aborting a rebase also deletes what was recorded for them. Browsitory doesn't offer `git
-    rerere forget` (to drop a wrong resolution) or `git rerere gc`: run them in a terminal.
-    `git gc` prunes old records (`gc.rerereResolved`, `gc.rerereUnresolved`).
+    aborting a rebase also deletes what was recorded for them. A conflict whose resolution will
+    be recorded is what `git rerere status` lists; the conflicts without "previous resolution"
+    are what `git rerere remaining` lists. Browsitory doesn't run `git rerere gc`: `git gc`
+    prunes old records (`gc.rerereResolved`, `gc.rerereUnresolved`).
