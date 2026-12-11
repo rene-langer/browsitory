@@ -958,10 +958,10 @@ fn staged_from_resolution(
     };
     let hex = to_hex(&conflict.id);
     let count = cache.status(&hex).len();
+    // `resolved_by` reads both images, so a variant without either one gives nothing.
     (0..count).any(|variant| {
-        cache.status(&hex)[variant] & HAS_BOTH == HAS_BOTH
-            && resolved_by(cache, &hex, variant, &conflict.text, path)
-                .is_some_and(|merged| merged == staged.content())
+        resolved_by(cache, &hex, variant, &conflict.text, path)
+            .is_some_and(|merged| merged == staged.content())
     })
 }
 
