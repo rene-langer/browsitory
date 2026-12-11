@@ -508,6 +508,7 @@ where
                     events,
                     reply,
                 );
+                self.fast_forwarded = matches!(result, Ok(MergeOutcome::FastForwarded));
                 match result {
                     Ok(MergeOutcome::Merged) => {
                         self.clean_merge = merge::CleanMerge::capture(&mut self.repo, options.pull)
