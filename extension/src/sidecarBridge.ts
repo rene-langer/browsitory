@@ -23,6 +23,8 @@ export const NATIVE_METHODS: ReadonlySet<string> = new Set([
   "log_frontend_error",
   // External tools open in VSCode itself; the sidecar is only asked for the work tree root.
   "open_in_editor",
+  // Open .git/info/exclude (#1418): the sidecar names the file (outside the work tree).
+  "open_info_exclude",
   "reveal_in_file_manager",
   "open_terminal",
   "open_diff_tool",
@@ -73,6 +75,7 @@ export const HOST_SIDECAR_METHODS = {
   checkMergeTarget: "check_merge_target",
   writeFileVersion: "write_file_version",
   writeArchive: "write_archive",
+  infoExcludeFile: "info_exclude_file",
 } as const;
 const HOST_SIDECAR_METHOD_NAMES: ReadonlySet<string> = new Set(Object.values(HOST_SIDECAR_METHODS));
 
@@ -676,6 +679,17 @@ export class SidecarBridge {
           }
           const file = repoFile(await this.workdir(params["repoPath"] as string), rel);
           await this.dependencies.openFile(file, line as number | null);
+          result = null;
+          break;
+        }
+        case "open_info_exclude": {
+          const params = requireParams(request, { repoPath: "string" });
+          const repoPath = params["repoPath"] as string;
+          const file = await this.callRunningSidecar(HOST_SIDECAR_METHODS.infoExcludeFile, { repoPath });
+          if (typeof file !== "string" || file === "") {
+            throw new Error("info_exclude_file returned an invalid result");
+          }
+          await this.dependencies.openFile(file, null);
           result = null;
           break;
         }

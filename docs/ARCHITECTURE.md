@@ -3776,10 +3776,23 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   session doesn't list, whose work-tree file has no conflict hunks, and whose stages' conflict id
   (their text merge, as `git rerere forget` computes it) has a variant with both images; the
   Changes pane tags the row ("previous resolution") and explains it above the file
-  (`lib/reusedResolution`). Not ported: `git rerere forget`/`diff`/`status`/`remaining` and gc
-  (#1420), a note naming the files `autoUpdate` staged (#1421), per-operation
-  `--rerere-autoupdate`, replay through a configured merge driver (text merge only). Twinned
-  with git 2.56.1 in `tests/rerere.rs`.
+  (`lib/reusedResolution`). It also sets `reused_resolution` on a staged entry (#1421) whose
+  index blob is what a recorded resolution gives the conflict of its resolve-undo stages
+  (libgit2's `REUC`, read through `git_index_reuc_get_bypath`, which git2 doesn't wrap): what
+  `rerere.autoUpdate` staged ("Staged 'f' using previous resolution"), by the app or by git;
+  derived from the repository, not from the operation's outcome, so it lasts until the commit
+  and needs no field on every conflicted outcome. `recording_resolution` marks the conflicted
+  or staged entry of each file `MERGE_RR` lists (`git rerere status`); the conflicted entries
+  without `reused_resolution` are `git rerere remaining`. `rerere::forget` is
+  `rerere_forget_one_path` (#1420, the file menu's "Forget recorded resolution"): the conflict
+  rebuilt from the index's stages, or from the resolve-undo record once staged (git's
+  `unmerge_index`, in memory only), the first variant whose images resolve it loses its
+  postimage, its preimage is rewritten and `MERGE_RR` lists the file; index and work tree stay.
+  Refused (nothing changes) with rerere off, `MERGE_RR.lock` held, no conflict or no
+  resolution, where git exits quietly or with an error. Not ported: `git rerere diff`, gc (git
+  gc prunes the shared cache), per-operation `--rerere-autoupdate`, replay through a configured
+  merge driver (text merge only). Twinned with git 2.56.1 in `tests/rerere.rs` and
+  `tests/rerere_forget.rs`.
 - Folder/link pairs in the index (#157): `stage_file` of `d/f` below a symlinked `d` removes
   `d/f`'s stage-0 entry (stages its deletion; git sees no file there) and reads nothing through
   the link; conflict entries there are still refused (`BeyondSymlink`), as are hunk and line
@@ -3834,6 +3847,12 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `repo.commondir()/info/exclude`, the file `git rev-parse --git-path info/exclude` names (a
   linked worktree shares its main repository's), creating `info/`, and replaces the file whole
   (`write_git_file`: a temporary file renamed over it), so a link there is refused, not followed.
+  **Open .git/info/exclude** (#1418, after the root files in the tab menu and the palette) can't
+  go through `open_in_editor`, whose path must lie in the work tree: the worker's
+  `InfoExcludeFile` (`root_file::info_exclude_file`) creates the same file empty when missing
+  (`create_new`, never through a link) and names it; the desktop's `open_info_exclude` opens it
+  with `launch::prepare_editor_at`, and the extension host's asks the sidecar's host-only
+  `info_exclude_file`, then opens it in VSCode.
   `set_executable` rewrites the stage-0 entry's mode with the same blob and stat data, as
   `git update-index --cacheinfo` does: git's own `--chmod` first re-stages the work tree file,
   which would fold unstaged edits into the index, so the app doesn't. Links, gitlinks, untracked
@@ -4630,8 +4649,10 @@ per platform:
 - macOS: the update replaces the whole `.app`; Tauri's restart reads `CFBundleExecutable` from
   the new `Info.plist`, so it starts `browsitory`.
 - `.deb`/`.rpm`: the 0.25.0 app restarts after its update by running the path it was started
-  from, `/usr/bin/tauri-app`. So the packages keep that path as `linux/tauri-app`, a script that
-  `exec`s `/usr/bin/browsitory` (not a symlink, which would make the window `tauri-app`).
+  from, `/usr/bin/tauri-app`. 0.26.0 shipped that path as a script that `exec`ed
+  `/usr/bin/browsitory`; 0.27.0 dropped it (#1426, owner's decision), so an update straight
+  from 0.25.0 to 0.27.0 or later quits after installing instead of restarting, and the user
+  starts the app again.
 - AppImage: the update replaces the file in place, and the restart runs `$APPIMAGE`.
 
 The Windows install folder on `PATH` gives a `browsitory` command directly, so `browsitory.cmd`

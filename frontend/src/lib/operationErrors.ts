@@ -230,6 +230,8 @@ export const failedOperation = {
   // Conflicts (#1122).
   resolveConflict: (path: string) => op(`Couldn't resolve ${path}`, unlocked("resolve it again")),
   markResolved: (path: string) => op(`Couldn't mark ${path} as resolved`, unlocked("mark it again")),
+  // Its refusals (no resolution, rerere off) say why themselves.
+  forgetResolution: (path: string) => op(`Couldn't forget the recorded resolution of ${path}`, null),
   resolveConflicts: (files: readonly string[]) =>
     op(`Couldn't resolve ${paths(files)}`, unlocked(`resolve ${itOrThem(files)} again`)),
   markResolvedPaths: (files: readonly string[]) =>

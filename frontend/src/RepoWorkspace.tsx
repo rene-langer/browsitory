@@ -953,6 +953,7 @@ export function RepoWorkspace({
         undoable: true,
       })(paths, executable),
     onMarkResolved: appState.markResolved,
+    onForgetResolution: (path) => announce(`Forgot the recorded resolution of ${path}`, appState.forgetResolution)(path),
     onResolveWholeFile: (path, side) => void appState.resolveWholeFile(path, side),
     // Not undo steps, as no conflict resolution is: aborting the merge or rebase undoes them.
     onResolveWholeFiles: appState.resolveWholeFiles,

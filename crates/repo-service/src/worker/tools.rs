@@ -86,6 +86,10 @@ pub(super) fn create_root_file(
     let _ = reply.send(result.map_err(ErrorDto::from_error));
 }
 
+pub(super) fn info_exclude_file(repo: &git2::Repository, reply: Sender<Result<PathBuf, ErrorDto>>) {
+    let _ = reply.send(git_core::root_file::info_exclude_file(repo).map_err(ErrorDto::from_error));
+}
+
 /// The variables' values for a user command (#894): the work tree root (the git folder of a bare
 /// repository) and what `context` names, checked against the repository.
 pub(super) fn user_command_values(
@@ -118,6 +122,12 @@ impl WorkerHandle {
     /// existing one as it is. No other name or path.
     pub fn create_root_file(&self, name: String) -> Result<(), ErrorDto> {
         self.request(|tx| Command::CreateRootFile { name, reply: tx })
+    }
+
+    /// The common dir's `info/exclude` (the main repository's for a linked worktree), created
+    /// empty when missing, for the editor (#1418).
+    pub fn info_exclude_file(&self) -> Result<PathBuf, ErrorDto> {
+        self.request(|tx| Command::InfoExcludeFile { reply: tx })
     }
 
     /// Resolves the merge tool and writes its side files. The caller runs it, off this worker.

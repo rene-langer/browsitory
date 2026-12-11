@@ -287,6 +287,9 @@ pub(super) fn describe(command: &Command) -> Option<Described> {
         )
         .reply(),
         Command::CreateRootFile { name, .. } => on("Create file", name).reply(),
+        // Opening it creates it only when missing; the log notes no open.
+        Command::InfoExcludeFile { .. } => None,
+        Command::ForgetResolution { path, .. } => on("Forget resolution", path).reply(),
 
         // Commits.
         Command::Commit {

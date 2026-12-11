@@ -1,5 +1,6 @@
 [
   "check_merge_target",
+  "info_exclude_file",
   "read_file_version",
   "repo_workdir",
   "write_archive",

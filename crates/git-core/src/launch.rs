@@ -648,15 +648,34 @@ pub fn prepare_editor(
     if std::fs::symlink_metadata(&file).is_err() {
         return Err(OpenError::Missing(rel.to_string()));
     }
+    prepare_editor_on(&file, line, workdir, configured)
+}
+
+/// "Open in editor" of `file`, which the caller found (not a path from IPC): a git dir file such
+/// as `info/exclude` (#1418). The editor runs in `workdir`.
+pub fn prepare_editor_at(
+    file: &Path,
+    workdir: &Path,
+    configured: Option<&str>,
+) -> Result<EditorTarget, OpenError> {
+    prepare_editor_on(file, None, workdir, configured)
+}
+
+fn prepare_editor_on(
+    file: &Path,
+    line: Option<u32>,
+    workdir: &Path,
+    configured: Option<&str>,
+) -> Result<EditorTarget, OpenError> {
     let os = Os::current();
     let has_editor = configured.is_some_and(|c| !c.trim().is_empty());
     // Only inspect the file when its verdict matters (no editor configured).
-    let runnable = !has_editor && file_may_run(&file, os);
+    let runnable = !has_editor && file_may_run(file, os);
     editor_target(
         configured,
         os,
         CommandStyle::native(),
-        &file,
+        file,
         line,
         workdir,
         runnable,
@@ -1453,6 +1472,26 @@ mod tests {
                 .to_string(),
             "The command has an unclosed quote."
         );
+    }
+
+    /// `.git/info/exclude` lives outside the work tree (#1418): opened by its own path, with
+    /// the work tree root as the editor's folder.
+    #[test]
+    fn prepare_editor_at_opens_a_file_outside_the_work_tree() {
+        let work = tempfile::TempDir::new().unwrap();
+        let git_dir = tempfile::TempDir::new().unwrap();
+        let exclude = git_dir.path().join("exclude");
+        std::fs::write(&exclude, "").unwrap();
+        assert_eq!(
+            prepare_editor_at(&exclude, work.path(), None).unwrap(),
+            EditorTarget::SystemDefault(exclude.clone())
+        );
+        let Ok(EditorTarget::Command(invocation)) =
+            prepare_editor_at(&exclude, work.path(), Some("code"))
+        else {
+            panic!("no editor command");
+        };
+        assert_eq!(invocation.argv.last(), Some(&exclude.display().to_string()));
     }
 
     #[test]
