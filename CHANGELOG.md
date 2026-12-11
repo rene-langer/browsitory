@@ -6,6 +6,103 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-11
+
+0.27.0 adds pushing submodules with `push.recurseSubmodules`, background repacking, Forget
+recorded resolution and Open .git/info/exclude, and follows more of git's configuration in fetch,
+clone, pull, notes, merge and revert. Changes in behaviour to know about:
+
+- Updating straight from 0.25.0 to this version quits the app after the update instead of
+  restarting it; start it again from the menu. Updates from 0.26.0 restart as before.
+- A fetch creates `refs/remotes/<remote>/HEAD` as git 2.48+ does (`followRemoteHEAD`).
+- `merge.verifySignatures` now refuses a merge or fast-forwarding pull to a commit without a
+  good, trusted signature.
+- With `submodule.recurse` on, a diverged pull moves submodules as `git pull` does, and a pull
+  that rebases is refused when your own commits record a submodule change.
+- After commits, fetches and pulls, `git maintenance run --auto` runs in the background
+  (`maintenance.auto = false` turns it off).
+
+### Changes in behaviour: updating straight from 0.25.0
+
+- Removed: the Linux `.deb` and `.rpm` no longer ship `/usr/bin/tauri-app`, the script that let
+  0.25.0's in-app updater restart the app after the 0.26.0 rename (#1426). Updating straight from
+  0.25.0 to this version now quits the app after the update instead of restarting it; start it
+  again from the menu. Updates from 0.26.0 restart as before.
+
+### Fetch, clone, notes, signatures and revert as git configures them
+
+- Fixed: a fetch now creates `refs/remotes/<remote>/HEAD` as git 2.48+ does, so the default
+  branch (Clean up branches) comes from the remote; `remote.<name>.followRemoteHEAD` and
+  `fetch.followRemoteHEAD` (`create`, `always`, `never`, `warn`) are honoured, and `warn`'s note
+  goes into the operation log (#1437).
+- Fixed: with `notes.rewriteRef` set, amend, Reword, folding staged changes and a rebase copy a
+  commit's notes to the rewritten commit, as git does (`notes.rewrite.<amend|rebase>`,
+  `notes.rewriteMode`), in the same Undo step (#1439).
+- Fixed: `merge.verifySignatures` (and `--verify-signatures` in `branch.<name>.mergeOptions`)
+  now refuses a merge, or a pull that fast-forwards, to a commit without a good, trusted
+  signature, with git's message; the merge dialog shows it first (#1440).
+- Fixed: with `revert.reference` set, a revert's message names the commit as
+  `git revert --no-edit` writes it: `This reverts commit <id> (<subject>, <date>).` under git's
+  title line (#1441).
+- Fixed: Clone names the remote after `clone.defaultRemoteName` from your git config, as
+  `git clone` does (#1443).
+
+### Git parity: includes, pull, reflog and patch dates
+
+- Fixed: `url.<base>.insteadOf` and `pushInsteadOf` from a file that
+  `[includeIf "hasconfig:remote.*.url:…"]` includes now decide where Fetch and Push go and the
+  URLs the remotes list shows, as in git; `core.autocrlf`, `core.excludesFile` and the other
+  settings libgit2 applies itself come from such a file too when your user or system git config
+  includes it (an include in the repository's own `.git/config` still doesn't reach them)
+  (#1409).
+- Fixed: Pull of a branch whose upstream no fetch refspec of its remote stores no longer
+  refuses: as `git pull` does, it fetches that branch into `FETCH_HEAD` and fast-forwards to,
+  merges or rebases onto it, with git's merge message (#1413).
+- Fixed: reflog messages of commits, amends, cherry-picks, reverts, rebase steps and Fold take
+  the first line of the commit message, as git writes them, not the first paragraph joined
+  (#1414).
+- Fixed: Apply as commits refuses a mail whose `Date:` header git can't read, as `git am` does
+  ("invalid date format"), instead of dating the commit now; nothing of the file is applied
+  (#1410).
+
+### Submodules after a diverged pull, and a rebase's hooks
+
+- Fixed: With `submodule.recurse` on, a pull that has diverged now moves the submodules as
+  `git pull` does: **Rebase** in the "Pull has diverged" dialog moves each submodule's branch to
+  its recorded commit once the rebase is done (also a pull that fast-forwards with
+  `pull.rebase` set), and **Merge** checks the submodules out once you commit the merge. A
+  merge or rebase that stopped at a conflict moves none when you finish it, as in git (#1411).
+- Changed: With `submodule.recurse` on, a pull that rebases is refused, changing nothing, when
+  your own commits record a submodule change, as `git pull --rebase` refuses it; pull with
+  merge instead (#1411).
+- Fixed: A rebase now runs `post-checkout` when it starts on its base, `post-commit` after each
+  commit it makes, and `post-rewrite amend` for a reworded commit and for each commit squashed
+  or fixed up into the one before, as git's rebase does (#1368).
+
+### Pushing submodules and repacking
+
+- Added: Push, force push, Push to… and Sync's push follow `push.recurseSubmodules` (and
+  `submodule.recurse = true`, which means `on-demand`) as `git push` does: `check` refuses a push
+  that records submodule commits no submodule remote has, naming the submodules; `on-demand`
+  pushes those submodules first, with their own credentials, and `only` pushes just them
+  (#1442).
+- Added: After a commit, a fetch (the automatic one included), a pull, a fast-forward merge and
+  applying patches as commits, Browsitory runs `git maintenance run --auto` in the background,
+  as git does, so the packs fetches keep and the loose objects commits leave get repacked.
+  `maintenance.auto = false` turns it off; without git installed nothing repacks (#1438).
+
+### Recorded resolutions and .git/info/exclude
+
+- Added: **Forget recorded resolution** in the menu of a file git's rerere resolved, as
+  `git rerere forget`: the wrong resolution is dropped and the next one you commit is recorded
+  (#1420).
+- Added: the Changes pane says which conflicts rerere records the resolution of at the next
+  commit (what `git rerere status` lists) (#1420).
+- Added: a file `rerere.autoUpdate` resolved and staged keeps the "previous resolution" tag on its
+  staged row, with a note above it, like git's "Staged 'f' using previous resolution." (#1421).
+- Added: **Open .git/info/exclude** in the repository tab menu and the palette, next to Open
+  .gitignore; created when missing, and in a linked worktree the main repository's file (#1418).
+
 ## [0.26.0] - 2026-12-09
 
 0.26.0 adds Sync, merging a remote branch, tag or commit, Push up to here, the commits view of a
