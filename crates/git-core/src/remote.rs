@@ -1068,6 +1068,10 @@ pub enum RemoteError {
     /// commit (#1403).
     #[error(transparent)]
     SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
+    /// A pull that rebases with `submodule.recurse`: the branch's own commits record a submodule
+    /// change (#1411); nothing changed.
+    #[error(transparent)]
+    SubmoduleCommits(#[from] crate::submodule::SubmoduleCommitsToRebase),
     /// `push.recurseSubmodules` stopped a push (#1442); nothing of the superproject was sent.
     #[error(transparent)]
     Submodules(#[from] crate::push_submodules::SubmodulePushError),
@@ -2507,14 +2511,22 @@ pub fn pull_after_fetch(
 ) -> Result<PullOutcome, RemoteError> {
     let outcome = pull_fetched(repo, remote_name, remote_branch)?;
     // `git pull` then runs `git submodule update --recursive --checkout` with
-    // `submodule.recurse`, also when up to date (#1403).
+    // `submodule.recurse`, also when up to date (#1403); `--rebase` when it rebases (#1411).
     if matches!(
         outcome,
         PullOutcome::UpToDate | PullOutcome::FastForwarded { .. }
     ) {
-        crate::submodule_recurse::update_after_pull(repo)?;
+        crate::submodule_recurse::update_after_pull(repo, pull_rebases(repo))?;
     }
     Ok(outcome)
+}
+
+/// The pull rebases (`pull.rebase` or `branch.<name>.rebase`: `true` or `merges`).
+fn pull_rebases(repo: &Repository) -> bool {
+    matches!(
+        pull_defaults(repo),
+        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
+    )
 }
 
 /// [`pull_after_fetch`] before its submodules.
@@ -2532,10 +2544,7 @@ fn pull_fetched(
             }
         })?;
     let upstream_commit = repo.find_reference(&upstream_ref)?.peel_to_commit()?;
-    let rebases = matches!(
-        pull_defaults(repo),
-        Some(PullStrategy::Rebase | PullStrategy::RebaseMerges)
-    );
+    let rebases = pull_rebases(repo);
     if let Some(branch_ref) = unborn_branch_ref(repo)? {
         return pull_into_unborn(repo, &branch_ref, &upstream_commit, upstream_ref, rebases);
     }
@@ -2544,6 +2553,11 @@ fn pull_fetched(
     let local_oid = repo.head()?.peel_to_commit()?.id();
 
     if local_oid == upstream_oid || repo.graph_descendant_of(local_oid, upstream_oid)? {
+        // `git pull --rebase` refuses a branch ahead whose own commits record a submodule
+        // change, as it refuses a diverged one (#1411).
+        if rebases {
+            crate::pull_rebase::refuse_submodule_commits(repo, &upstream_ref)?;
+        }
         // `git pull` merges (`--ff-only` when it rebases and could fast-forward), and the merge
         // writes `ORIG_HEAD` even with nothing to merge; a rebase of a branch ahead writes none.
         if local_oid == upstream_oid || !rebases {

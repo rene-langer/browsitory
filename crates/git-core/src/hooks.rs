@@ -363,6 +363,27 @@ pub fn run_reported(
     result
 }
 
+/// `post-checkout <old> <new> 1`, as git's rebase runs it once it detached HEAD at its base
+/// (#1368). Its failure changes nothing; the reporter logs it.
+pub(crate) fn run_post_checkout(
+    repo: &Repository,
+    old: git2::Oid,
+    new: git2::Oid,
+    options: &mut HookOptions<'_>,
+) {
+    let (old, new) = (old.to_string(), new.to_string());
+    let _ = run_reported(
+        repo,
+        &HookInvocation {
+            name: "post-checkout",
+            args: &[&old, &new, "1"],
+            stdin: None,
+            env: &[],
+        },
+        options,
+    );
+}
+
 /// `post-rewrite <how>` (`amend` or `rebase`) with git's input: an `<old> <new>` line per
 /// rewritten commit (#1360). Not run when nothing was rewritten, as in git. Its failure changes
 /// nothing; the reporter logs it.

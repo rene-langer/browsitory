@@ -250,9 +250,9 @@ where
                 events,
                 reply,
             } => {
-                let set = match &self.clean_merge {
-                    Some(merge) if merge.matches(&mut self.repo) => merge.hook_set(),
-                    _ => git_core::commit::CommitHookSet::Commit,
+                let (set, pull) = match &self.clean_merge {
+                    Some(merge) if merge.matches(&mut self.repo) => (merge.hook_set(), merge.pull),
+                    _ => (git_core::commit::CommitHookSet::Commit, false),
                 };
                 let committed = status::commit_with_options(
                     &mut self.repo,
@@ -262,6 +262,7 @@ where
                     sign_off,
                     options,
                     set,
+                    pull,
                     remote::TransferOp::new(operation_id),
                     events,
                     reply,
@@ -510,7 +511,7 @@ where
                 self.fast_forwarded = matches!(result, Ok(MergeOutcome::FastForwarded));
                 match result {
                     Ok(MergeOutcome::Merged) => {
-                        self.clean_merge = merge::CleanMerge::capture(&mut self.repo)
+                        self.clean_merge = merge::CleanMerge::capture(&mut self.repo, options.pull)
                     }
                     Ok(_) => self.clean_merge = None,
                     // Refused (e.g. "already merging"): nothing changed, so a staged
