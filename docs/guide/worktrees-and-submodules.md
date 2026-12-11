@@ -76,17 +76,24 @@ With `submodule.recurse` set to `true` (git config), Browsitory moves submodules
 does: switching branches, checking out a commit and a hard reset check out each initialized
 submodule whose recorded commit changes at that commit (detached, whatever its `update`
 setting says), and the same inside it; a pull checks out every initialized submodule at its
-recorded commit, also when the branch was up to date. A merge doesn't, as `git merge` doesn't. A
+recorded commit, also when the branch was up to date. A pull that rebases (with `pull.rebase`, or
+**Rebase** in the "Pull has diverged" dialog) moves each submodule's branch to the recorded
+commit instead, as `git pull --rebase` does. After **Merge** in that dialog, the submodules move
+once you commit the merge. A merge that isn't a pull's doesn't, as `git merge` doesn't. A
 switch or checkout is refused before anything changes when such a submodule has staged changes
-or changed files the move would overwrite; commit or stash them in the submodule first.
+or changed files the move would overwrite; commit or stash them in the submodule first. A pull
+that rebases is refused, as git refuses it, when your own commits record a submodule change;
+pull with merge instead.
 
 ??? note "Details"
     A submodule that can't be moved after the switch, checkout, reset or pull is named in the
     message; the rest is done. Unlike `git reset --hard`, which drops a submodule's local
     changes, Browsitory keeps them and says that submodule wasn't moved. A submodule that isn't
     checked out stays as it is (git checks out one that was deinitialized if its repository is
-    still stored and `submodule.active` still matches it). A pull that has to merge or rebase
-    (after the "Pull has diverged" dialog) doesn't move submodules yet.
+    still stored and `submodule.active` still matches it). A pull's merge or rebase that stopped
+    at a conflict moves no submodule once you commit or continue it, as git's doesn't, nor does
+    the commit of a pull's merge after Browsitory was restarted. A submodule branch with commits
+    of its own isn't rebased: it is named as not moved, as Update does with its `rebase` setting.
 
 To add a submodule, choose **+** in the section's header (or **Add submodule…** in the command
 palette). Enter the repository's URL and the folder to put it in, from the repository's root;

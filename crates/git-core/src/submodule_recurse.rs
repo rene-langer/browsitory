@@ -6,7 +6,10 @@
 //!   `--recurse-submodules` checkout). Before a switch or checkout writes anything, local changes
 //!   in such a submodule that the move would overwrite refuse it, as git refuses.
 //! - A pull then checks out every initialized submodule at its recorded commit, recursively
-//!   (`git submodule update --recursive --checkout`).
+//!   (`git submodule update --recursive --checkout`), or after a rebase rebases it onto that
+//!   commit (`--rebase`, #1411). A pull's merge does so once its merge commit is made, a pull's
+//!   rebase once it is done; neither after a conflict. Local commits that record a submodule
+//!   change refuse a pull's rebase, as git refuses it.
 //! - A merge reads no `submodule.recurse`, as `git merge` doesn't.
 //!
 //! Unlike git's hard reset, which drops a submodule's local changes, the safe checkout keeps
@@ -19,6 +22,7 @@ use git2::{Oid, Repository, Status, StatusOptions, Tree};
 use crate::submodule::{
     SubmoduleChanges, SubmoduleError, SubmoduleFailure, SubmoduleFailures, SubmodulesNotUpdated,
 };
+use crate::submodule_update_mode::UpdateMode;
 
 /// `submodule.recurse`, off when unset or unreadable.
 pub(crate) fn enabled(repo: &Repository) -> bool {
@@ -65,15 +69,87 @@ impl Recursion {
 }
 
 /// After a pull: every initialized submodule at its recorded commit, recursively, when
-/// `submodule.recurse` is on.
-pub(crate) fn update_after_pull(repo: &Repository) -> Result<(), SubmodulesNotUpdated> {
+/// `submodule.recurse` is on: checked out, detached, after a merge (`git submodule update
+/// --recursive --checkout`), or with `rebase` its HEAD (a branch, if on one) rebased onto it, as
+/// after `git pull --rebase` (`--rebase`, #1411; Update's `rebase`: a fast-forward or nothing).
+pub(crate) fn update_after_pull(
+    repo: &Repository,
+    rebase: bool,
+) -> Result<(), SubmodulesNotUpdated> {
     if !enabled(repo) {
         return Ok(());
     }
+    let mode = match rebase {
+        true => UpdateMode::Rebase,
+        false => UpdateMode::Checkout,
+    };
     let mut failures = Vec::new();
     let paths = crate::submodule::initialized_paths(repo).map_err(SubmodulesNotUpdated)?;
-    update_all(repo, paths, "", &mut failures);
+    update_all(repo, paths, "", mode, &mut failures);
     finish(failures)
+}
+
+/// `git pull --rebase`'s refusal with `submodule.recurse` (#1411): a commit of HEAD's that
+/// neither `upstream` nor `fork_point` has records a submodule commit (git's
+/// `submodule_touches_in_range`: a gitlink a commit adds or changes; for a merge, one that
+/// differs from every parent).
+pub(crate) fn refuse_local_submodule_commits(
+    repo: &Repository,
+    upstream: Oid,
+    fork_point: Option<Oid>,
+) -> Result<(), crate::submodule::SubmoduleCommitsToRebase> {
+    if !enabled(repo) {
+        return Ok(());
+    }
+    // Unreadable history refuses nothing: the rebase then reports what it can't read.
+    match local_commits_touch_submodules(repo, upstream, fork_point) {
+        Ok(true) => Err(crate::submodule::SubmoduleCommitsToRebase),
+        _ => Ok(()),
+    }
+}
+
+fn local_commits_touch_submodules(
+    repo: &Repository,
+    upstream: Oid,
+    fork_point: Option<Oid>,
+) -> Result<bool, git2::Error> {
+    let mut walk = repo.revwalk()?;
+    walk.push_head()?;
+    walk.hide(upstream)?;
+    if let Some(fork_point) = fork_point {
+        walk.hide(fork_point)?;
+    }
+    for id in walk {
+        let commit = repo.find_commit(id?)?;
+        let tree = commit.tree()?;
+        let mut touched: Option<Vec<Vec<u8>>> = None;
+        let parents: Vec<Option<Tree<'_>>> = match commit.parent_count() {
+            0 => vec![None],
+            _ => commit
+                .parents()
+                .map(|parent| parent.tree().map(Some))
+                .collect::<Result<_, _>>()?,
+        };
+        for parent in &parents {
+            let diff = repo.diff_tree_to_tree(parent.as_ref(), Some(&tree), None)?;
+            let paths: Vec<Vec<u8>> = diff
+                .deltas()
+                .filter(|delta| delta.new_file().mode() == git2::FileMode::Commit)
+                .filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec))
+                .collect();
+            touched = Some(match touched {
+                None => paths,
+                Some(before) => before
+                    .into_iter()
+                    .filter(|path| paths.contains(path))
+                    .collect(),
+            });
+        }
+        if touched.is_some_and(|paths| !paths.is_empty()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn finish(failures: Vec<SubmoduleFailure>) -> Result<(), SubmodulesNotUpdated> {
@@ -233,17 +309,18 @@ fn update_all(
     repo: &Repository,
     paths: Vec<String>,
     prefix: &str,
+    mode: UpdateMode,
     failures: &mut Vec<SubmoduleFailure>,
 ) {
     for submodule in paths {
         let path = join(prefix, &submodule);
-        let result = crate::submodule::check_out_recorded(repo, &submodule).and_then(|()| {
+        let result = crate::submodule::update_recorded(repo, &submodule, mode).and_then(|()| {
             let sub = open(repo, &submodule)?;
             let nested = crate::submodule::initialized_paths(&sub)?;
             Ok((sub, nested))
         });
         match result {
-            Ok((sub, nested)) => update_all(&sub, nested, &path, failures),
+            Ok((sub, nested)) => update_all(&sub, nested, &path, mode, failures),
             Err(error) => failures.push(SubmoduleFailure { path, error }),
         }
     }
