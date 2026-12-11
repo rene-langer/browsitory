@@ -14,15 +14,19 @@ use std::sync::mpsc::Sender;
 /// Kept in memory only (D2-A). After a restart, or for a merge started by the other window or
 /// outside Browsitory, there is none, and the commit runs `git commit`'s hooks, which is what
 /// git does for `git merge --no-commit` followed by `git commit`.
+///
+/// `pull`: the merge of "Pull → Merge" (#1411); once its commit lands, the submodules move as
+/// after `git pull`'s merge commit (`submodule.recurse`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CleanMerge {
     head: git2::Oid,
     merge_heads: Vec<git2::Oid>,
+    pub(super) pull: bool,
 }
 
 impl CleanMerge {
-    /// The merge `repo` shows now, if any.
-    pub(super) fn capture(repo: &mut git2::Repository) -> Option<Self> {
+    /// The merge `repo` shows now, if any; `pull` says whether it is a pull's.
+    pub(super) fn capture(repo: &mut git2::Repository, pull: bool) -> Option<Self> {
         if repo.state() != git2::RepositoryState::Merge {
             return None;
         }
@@ -33,12 +37,16 @@ impl CleanMerge {
             true
         })
         .ok()?;
-        Some(Self { head, merge_heads })
+        Some(Self {
+            head,
+            merge_heads,
+            pull,
+        })
     }
 
     /// `repo` still shows this merge.
     pub(super) fn matches(&self, repo: &mut git2::Repository) -> bool {
-        Self::capture(repo).as_ref() == Some(self)
+        Self::capture(repo, self.pull).as_ref() == Some(self)
     }
 
     /// The hook set for the commit concluding this merge. `commit_with` checks the repository
@@ -64,7 +72,7 @@ pub(super) fn start(
 ) -> Result<MergeOutcome, ErrorDto> {
     // git's merge into an unborn branch runs no hooks (#1361).
     let unborn = matches!(repo.head(), Err(error) if error.code() == git2::ErrorCode::UnbornBranch);
-    let result =
+    let mut result =
         git_core::merge::start_merge(repo, &branch_name, options).map_err(ErrorDto::from_error);
     // git runs post-merge after a merge that completed (or a squash, with "1"); not after a
     // conflicted or no-op one. A clean non-fast-forward merge (`Merged`) is only staged here:
@@ -83,6 +91,17 @@ pub(super) fn start(
             events,
             super::hooks::HookSource::Merge,
         );
+    }
+    // A pull's merge that is over moves the submodules, after its post-merge, as `git pull` does
+    // (#1411); a clean merge waits for its commit (`status::commit_with_options`).
+    let pulled = matches!(
+        result,
+        Ok(MergeOutcome::UpToDate | MergeOutcome::FastForwarded)
+    );
+    if options.pull && pulled {
+        if let Err(error) = git_core::merge::update_submodules_after_pull(repo) {
+            result = Err(ErrorDto::from_error(error));
+        }
     }
     op.clear();
     let _ = reply.send(result.clone());

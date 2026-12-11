@@ -468,3 +468,268 @@ fn a_replayed_resolution_is_forgotten_through_the_worker() {
         crate::wire::ErrorDto::from("There is no recorded resolution for 'a.txt'.")
     );
 }
+
+/// `git -c protocol.file.allow=always <args>` in `dir`, which must succeed; its trimmed output.
+fn sub_git(dir: &Path, args: &[&str]) -> String {
+    let mut all = vec!["-c", "protocol.file.allow=always"];
+    all.extend_from_slice(args);
+    let output = test_support::git(dir, &all);
+    assert!(
+        output.status.success(),
+        "git {args:?} in {dir:?}: {output:?}"
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// A superproject `sup` whose `main` records `sub` at `s1`, cloned twice with
+/// `submodule.recurse` on (`ours`, `theirs`). Each clone commits `name` (`local\n`); then `sup`'s
+/// `main` records `sub` at `s2`, writing `name` as `up\n` too when `conflict`, and both clones
+/// fetch it: the pull has diverged (#1411).
+struct PullFixture {
+    dir: TempDir,
+    s1: String,
+    s2: String,
+}
+
+impl PullFixture {
+    fn ours(&self) -> std::path::PathBuf {
+        self.dir.path().join("ours")
+    }
+    fn theirs(&self) -> std::path::PathBuf {
+        self.dir.path().join("theirs")
+    }
+}
+
+fn diverged_pull_with_submodule(name: &str, conflict: bool) -> PullFixture {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let identity = |path: &Path| {
+        sub_git(path, &["config", "user.name", "Test User"]);
+        sub_git(path, &["config", "user.email", "test@example.com"]);
+        sub_git(path, &["config", "maintenance.auto", "false"]);
+        sub_git(path, &["config", "commit.gpgSign", "false"]);
+    };
+    let sub = root.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    sub_git(&sub, &["init", "-q", "-b", "main"]);
+    identity(&sub);
+    write_file(&sub, "t", "1\n");
+    sub_git(&sub, &["add", "t"]);
+    sub_git(&sub, &["commit", "-q", "-m", "s1"]);
+    let s1 = sub_git(&sub, &["rev-parse", "HEAD"]);
+    write_file(&sub, "t", "2\n");
+    sub_git(&sub, &["commit", "-q", "-am", "s2"]);
+    let s2 = sub_git(&sub, &["rev-parse", "HEAD"]);
+
+    let sup = root.join("sup");
+    std::fs::create_dir(&sup).unwrap();
+    sub_git(&sup, &["init", "-q", "-b", "main"]);
+    identity(&sup);
+    sub_git(
+        &sup,
+        &["submodule", "add", "-q", sub.to_str().unwrap(), "sub"],
+    );
+    sub_git(&sup.join("sub"), &["checkout", "-q", "--detach", &s1]);
+    sub_git(&sup, &["add", "-A"]);
+    sub_git(&sup, &["commit", "-q", "-m", "add sub"]);
+
+    for clone in ["ours", "theirs"] {
+        sub_git(
+            root,
+            &[
+                "clone",
+                "-q",
+                "--recurse-submodules",
+                sup.to_str().unwrap(),
+                clone,
+            ],
+        );
+        let path = root.join(clone);
+        identity(&path);
+        sub_git(&path, &["config", "submodule.recurse", "true"]);
+        sub_git(&path, &["config", "core.hooksPath", ".git/hooks"]);
+        write_file(&path, name, "local\n");
+        sub_git(&path, &["add", name]);
+        sub_git(&path, &["commit", "-q", "-m", "local"]);
+    }
+
+    sub_git(&sup.join("sub"), &["checkout", "-q", "--detach", &s2]);
+    if conflict {
+        write_file(&sup, name, "up\n");
+        sub_git(&sup, &["add", name]);
+    }
+    sub_git(&sup, &["commit", "-q", "-am", "bump sub"]);
+    for clone in ["ours", "theirs"] {
+        sub_git(&root.join(clone), &["fetch", "-q", "origin"]);
+    }
+    PullFixture { dir, s1, s2 }
+}
+
+/// What a clone looks like: the submodule's commit and branch, the superproject's status and
+/// the parents of HEAD.
+fn pull_state(clone: &Path) -> String {
+    let sub = clone.join("sub");
+    let branch = test_support::git(&sub, &["symbolic-ref", "-q", "--short", "HEAD"]);
+    format!(
+        "sub {} {} t={:?}; status [{}]; HEAD parents {}",
+        sub_git(&sub, &["rev-parse", "HEAD"]),
+        String::from_utf8(branch.stdout).unwrap().trim(),
+        std::fs::read_to_string(sub.join("t")).unwrap(),
+        sub_git(clone, &["status", "--porcelain"]),
+        sub_git(clone, &["log", "-1", "--format=%P"])
+            .split(' ')
+            .count(),
+    )
+}
+
+fn merge_pull(
+    handle: &crate::worker::WorkerHandle,
+    pull: bool,
+) -> Result<MergeOutcome, crate::wire::ErrorDto> {
+    handle.start_merge(
+        "refs/remotes/origin/main".into(),
+        git_core::merge::MergeOptions {
+            fast_forward: git_core::merge::FastForward::Allow,
+            squash: false,
+            pull,
+        },
+        no_events(),
+    )
+}
+
+fn commit_merge(
+    handle: &crate::worker::WorkerHandle,
+) -> Result<git_core::commit::CommitOutcome, crate::wire::ErrorDto> {
+    handle.commit("Merge".into(), false, Vec::new(), no_events())
+}
+
+/// Pull has diverged → Merge, then Commit: the submodules move once the merge commit is made,
+/// as `git pull` (merge) runs `git submodule update --recursive --checkout` after its merge.
+#[test]
+fn the_commit_of_a_pull_s_clean_merge_moves_the_submodules_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = diverged_pull_with_submodule("l", false);
+    let worker = Worker::spawn(fixture.ours()).unwrap();
+    let handle = worker.handle();
+
+    assert_eq!(merge_pull(&handle, true).unwrap(), MergeOutcome::Merged);
+    assert!(
+        pull_state(&fixture.ours()).starts_with(&format!("sub {} ", fixture.s1)),
+        "staged only: {}",
+        pull_state(&fixture.ours())
+    );
+    let outcome = commit_merge(&handle).unwrap();
+    sub_git(
+        &fixture.theirs(),
+        &["pull", "-q", "--no-rebase", "--no-edit", "origin", "main"],
+    );
+
+    assert!(
+        matches!(outcome, git_core::commit::CommitOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(pull_state(&fixture.ours()), pull_state(&fixture.theirs()));
+    assert!(
+        pull_state(&fixture.ours())
+            .starts_with(&format!("sub {}  t=\"2\\n\"; status []", fixture.s2)),
+        "{}",
+        pull_state(&fixture.ours())
+    );
+}
+
+/// git's pull stops at the conflict and its `git commit` moves no submodule.
+#[test]
+fn the_commit_of_a_pull_s_conflicted_merge_leaves_the_submodules_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = diverged_pull_with_submodule("f", true);
+    let worker = Worker::spawn(fixture.ours()).unwrap();
+    let handle = worker.handle();
+
+    let outcome = merge_pull(&handle, true).unwrap();
+    assert!(
+        matches!(outcome, MergeOutcome::Conflicted { .. }),
+        "{outcome:?}"
+    );
+    let output = test_support::git(
+        &fixture.theirs(),
+        &["pull", "-q", "--no-rebase", "--no-edit", "origin", "main"],
+    );
+    assert!(!output.status.success(), "{output:?}");
+    for clone in [fixture.ours(), fixture.theirs()] {
+        write_file(&clone, "f", "resolved\n");
+    }
+    handle.stage_file("f".into()).unwrap();
+    sub_git(&fixture.theirs(), &["add", "f"]);
+    commit_merge(&handle).unwrap();
+    sub_git(&fixture.theirs(), &["commit", "-q", "--no-edit"]);
+
+    assert_eq!(pull_state(&fixture.ours()), pull_state(&fixture.theirs()));
+    assert!(
+        pull_state(&fixture.ours()).starts_with(&format!("sub {} ", fixture.s1)),
+        "{}",
+        pull_state(&fixture.ours())
+    );
+}
+
+/// A merge of the same branch that isn't a pull's moves none, as `git merge` doesn't.
+#[test]
+fn the_commit_of_a_merge_that_isn_t_a_pull_s_leaves_the_submodules_as_git_merge_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = diverged_pull_with_submodule("l", false);
+    let worker = Worker::spawn(fixture.ours()).unwrap();
+    let handle = worker.handle();
+
+    assert_eq!(merge_pull(&handle, false).unwrap(), MergeOutcome::Merged);
+    commit_merge(&handle).unwrap();
+    sub_git(
+        &fixture.theirs(),
+        &["merge", "-q", "--no-edit", "origin/main"],
+    );
+
+    assert_eq!(pull_state(&fixture.ours()), pull_state(&fixture.theirs()));
+    assert!(
+        pull_state(&fixture.ours()).starts_with(&format!("sub {} ", fixture.s1)),
+        "{}",
+        pull_state(&fixture.ours())
+    );
+}
+
+/// A submodule the pull can't move once its merge is committed is reported; the commit stands.
+#[test]
+fn a_submodule_the_pull_s_merge_commit_can_t_move_is_reported() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = diverged_pull_with_submodule("l", false);
+    for clone in [fixture.ours(), fixture.theirs()] {
+        write_file(&clone.join("sub"), "t", "dirty\n");
+    }
+    let worker = Worker::spawn(fixture.ours()).unwrap();
+    let handle = worker.handle();
+
+    assert_eq!(merge_pull(&handle, true).unwrap(), MergeOutcome::Merged);
+    let error = commit_merge(&handle).unwrap_err();
+    let output = test_support::git(
+        &fixture.theirs(),
+        &["pull", "-q", "--no-rebase", "--no-edit", "origin", "main"],
+    );
+    assert!(!output.status.success(), "{output:?}");
+
+    assert!(
+        error.message.contains("sub") && error.message.contains("submodule.recurse"),
+        "{}",
+        error.message
+    );
+    assert_eq!(pull_state(&fixture.ours()), pull_state(&fixture.theirs()));
+    assert!(
+        pull_state(&fixture.ours()).ends_with("HEAD parents 2"),
+        "{}",
+        pull_state(&fixture.ours())
+    );
+}

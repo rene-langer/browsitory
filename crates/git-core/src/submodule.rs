@@ -206,6 +206,13 @@ pub struct SubmoduleChanges {
     pub path: String,
 }
 
+/// `submodule.recurse` is on and the branch's own commits (those the upstream lacks) record a
+/// submodule change: a pull's rebase is refused before anything changes, as `git pull --rebase`
+/// refuses it (#1411).
+#[derive(Debug, Error)]
+#[error("Can't pull with rebase: your commits record submodule changes and submodule.recurse is on, so git refuses this rebase too (\"cannot rebase with locally recorded submodule modifications\"). Nothing changed. Pull with merge instead.")]
+pub struct SubmoduleCommitsToRebase;
+
 /// `submodule.recurse` is on: the switch, checkout, reset or pull is done, but not every
 /// submodule could be moved to its recorded commit (#1403).
 #[derive(Debug, Error)]
@@ -840,6 +847,16 @@ fn reborrow<'s>(credentials: &'s mut Credentials<'_>) -> Credentials<'s> {
 /// whatever `submodule.<name>.update` says (git's `--checkout`), with Update's guards. For
 /// `submodule.recurse` (#1403); a fresh, initialized one is cloned first.
 pub(crate) fn check_out_recorded(repo: &Repository, path: &str) -> Result<(), SubmoduleError> {
+    update_recorded(repo, path, UpdateMode::Checkout)
+}
+
+/// [`check_out_recorded`] with `mode` (`Checkout` or `Rebase`) in place of the submodule's own
+/// `update` setting, as git's `--checkout` and `--rebase` (#1411).
+pub(crate) fn update_recorded(
+    repo: &Repository,
+    path: &str,
+    mode: UpdateMode,
+) -> Result<(), SubmoduleError> {
     let mut submodule = find_submodule(repo, path)?;
     if let Ok(url) = repo
         .config()?
@@ -850,13 +867,7 @@ pub(crate) fn check_out_recorded(repo: &Repository, path: &str) -> Result<(), Su
     if let Some(workdir) = repo.workdir() {
         crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
     }
-    guarded_update(
-        repo,
-        &mut submodule,
-        UpdateMode::Checkout,
-        CasePolicy::FromRepo,
-        None,
-    )
+    guarded_update(repo, &mut submodule, mode, CasePolicy::FromRepo, None)
 }
 
 /// The paths of `repo`'s initialized submodules (a URL in its config), in listing order.
