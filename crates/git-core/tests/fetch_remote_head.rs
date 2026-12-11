@@ -603,3 +603,44 @@ fn a_pull_s_fetch_creates_the_remote_head_as_git_pull_does() {
         assert_eq!(remote_head(dir.path()), theirs, "{mapped}");
     }
 }
+
+/// A fetch of given refspecs only (a pull request's branch) leaves the remote's HEAD alone, as
+/// `git fetch <remote> <refspec>` does.
+#[test]
+fn a_fetch_of_given_refspecs_leaves_the_remote_head_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    // The branch fetched is the one the remote's HEAD names: only the kind of fetch decides.
+    git(up.path(), &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    let (dir, repo) = ours(up.path(), &[]);
+    let (twin_dir, _twin) = common::twin(dir.path());
+
+    git_core::remote::fetch_pull_request(
+        &repo,
+        "origin",
+        &git_core::remote::PullRequestSource::Branch {
+            number: 1,
+            branch: "main".to_string(),
+        },
+        "fetch-pr".into(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap();
+    git(
+        twin_dir.path(),
+        &[
+            "fetch",
+            "-q",
+            "origin",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ],
+    );
+
+    let theirs = remote_head(twin_dir.path());
+    assert_eq!(theirs, "symbolic: direct: log: ", "git");
+    assert_eq!(remote_head(dir.path()), theirs);
+}
