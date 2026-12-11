@@ -19,6 +19,8 @@ pub struct Mail {
     pub author_email: String,
     /// Seconds since the epoch and the offset from UTC in minutes, when `Date:` could be read.
     pub time: Option<(i64, i32)>,
+    /// The `Date:` header when git's `parse_date` can't read it, which `git am` refuses (#1410).
+    pub invalid_date: Option<String>,
     /// The subject without its `[PATCH n/m]` prefix.
     pub subject: String,
     /// The message body (without the subject), trailing blank lines removed.
@@ -92,7 +94,9 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
     let (author_name, author_email) = parse_address(&header("from")?)?;
     let subject = strip_prefix(&header("subject").unwrap_or_default());
     // `git am` hands the header to git's `parse_date` (#1374).
-    let time = header("date").and_then(|d| crate::git_date::parse(&d));
+    let date = header("date");
+    let time = date.as_deref().and_then(crate::git_date::parse);
+    let invalid_date = date.filter(|_| time.is_none());
     while body.last().is_some_and(|l| l.trim().is_empty()) {
         body.pop();
     }
@@ -103,6 +107,7 @@ pub fn parse(part: &[u8]) -> Option<Mail> {
         author_name,
         author_email,
         time,
+        invalid_date,
         subject,
         body: body.join("\n"),
     })

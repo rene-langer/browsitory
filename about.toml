@@ -43,6 +43,11 @@ accepted = ["MPL-2.0"]
 [notify]
 accepted = ["CC0-1.0"]
 
+# Owner decision 2026-12-11 (deny.toml's exceptions): a dependency of notify 9. BSL-1.0 is
+# permissive and OSI-approved, no copyleft.
+[xxhash-rust]
+accepted = ["BSL-1.0"]
+
 # Build time only (tauri-macros > tauri-codegen > tauri-utils > dom_query; deny.toml's
 # exceptions). cargo-about can't tell a proc macro's dependencies from the shipped ones, so
 # it needs to accept them; the generator then keeps only what `cargo tree -e

@@ -58,10 +58,11 @@ pub fn open(path: &Path) -> Result<git2::Repository, RepoError> {
 /// Setting another config and then the repository's own one again clears the cache and keeps
 /// that config object, with any level added to it; setting the same object alone would leave it
 /// without its owner, and its writes would no longer clear the cache.
+///
+/// The settings libgit2 reads itself come from the files `hasconfig:remote.*.url` includes in
+/// the user's or system config too (#1409, `remote_url_includes::reload`).
 pub fn reload_core_settings(repo: &git2::Repository) -> Result<(), git2::Error> {
-    let config = repo.config()?;
-    repo.set_config(&git2::Config::new()?)?;
-    repo.set_config(&config)
+    crate::remote_url_includes::reload(repo)
 }
 
 /// Creates an empty repository at `path` (and any missing parents). The initial branch honours

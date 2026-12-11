@@ -25,6 +25,14 @@ pub(crate) fn summary(commit: &Commit<'_>) -> String {
     decode(commit.summary_bytes().unwrap_or_default(), encoding(commit))
 }
 
+/// The first line of `commit`'s message (leading blank lines skipped), as [`message`] reads it:
+/// what git puts in a reflog message (#1414), where [`summary`] joins the first paragraph.
+pub(crate) fn first_line(commit: &Commit<'_>) -> String {
+    let message = message(commit);
+    let line = message.trim_start().lines().next().unwrap_or_default();
+    line.trim_end().to_string()
+}
+
 /// The name in `signature`, `commit`'s author or committer, as git shows it.
 pub(crate) fn name(commit: &Commit<'_>, signature: &Signature<'_>) -> String {
     decode(signature.name_bytes(), encoding(commit))
