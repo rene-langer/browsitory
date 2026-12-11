@@ -27,13 +27,45 @@ pub fn start_pull_rebase(
     upstream: &str,
     hooks: HookOptions<'_>,
 ) -> Result<(crate::rebase::RebaseState, RebaseStepResult), RebaseError> {
+    refuse_submodule_commits(repo, upstream)?;
     let plan = pull_rebase_plan(repo, upstream)?;
     let id = repo
         .revparse_single(upstream)?
         .peel_to_commit()?
         .id()
         .to_string();
-    crate::rebase::start_rebase_from(repo, upstream, plan, hooks, &id)
+    let started = crate::rebase::start_rebase_from(repo, upstream, plan, hooks, &id)?;
+    // `git pull` updates the submodules only when its rebase is done, not after a Continue.
+    if started.1 == RebaseStepResult::Done {
+        crate::submodule_recurse::update_after_pull(repo, true)?;
+    }
+    Ok(started)
+}
+
+/// `git pull --rebase`'s refusal with `submodule.recurse` (#1411): HEAD's commits since
+/// `upstream` (a ref) and its [`fork_point`] record a submodule change.
+pub(crate) fn refuse_submodule_commits(
+    repo: &Repository,
+    upstream: &str,
+) -> Result<(), crate::submodule::SubmoduleCommitsToRebase> {
+    if !crate::submodule_recurse::enabled(repo) {
+        return Ok(());
+    }
+    let ids = repo
+        .revparse_single(upstream)
+        .and_then(|object| object.peel_to_commit())
+        .map(|commit| commit.id())
+        .and_then(|onto| {
+            let head = repo.head()?.peel_to_commit()?.id();
+            Ok((onto, fork_point(repo, upstream, head)?))
+        });
+    match ids {
+        Ok((onto, fork)) => {
+            crate::submodule_recurse::refuse_local_submodule_commits(repo, onto, fork)
+        }
+        // The rebase reports what it can't read.
+        Err(_) => Ok(()),
+    }
 }
 
 /// The commits `git pull --rebase` replays onto `onto`, oldest first, every one a pick: those
@@ -197,6 +229,7 @@ pub fn rebase_merges(
     onto: &str,
     hooks: HookOptions<'_>,
 ) -> Result<RebaseStepResult, RebaseError> {
+    refuse_submodule_commits(repo, onto)?;
     // `rebase.autoStash` (#1332): this rebase never pauses, so the changes come back at once.
     let file = crate::autostash::rebase_file(repo);
     let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Rebase)
@@ -205,7 +238,10 @@ pub fn rebase_merges(
     if stashed {
         crate::autostash::apply(repo, &file)?;
     }
-    rebased
+    let rebased = rebased?;
+    // As `git pull --rebase=merges` once the rebase is done (#1411).
+    crate::submodule_recurse::update_after_pull(repo, true)?;
+    Ok(rebased)
 }
 
 /// `rebase_merges` once any autostash is made.
@@ -253,6 +289,8 @@ fn rebase_merges_clean(
     let mut new_ids: HashMap<Oid, Oid> = HashMap::new();
     // The commits that became empty and were left out: `post-rewrite` doesn't list them.
     let mut left_out: HashSet<Oid> = HashSet::new();
+    // The commits made, each one `post-commit` once the branch moved (#1368).
+    let mut made = 0;
     for id in &order {
         let commit = repo.find_commit(*id)?;
         let parents: Vec<Oid> = commit
@@ -331,6 +369,7 @@ fn rebase_merges_clean(
             &parent_refs,
         )?;
         new_ids.insert(*id, new_id);
+        made += 1;
     }
 
     // A branch behind `onto` replays nothing and moves to it, as git fast-forwards it.
@@ -356,6 +395,12 @@ fn rebase_merges_clean(
         .filter(|id| !dropped.contains(id) && !left_out.contains(id))
         .map(|id| (id, new_ids[&id]))
         .collect();
+    // git's sequencer runs these as it detaches at `onto` and makes each commit; this rebase
+    // makes its commits in memory first, so they run in that order once the branch moved.
+    crate::hooks::run_post_checkout(repo, original_tip, onto_id, &mut hooks);
+    for _ in 0..made {
+        crate::commit::run_post_commit(repo, &mut hooks);
+    }
     crate::hooks::run_post_rewrite(repo, "rebase", &rewritten, &mut hooks);
     Ok(RebaseStepResult::Done)
 }

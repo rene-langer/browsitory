@@ -308,6 +308,17 @@ pub enum ConflictSegment {
     },
 }
 
+/// What `git pull` runs once its merge is made (#1411): with `submodule.recurse`, every
+/// initialized submodule checked out at its recorded commit, recursively (`git submodule update
+/// --recursive --checkout`). For "Pull → Merge" ([`MergeOptions::pull`]): after a fast-forward
+/// or an up-to-date merge, and after the commit concluding a merge that stopped without
+/// conflicts; never after one that conflicted, as git's pull stops there.
+pub fn update_submodules_after_pull(
+    repo: &Repository,
+) -> Result<(), crate::submodule::SubmodulesNotUpdated> {
+    crate::submodule_recurse::update_after_pull(repo, false)
+}
+
 /// Merges `target` into the current branch. `target` is a local branch name, a full ref name
 /// when it starts with `refs/` (a remote-tracking branch, as the "Pull has diverged → Merge" path
 /// passes it, or a tag), or a commit by its full id (#1393).
