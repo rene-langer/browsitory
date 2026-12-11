@@ -767,3 +767,50 @@ fn cherry_pick_signer_failure_leaves_a_pick_in_progress_that_can_be_committed() 
     ));
     assert_eq!(repo.state(), git2::RepositoryState::Clean);
 }
+
+/// A squash group signs only its own commits, the leader's pick and the member's amend: the
+/// amend is the group's commit, not joined again (#1368). A third signer call fails.
+#[cfg(unix)]
+#[test]
+fn a_squash_group_signs_its_pick_and_its_amend_only() {
+    let Some((dir, keys, mut repo)) = signing_repo() else {
+        return;
+    };
+    let onto = head_oid(&repo).to_string();
+    let mut ids = Vec::new();
+    for name in ["a", "b"] {
+        write_file(dir.path(), &format!("{name}.txt"), "x\n");
+        stage(&repo, &format!("{name}.txt"));
+        ids.push(
+            git_core::commit::commit(
+                &mut repo,
+                &format!("add {name}"),
+                git_core::hooks::HookOptions::default(),
+            )
+            .unwrap(),
+        );
+    }
+    let plan = vec![
+        RebasePlanEntry {
+            commit_id: ids[0].clone(),
+            action: RebaseAction::Pick,
+            combined_message: Some("a and b\n".to_string()),
+        },
+        RebasePlanEntry {
+            commit_id: ids[1].clone(),
+            action: RebaseAction::Squash,
+            combined_message: None,
+        },
+    ];
+    let program = flaky_ssh_program(keys.path(), 3);
+    common::user_config(&repo)
+        .set_str("gpg.ssh.program", program.to_str().unwrap())
+        .unwrap();
+
+    let (_, result) = git_core::rebase::start_rebase(&repo, &onto, plan).unwrap();
+
+    assert_eq!(result, RebaseStepResult::Done);
+    let tip = repo.head().unwrap().peel_to_commit().unwrap();
+    assert!(is_ssh_signed(&repo, tip.id()));
+    assert_eq!(tip.summary().ok().flatten(), Some("a and b"));
+}

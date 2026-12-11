@@ -978,3 +978,33 @@ fn updating_the_submodules_after_a_pull_s_merge_moves_them_as_git_pull_does() {
     assert_eq!(state(&ours), state(&theirs));
     assert_eq!(sub_head(&ours), fixture.s2);
 }
+
+/// A branch of its own history (no common commit with the upstream) whose root commit records
+/// the submodule: git's range takes in that root commit too and refuses the rebase.
+#[test]
+fn a_local_root_commit_recording_a_submodule_refuses_a_pull_s_rebase_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = fixture.twins("main", &|clone| {
+        git_ok(clone, &["switch", "-q", "--orphan", "lone"]);
+        let gitlink = format!("160000,{},sub", fixture.s2);
+        git_ok(clone, &["update-index", "--add", "--cacheinfo", &gitlink]);
+        git_ok(clone, &["commit", "-q", "-m", "lone root"]);
+        git_ok(clone, &["branch", "-q", "-u", "origin/main"]);
+    });
+    let head = git_ok(&ours, &["rev-parse", "HEAD"]);
+
+    let error = pull_rebase(&ours).unwrap_err();
+    git_fails(&theirs, &["pull", "-q", "--rebase", "origin", "main"]);
+
+    assert!(
+        error
+            .to_string()
+            .contains("locally recorded submodule modifications"),
+        "{error}"
+    );
+    assert_eq!(git_ok(&ours, &["rev-parse", "HEAD"]), head);
+    assert_eq!(open(&ours).state(), git2::RepositoryState::Clean);
+}
