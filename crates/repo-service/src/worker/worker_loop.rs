@@ -15,8 +15,8 @@ use super::rebase_store::RebaseStore;
 use super::sequence_store::SequenceStore;
 use super::state_lock::{self, StateGuard};
 use super::{
-    background_fetch, gate, journal, merge, rebase, undo, worktree, Command, PauseHook, PausePoint,
-    SearchGeneration,
+    background_fetch, gate, journal, maintenance, merge, rebase, undo, worktree, Command,
+    PauseHook, PausePoint, SearchGeneration,
 };
 
 mod dispatch;
@@ -41,6 +41,8 @@ pub(super) struct WorkerLoop<S: CredentialStore, A: ForgeApi> {
     pull_request_service: Arc<PullRequestService<A>>,
     undo_recorder: undo::UndoRecorder,
     operations: Operations,
+    // The command that just ran was a merge that fast-forwarded (#1438).
+    fast_forwarded: bool,
     // The clean merge this worker staged, so its commit runs `git merge`'s hooks
     // (#124). Memory only: see `merge::CleanMerge` for the fallback (D2-A).
     clean_merge: Option<merge::CleanMerge>,
@@ -158,6 +160,7 @@ where
                 rebase_store,
                 rebase_memory: gate::RebaseMemory::default(),
             },
+            fast_forwarded: false,
             clean_merge: None,
             ahead_behind: git_core::ahead_behind::AheadBehindCache::default(),
             recent_authors: git_core::commit::RecentAuthorsCache::default(),
@@ -220,15 +223,24 @@ where
     }
 
     /// Runs one command, noted in the operation log unless it is a read (#887): from before the
-    /// state lock is taken (so refusals are noted too) to after its undo entry.
+    /// state lock is taken (so refusals are noted too) to after its undo entry. Then, once it
+    /// answered, git's automatic maintenance where git runs it (#1438).
     pub(super) fn step(&mut self, mut command: Command) {
         read::reload_core_settings(&self.repo);
-        match journal::Tracker::start(&self.journal, &mut command) {
+        let after = maintenance::after(&command);
+        let outcome = match journal::Tracker::start(&self.journal, &mut command) {
             Some(tracker) => {
                 git_core::process::record_runs(tracker.runs(), || self.run_step(command));
-                tracker.end();
+                Some(tracker.end())
             }
-            None => self.run_step(command),
+            None => {
+                self.run_step(command);
+                None
+            }
+        };
+        let fast_forwarded = std::mem::take(&mut self.fast_forwarded);
+        if maintenance::due(after, outcome, fast_forwarded) {
+            maintenance::start(&self.repo);
         }
     }
 

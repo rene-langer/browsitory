@@ -681,6 +681,18 @@ fn unresolved_push_target(repo: &git2::Repository, remote_name: &str) -> Option<
         _ => None,
     }
 }
+/// Refuses a branch push before any transfer starts when `push.recurseSubmodules` would refuse
+/// it (#1442): a bad setting, `check` finding submodule commits on no remote, or a submodule
+/// `on-demand` can't push to. The push itself refuses the same once its `pre-push` ran; refusing
+/// here says why. The message names only settings, submodule paths, a remote and a branch.
+fn submodule_refusal(
+    repo: &git2::Repository,
+    remote_name: &str,
+    push: git_core::push_submodules::SubmodulePush<'_>,
+) -> Option<String> {
+    git_core::push_submodules::refusal(repo, remote_name, push).map(|error| error.to_string())
+}
+
 pub(super) fn push_current<S: CredentialStore + Send + Sync + 'static>(
     host: &mut dyn TransferHost,
     credentials: &Arc<CredentialService<S>>,
@@ -690,7 +702,14 @@ pub(super) fn push_current<S: CredentialStore + Send + Sync + 'static>(
     events: Sender<TransferEvent>,
     reply: Sender<Result<String, ErrorDto>>,
 ) {
-    if let Some(message) = unresolved_push_target(host.repo(), &remote_name) {
+    let refusal = unresolved_push_target(host.repo(), &remote_name).or_else(|| {
+        submodule_refusal(
+            host.repo(),
+            &remote_name,
+            git_core::push_submodules::SubmodulePush::CurrentBranch,
+        )
+    });
+    if let Some(message) = refusal {
         op.clear();
         let error = ErrorDto::from(message);
         super::journal::note_refused(&error);
@@ -727,7 +746,14 @@ pub(super) fn force_push_branch<S: CredentialStore + Send + Sync + 'static>(
     events: Sender<TransferEvent>,
     reply: Sender<Result<String, ErrorDto>>,
 ) {
-    if let Some(message) = unresolved_push_target(host.repo(), &remote_name) {
+    let refusal = unresolved_push_target(host.repo(), &remote_name).or_else(|| {
+        submodule_refusal(
+            host.repo(),
+            &remote_name,
+            git_core::push_submodules::SubmodulePush::CurrentBranch,
+        )
+    });
+    if let Some(message) = refusal {
         op.clear();
         let error = ErrorDto::from(message);
         super::journal::note_refused(&error);
@@ -884,6 +910,17 @@ pub(super) fn push_branch<S: CredentialStore + Send + Sync + 'static>(
     events: Sender<TransferEvent>,
     reply: Sender<Result<String, ErrorDto>>,
 ) {
+    let push = git_core::push_submodules::SubmodulePush::Branch {
+        local: &target.local_branch,
+        remote: &target.remote_branch,
+    };
+    if let Some(message) = submodule_refusal(host.repo(), &target.remote_name, push) {
+        op.clear();
+        let error = ErrorDto::from(message);
+        super::journal::note_refused(&error);
+        let _ = reply.send(Err(error));
+        return;
+    }
     let _ = events.send(TransferEvent::Started {
         operation_id: op.id.clone(),
         operation: TransferOperation::PushBranch,
