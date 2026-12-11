@@ -282,10 +282,12 @@ where
 }
 
 /// Passes a fetch's progress on to `inner` and keeps the names of the tags it deleted (#1334):
-/// no Undo brings them back, so the operation log names them.
+/// no Undo brings them back, so the operation log names them; and what git's fetch would have
+/// said (`notes`, #1437).
 pub(super) struct PrunedTags<'a> {
     pub inner: &'a mut dyn TransferReporter,
     pub tags: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 impl TransferReporter for PrunedTags<'_> {
@@ -307,10 +309,21 @@ impl TransferReporter for PrunedTags<'_> {
         }
         self.inner.pruned(reference);
     }
+    fn note(&mut self, text: &str) {
+        self.notes.push(text.to_string());
+        self.inner.note(text);
+    }
+}
+
+/// What the operation log says of a fetch: the tags it deleted, then what git's fetch would have
+/// said; `None` when there is neither.
+pub(super) fn fetch_message(tags: Vec<String>, notes: Vec<String>) -> Option<String> {
+    let lines: Vec<String> = pruned_tags_message(tags).into_iter().chain(notes).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// What the operation log says of a fetch that deleted `tags`; `None` when it deleted none.
-pub(super) fn pruned_tags_message(mut tags: Vec<String>) -> Option<String> {
+fn pruned_tags_message(mut tags: Vec<String>) -> Option<String> {
     if tags.is_empty() {
         return None;
     }
@@ -392,6 +405,7 @@ pub(super) fn fetch<S: CredentialStore + Send + Sync + 'static>(
             let mut reporter = PrunedTags {
                 inner: reporter,
                 tags: Vec::new(),
+                notes: Vec::new(),
             };
             git_core::remote::fetch_remote(
                 repo,
@@ -402,14 +416,14 @@ pub(super) fn fetch<S: CredentialStore + Send + Sync + 'static>(
                 &mut reporter,
                 cancel,
             )
-            .map(|()| reporter.tags)
+            .map(|()| (reporter.tags, reporter.notes))
         },
     );
     if result.is_ok() {
         background.reachable(&remote_name);
     }
     let (result, noted) = match result {
-        Ok(tags) => (Ok(()), pruned_tags_message(tags)),
+        Ok((tags, notes)) => (Ok(()), fetch_message(tags, notes)),
         Err(error) => (Err(error), None),
     };
     complete_noting(&events, op, TransferOperation::Fetch, result, noted);
@@ -642,6 +656,8 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
         | git_core::remote::RemoteError::CaseConfig(_)
         | git_core::remote::RemoteError::DetachedHead
         | git_core::remote::RemoteError::UnbornWithStagedChanges
+        // git's words, naming the commit by its short id (#1440).
+        | git_core::remote::RemoteError::Unverified(_)
         // A file another program holds open; the pull was rolled back (#321).
         | git_core::remote::RemoteError::HeldOpen(_)
         // The submodules' paths and errors, as Update all says them (#1403).
@@ -1447,6 +1463,7 @@ mod tests {
             let mut wrapper = super::PrunedTags {
                 inner: &mut inner,
                 tags: Vec::new(),
+                notes: Vec::new(),
             };
             assert_eq!(wrapper.connected(), answer);
             assert_eq!(wrapper.writing(), answer);

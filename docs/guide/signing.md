@@ -36,6 +36,24 @@ Selecting a signed commit shows a **Signature** row in the commit details:
 - **Signature could not be checked**: for example gpg is not installed. Hover over it for the
   reason.
 
+## Merging only signed commits
+
+With `merge.verifySignatures = true` (or `--verify-signatures` in the current branch's
+`branch.<name>.mergeOptions`, where a later `--no-verify-signatures` turns it off again), a merge
+refuses a commit without a **Good signature**, as `git merge --verify-signatures` does, before
+it changes anything: also a fast-forward, a squash merge and a pull that would fast-forward
+(also when the pull rebases), not when there is nothing to merge. The message is git's, such
+as "Commit 1a2b3c4 does not have a GPG signature."; the merge dialog shows it before you start.
+An SSH signature counts only with `gpg.ssh.allowedSignersFile` set in your own git config;
+without it, git can't check it either and calls the commit unsigned.
+
+??? note "Details"
+    The check is the one the **Signature** row shows, so a gpg key must be trusted fully or
+    ultimately; git's own check also accepts marginal trust and reads `gpg.minTrustLevel`,
+    which Browsitory doesn't. Where git can't name the signer and says "allegedly by (null)",
+    Browsitory leaves that part out; a bad SSH signature names the allowed signer whose key
+    made it.
+
 ## Signing tags
 
 An annotated tag is signed the way `git tag -m` signs it: when `tag.gpgSign = true` or

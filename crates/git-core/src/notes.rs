@@ -2,7 +2,8 @@
 //! `git notes remove` write them: a commit on the notes ref with git's message, author and
 //! committer, and a reflog entry `notes: <message>`. The ref is `core.notesRef`
 //! (`refs/notes/commits` when unset), the one the commit details show first; the
-//! `notes.displayRef` refs are only read.
+//! `notes.displayRef` refs are only read. A rewrite copies notes as git's does
+//! (`notes.rewriteRef`, #1439, [`copy_for_rewrite`]).
 
 use git2::{ErrorCode, FileMode, ObjectType, Oid, Repository};
 use thiserror::Error;
@@ -160,6 +161,261 @@ fn change(
             Err(NotesError::NotesChanged)
         }
         Err(error) => Err(error.into()),
+    }
+}
+
+/// How a copied note joins a note the new commit already has (`notes.rewriteMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Combine {
+    /// Both, the old one first, a blank line between them (git's default).
+    Concatenate,
+    /// The copied note replaces it.
+    Overwrite,
+    /// The note there stays.
+    Ignore,
+    /// Every line of both, sorted, each once, without empty lines.
+    CatSortUniq,
+}
+
+impl Combine {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "concatenate" => Some(Self::Concatenate),
+            "overwrite" => Some(Self::Overwrite),
+            "ignore" => Some(Self::Ignore),
+            "cat_sort_uniq" => Some(Self::CatSortUniq),
+            _ => None,
+        }
+    }
+}
+
+/// Which notes refs a rewrite by `command` (`amend` or `rebase`) copies notes in, and how, as
+/// git's `init_copy_notes_for_rewrite` reads them: `GIT_NOTES_REWRITE_REF` (`:`-separated) or
+/// else every `notes.rewriteRef` (a glob names the refs that exist), only refs under
+/// `refs/notes/`; `GIT_NOTES_REWRITE_MODE` or else `notes.rewriteMode`; nothing when
+/// `notes.rewrite.<command>` is false or no ref is named.
+fn rewrite_settings(repo: &Repository, command: &str) -> Option<(Vec<String>, Combine)> {
+    let config = crate::remote_url_includes::config(repo)
+        .ok()?
+        .snapshot()
+        .ok()?;
+    let env_refs = std::env::var("GIT_NOTES_REWRITE_REF").ok();
+    let env_mode = std::env::var("GIT_NOTES_REWRITE_MODE").ok();
+    let mut combine = env_mode
+        .as_deref()
+        .and_then(Combine::parse)
+        .unwrap_or(Combine::Concatenate);
+    let mut enabled = true;
+    let mut patterns: Vec<String> = env_refs
+        .iter()
+        .flat_map(|refs| refs.split(':'))
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    let switch = format!("notes.rewrite.{command}");
+    let mut entries = config.entries(Some("notes\\.")).ok()?;
+    while let Some(Ok(entry)) = entries.next() {
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        let value = entry.value().ok();
+        if name == switch {
+            enabled = match value {
+                Some(value) => git2::Config::parse_bool(value).unwrap_or(enabled),
+                None => true,
+            };
+        } else if name == "notes.rewritemode" && env_mode.is_none() {
+            if let Some(mode) = value.and_then(Combine::parse) {
+                combine = mode;
+            }
+        } else if name == "notes.rewriteref" && env_refs.is_none() {
+            if let Some(value) = value.filter(|value| value.starts_with("refs/notes/")) {
+                patterns.push(value.to_string());
+            }
+        }
+    }
+    if !enabled {
+        return None;
+    }
+    let mut refs = std::collections::BTreeSet::new();
+    for pattern in patterns {
+        if !pattern.starts_with("refs/notes/") {
+            continue;
+        }
+        if !pattern.bytes().any(crate::wildmatch::is_glob_special) {
+            refs.insert(pattern);
+            continue;
+        }
+        let flags = crate::wildmatch::Flags {
+            pathname: false,
+            casefold: false,
+        };
+        for name in repo.references().ok()?.names().flatten() {
+            if crate::wildmatch::wildmatch(pattern.as_bytes(), name.as_bytes(), flags) {
+                refs.insert(name.to_string());
+            }
+        }
+    }
+    (!refs.is_empty()).then(|| (refs.into_iter().collect(), combine))
+}
+
+/// Copies the notes of each rewritten commit (`old`, `new`) to its new commit, as git copies
+/// them when `command` (`amend` or `rebase`) rewrites commits (#1439): in the refs and with the
+/// mode [`rewrite_settings`] reads, one notes commit per ref with git's message (`Notes added
+/// by 'git commit --amend'`, or `'git notes copy'` for a rebase). As in git, a failed copy
+/// doesn't undo the rewrite; it is left out.
+pub(crate) fn copy_for_rewrite(repo: &Repository, command: &str, rewritten: &[(Oid, Oid)]) {
+    let Some((refs, combine)) = rewrite_settings(repo, command) else {
+        return;
+    };
+    let subject = match command {
+        "amend" => "Notes added by 'git commit --amend'",
+        _ => "Notes added by 'git notes copy'",
+    };
+    for notes_ref in refs {
+        let _ = copy_notes(repo, &notes_ref, rewritten, combine, subject);
+    }
+}
+
+/// [`copy_for_rewrite`] in one notes ref: git's `copy_note` for each pair in order, then one
+/// commit when any note was copied or combined (also when that changed nothing, as git's).
+fn copy_notes(
+    repo: &Repository,
+    notes_ref: &str,
+    rewritten: &[(Oid, Oid)],
+    combine: Combine,
+    subject: &str,
+) -> Result<(), NotesError> {
+    let current = match repo.find_reference(notes_ref) {
+        Ok(reference) => Some(reference.peel_to_commit()?),
+        Err(error) if error.code() == ErrorCode::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let tree = match &current {
+        Some(commit) => commit.tree()?,
+        None => repo.find_tree(repo.treebuilder(None)?.write()?)?,
+    };
+    // The notes as the copies so far left them: the note blob, `None` once removed.
+    let mut changed: Vec<(Oid, Option<Oid>)> = Vec::new();
+    let note_of =
+        |changed: &[(Oid, Option<Oid>)], object: Oid| -> Result<Option<Oid>, NotesError> {
+            if let Some((_, note)) = changed.iter().rev().find(|(id, _)| *id == object) {
+                return Ok(*note);
+            }
+            let (path, _) = locate(repo, &tree, &object.to_string())?;
+            match path {
+                Some(path) => Ok(Some(tree.get_path(std::path::Path::new(&path))?.id())),
+                None => Ok(None),
+            }
+        };
+    let mut dirty = false;
+    for (old, new) in rewritten {
+        let copied = note_of(&changed, *old)?;
+        let existing = note_of(&changed, *new)?;
+        let note = match (copied, existing) {
+            (None, None) => continue,
+            (Some(copied), None) => Some(copied),
+            // git skips combining a note with itself.
+            (Some(copied), Some(existing)) if copied == existing => Some(existing),
+            (copied, Some(existing)) => combined(repo, combine, existing, copied)?,
+        };
+        dirty = true;
+        changed.push((*new, note));
+    }
+    if !dirty {
+        return Ok(());
+    }
+    let mut update = git2::build::TreeUpdateBuilder::new();
+    let mut written = std::collections::BTreeSet::new();
+    for (object, note) in changed.iter().rev() {
+        if !written.insert(*object) {
+            continue;
+        }
+        let (existing, new_path) = locate(repo, &tree, &object.to_string())?;
+        match note {
+            Some(blob) => {
+                update.upsert(existing.unwrap_or(new_path), *blob, FileMode::Blob);
+            }
+            None => {
+                if let Some(path) = existing {
+                    update.remove(path);
+                }
+            }
+        }
+    }
+    let new_tree = repo.find_tree(update.create_updated(repo, &tree)?)?;
+    let author = crate::identity::author(repo)?;
+    let committer = crate::identity::committer(repo)?;
+    let parents: Vec<&git2::Commit<'_>> = current.iter().collect();
+    let commit = repo.commit(
+        None,
+        &author,
+        &committer,
+        &format!("{subject}\n"),
+        &new_tree,
+        &parents,
+    )?;
+    let log = format!("notes: {subject}");
+    match &current {
+        Some(old) => repo.reference_matching(notes_ref, commit, true, old.id(), &log)?,
+        None => repo.reference(notes_ref, commit, false, &log)?,
+    };
+    Ok(())
+}
+
+/// git's `combine_notes_*`: the note `existing` joined with the `copied` one (`None`: the old
+/// commit had none), `None` when no note is left.
+fn combined(
+    repo: &Repository,
+    combine: Combine,
+    existing: Oid,
+    copied: Option<Oid>,
+) -> Result<Option<Oid>, git2::Error> {
+    let content =
+        |id: Oid| -> Result<Vec<u8>, git2::Error> { Ok(repo.find_blob(id)?.content().to_vec()) };
+    match combine {
+        Combine::Overwrite => Ok(copied),
+        Combine::Ignore => Ok(Some(existing)),
+        Combine::Concatenate => {
+            let Some(copied) = copied else {
+                return Ok(Some(existing));
+            };
+            let new = content(copied)?;
+            let mut cur = content(existing)?;
+            if new.is_empty() {
+                return Ok(Some(existing));
+            }
+            if cur.is_empty() {
+                return Ok(Some(copied));
+            }
+            if cur.last() == Some(&b'\n') {
+                cur.pop();
+            }
+            cur.extend_from_slice(b"\n\n");
+            cur.extend_from_slice(&new);
+            Ok(Some(repo.blob(&cur)?))
+        }
+        Combine::CatSortUniq => {
+            let mut lines: Vec<Vec<u8>> = Vec::new();
+            for id in std::iter::once(existing).chain(copied) {
+                lines.extend(
+                    content(id)?
+                        .split(|byte| *byte == b'\n')
+                        .map(<[u8]>::to_vec),
+                );
+            }
+            lines.retain(|line| !line.is_empty());
+            lines.sort();
+            lines.dedup();
+            let joined: Vec<u8> = lines
+                .into_iter()
+                .flat_map(|mut line| {
+                    line.push(b'\n');
+                    line
+                })
+                .collect();
+            Ok(Some(repo.blob(&joined)?))
+        }
     }
 }
 

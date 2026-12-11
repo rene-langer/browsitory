@@ -766,7 +766,7 @@ fn apply_step_here(
     // of the conflicts. Left as libgit2 wrote it if that fails.
     let message = match kind {
         Kind::CherryPick { record_origin } => pick_message(target, record_origin),
-        Kind::Revert => revert_message(target, mainline),
+        Kind::Revert => revert_message(repo, target, mainline),
     };
     if let Ok(index) = repo.index() {
         let _ = crate::merge_msg::write(repo, &message, &index);
@@ -808,7 +808,7 @@ fn commit_step(
         ),
         Kind::Revert => (
             crate::identity::author(repo)?,
-            revert_message(target, mainline),
+            revert_message(repo, target, mainline),
         ),
     };
     // git's sequencer runs only `prepare-commit-msg` before a pick's commit. On failure or
@@ -873,7 +873,7 @@ fn stop_at_file_folder_conflict(
         ),
         Kind::Revert => (
             "REVERT_HEAD",
-            revert_message(target, mainline),
+            revert_message(repo, target, mainline),
             format!("parent of {label}"),
         ),
     };
@@ -892,21 +892,48 @@ fn stop_at_file_folder_conflict(
     Ok(StepResult::Conflicted(files))
 }
 
-/// git's revert message; a mainline revert names the parent it keeps, like `git revert -m`.
-fn revert_message(target: &Commit<'_>, mainline: Option<u32>) -> String {
+/// git's revert message; a mainline revert names the parent it keeps, like `git revert -m`. With
+/// `revert.reference` (#1441) the commits are named as `git show -s --pretty=reference` names
+/// them, under git's title line for the user to replace, as `git revert --no-edit` commits it.
+fn revert_message(repo: &Repository, target: &Commit<'_>, mainline: Option<u32>) -> String {
+    let by_reference = crate::remote_url_includes::config(repo)
+        .and_then(|config| config.get_bool("revert.reference"))
+        .unwrap_or(false);
+    let name = |commit: &Commit<'_>| match by_reference {
+        true => reference(commit),
+        false => commit.id().to_string(),
+    };
     let reversing = mainline
-        .and_then(|m| target.parent_id(m as usize - 1).ok())
-        .map(|parent| format!(", reversing\nchanges made to {parent}"))
+        .and_then(|m| target.parent(m as usize - 1).ok())
+        .map(|parent| format!(", reversing\nchanges made to {}", name(&parent)))
         .unwrap_or_default();
     let summary = crate::message_text::summary(target);
     // git (2.43+): reverting `Revert "x"` says `Reapply "x"`, but never for `Revert "Revert ...`.
     let subject = match summary.strip_prefix("Revert \"") {
+        _ if by_reference => "# *** SAY WHY WE ARE REVERTING ON THE TITLE LINE ***".to_string(),
         Some(rest) if !rest.starts_with("Revert \"") => format!("Reapply \"{rest}"),
         _ => format!("Revert \"{summary}\""),
     };
     format!(
         "{subject}\n\nThis reverts commit {}{reversing}.\n",
-        target.id()
+        name(target)
+    )
+}
+
+/// `commit` as `git show -s --pretty=reference` names it: `<short id> (<subject>, <author date>)`,
+/// the date as `--date=short` shows it, in the author's own time zone.
+fn reference(commit: &Commit<'_>) -> String {
+    let short = commit
+        .as_object()
+        .short_id()
+        .ok()
+        .and_then(|short| short.as_str().ok().map(str::to_string))
+        .unwrap_or_else(|| commit.id().to_string());
+    let when = commit.author().when();
+    format!(
+        "{short} ({}, {})",
+        crate::message_text::summary(commit),
+        crate::git_date::short_date(when.seconds(), when.offset_minutes())
     )
 }
 
@@ -1026,7 +1053,7 @@ pub fn apply_without_commit(
     let (message, their_label) = match kind {
         Kind::CherryPick { record_origin } => (pick_message(target, record_origin), label),
         Kind::Revert => (
-            revert_message(target, mainline),
+            revert_message(repo, target, mainline),
             format!("parent of {label}"),
         ),
     };
@@ -1518,7 +1545,7 @@ fn finish_paused(
         ),
         SequenceKind::Revert => (
             crate::identity::author(repo)?,
-            message.unwrap_or_else(|| revert_message(&target, None)),
+            message.unwrap_or_else(|| revert_message(repo, &target, None)),
         ),
     };
     // `git cherry-pick --continue`'s hooks; a failure leaves everything as it was.

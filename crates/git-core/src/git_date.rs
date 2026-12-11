@@ -524,6 +524,14 @@ fn gmtime(seconds: u64) -> Option<Tm> {
     })
 }
 
+/// `seconds` since the epoch at `offset_minutes` from UTC as git's `--date=short` shows a date
+/// in its own time zone: `YYYY-MM-DD`.
+pub(crate) fn short_date(seconds: i64, offset_minutes: i32) -> String {
+    let local = seconds.saturating_add(i64::from(offset_minutes) * 60);
+    let (year, month, day) = civil_from_days(local.div_euclid(86_400));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 /// Year, month (1-12) and day of `days` since 1970-01-01 (proleptic Gregorian).
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;

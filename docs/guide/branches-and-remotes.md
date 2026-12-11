@@ -367,6 +367,15 @@ again."; **Details** shows the cause in the operation log.
     `remote.<name>.skipFetchAll` (or `skipDefaultUpdate`) set, as `git fetch --all` does;
     **Fetch** on that remote still fetches it.
 
+    A fetch of a remote (Fetch, Fetch all, the background fetch, a pull's fetch) creates
+    `refs/remotes/<remote>/HEAD` when it is missing, pointing at the branch the remote's HEAD
+    names, as `git fetch` does since git 2.48; the default branch that **Clean up branches…**
+    measures against comes from it. `remote.<name>.followRemoteHEAD` (else
+    `fetch.followRemoteHEAD`) changes that as in git: `always` also moves it when the remote's
+    HEAD names another branch, `never` leaves it alone, and `warn` (or `warn-if-not-<branch>`)
+    puts git's note ("'HEAD' at 'origin' is 'main', but we have 'develop' locally.") in the
+    operation log of Fetch and Fetch all.
+
     While a transfer runs, the window stays usable: you can scroll the history, open the
     sidebar, and open a commit, a diff, blame, file history or a search, which show at once.
     Only while a pull merges and runs its `post-merge` hook do these reads wait until it ends.

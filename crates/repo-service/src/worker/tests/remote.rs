@@ -696,6 +696,62 @@ fn pull_with_an_untracked_file_in_its_way_reports_dirty_worktree() {
     );
 }
 
+/// #1440: with `merge.verifySignatures` a pull that would fast-forward to an unsigned commit
+/// says why, in git's words, not "pull failed".
+#[test]
+fn a_pull_refused_by_merge_verify_signatures_says_why() {
+    let (local_dir, repo) = init_repo();
+    write_file(local_dir.path(), "README.md", "initial commit\n");
+    commit_all(&repo, "initial commit");
+    let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+    let incoming = {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let signature = repo.signature().unwrap();
+        repo.commit(
+            Some("refs/heads/incoming"),
+            &signature,
+            &signature,
+            "incoming",
+            &head.tree().unwrap(),
+            &[&head],
+        )
+        .unwrap()
+    };
+    repo.remote("origin", local_dir.path().to_str().unwrap())
+        .unwrap();
+    let mut config = repo.config().unwrap();
+    config
+        .set_str(&format!("branch.{branch}.remote"), "origin")
+        .unwrap();
+    config
+        .set_str(&format!("branch.{branch}.merge"), "refs/heads/incoming")
+        .unwrap();
+    config.set_bool("merge.verifySignatures", true).unwrap();
+    drop(config);
+    let short = repo
+        .find_object(incoming, None)
+        .unwrap()
+        .short_id()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
+    drop(repo);
+
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, _event_rx) = mpsc::channel();
+
+    let error = worker
+        .handle()
+        .pull_current_upstream(event_tx)
+        .expect_err("the pull should refuse the unsigned commit");
+
+    assert_eq!(
+        error.message,
+        format!("Commit {short} does not have a GPG signature.")
+    );
+}
+
 #[test]
 fn force_push_streams_a_completed_force_push_event() {
     let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();

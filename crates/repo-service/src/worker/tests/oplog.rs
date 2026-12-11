@@ -590,6 +590,57 @@ fn a_fetch_that_prunes_tags_names_them_in_the_log() {
     );
 }
 
+/// With `followRemoteHEAD=warn`, the log says what git's fetch prints when the remote's HEAD
+/// names another branch than `refs/remotes/<remote>/HEAD` (#1437).
+#[test]
+fn a_fetch_with_follow_remote_head_warn_says_the_remote_head_moved_in_the_log() {
+    let (_source_dir, remote_dir, local_dir) = local_and_bare_remote();
+    let remote = Repository::open_bare(remote_dir.path()).unwrap();
+    let branch = remote
+        .references_glob("refs/heads/*")
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .name()
+        .unwrap()
+        .to_string();
+    remote.set_head(&branch).unwrap();
+    let local = Repository::open(local_dir.path()).unwrap();
+    local
+        .config()
+        .unwrap()
+        .set_str("remote.origin.followRemoteHEAD", "warn")
+        .unwrap();
+    local
+        .reference_symbolic(
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/elsewhere",
+            true,
+            "test",
+        )
+        .unwrap();
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let (event_tx, event_rx) = mpsc::channel();
+    handle
+        .fetch_remote("origin".into(), None, event_tx)
+        .unwrap();
+    let _: Vec<_> = event_rx.iter().collect();
+
+    let entries = log(&handle);
+    let entry = named(&entries, "Fetch");
+    assert_eq!(entry.outcome, OperationOutcome::Succeeded);
+    let branch = branch.strip_prefix("refs/heads/").unwrap();
+    assert_eq!(
+        entry.message.as_deref(),
+        Some(
+            format!("'HEAD' at 'origin' is '{branch}', but we have 'elsewhere' locally.").as_str()
+        )
+    );
+}
+
 #[test]
 fn a_fetch_all_that_prunes_tags_names_them_in_the_log() {
     let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();

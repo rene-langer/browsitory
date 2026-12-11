@@ -112,6 +112,13 @@ remote, as `git push <remote> refs/notes/commits` does (never forced: notes some
 first make it fail, and the `pre-push` hook runs). Fetching notes stays as your git config sets
 it (`remote.<name>.fetch`).
 
+With `notes.rewriteRef` set (for example to `refs/notes/commits`), amend, **Reword…**, folding
+staged changes into a commit and a rebase copy a commit's notes to the commit that replaces it,
+as git does; without it notes stay on the old commit, as in git. `notes.rewrite.amend` or
+`notes.rewrite.rebase` set to false turns that off, and `notes.rewriteMode` says how notes of
+squashed commits are joined (`concatenate`, the default; `overwrite`, `ignore`,
+`cat_sort_uniq`). The copy is part of the rewrite's **Undo** step.
+
 ??? note "Details"
     The note is cleaned up as git cleans it (spaces at line ends and blank lines at the start and
     end go, several blank lines become one; lines starting with `#` stay). Each change is a commit

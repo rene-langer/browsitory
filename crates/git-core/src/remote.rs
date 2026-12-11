@@ -275,6 +275,10 @@ pub trait TransferReporter {
     /// Told of each local ref a pruning fetch deleted (a remote-tracking branch, or a tag with
     /// pruneTags, #1334), by its full name.
     fn pruned(&mut self, _reference: &str) {}
+
+    /// Told of what git would print about a fetch that the operation log should say, in git's
+    /// words: `followRemoteHEAD=warn`'s note that the remote's HEAD names another branch (#1437).
+    fn note(&mut self, _text: &str) {}
 }
 
 pub trait CredentialProvider {
@@ -1035,6 +1039,10 @@ pub enum RemoteError {
          rebases. Unstage them, then try again."
     )]
     UnbornWithStagedChanges,
+    /// `merge.verifySignatures` and the commit a pull would fast-forward to has no good,
+    /// trusted signature (#1440), refused with git's words; nothing changed.
+    #[error(transparent)]
+    Unverified(#[from] crate::signing::UnverifiedCommit),
     /// A pull request fetch (#1348) whose remote doesn't advertise `{0}`; nothing was written.
     #[error("the remote has no {0}; the pull request may be closed or its branch deleted")]
     MissingRemoteRef(String),
@@ -1608,6 +1616,12 @@ fn fetch_with(
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
+    // As `git fetch <remote>` (a pull's fetch too, which also fetches the remote's own
+    // refspecs), not a fetch of given refspecs only (#1437).
+    let head_branch = match only {
+        Some(only) if !only.with_configured => None,
+        _ => advertised_head_branch(connection.list()?),
+    };
     if let Some(only) = only {
         let advertised: Vec<String> = connection
             .list()?
@@ -1718,7 +1732,155 @@ fn fetch_with(
             .prune(Some(callbacks))
             .map_err(|error| cancellation_or(cancel, error))?;
     }
+    if let Some(branch) = head_branch {
+        let note = follow_remote_head(repo, &settings, remote_name, &branch)?;
+        if let Some(note) = note {
+            reporter.borrow_mut().note(&note);
+        }
+    }
     Ok(())
+}
+
+/// How a fetch treats `refs/remotes/<remote>/HEAD` (#1437): `remote.<name>.followRemoteHEAD`,
+/// else `fetch.followRemoteHEAD`, as git 2.48+ reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FollowRemoteHead {
+    /// Create it when missing (git's default).
+    Create,
+    /// Also move it when the remote's HEAD names another branch.
+    Always,
+    /// Leave it alone.
+    Never,
+    /// As `Create`, and say when it names another branch than the remote's HEAD, unless that
+    /// is the branch given (`warn-if-not-<branch>`).
+    Warn(Option<String>),
+}
+
+fn follow_remote_head_setting(
+    config: &git2::Config,
+    remote_name: &str,
+) -> Result<FollowRemoteHead, git2::Error> {
+    for key in [
+        format!("remote.{remote_name}.followRemoteHEAD"),
+        "fetch.followRemoteHEAD".to_string(),
+    ] {
+        // git ignores a value it doesn't know (case matters), keeping what came before.
+        let mode = match config_string(config, &key)?.as_deref() {
+            Some("create") => FollowRemoteHead::Create,
+            Some("always") => FollowRemoteHead::Always,
+            Some("never") => FollowRemoteHead::Never,
+            Some("warn") => FollowRemoteHead::Warn(None),
+            Some(value) if value.starts_with("warn-if-not-") => {
+                FollowRemoteHead::Warn(value.strip_prefix("warn-if-not-").map(str::to_string))
+            }
+            _ => continue,
+        };
+        return Ok(mode);
+    }
+    Ok(FollowRemoteHead::Create)
+}
+
+/// The branch a remote's HEAD names, as `git fetch` finds it: the branch its symbolic HEAD names,
+/// else the one branch at HEAD's commit; `None` without HEAD, for an unborn HEAD, or when several
+/// branches are at its commit.
+fn advertised_head_branch(heads: &[git2::RemoteHead<'_>]) -> Option<String> {
+    let head = heads.iter().find(|head| head.name() == "HEAD")?;
+    let mut branches = heads
+        .iter()
+        .filter(|branch| branch.name().starts_with("refs/heads/"));
+    let found: Vec<&str> = match head.symref_target() {
+        Some(target) => branches
+            .find(|branch| branch.name() == target)
+            .map(|branch| branch.name())
+            .into_iter()
+            .collect(),
+        None => branches
+            .filter(|branch| branch.oid() == head.oid())
+            .map(|branch| branch.name())
+            .collect(),
+    };
+    match found.as_slice() {
+        [one] => one.strip_prefix("refs/heads/").map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Points `refs/remotes/<remote>/HEAD` at `refs/remotes/<remote>/<branch>` once that exists, as
+/// `git fetch` does after the fetch, under the remote's `followRemoteHEAD`; reflog `fetch`.
+/// What `warn` says, in git's words, when the ref names another branch or a commit.
+fn follow_remote_head(
+    repo: &Repository,
+    config: &git2::Config,
+    remote_name: &str,
+    branch: &str,
+) -> Result<Option<String>, RemoteError> {
+    let mode = follow_remote_head_setting(config, remote_name)?;
+    if mode == FollowRemoteHead::Never {
+        return Ok(None);
+    }
+    let head = format!("refs/remotes/{remote_name}/HEAD");
+    let target = format!("refs/remotes/{remote_name}/{branch}");
+    if repo.find_reference(&target).is_err() {
+        return Ok(None);
+    }
+    let current = match repo.find_reference(&head) {
+        Ok(reference) => Some(reference),
+        Err(error) if error.code() == ErrorCode::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let Some(current) = current else {
+        repo.reference_symbolic(&head, &target, true, "fetch")?;
+        log_remote_head(repo, config, &head)?;
+        return Ok(None);
+    };
+    match mode {
+        FollowRemoteHead::Always => {
+            repo.reference_symbolic(&head, &target, true, "fetch")?;
+            log_remote_head(repo, config, &head)?;
+            Ok(None)
+        }
+        FollowRemoteHead::Warn(quiet_for) if quiet_for.as_deref() != Some(branch) => {
+            let ours = match current.symbolic_target()? {
+                Some(name) => match name.strip_prefix(&format!("refs/remotes/{remote_name}/")) {
+                    Some(ours) if ours != branch => format!("'{ours}'"),
+                    _ => return Ok(None),
+                },
+                None => match current.target() {
+                    Some(commit) => format!("a detached HEAD pointing to '{commit}'"),
+                    None => return Ok(None),
+                },
+            };
+            Ok(Some(format!(
+                "'HEAD' at '{remote_name}' is '{branch}', but we have {ours} locally."
+            )))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// git's reflog entry `fetch` for the remote's HEAD, which libgit2 writes for no symbolic ref
+/// but `HEAD`: under `core.logAllRefUpdates` (on by default outside a bare repository), also
+/// when the ref already named that branch, as git writes it. Without an identity it is left out.
+fn log_remote_head(
+    repo: &Repository,
+    config: &git2::Config,
+    head: &str,
+) -> Result<(), git2::Error> {
+    let logs = match config_string(config, "core.logAllRefUpdates")? {
+        Some(value) if value.eq_ignore_ascii_case("always") => true,
+        Some(value) => git2::Config::parse_bool(value).unwrap_or(false),
+        None => !repo.is_bare(),
+    };
+    let Ok(committer) = crate::identity::committer(repo) else {
+        return Ok(());
+    };
+    if !logs {
+        return Ok(());
+    }
+    let commit = repo.refname_to_id(head)?;
+    let mut reflog = repo.reflog(head)?;
+    reflog.append(commit, &committer, Some("fetch"))?;
+    reflog.write()
 }
 
 /// Classifies a failed transfer: libgit2 reports a callback-initiated abort as an ordinary
@@ -2724,6 +2886,11 @@ fn pull_fetched(
     }
     if pull_wants_merge_commit(repo, &local_branch)? {
         return Ok(PullOutcome::NoFastForward { upstream_ref });
+    }
+    // `git pull` fast-forwards with `git merge --ff-only`, which verifies, also when the pull
+    // would rebase (#1440).
+    if crate::merge::verifies_signatures(repo) {
+        crate::signing::refuse_unverified_merge(repo, upstream_oid)?;
     }
     // `git pull` fast-forwards with `git merge --ff-only`, which stashes first with
     // `merge.autoStash`, or with `rebase.autoStash` when the pull rebases (#1332).

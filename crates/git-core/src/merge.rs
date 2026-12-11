@@ -113,6 +113,10 @@ pub enum MergeError {
          without squashing instead."
     )]
     SquashIntoUnborn(String),
+    /// `merge.verifySignatures` and the commit to merge has no good, trusted signature (#1440),
+    /// refused with git's words; nothing changed.
+    #[error(transparent)]
+    Unverified(#[from] crate::signing::UnverifiedCommit),
 }
 
 /// Why Mark resolved didn't stage a folder (`MergeError::FolderNotStaged`, #213).
@@ -327,6 +331,7 @@ pub fn start_merge(
     target: &str,
     opts: MergeOptions,
 ) -> Result<MergeOutcome, MergeError> {
+    refuse_unverified_target(repo, target)?;
     if matches!(repo.head(), Err(error) if error.code() == git2::ErrorCode::UnbornBranch) {
         return merge_into_unborn(repo, target, opts);
     }
@@ -772,6 +777,10 @@ pub fn merge_preview(
         preview.conflicts = Some(Vec::new());
         return Ok(preview);
     }
+    // Checked first by the merge, so its refusal is the one the merge would give.
+    let unverified = refuse_unverified_target(repo, target)
+        .err()
+        .map(|error| error.to_string());
     if !spent() {
         preview.incoming = count_incoming(repo, &theirs, ours.as_ref(), &spent)?;
     }
@@ -792,9 +801,11 @@ pub fn merge_preview(
                 });
             preview.refusal = refusal(refused)?.err();
         }
+        preview.refusal = unverified.or(preview.refusal);
         return Ok(preview);
     }
     if spent() {
+        preview.refusal = unverified;
         return Ok(preview);
     }
     let merged = crate::valueless_setting::refuse_for_merge::<MergeError>(repo)
@@ -825,6 +836,7 @@ pub fn merge_preview(
             preview.conflicts = Some(conflicts);
         }
     }
+    preview.refusal = unverified.or(preview.refusal);
     Ok(preview)
 }
 
@@ -904,6 +916,64 @@ fn preview_files(
         });
     }
     Ok(Some(files))
+}
+
+/// Whether a merge verifies the signature of what it merges, as `git merge` decides it:
+/// the last `--verify-signatures`/`--no-verify-signatures` in the current branch's
+/// `branch.<name>.mergeOptions`, else `merge.verifySignatures` (#1440).
+pub(crate) fn verifies_signatures(repo: &Repository) -> bool {
+    let Ok(config) = crate::remote_url_includes::config(repo) else {
+        return false;
+    };
+    let branch = repo
+        .head()
+        .ok()
+        .filter(|head| head.is_branch())
+        .and_then(|head| head.shorthand().ok().map(str::to_string))
+        .or_else(|| {
+            // An unborn branch: the one HEAD names.
+            let head = repo.find_reference("HEAD").ok()?;
+            let target = head.symbolic_target().ok().flatten()?;
+            target.strip_prefix("refs/heads/").map(str::to_string)
+        });
+    let from_options = branch
+        .and_then(|branch| {
+            config
+                .get_string(&format!("branch.{branch}.mergeoptions"))
+                .ok()
+        })
+        .and_then(|options| {
+            options
+                .split_whitespace()
+                .rev()
+                .find_map(|option| match option {
+                    "--verify-signatures" => Some(true),
+                    "--no-verify-signatures" => Some(false),
+                    _ => None,
+                })
+        });
+    from_options.unwrap_or_else(|| config.get_bool("merge.verifySignatures").unwrap_or(false))
+}
+
+/// Refuses to merge `target` when the merge verifies signatures and its commit has no good,
+/// trusted one (#1440), before anything changes, as `git merge` checks it: also for a
+/// fast-forward, a squash and a branch without commits, not when there is nothing to merge.
+/// A target that can't be resolved, or a merge already in progress, is left to the merge to
+/// report.
+fn refuse_unverified_target(repo: &Repository, target: &str) -> Result<(), MergeError> {
+    if !verifies_signatures(repo) || is_merging(repo) {
+        return Ok(());
+    }
+    let Ok((theirs, _)) = resolve_target(repo, target) else {
+        return Ok(());
+    };
+    if let Ok(ours) = repo.head().and_then(|head| head.peel_to_commit()) {
+        if ours.id() == theirs.id() || repo.graph_descendant_of(ours.id(), theirs.id())? {
+            return Ok(());
+        }
+    }
+    crate::signing::refuse_unverified_merge(repo, theirs.id())?;
+    Ok(())
 }
 
 /// The dialog's first default: `merge.ff` from the repository's (layered) git config.

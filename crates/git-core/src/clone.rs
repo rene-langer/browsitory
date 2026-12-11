@@ -194,6 +194,8 @@ pub(crate) fn clone_repo_with(
         return Err(CloneError::Cancelled);
     }
     crate::valueless_setting::refuse_for_new_checkout::<CloneError>()?;
+    let remote_name = default_remote_name()?;
+    let remote_name = remote_name.as_str();
     let state = prepare_dest(&opts.dest)?;
 
     let credentials = RefCell::new(credentials);
@@ -202,8 +204,8 @@ pub(crate) fn clone_repo_with(
     let mut single_branch: Option<String> = None;
     let result = git2::Config::open_default()
         .and_then(|config| {
-            // The new repository's remote is `origin`, which libgit2 looks the proxy up for.
-            crate::network::refuse_plain_http_through_proxy(&config, Some("origin"), url)?;
+            // The new repository's remote, which libgit2 looks the proxy up for.
+            crate::network::refuse_plain_http_through_proxy(&config, Some(remote_name), url)?;
             let headers = crate::network::extra_headers(&config, url);
             Ok((
                 crate::network::TlsSettings::prepare(&config)?,
@@ -212,7 +214,7 @@ pub(crate) fn clone_repo_with(
             ))
         })
         .and_then(|(tls, headers, config)| {
-            let proxy = || crate::network::proxy_options(&config, Some("origin"), url);
+            let proxy = || crate::network::proxy_options(&config, Some(remote_name), url);
             let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
             let mut callbacks = RemoteCallbacks::new();
             callbacks.credentials(|url, username, allowed| {
@@ -261,16 +263,18 @@ pub(crate) fn clone_repo_with(
 
             let mut builder = RepoBuilder::new();
             builder.fetch_options(fetch).with_checkout(no_checkout);
-            if let Some(single) = single_branch.clone() {
+            // libgit2 names the remote `origin`; git takes `clone.defaultRemoteName` (#1443).
+            let name = remote_name.to_string();
+            let single = single_branch.clone();
+            builder.remote_create(move |repo, _origin, url| match &single {
                 // As `git clone --single-branch`: only that branch, now and in later fetches.
-                builder.remote_create(move |repo, name, url| {
-                    repo.remote_with_fetch(
-                        name,
-                        url,
-                        &format!("+refs/heads/{single}:refs/remotes/{name}/{single}"),
-                    )
-                });
-            }
+                Some(single) => repo.remote_with_fetch(
+                    &name,
+                    url,
+                    &format!("+refs/heads/{single}:refs/remotes/{name}/{single}"),
+                ),
+                None => repo.remote(&name, url),
+            });
             if let Some(branch) = branch {
                 builder.branch(branch);
             }
@@ -278,8 +282,9 @@ pub(crate) fn clone_repo_with(
         });
 
     let repo = match result.and_then(|repo| {
+        track_named_remote(&repo, remote_name)?;
         if let (Some(single), None) = (&single_branch, opts.depth) {
-            drop_tags_outside(&repo, &format!("refs/remotes/origin/{single}"))?;
+            drop_tags_outside(&repo, &format!("refs/remotes/{remote_name}/{single}"))?;
         }
         Ok(repo)
     }) {
@@ -320,6 +325,48 @@ pub(crate) fn clone_repo_with(
         path: opts.dest.clone(),
         submodule_failures,
     })
+}
+
+/// The name of the clone's remote: `clone.defaultRemoteName` from the user's git config, else
+/// `origin`. A name no remote can have is refused before anything is made, as git refuses it.
+fn default_remote_name() -> Result<String, CloneError> {
+    let name = git2::Config::open_default()
+        .and_then(|config| config.get_string("clone.defaultRemoteName"))
+        .unwrap_or_else(|_| "origin".to_string());
+    if !git2::Remote::is_valid_name(&name) {
+        return Err(CloneError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "'{name}' is not a valid remote name. Check clone.defaultRemoteName in your git \
+                 config."
+            ),
+        )));
+    }
+    Ok(name)
+}
+
+/// libgit2's clone sets the checked-out branch to track `origin` whatever the remote is called;
+/// git's tracks the clone's remote.
+fn track_named_remote(repo: &git2::Repository, remote_name: &str) -> Result<(), git2::Error> {
+    if remote_name == "origin" {
+        return Ok(());
+    }
+    let head = repo.find_reference("HEAD")?;
+    let Some(branch) = head
+        .symbolic_target()?
+        .and_then(|target| target.strip_prefix("refs/heads/"))
+    else {
+        return Ok(());
+    };
+    let key = format!("branch.{branch}.remote");
+    let mut config = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+    if config
+        .get_string(&key)
+        .is_ok_and(|remote| remote == "origin")
+    {
+        config.set_str(&key, remote_name)?;
+    }
+    Ok(())
 }
 
 /// Deletes the tags that name no commit in `branch`'s history. libgit2's clone without a depth

@@ -7,7 +7,11 @@ Right-click a commit in the graph:
   conflicts resolve exactly like a merge, and **Commit** finishes it. **Abort cherry-pick** undoes
   it and keeps unrelated unstaged edits.
 - **Revert (new commit on ⟨branch⟩)** commits the inverse of that commit on your current
-  branch, with the same conflict flow (**Reverting**, **Abort revert**).
+  branch, with the same conflict flow (**Reverting**, **Abort revert**). With `revert.reference`
+  set in your git config, the message names the commit as `git revert --no-edit` then writes
+  it: "This reverts commit 1a2b3c4 (*subject*, *date*)." under git's title line
+  `# *** SAY WHY WE ARE REVERTING ON THE TITLE LINE ***`, which you replace with
+  **Reword…**.
 - **Cherry-pick onto ⟨branch⟩ without committing** and **Revert without committing** apply
   that commit's change (or its reverse) to your files and stage it, without making a commit, as
   `git cherry-pick -n` / `git revert -n` do: HEAD stays where it is and no cherry-pick or revert

@@ -388,7 +388,9 @@ network ones (proxy, TLS, `http.extraHeader`; the proxy is then passed to libgit
 found as libgit2's automatic lookup finds it, `network::proxy_options`), push and pull
 (`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`/`remote`/`merge`/`rebase`/
 `mergeoptions`, `push.autoSetupRemote`, `push.followTags`, `pull.rebase`, `pull.ff`, `merge.ff`),
-fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`), `branch.autoSetupMerge`/
+fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`, `followRemoteHEAD`,
+`fetch.followRemoteHEAD`), `merge.verifySignatures`, `revert.reference`, `notes.rewriteRef`/
+`notes.rewrite.<command>`/`notes.rewriteMode`, `branch.autoSetupMerge`/
 `autoSetupRebase`, `init.defaultBranch`, `rebase.autoStash`, `merge.autoStash`,
 `rebase.updateRefs`, `commit.template`, `commit.cleanup`, `core.commentChar`, `core.hooksPath`,
 `hook.<name>.*`, `submodule.recurse`, `push.recurseSubmodules`, `maintenance.auto`, `merge.log`,
@@ -2033,6 +2035,14 @@ certificate.
   and the user's key. Tests put such settings in a global-level file of the test repository
   (`tests/common::user_config`; the worker tests' `set_user_config`, which `Worker::spawn`
   adds under `#[cfg(test)]`).
+- `merge.verifySignatures` (#1440): `merge::start_merge` (before its autostash, so also for a
+  fast-forward, a squash and an unborn branch, not when up to date), `merge_preview` (its
+  `refusal` first) and a pull's fast-forward (`remote::pull_fetched`, also when the pull would
+  rebase, as git's `merge --ff-only`) call `signing::refuse_unverified_merge` when
+  `merge::verifies_signatures` (the last `--[no-]verify-signatures` in the current branch's
+  `mergeOptions`, else the setting): `verify_commit`'s `Good` passes, anything else is
+  `UnverifiedCommit` with git's message; an SSH signature without a trusted
+  `gpg.ssh.allowedSignersFile` counts as none, as in git.
 - `verify_commit` picks the format from the signature armor, not from config:
   - gpg: `--status-fd` lines map to `SignatureStatus`.
   - ssh: `find-principals` + `verify` against `gpg.ssh.allowedSignersFile`, falling back to
@@ -2829,7 +2839,12 @@ of a detached start, then git's `bisect_clean_state`).
   memory, so it runs `post-checkout`, a `post-commit` per commit made and `post-rewrite` once
   the branch moved. git also runs `prepare-commit-msg` for each commit and `pre-commit`/
   `commit-msg` for a reword's amend; Browsitory's rebase doesn't (#1444). All of these report
-  under the rebase's `HookSource::Pick` operation; the post hooks' results are ignored.
+  under the rebase's `HookSource::Pick` operation; the post hooks' results are ignored. Right
+  before the hook, `run_post_rewrite` copies the rewritten commits' notes as git does there
+  (`notes::copy_for_rewrite`, #1439: the refs `notes.rewriteRef` names, globs expanded, only
+  under `refs/notes/`; `notes.rewrite.<amend|rebase>`; `notes.rewriteMode`; one notes commit
+  per ref with git's message), so every rewrite that runs the hook (also a squash's or reword's
+  `post-rewrite amend`) copies them, best-effort, inside the operation's undo step.
   Otherwise `post-checkout`/`post-merge` run in the `repo-service` worker after successful
   commands only, so undo restores and other git-core internals never trigger them. Add worktree runs
   `post-checkout <zero id> <new HEAD> 1` in the new worktree after its checkout
@@ -4300,7 +4315,11 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   sending, running `pre-push` or writing anything, then `TransferReporter::writing` before it
   writes what other commands see: a fetch after `download` (it runs libgit2's
   `git_remote_fetch` step by step: `download`, `disconnect`, then `update_tips` with the same
-  reflog message and `FETCH_HEAD`, and `prune` per `remote.<name>.prune`/`fetch.prune`), a push
+  reflog message and `FETCH_HEAD`, `prune` per `remote.<name>.prune`/`fetch.prune`, and last
+  git 2.48's `refs/remotes/<remote>/HEAD` from the branch the connection's advertised HEAD names,
+  per `followRemoteHEAD` with git's reflog entry `fetch`, which libgit2 writes for no symbolic
+  ref but `HEAD`; `warn`'s note goes through `TransferReporter::note` into the operation log,
+  #1437), a push
   right after connecting (its one `Remote::push` call sends, runs `pre-push` and writes
   tracking refs). The phase (`Connecting` → `Transferring` → `Writing`, or `Abandoned`) changes
   under one lock. While the helper is still connecting, the
@@ -4420,7 +4439,10 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
 - `clone::CloneOptions { depth, single_branch }`. A depth goes into libgit2's
   `FetchOptions::depth`; libgit2's local transport (plain paths and `file://`) refuses any depth,
   so such a clone fails up front with `CloneError::ShallowNeedsServer`. Single branch: the
-  remote is created with `+refs/heads/<b>:refs/remotes/origin/<b>` (`RepoBuilder::remote_create`);
+  remote is created with `+refs/heads/<b>:refs/remotes/<remote>/<b>` (`RepoBuilder::remote_create`,
+  which every clone uses since #1443 to name the remote after `clone.defaultRemoteName` from the
+  user's config: libgit2 always says `origin`, also in the checked-out branch's
+  `branch.<name>.remote`, which the clone then corrects);
   without a named branch, a connection of its own (the clone's credentials, TLS and proxy, after
   the plain-http proxy refusal) asks the remote's `HEAD` first. libgit2's clone fetches every tag
   when there is no depth, so a single-branch clone then deletes the tags outside the branch's
