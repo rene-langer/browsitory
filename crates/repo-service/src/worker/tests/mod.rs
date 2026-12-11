@@ -28,12 +28,14 @@ mod history;
 #[cfg(unix)]
 mod hooks;
 mod index_actions;
+mod maintenance;
 mod merge;
 mod notes;
 mod oplog;
 mod patch;
 mod pull_request_checkout;
 mod push_commit_notes;
+mod push_submodules;
 mod read_lane;
 mod rebase;
 mod remote;

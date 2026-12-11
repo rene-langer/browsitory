@@ -268,6 +268,14 @@ upstream.
 tags the remote doesn't have yet that point at commits the branch contains, as
 `git push --follow-tags` does. Lightweight tags stay local; push them from the Tags panel.
 
+**Submodules with a push.** A commit that records a new submodule commit is of little use to
+others until that submodule commit is on the submodule's remote. With `push.recurseSubmodules`
+in your git config, Push, force push, **Push to…** and Sync's push take care of it as
+`git push` does: `check` refuses the push while such a submodule commit is on none of the
+submodule's remote branches (and names the submodules), `on-demand` pushes those submodules
+first and then the branch, and `only` pushes just the submodules. `submodule.recurse = true`
+means `on-demand` for pushing.
+
 **Ahead/behind.** A local branch with an upstream shows `↑n` (commits to push) and `↓m` (commits
 to pull) next to its name, counted against the last fetch. Nothing is shown when the branch is
 in sync. A branch whose upstream's remote-tracking branch is gone (deleted on the remote and
@@ -316,6 +324,20 @@ its tooltip names the upstream ("origin/feature-x was deleted on the remote").
     in your global git config, as `git clone` does. A header libgit2 sets itself
     (`User-Agent`, `Host`, `Accept`, `Content-Type`, `Transfer-Encoding`, `Content-Length`) or
     one without a `name:` isn't sent.
+
+    **Submodules with a push.** Each submodule that needs it gets the same push the branch gets:
+    a Push of `main` pushes the submodule's `main` to its `main` on the submodule's remote of
+    the same name (`origin` for `origin`), whichever branch the submodule has checked out,
+    never forced, with the submodule's own credentials and `pre-push` hook; **Push to…** of
+    `main` as `release` pushes its `main` as `release`. A submodule without that remote or that
+    branch refuses the push before anything is sent, and one whose push fails, or whose branch
+    doesn't hold the recorded commit, stops the branch's push (the other submodules are still
+    pushed). A submodule counts as pushed when one of its remote-tracking branches has the
+    commit; one without any remote-tracking branches, or that doesn't have the commit, is left
+    alone, as git leaves it. When both settings are set, the later one in your git config
+    wins, as in git. Inside a submodule its own setting applies, `only` meaning `on-demand`.
+    Unlike `git push`, which runs `pre-push` before it refuses with `check`, Browsitory
+    refuses without running it.
 
 ## Fetching
 
@@ -367,6 +389,14 @@ again."; **Details** shows the cause in the operation log.
     the VPN dropped, the laptop slept) stops within about two seconds of Cancel, without
     updating any remote branch. A push can be cancelled until it starts sending; after that
     it finishes and reports how it went, because the remote may already have taken it.
+
+    **Repacking.** Every fetch keeps what it received as a pack file, and commits add loose
+    objects. After a commit, a fetch, a pull, a merge that fast-forwards and applying patches as
+    commits, Browsitory runs `git maintenance run --auto` in the background, as git does after
+    these, so packs and loose objects get repacked once your settings (`gc.auto`,
+    `gc.autoPackLimit`, `maintenance.strategy`) say so. Set `maintenance.auto = false` to turn
+    it off. This needs git installed; without it nothing repacks (Browsitory's log says so
+    once), and an occasional `git gc` in a terminal does the same.
 
     A fetch, pull, push or clone that receives nothing for two minutes fails on its own, even
     without Cancel. On Windows this doesn't apply to HTTPS remotes: there, Cancel stops a

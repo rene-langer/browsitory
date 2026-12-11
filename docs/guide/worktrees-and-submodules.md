@@ -83,7 +83,8 @@ once you commit the merge. A merge that isn't a pull's doesn't, as `git merge` d
 switch or checkout is refused before anything changes when such a submodule has staged changes
 or changed files the move would overwrite; commit or stash them in the submodule first. A pull
 that rebases is refused, as git refuses it, when your own commits record a submodule change;
-pull with merge instead.
+pull with merge instead. `submodule.recurse` also makes a push send unpushed submodule commits
+first (see [Submodules with a push](branches-and-remotes.md#pushing-and-upstreams)).
 
 ??? note "Details"
     A submodule that can't be moved after the switch, checkout, reset or pull is named in the

@@ -485,6 +485,10 @@ impl<S: CredentialStore, A: SshAgent> CredentialProvider for RemoteCredentialPro
             None => git2::Cred::default(),
         }
     }
+
+    fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
+        std::mem::replace(&mut self.profile, profile)
+    }
 }
 
 #[cfg(test)]
@@ -775,6 +779,27 @@ mod tests {
             )
             .expect("stored token supplies a libgit2 credential");
         assert!(credential.has_username());
+    }
+
+    /// A submodule's push uses its own remote's profile (#1442): the provider takes it for that
+    /// push and gives back the superproject's, which it uses again afterwards.
+    #[test]
+    fn a_provider_uses_a_swapped_in_profile_until_it_is_swapped_back() {
+        let service = CredentialService::new(MemoryCredentialStore::default());
+        service.save_https(URL, "rene", "token-1").unwrap();
+        let mut provider = RemoteCredentialProvider::new(&service, None);
+        let ask = |provider: &mut dyn CredentialProvider| {
+            provider.credential(URL, None, git2::CredentialType::USER_PASS_PLAINTEXT)
+        };
+        assert!(ask(&mut provider).is_err());
+
+        let previous = provider.swap_profile(https_profile());
+        assert_eq!(previous, None);
+        assert!(ask(&mut provider).unwrap().has_username());
+
+        let submodules = provider.swap_profile(previous);
+        assert_eq!(submodules, https_profile());
+        assert!(ask(&mut provider).is_err());
     }
 
     /// Counts store reads; `get` answers from `tokens`.
