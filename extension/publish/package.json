@@ -1,7 +1,7 @@
 {
   "name": "browsitory-open-vsx-publish",
   "private": true,
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "devDependencies": {
     "ovsx": "1.4.0"
   }

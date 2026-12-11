@@ -522,5 +522,5 @@
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.29.0"
 }
