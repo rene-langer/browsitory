@@ -556,3 +556,50 @@ fn warn_if_not_another_branch_still_says_so_as_git_does() {
     assert_eq!(notes, printed);
     assert_eq!(ours, theirs);
 }
+
+/// A pull's fetch is `git fetch <remote>`: it sets the remote's HEAD too, also when the upstream
+/// branch is one no fetch refspec maps (then fetched through `FETCH_HEAD`), as `git pull` does.
+#[test]
+fn a_pull_s_fetch_creates_the_remote_head_as_git_pull_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for mapped in [true, false] {
+        let up = upstream();
+        let settings: &[(&str, &str)] = match mapped {
+            true => &[],
+            false => &[(
+                "remote.origin.fetch",
+                "+refs/heads/develop:refs/remotes/origin/develop",
+            )],
+        };
+        let (dir, repo) = ours(up.path(), settings);
+        git(dir.path(), &["fetch", "-q", "origin", "main"]);
+        git(dir.path(), &["checkout", "-q", "-b", "local", "FETCH_HEAD"]);
+        git(dir.path(), &["config", "branch.local.remote", "origin"]);
+        git(
+            dir.path(),
+            &["config", "branch.local.merge", "refs/heads/main"],
+        );
+        let (twin_dir, _twin) = common::twin(dir.path());
+
+        git_core::remote::fetch_for_pull(
+            &repo,
+            "origin",
+            "main",
+            "pull".into(),
+            &mut NoCredentials,
+            &mut Quiet,
+            &|| false,
+        )
+        .unwrap();
+        git(twin_dir.path(), &["pull", "-q", "--no-rebase"]);
+
+        let theirs = remote_head(twin_dir.path());
+        assert!(
+            theirs.starts_with("symbolic: refs/remotes/origin/develop\n"),
+            "git ({mapped}): {theirs}"
+        );
+        assert_eq!(remote_head(dir.path()), theirs, "{mapped}");
+    }
+}
