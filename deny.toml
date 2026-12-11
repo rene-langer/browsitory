@@ -59,6 +59,9 @@ exceptions = [
     # licence; accepted for a thin wrapper over the operating systems' watch APIs. Owner
     # decision 2026-11-11. Its own dependencies stay within the policy.
     { crate = "notify", allow = ["CC0-1.0"] },
+    # A dependency of notify 9, so it ships with notify. BSL-1.0 is permissive and
+    # OSI-approved, no copyleft. Owner decision 2026-12-11.
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
 ]
 
 # libgit2-sys declares only its binding's licence (MIT OR Apache-2.0), but it vendors libgit2.
