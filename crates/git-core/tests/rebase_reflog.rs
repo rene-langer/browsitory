@@ -164,17 +164,18 @@ fn an_interactive_rebase_names_each_step_s_action() {
         "rebase (start): checkout main",
         "checkout: moving from main to topic",
     ];
-    assert_eq!(reflog(ours.path(), "HEAD", 6), expected);
-    // git picks the reworded commit first, then amends its message: one entry more.
+    // git picks the reworded commit first, then amends its message, as Browsitory does
+    // (#1368): an entry for each.
     let mut git_expected = expected.to_vec();
     git_expected.insert(4, "rebase (reword): t1");
+    assert_eq!(reflog(ours.path(), "HEAD", 7), git_expected);
     assert_eq!(reflog(theirs.path(), "HEAD", 7), git_expected);
     assert_eq!(previous_branch(ours.path()), "refs/heads/main");
     assert_eq!(previous_branch(theirs.path()), "refs/heads/main");
 }
 
-/// Browsitory lands a squash/fixup group's steps one by one and then joins them, so the
-/// group writes one entry more than git; none of them is a `checkout:` entry.
+/// A squash/fixup group's members amend the commit before, as git's do (#1368): the same
+/// entries as git's, none of them a `checkout:` entry.
 #[test]
 fn a_fixup_group_ends_with_git_s_entry() {
     if !test_support::require_tool("git") {
@@ -202,11 +203,11 @@ fn a_fixup_group_ends_with_git_s_entry() {
     ];
     assert_eq!(reflog(ours.path(), "HEAD", 3), expected_end);
     assert_eq!(reflog(theirs.path(), "HEAD", 3), expected_end);
-    let ours_log = reflog(ours.path(), "HEAD", 7);
+    let ours_log = reflog(ours.path(), "HEAD", 6);
+    assert_eq!(ours_log, reflog(theirs.path(), "HEAD", 6));
     assert_eq!(
         ours_log[3..],
         [
-            "rebase (fixup): t2",
             "rebase (pick): t1",
             "rebase (start): checkout main",
             "checkout: moving from main to topic",
