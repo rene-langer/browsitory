@@ -112,7 +112,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -194,7 +194,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
@@ -366,7 +366,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -495,7 +495,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.PUBLISH == 'true'
         with:
-          node-version: 24
+          node-version: 26
       # vsce is extension/'s pinned dev dependency (exact version, lockfile), the same one that
       # packaged the .vsix files; --azure-credential needs vsce 2.26.1 or newer. Installed with
       # --ignore-scripts and before signing in, so no install script runs with the Azure session.
@@ -626,7 +626,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.HAS_OVSX == 'true'
         with:
-          node-version: 24
+          node-version: 26
       # ovsx (EPL-2.0, a build-only tool, docs/LICENSE_COMPLIANCE.md) and its whole dependency
       # tree exactly as extension/publish/pnpm-lock.yaml locks them, with integrity hashes (#1110).
       # Installed with --ignore-scripts and before the step that gets OVSX_PAT, so no install
@@ -726,7 +726,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       # Same pinned vsce as publishing, installed the same way before signing in, without a pnpm
       # cache (see publish-vsix-marketplace, #1170).
       - run: pnpm --dir extension install --frozen-lockfile --ignore-scripts
@@ -780,7 +780,7 @@ jobs:
           version: 12
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       # The same locked ovsx as publish-vsix-open-vsx, installed the same way (#1110).
       - run: pnpm --dir extension/publish install --frozen-lockfile --ignore-scripts
       # ovsx reads the token from OVSX_PAT and never prints it.

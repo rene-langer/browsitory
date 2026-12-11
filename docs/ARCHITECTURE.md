@@ -2808,18 +2808,29 @@ of a detached start, then git's `bisect_clean_state`).
   (`ErrorDto::from_rebase_error`), and `no_verify` (`noVerify` on StartRebase, PullRebase and
   FoldStaged) skips it. Fold runs it after committing the fixup, which a refusal takes back.
   `RebaseState::rewritten` collects `(old, new)` as steps land (`after_landed`: a squash/fixup
-  group maps every member to the collapsed commit; a step that added nothing isn't listed; a
+  group maps every member to the group's commit; a step that added nothing isn't listed; a
   split maps the commit to its last part), persisted in rebase.json (version 5), and `finish`
   runs `hooks::run_post_rewrite(.., "rebase", ..)` once the branch moved, before the autostash
   comes back; `rebase_merges` lists its commits in git's `--rebase-merges` todo order
   (`todo_order`). `rewrite_head` (amend, Reword of HEAD) and Fold into HEAD run
-  `post-rewrite amend` after `post-commit`. git's sequencer also runs `post-rewrite amend` for
-  each commit it amends while squashing or rewording, and `post-commit` and `post-checkout`
-  during a rebase; Browsitory builds those commits differently and runs none of them. All of
-  these report under the rebase's `HookSource::Pick` operation; `post-rewrite`'s result is
-  ignored.
-  `post-checkout`/`post-merge` run in the `repo-service` worker after successful commands only,
-  so undo restores and other git-core internals never trigger them. Add worktree runs
+  `post-rewrite amend` after `post-commit`. As git's sequencer (#1368), a rebase runs
+  `post-checkout <tip> <onto> 1` once `start_clean_rebase` detached at its base
+  (`hooks::run_post_checkout`, also with `no_verify`), and `land_current_step` runs
+  `post-commit` after each commit, including the step Continue lands. A `Reword` reached
+  without a pause is committed as picked and then amended with its message, and each
+  squash/fixup member amends the group's commit so far (a commit on `group_start_parent` with
+  the leader's author and `group_message`): both through `land_amend`, which moves HEAD and runs
+  `post-commit` and `post-rewrite amend <before> <after>`, so the reflog has git's entries too.
+  `after_landed` then keeps that last amend as the group's commit (`is_group_commit`) and only
+  collapses a chain committed by hand. An edit stop keeps its step uncommitted (#882, #884), so
+  it is one commit at Continue where git picks at the stop and amends (owner decision, pinned
+  by `an_edit_stop_commits_its_step_once_at_continue`). `rebase_merges` builds its commits in
+  memory, so it runs `post-checkout`, a `post-commit` per commit made and `post-rewrite` once
+  the branch moved. git also runs `prepare-commit-msg` for each commit and `pre-commit`/
+  `commit-msg` for a reword's amend; Browsitory's rebase doesn't (#1444). All of these report
+  under the rebase's `HookSource::Pick` operation; the post hooks' results are ignored.
+  Otherwise `post-checkout`/`post-merge` run in the `repo-service` worker after successful
+  commands only, so undo restores and other git-core internals never trigger them. Add worktree runs
   `post-checkout <zero id> <new HEAD> 1` in the new worktree after its checkout
   (`worker::worktree::check_out`, on a `switch-<n>` operation, #1360); a merge into an unborn
   branch runs no `post-merge`, as git (#1361). Each runs on its
@@ -3391,9 +3402,20 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   trees; failures are collected by path into `SubmodulesNotUpdated` (the operation itself is
   done). `pull_after_fetch` runs `update_after_pull` (every initialized submodule, recursively)
   after `UpToDate` and `FastForwarded`, as `git pull` runs `git submodule update --recursive
-  --checkout`. `start_merge` doesn't: `git merge` ignores `submodule.recurse`. A hard reset keeps
-  a submodule's local changes (the safe checkout) where git's forced one drops them; the pull's
-  merge and rebase after `Diverged` go through `start_merge`/`pull_rebase` and don't recurse yet (#1411).
+  --checkout`, or with `rebase` (a pull that rebases) Update's `rebase` mode (a fast-forward of
+  the submodule's branch or detached HEAD, else `UpdateNeedsBranchWork`), as `--rebase` (#1411).
+  `start_merge` doesn't: `git merge` ignores `submodule.recurse`. After `Diverged` (#1411):
+  `start_pull_rebase` and `rebase_merges` run `update_after_pull(rebase)` when they finish in one
+  go (a rebase continued after a conflict doesn't, as `git rebase --continue` doesn't), and
+  refuse first with `SubmoduleCommitsToRebase` when HEAD's commits since the upstream and its
+  fork point add or change a gitlink (git's `submodule_touches_in_range`; a merge counts a
+  gitlink differing from every parent), as `pull_fetched` does for a branch ahead. "Pull →
+  Merge" (`MergeOptions::pull`): repo-service runs `merge::update_submodules_after_pull` after
+  the post-merge of a fast-forward, and remembers the pull on its `CleanMerge`, so the commit
+  concluding it does so after `post-merge`; a failure is that commit's error, the commit
+  stands. A conflicted pull merge isn't a `CleanMerge`, so its commit moves nothing, as git. A
+  hard reset keeps a submodule's local changes (the safe checkout) where git's forced one drops
+  them.
   A command as `update` in `.gitmodules` makes git die in `status`, `submodule status` and
   `submodule update` alike (#1374), which `list_submodules` and every Update match.
 - **Submodule credentials (#1287).** Every fetch of a submodule update (a fresh clone, a

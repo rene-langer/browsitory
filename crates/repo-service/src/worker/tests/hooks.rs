@@ -1427,3 +1427,48 @@ fn adding_a_worktree_runs_post_checkout_in_it() {
         format!("{zero} {head} 1 {}\n", linked.display())
     );
 }
+
+/// A clean merge the worker remembers no longer counts once another merge took its place
+/// (aborted and started again in a terminal): the head info and the commit go by `git commit`'s
+/// hooks, and the commit isn't the remembered merge's (#1411 keeps a pull flag on it).
+#[cfg(unix)]
+#[test]
+fn a_merge_started_again_outside_is_not_the_remembered_clean_merge() {
+    let (dir, repo) = diverged_repo(false);
+    let path = dir.path();
+    let git = |args: &[&str]| {
+        let output = test_support::git(path, args);
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    };
+    git(&["branch", "other", "feature~1"]);
+    git(&["switch", "-q", "other"]);
+    write_file(path, "other.txt", "other\n");
+    git(&["add", "other.txt"]);
+    git(&["commit", "-q", "-m", "other work"]);
+    git(&["switch", "-q", "-"]);
+    let log = log_hook(&repo, "pre-commit");
+    log_hook(&repo, "pre-merge-commit");
+    let worker = Worker::spawn(path.to_path_buf()).unwrap();
+    let handle = worker.handle();
+    assert_eq!(merge_no_ff(&handle), MergeOutcome::Merged);
+    assert!(handle
+        .get_head_info()
+        .unwrap()
+        .commit_hooks
+        .contains(&"pre-merge-commit".to_string()));
+
+    git(&["merge", "--abort"]);
+    git(&["merge", "-q", "--no-ff", "--no-commit", "other"]);
+
+    let hooks = handle.get_head_info().unwrap().commit_hooks;
+    assert!(hooks.contains(&"pre-commit".to_string()), "{hooks:?}");
+    assert!(
+        !hooks.contains(&"pre-merge-commit".to_string()),
+        "{hooks:?}"
+    );
+    assert!(matches!(
+        commit_message(&handle, false),
+        git_core::commit::CommitOutcome::Committed { .. }
+    ));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "pre-commit \n");
+}

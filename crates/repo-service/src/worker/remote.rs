@@ -646,6 +646,8 @@ fn pull_error(error: git_core::remote::RemoteError) -> ErrorDto {
         | git_core::remote::RemoteError::HeldOpen(_)
         // The submodules' paths and errors, as Update all says them (#1403).
         | git_core::remote::RemoteError::SubmodulesNotUpdated(_)
+        // Static text (#1411).
+        | git_core::remote::RemoteError::SubmoduleCommits(_)
         // Static, secret-free text: the user asked for this by pressing Cancel.
         | git_core::remote::RemoteError::Cancelled => ErrorDto::from_error(error),
         _ => ErrorDto::pull_failed(),
