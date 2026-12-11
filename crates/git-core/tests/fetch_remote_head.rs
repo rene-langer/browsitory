@@ -501,3 +501,58 @@ fn without_log_all_ref_updates_no_reflog_is_written_as_in_git() {
     assert!(theirs.ends_with("log: "), "git: {theirs}");
     assert_eq!(ours, theirs);
 }
+
+/// `core.logAllRefUpdates=always` logs, and so does a repository that doesn't set it (outside a
+/// bare repository git logs `refs/remotes/` by default).
+#[test]
+fn log_all_ref_updates_always_or_unset_writes_the_reflog_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for always in [true, false] {
+        let up = upstream();
+        let (dir, repo) = ours(up.path(), &[]);
+        match always {
+            true => git(dir.path(), &["config", "core.logAllRefUpdates", "always"]),
+            false => git(dir.path(), &["config", "--unset", "core.logAllRefUpdates"]),
+        }
+
+        let (ours, theirs) = fetch_and_git(dir.path(), &repo);
+
+        assert!(theirs.ends_with("log: fetch\n"), "git ({always}): {theirs}");
+        assert_eq!(ours, theirs, "{always}");
+    }
+}
+
+/// `warn-if-not-<branch>` keeps quiet only for that branch: the remote's HEAD naming another
+/// one still gets the note.
+#[test]
+fn warn_if_not_another_branch_still_says_so_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let up = upstream();
+    let (dir, repo) = ours(
+        up.path(),
+        &[("remote.origin.followRemoteHEAD", "warn-if-not-main")],
+    );
+    fetch(&repo);
+    git(
+        dir.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    let (ours, theirs, notes, printed) = fetch_noting_and_git(dir.path(), &repo);
+
+    assert_eq!(
+        printed,
+        ["'HEAD' at 'origin' is 'develop', but we have 'main' locally."],
+        "git"
+    );
+    assert_eq!(notes, printed);
+    assert_eq!(ours, theirs);
+}

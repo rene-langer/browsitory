@@ -338,3 +338,77 @@ fn a_squash_combines_the_notes_by_rewrite_mode_as_git_does() {
         "four note\nshared\nthree note\n"
     );
 }
+
+/// `notes.rewriteMode` is read as git reads it: the last value wins.
+#[test]
+fn the_last_rewrite_mode_wins_as_in_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo(&[
+        REWRITE,
+        ("notes.rewriteMode", "overwrite"),
+        ("notes.rewriteMode", "concatenate"),
+    ]);
+    let (three, four) = topic(dir.path());
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let plan = vec![
+        entry(&three, RebaseAction::Pick),
+        RebasePlanEntry {
+            combined_message: Some("three\n\nfour\n".to_string()),
+            ..entry(&four, RebaseAction::Squash)
+        },
+    ];
+
+    start_rebase(&repo, "main", plan).unwrap();
+    let output = test_support::git_command(twin_dir.path())
+        .env("GIT_SEQUENCE_EDITOR", "sed -i -e '2s/^pick/squash/'")
+        .env("GIT_EDITOR", "true")
+        .args(["rebase", "-q", "-i", "main"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git: {output:?}");
+
+    let note = |dir: &Path| stdout(dir, &["notes", "show", "HEAD"]);
+    assert_eq!(
+        note(twin_dir.path()),
+        "three note\n\nfour note\nshared\n",
+        "git"
+    );
+    assert_eq!(note(dir.path()), note(twin_dir.path()));
+}
+
+/// Two squashed commits with the same note: git doesn't join a note with itself.
+#[test]
+fn a_squash_of_commits_with_the_same_note_keeps_it_once_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = repo(&[REWRITE]);
+    let (three, four) = topic(dir.path());
+    git(
+        dir.path(),
+        &["notes", "add", "-f", "-m", "three note", &four],
+    );
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let plan = vec![
+        entry(&three, RebaseAction::Pick),
+        RebasePlanEntry {
+            combined_message: Some("three\n\nfour\n".to_string()),
+            ..entry(&four, RebaseAction::Squash)
+        },
+    ];
+
+    start_rebase(&repo, "main", plan).unwrap();
+    let output = test_support::git_command(twin_dir.path())
+        .env("GIT_SEQUENCE_EDITOR", "sed -i -e '2s/^pick/squash/'")
+        .env("GIT_EDITOR", "true")
+        .args(["rebase", "-q", "-i", "main"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git: {output:?}");
+
+    let note = |dir: &Path| stdout(dir, &["notes", "show", "HEAD"]);
+    assert_eq!(note(twin_dir.path()), "three note\n", "git");
+    assert_eq!(note(dir.path()), note(twin_dir.path()));
+}
