@@ -1021,8 +1021,8 @@ impl Tracker {
 
     /// Ends the entry with what the command answered (or noted), then passes the reply on:
     /// a client that lists the log once it has its answer sees the outcome, not `Running`
-    /// (#958).
-    pub(super) fn end(mut self) {
+    /// (#958). Returns that outcome.
+    pub(super) fn end(mut self) -> OperationOutcome {
         self.ended = true;
         let (seen, forward) = match self.seen.take().and_then(|seen| seen()) {
             Some((seen, forward)) => (Some(seen), Some(forward)),
@@ -1057,10 +1057,12 @@ impl Tracker {
             finish.outcome = OperationOutcome::Cancelled;
         }
         finish.runs = runs;
+        let outcome = finish.outcome;
         self.journal.finish(self.id, finish);
         if let Some(forward) = forward {
             forward();
         }
+        outcome
     }
 }
 

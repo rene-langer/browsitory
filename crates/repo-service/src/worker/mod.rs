@@ -41,6 +41,7 @@ mod history;
 mod hooks;
 mod journal;
 mod lifecycle;
+mod maintenance;
 mod merge;
 mod notes;
 mod patch;
