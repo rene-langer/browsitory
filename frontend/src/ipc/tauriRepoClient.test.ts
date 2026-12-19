@@ -1252,4 +1252,16 @@ describe("tauriRepoClient after a failed update install", () => {
     await expect(tauriRepoClient.recoverFromFailedUpdate()).resolves.toBe(true);
     expect(invoke).toHaveBeenLastCalledWith("recover_from_failed_update", undefined);
   });
+
+  it("opens the log folder through open_logs (#1491)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.openLogs();
+    expect(invoke).toHaveBeenLastCalledWith("open_logs", undefined);
+  });
+
+  it("zooms the window through set_zoom (#1459)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.setZoom(1.25);
+    expect(invoke).toHaveBeenLastCalledWith("set_zoom", { factor: 1.25 });
+  });
 });
