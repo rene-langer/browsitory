@@ -976,6 +976,9 @@ fn seen_ok(value: &dyn Any) -> Seen {
             UndoOutcome::OperationInProgress => {
                 return Seen::ended(Failed, "An operation is in progress.".into())
             }
+            UndoOutcome::Superseded { .. } => {
+                return Seen::ended(Stopped, "A newer step came after the one meant.".into())
+            }
             UndoOutcome::Done { .. } | UndoOutcome::Nothing => {}
         }
     }

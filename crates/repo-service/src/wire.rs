@@ -2473,16 +2473,51 @@ impl From<git_core::change_stamp::ChangeStamp> for ChangeStampDto {
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "UndoState"))]
+#[serde(rename_all = "camelCase")]
 pub struct UndoStateDto {
     pub undo: Option<String>,
     pub redo: Option<String>,
+    /// The id of the step Undo would take back (#1490), to pass to `undo_last` as `expected`;
+    /// absent with an empty stack, or for a step saved before ids existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub undo_id: Option<String>,
+    /// The latest command that ran but couldn't be recorded for undo (#1490).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub not_recorded: Option<NotRecordedDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "NotRecorded"))]
+pub struct NotRecordedDto {
+    pub id: String,
+    pub label: String,
+    pub message: String,
 }
 
 impl From<crate::worker::UndoState> for UndoStateDto {
     fn from(state: crate::worker::UndoState) -> Self {
+        Self::from(crate::worker::UndoStatus {
+            state,
+            undo_id: None,
+            not_recorded: None,
+        })
+    }
+}
+
+impl From<crate::worker::UndoStatus> for UndoStateDto {
+    fn from(status: crate::worker::UndoStatus) -> Self {
         Self {
-            undo: state.undo,
-            redo: state.redo,
+            undo: status.state.undo,
+            redo: status.state.redo,
+            undo_id: status.undo_id,
+            not_recorded: status.not_recorded.map(|n| NotRecordedDto {
+                id: n.id,
+                label: n.label,
+                message: n.message,
+            }),
         }
     }
 }
@@ -2560,6 +2595,7 @@ pub enum UndoOutcomeDto {
     BranchHeld { label: String, message: String },
     FileNotSaved { label: String, message: String },
     OperationInProgress,
+    Superseded { label: String },
 }
 
 impl From<crate::worker::UndoOutcome> for UndoOutcomeDto {
@@ -2572,6 +2608,7 @@ impl From<crate::worker::UndoOutcome> for UndoOutcomeDto {
             UndoOutcome::BranchHeld { label, message } => Self::BranchHeld { label, message },
             UndoOutcome::FileNotSaved { label, message } => Self::FileNotSaved { label, message },
             UndoOutcome::OperationInProgress => Self::OperationInProgress,
+            UndoOutcome::Superseded { label } => Self::Superseded { label },
         }
     }
 }
@@ -5247,6 +5284,7 @@ mod ts_bindings {
             SignatureFormatDto,
             CommitSignatureDto,
             UndoOutcomeDto,
+            NotRecordedDto,
             ResetModeDto,
             FileSideDto,
             FileSidesDto,

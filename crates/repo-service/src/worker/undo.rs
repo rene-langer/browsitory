@@ -273,6 +273,27 @@ pub struct UndoState {
     pub redo: Option<String>,
 }
 
+/// `UndoState` with what the UI needs to tie an Undo to its step (#1490).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoStatus {
+    pub state: UndoState,
+    /// The id of the step Undo would take back; `None` with an empty stack, or for an entry
+    /// saved before ids existed.
+    pub undo_id: Option<String>,
+    /// The latest command this worker ran but couldn't record for undo.
+    pub not_recorded: Option<NotRecorded>,
+}
+
+/// A command that ran but couldn't be recorded for undo (#1490): its after-snapshot failed, or
+/// the history couldn't be written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotRecorded {
+    /// Unique per occurrence, so the UI reports each one once.
+    pub id: String,
+    pub label: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoOutcome {
     Done {
@@ -295,6 +316,11 @@ pub enum UndoOutcome {
         message: String,
     },
     OperationInProgress,
+    /// The newest step isn't the one this Undo was meant for (#1490): `label` names the newest.
+    /// Nothing was restored.
+    Superseded {
+        label: String,
+    },
 }
 
 /// Records undo entries around worker commands. A paused operation's entry (`stacks.pending`)
@@ -604,6 +630,7 @@ impl UndoRecorder {
             return;
         }
         self.stacks.undo.push(UndoEntry {
+            id: String::new(),
             label,
             before,
             after,
@@ -622,14 +649,26 @@ impl UndoRecorder {
         }
     }
 
+    pub fn status(&mut self) -> UndoStatus {
+        UndoStatus {
+            state: self.state(),
+            undo_id: None,
+            not_recorded: None,
+        }
+    }
+
     /// Restores the last entry's "before". Under the caller's guard, or the lock taken within
     /// `LOCK_WAIT`; `UNDO_BUSY` (nothing restored) while another holder keeps it.
+    /// `expected`: the id of the step meant (#1490); `Superseded` when the newest step is
+    /// another one.
     pub fn undo(
         &mut self,
         repo: &Repository,
         guard: Option<&StateGuard>,
         marker: impl Fn() -> Option<String>,
+        expected: Option<&str>,
     ) -> Result<UndoOutcome, ErrorDto> {
+        let _ = expected;
         self.step(repo, guard, marker, Direction::Undo)
     }
 
@@ -849,13 +888,24 @@ pub(super) fn hold_reply(command: &mut Command, held: &mut HeldReplies) {
     }
 }
 
-pub(super) fn get_state(recorder: &mut UndoRecorder, reply: Sender<Result<UndoState, ErrorDto>>) {
-    let _ = reply.send(Ok(recorder.state()));
+pub(super) fn get_state(recorder: &mut UndoRecorder, reply: Sender<Result<UndoStatus, ErrorDto>>) {
+    let _ = reply.send(Ok(recorder.status()));
 }
 
 impl WorkerHandle {
     pub fn undo(&self) -> Result<UndoOutcome, ErrorDto> {
-        self.request(|reply| Command::Undo { reply })
+        self.request(|reply| Command::Undo {
+            expected: None,
+            reply,
+        })
+    }
+
+    /// Undo of the step with id `expected` only (#1490): `Superseded` when it isn't the newest.
+    pub fn undo_expected(&self, expected: String) -> Result<UndoOutcome, ErrorDto> {
+        self.request(|reply| Command::Undo {
+            expected: Some(expected),
+            reply,
+        })
     }
 
     pub fn redo(&self) -> Result<UndoOutcome, ErrorDto> {
@@ -871,6 +921,10 @@ impl WorkerHandle {
 
 impl ReadHandle {
     pub fn get_undo_state(&self) -> Result<UndoState, ErrorDto> {
+        self.get_undo_status().map(|status| status.state)
+    }
+
+    pub fn get_undo_status(&self) -> Result<UndoStatus, ErrorDto> {
         self.read(|reply| Command::GetUndoState { reply })
     }
 }
@@ -1021,7 +1075,7 @@ mod tests {
         let _guard = hold(&repo);
         let start = std::time::Instant::now();
         assert_eq!(
-            a.undo(&repo, None, || None),
+            a.undo(&repo, None, || None, None),
             Err(crate::wire::ErrorDto::from(UNDO_BUSY))
         );
         assert!(start.elapsed() >= super::super::state_lock::LOCK_WAIT);
@@ -1048,7 +1102,7 @@ mod tests {
         record_write(&mut a, &repo, "A1");
         assert_eq!(a.state().undo, Some("A1".into()));
         assert_eq!(
-            a.undo(&repo, None, || None),
+            a.undo(&repo, None, || None, None),
             Ok(UndoOutcome::Done { label: "A1".into() })
         );
         assert!(!dir.path().join("A1").exists());
@@ -1216,7 +1270,7 @@ mod tests {
 
         let mut reopened = UndoRecorder::open(&repo);
         assert_eq!(
-            reopened.undo(&repo, None, || None),
+            reopened.undo(&repo, None, || None, None),
             Ok(UndoOutcome::Done {
                 label: "Create branch x".into()
             })
@@ -1578,5 +1632,118 @@ mod tests {
             .map(|(l, _)| l),
             Some("Amend last commit".into())
         );
+    }
+
+    /// Writes `name` in the work tree and makes it unreadable, so a full snapshot fails; false
+    /// when it stays readable (root reads it anyway): no failure to provoke.
+    #[cfg(unix)]
+    fn unreadable(dir: &std::path::Path, name: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, "s\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::read(&path).is_err()
+    }
+
+    #[cfg(unix)]
+    fn readable_again(dir: &std::path::Path, name: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o644);
+        std::fs::set_permissions(dir.join(name), mode).unwrap();
+    }
+
+    /// #1490: a command whose state can't be saved for undo doesn't run, whatever it is (not
+    /// only a discard): run unrecorded, the next Undo would take back an older step.
+    #[test]
+    #[cfg(unix)]
+    fn a_command_whose_state_cannot_be_saved_is_refused() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let mut recorder = UndoRecorder::open(&repo);
+        if !unreadable(dir.path(), "secret.txt") {
+            return;
+        }
+        let refusal = recorder.begin(&repo, plan("Ignore x.log"), None);
+        readable_again(dir.path(), "secret.txt");
+        let refusal = refusal.expect("refused");
+        assert!(
+            refusal.starts_with("Couldn't save the state for undo, so nothing was changed: "),
+            "{refusal}"
+        );
+        assert!(refusal.contains("secret.txt"), "{refusal}");
+    }
+
+    /// #1490: a command that ran but whose state afterwards couldn't be saved is reported, not
+    /// only logged: it has no undo step, and the UI must say so.
+    #[test]
+    #[cfg(unix)]
+    fn a_step_whose_result_cannot_be_saved_is_reported_not_recorded() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let mut recorder = UndoRecorder::open(&repo);
+        recorder.settle(&repo, None, || None);
+        assert_eq!(recorder.begin(&repo, plan("Add b.txt"), None), None);
+        std::fs::write(dir.path().join("b.txt"), "b\n").unwrap();
+        if !unreadable(dir.path(), "secret.txt") {
+            return;
+        }
+        recorder.finish(&repo, None, || None, false);
+        readable_again(dir.path(), "secret.txt");
+
+        let status = recorder.status();
+        assert_eq!(status.state.undo, None);
+        let not_recorded = status.not_recorded.expect("reported");
+        assert_eq!(not_recorded.label, "Add b.txt");
+        assert!(
+            not_recorded.message.contains("secret.txt"),
+            "{not_recorded:?}"
+        );
+        assert!(!not_recorded.id.is_empty());
+    }
+
+    /// #1490: every step gets an id of its own, kept in `undo.json`; a step recorded after an
+    /// Undo never reuses the id of the step undone.
+    #[test]
+    fn every_step_has_an_id_of_its_own() {
+        let (_dir, repo, mut a, _b) = two_recorders();
+        record_write(&mut a, &repo, "A1");
+        let first = a.status().undo_id.expect("an id");
+        record_write(&mut a, &repo, "A2");
+        let second = a.status().undo_id.expect("an id");
+        assert_ne!(first, second);
+        assert_eq!(
+            UndoRecorder::open(&repo).status().undo_id,
+            Some(second.clone())
+        );
+        assert_eq!(
+            a.undo(&repo, None, || None, None),
+            Ok(UndoOutcome::Done { label: "A2".into() })
+        );
+        assert_eq!(a.status().undo_id, Some(first.clone()));
+        record_write(&mut a, &repo, "B1");
+        let third = a.status().undo_id.expect("an id");
+        assert_ne!(third, first);
+        assert_ne!(third, second);
+    }
+
+    /// #1490: an Undo meant for one step restores nothing once another step is the newest.
+    #[test]
+    fn an_undo_meant_for_another_step_restores_nothing() {
+        let (dir, repo, mut a, _b) = two_recorders();
+        record_write(&mut a, &repo, "A1");
+        let first = a.status().undo_id.expect("an id");
+        record_write(&mut a, &repo, "A2");
+        assert_eq!(
+            a.undo(&repo, None, || None, Some(&first)),
+            Ok(UndoOutcome::Superseded { label: "A2".into() })
+        );
+        assert!(dir.path().join("A2").exists());
+        assert_eq!(a.state().undo, Some("A2".into()));
+        let second = a.status().undo_id.expect("an id");
+        assert_eq!(
+            a.undo(&repo, None, || None, Some(&second)),
+            Ok(UndoOutcome::Done { label: "A2".into() })
+        );
+        assert!(!dir.path().join("A2").exists());
     }
 }

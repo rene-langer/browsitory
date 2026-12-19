@@ -850,6 +850,9 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("get_undo_state", { repoPath: "/repo" });
     await tauriRepoClient.undo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("undo_last", { repoPath: "/repo" });
+    // #1490: the step the Undo is meant for.
+    await tauriRepoClient.undo("/repo", "c1");
+    expect(invoke).toHaveBeenLastCalledWith("undo_last", { repoPath: "/repo", expected: "c1" });
     await tauriRepoClient.redo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("redo_last", { repoPath: "/repo" });
     await tauriRepoClient.getHeadInfo("/repo");

@@ -1287,7 +1287,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "-",
         ),
         (cmd!(GetUndoState), "read"),
-        (cmd!(Undo), "lock busy=Undo"),
+        (cmd!(Undo { expected: None }), "lock busy=Undo"),
         (cmd!(Redo), "lock busy=Undo"),
         (cmd!(ClearUndoHistory), "lock busy=Undo"),
     ];
@@ -1427,7 +1427,10 @@ fn a_busy_refusal_replies_with_its_text() {
         DISCARD_BUSY,
     );
     let (reply, rx) = channel();
-    let mut command = Command::Undo { reply };
+    let mut command = Command::Undo {
+        expected: None,
+        reply,
+    };
     reply_busy(&mut command, BusyReply::Undo);
     assert_eq!(
         rx.try_recv().unwrap().map(|_| ()),

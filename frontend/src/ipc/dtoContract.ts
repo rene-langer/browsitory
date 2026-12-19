@@ -222,6 +222,7 @@ export type DtoContract = [
   Expect<Equal<Hand.TransferProgress, Wire.TransferProgress>>,
   Expect<Equal<Hand.UndoOutcome, Wire.UndoOutcome>>,
   Expect<Equal<Hand.UndoState, Wire.UndoState>>,
+  Expect<Equal<Hand.NotRecorded, Wire.NotRecorded>>,
   Expect<Equal<Hand.ChangeStamp, Wire.ChangeStamp>>,
   Expect<Equal<Hand.StatusWithStamp, Wire.StatusWithStamp>>,
   Expect<Equal<Hand.StopTrackingIgnore, Wire.StopTrackingIgnore>>,

@@ -480,6 +480,8 @@ export type MergePreviewConflict = { path: string, mergeDriver: string | null, }
 
 export type MergePreviewFile = { path: string, insertions: number, deletions: number, binary: boolean, };
 
+export type NotRecorded = { id: string, label: string, message: string, };
+
 export type OpenRepoEntry = { path: string, workspaceId: string | null, };
 
 export type OpenRepoEntryInput = { path: string, workspaceId: string | null, };
@@ -796,9 +798,18 @@ export type TreeListing = { entries: Array<TreeEntry>, truncated: boolean, };
 
 export type UiSize = "Small" | "Normal" | "Large";
 
-export type UndoOutcome = { "kind": "Done", label: string, } | { "kind": "Nothing" } | { "kind": "RepositoryChanged", label: string, } | { "kind": "BranchHeld", label: string, message: string, } | { "kind": "FileNotSaved", label: string, message: string, } | { "kind": "OperationInProgress" };
+export type UndoOutcome = { "kind": "Done", label: string, } | { "kind": "Nothing" } | { "kind": "RepositoryChanged", label: string, } | { "kind": "BranchHeld", label: string, message: string, } | { "kind": "FileNotSaved", label: string, message: string, } | { "kind": "OperationInProgress" } | { "kind": "Superseded", label: string, };
 
-export type UndoState = { undo: string | null, redo: string | null, };
+export type UndoState = { undo: string | null, redo: string | null, 
+/**
+ * The id of the step Undo would take back (#1490), to pass to `undo_last` as `expected`;
+ * absent with an empty stack, or for a step saved before ids existed.
+ */
+undoId?: string, 
+/**
+ * The latest command that ran but couldn't be recorded for undo (#1490).
+ */
+notRecorded?: NotRecorded, };
 
 export type UpdateSettings = { checkAutomatically: boolean, };
 

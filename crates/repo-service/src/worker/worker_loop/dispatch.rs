@@ -1206,11 +1206,13 @@ where
                     reply,
                 );
             }
-            Command::Undo { reply } => {
-                let _ = reply.send(
-                    self.undo_recorder
-                        .undo(&self.repo, guard, || self.operations.marker(&self.repo)),
-                );
+            Command::Undo { expected, reply } => {
+                let _ = reply.send(self.undo_recorder.undo(
+                    &self.repo,
+                    guard,
+                    || self.operations.marker(&self.repo),
+                    expected.as_deref(),
+                ));
             }
             Command::Redo { reply } => {
                 let _ = reply.send(

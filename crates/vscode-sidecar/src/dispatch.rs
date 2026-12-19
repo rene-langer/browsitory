@@ -404,7 +404,7 @@ methods!(|params, repos, stdout, route| {
     "get_head_info" => read get_head_info(RepoPathParams, repos),
     "amend_commit" => main amend_commit(CommitMessageParams, repos, stdout),
     "get_undo_state" => read get_undo_state(RepoPathParams, repos),
-    "undo_last" => main undo_last(RepoPathParams, repos),
+    "undo_last" => main undo_last(undo::UndoParams, repos),
     "redo_last" => main redo_last(RepoPathParams, repos),
     "clear_undo_history" => main clear_undo_history(RepoPathParams, repos),
     "list_operations" => free list_operations(ListOperationsParams, repos, stdout),

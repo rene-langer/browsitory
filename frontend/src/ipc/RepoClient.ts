@@ -635,6 +635,16 @@ export interface StatusWithStamp {
 export interface UndoState {
   undo: string | null;
   redo: string | null;
+  /** The id of the step Undo would take back (#1490), to pass to `undo` as `expected`. */
+  undoId?: string;
+  /** The latest command that ran but couldn't be recorded for undo (#1490). */
+  notRecorded?: NotRecorded;
+}
+/** A command that ran but couldn't be recorded for undo (#1490); `id` is unique per occurrence. */
+export interface NotRecorded {
+  id: string;
+  label: string;
+  message: string;
 }
 export type UndoOutcome =
   | { kind: "Done"; label: string }
@@ -644,7 +654,9 @@ export type UndoOutcome =
   | { kind: "BranchHeld"; label: string; message: string }
   /** A file the entry didn't store for its size (over 50 MB) changed since (#1065); `message` names it. */
   | { kind: "FileNotSaved"; label: string; message: string }
-  | { kind: "OperationInProgress" };
+  | { kind: "OperationInProgress" }
+  /** The newest step isn't the one this Undo was meant for (#1490); `label` names the newest. */
+  | { kind: "Superseded"; label: string };
 /**
  * A single cherry-pick/revert. `HookFailed`: its `prepare-commit-msg` failed (#183); nothing was
  * committed and the pick stays staged and in progress, for the commit box or Abort.
@@ -2489,7 +2501,11 @@ export interface RepoClient {
   /** Labels of the next undo/redo step for this repo; `null` when the stack is empty. */
   getUndoState(repoPath: string): Promise<UndoState>;
   /** Refusals (`Nothing`, `RepositoryChanged`, `BranchHeld`, `FileNotSaved`, `OperationInProgress`) resolve; only real failures reject. */
-  undo(repoPath: string): Promise<UndoOutcome>;
+  /**
+   * Undoes the newest step; with `expected` (its `UndoState.undoId`, #1490) only when it is that
+   * step, else resolves `Superseded` and restores nothing.
+   */
+  undo(repoPath: string, expected?: string): Promise<UndoOutcome>;
   redo(repoPath: string): Promise<UndoOutcome>;
   /**
    * Forgets the undo and redo history of the repository (its open worktree) and removes the refs

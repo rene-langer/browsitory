@@ -72,7 +72,7 @@ pub use patch::{CommitChange, PatchSource};
 pub use rebase::{HistoryEdit, HistoryEditKind};
 pub use registry::{display_path, repo_key, OpenedRepository, WorkerRegistry};
 pub(crate) use transfer_thread::STALLED_CANCEL_GRACE;
-pub use undo::{UndoOutcome, UndoState};
+pub use undo::{NotRecorded, UndoOutcome, UndoState, UndoStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferEvent {
@@ -1162,9 +1162,11 @@ pub(crate) enum Command {
         reply: Sender<Result<PullRequest, ErrorDto>>,
     },
     GetUndoState {
-        reply: Sender<Result<UndoState, ErrorDto>>,
+        reply: Sender<Result<UndoStatus, ErrorDto>>,
     },
     Undo {
+        /// The id of the step meant (#1490); `None` undoes the newest, whichever it is.
+        expected: Option<String>,
         reply: Sender<Result<UndoOutcome, ErrorDto>>,
     },
     Redo {

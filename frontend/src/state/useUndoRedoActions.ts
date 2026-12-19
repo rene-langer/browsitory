@@ -6,6 +6,10 @@ import type { PushToast, ToastAction } from "./useToasts";
 export const STALE_UNDO_MESSAGE =
   "Not undone: newer changes came after this one. Use Undo in the toolbar to step back through them.";
 
+/** The info toast when a toast's operation recorded no undo step (#1490). */
+export const NOT_RECORDED_UNDO_MESSAGE =
+  "Not undone: this change wasn't recorded for undo, so Undo can't take it back.";
+
 /**
  * `RepoWorkspace`'s Undo/Redo with their toasts, the Undo a success toast offers
  * (`undoToastAction`), and the refresh of the undo state when the window regains focus.
