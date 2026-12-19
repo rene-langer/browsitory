@@ -60,6 +60,9 @@ Then run **Browsitory: Open** from VSCode's Command Palette.
 
 The [user guide](https://rene-langer.github.io/browsitory/) explains every feature. You can
 also read it here in the repository: [docs/guide/](docs/guide/README.md).
+[Known limitations](docs/guide/limitations.md) lists what Browsitory does differently from git,
+and [Opening repositories you don't trust](docs/guide/security.md) what a repository can make it
+run.
 
 Want to build Browsitory yourself or help out? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

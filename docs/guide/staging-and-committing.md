@@ -27,8 +27,11 @@ changes aside; see [Stashes](stashes.md).
 
 ??? note "Details"
     Without a message **Commit** is disabled, and "Write a commit message to commit." says why.
-    With nothing staged it says "Stage changes to commit.", or "Nothing to commit." when the
-    working tree is clean. The arrow's menu works without a message.
+    With nothing staged and changes to tracked files it reads **Commit all** (see
+    [Writing the commit message](#writing-the-commit-message)). Otherwise, with nothing staged, it is disabled and says
+    "Stage changes to commit." (only untracked files changed, or **Commit all when nothing is
+    staged** is off), or "Nothing to commit." when the working tree is clean. The arrow's menu
+    works without a message.
     The notification's **Push** only pushes the branch it names: if you have checked out another
     branch since, it says "Not pushed: main is no longer the current branch." instead. **Undo**
     only acts while that commit is still the latest. **Commit and push** needs a branch and a
@@ -365,7 +368,7 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of author and committer only, or an empty `GIT_AUTHOR_EMAIL`), Browsitory asks too, since it
     can't write an empty email. Spaces and the characters `,:;"'\` at the start and end of a name
     or email are left out, as git leaves them out; a name or email with `<` or `>` in it is
-    refused. `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are not read: commits are dated now.
+    refused.
 
 ## Staging individual lines
 
