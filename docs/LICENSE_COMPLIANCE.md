@@ -69,6 +69,7 @@ carry their own verification date in the Notes column. CI checks the full transi
 | @eslint/js | MIT | dev only |
 | eslint-plugin-react-hooks | MIT | dev only |
 | eslint-plugin-react-refresh | MIT | dev only |
+| eslint-plugin-jsx-a11y 6.10.2 | MIT | dev only; accessibility lint (#1458). Pulls in `axe-core` (MPL-2.0, see "JavaScript dev-tree exceptions") and, through `language-tags`, `language-subtag-registry` (CC0-1.0), which needs an owner decision. Source: `npm info eslint-plugin-jsx-a11y@6.10.2 license`, verified 2026-12-19. |
 | axe-core 4.14.1 | MPL-2.0 | dev only; the accessibility checks in Vitest (`src/test/axe.ts`, #1458). A licence outside the allowed list: owner exception for dev/test use only, never shipped (see "JavaScript dev-tree exceptions"). Source: `npm info axe-core@4.14.1 license`, verified 2026-12-19. |
 | typescript-eslint | MIT | dev only |
 | globals | MIT | dev only |
