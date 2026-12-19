@@ -442,6 +442,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use git_core::clone::{CloneError, CloneOptions};
+    use git_core::remote::{TransferPhase, TransferProgress};
 
     use super::{CloneService, HttpsCredentialInput};
     use crate::credentials::{CredentialKey, CredentialStore, CredentialStoreError};
@@ -525,6 +526,68 @@ mod tests {
             username: "alice".into(),
             token: "tok".into(),
         })
+    }
+
+    /// A bare repository (and its `file://` URL) whose one commit has `files` files of distinct
+    /// content.
+    fn bare_source_with_files(files: usize) -> (tempfile::TempDir, String) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let bare = dir.path().join("src.git");
+        let repo = git2::Repository::init_bare(&bare).unwrap();
+        let mut tree = repo.treebuilder(None).unwrap();
+        for index in 0..files {
+            let blob = repo.blob(format!("file {index}\n").as_bytes()).unwrap();
+            tree.insert(format!("f{index}.txt"), blob, 0o100644)
+                .unwrap();
+        }
+        let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+        repo.commit(Some("refs/heads/main"), &sig, &sig, "files", &tree, &[])
+            .unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let path = bare.to_str().unwrap().replace('\\', "/");
+        let url = if path.starts_with('/') {
+            format!("file://{path}")
+        } else {
+            format!("file:///{path}")
+        };
+        (dir, url)
+    }
+
+    #[test]
+    fn a_clone_of_many_objects_sends_a_bounded_number_of_progress_events_ending_with_the_totals() {
+        // libgit2 reports progress about once per object received and once per file checked
+        // out (#1496).
+        let (_src, url) = bare_source_with_files(3_000);
+        let target = tempfile::TempDir::new().unwrap();
+        let service = CloneService::with_store_factory(SharedStore::default);
+        let (tx, rx) = mpsc::channel();
+
+        service
+            .clone_repo("clone-1", options(&url, target.path().join("c")), None, tx)
+            .unwrap();
+
+        let progress: Vec<TransferProgress> = rx
+            .try_iter()
+            .filter_map(|event| match event {
+                TransferEvent::Progress(progress) => Some(progress),
+                _ => None,
+            })
+            .collect();
+        // At most one every 100 ms within a phase: far fewer than the objects and files,
+        // however slow the machine.
+        assert!(
+            progress.len() < 300,
+            "{} progress events for 3,001 objects and 3,000 files",
+            progress.len()
+        );
+        for phase in [TransferPhase::Receiving, TransferPhase::Updating] {
+            let last = progress
+                .iter()
+                .rfind(|p| p.phase == phase && p.total > 0)
+                .unwrap_or_else(|| panic!("no {phase:?} progress with counts"));
+            assert_eq!(last.current, last.total, "{phase:?}");
+        }
     }
 
     #[test]
