@@ -24,7 +24,9 @@ Up to version 0.3.x these folders were named `com.browsitory.app`. The first sta
 later renames them, and the log file then names each folder it moved. If a folder could not be
 moved, the log says why and the old folder is left as it was.
 
-Report problems on [GitHub](https://github.com/rene-langer/browsitory/issues).
+Before you report a problem, check [Known limitations](limitations.md): it lists what Browsitory
+does differently from git, or not at all. Report problems on
+[GitHub](https://github.com/rene-langer/browsitory/issues).
 
 ## A remote can't be reached behind a proxy or an internal CA
 
