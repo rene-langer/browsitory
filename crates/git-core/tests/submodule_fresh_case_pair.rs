@@ -20,7 +20,12 @@ fn fresh_submodule_update_refuses_a_commit_holding_a_case_pair() {
         .unwrap()
         .join("submodule-ignorecase-global");
     std::fs::create_dir_all(&global).unwrap();
-    std::fs::write(global.join(".gitconfig"), "[core]\n\tignorecase = true\n").unwrap();
+    // The submodules are cloned from local paths, which needs `protocol.file.allow=always`.
+    std::fs::write(
+        global.join(".gitconfig"),
+        "[core]\n\tignorecase = true\n[protocol \"file\"]\n\tallow = always\n",
+    )
+    .unwrap();
 
     // Committed with the case folding off: the source repository's own config says so.
     let mut sources = Vec::new();

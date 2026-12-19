@@ -73,6 +73,7 @@ pub mod stash;
 pub mod status;
 pub mod submodule;
 mod submodule_recurse;
+mod submodule_transport;
 mod submodule_update_mode;
 mod tag_sort;
 pub mod tools;
@@ -93,6 +94,7 @@ pub use worktree_guard::{
     LinkedFolder,
 };
 
-// Hide the developer's / CI runner's global and system git config from every test (#111).
+// Hide the developer's / CI runner's global and system git config from every test (#111). The
+// submodule tests clone from local paths, which needs `protocol.file.allow=always`.
 #[cfg(test)]
-test_support::hermetic_git!();
+test_support::hermetic_git!(allow_file_transport);

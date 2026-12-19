@@ -8,6 +8,11 @@
 
 mod common;
 
+// Its tests clone submodules from local paths, which git and Browsitory allow only with
+// `protocol.file.allow=always` (`submodule_file_transport.rs` tests without it). Whichever of
+// this and `common`'s guard runs first, the global config ends up allowing it.
+test_support::hermetic_git!(allow_file_transport);
+
 use common::{commit_all, init_repo, write_file};
 use git_core::hooks::HookOptions;
 

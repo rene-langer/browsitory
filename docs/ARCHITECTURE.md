@@ -3383,8 +3383,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   tracking `origin/<branch>`, `check_submodule_tree` on the commit (as a fresh submodule's
   update), a forced checkout of the fresh work tree, `submodule.<name>.branch` in
   `.gitmodules`, `submodule.<name>.active` (git writes it; libgit2 doesn't), then
-  `add_finalize`. Refused before any write: what `validate_clone_url` refuses, `file://` (also
-  the URL libgit2 resolved a relative one to), a path that isn't plain names or holds `.git`, a
+  `add_finalize`. Refused before any write: what `validate_clone_url` refuses, a local URL git
+  wouldn't clone (see the `file` transport below; a relative URL once libgit2 resolved it), a path that isn't plain names or holds `.git`, a
   path the index has an entry at, above or below, an existing non-empty folder (git would adopt
   a repository there), and a leftover `.git/modules/<path>`. A failure after the setup restores
   `.gitmodules` (its bytes), the config keys, the index entries, the folder (an empty one given
@@ -3392,7 +3392,22 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   entry: the clone and config lie outside the snapshots. Sync, Initialize all and Update all
   (#1262) walk the submodules and collect failures by path (`SubmoduleError::Failures`, the
   first failure as its source, so its kind reaches the reply); Sync skips uninitialized ones as
-  git does and refuses a `file://` URL before writing it.
+  git does, a `file://` URL included.
+- **The `file` transport for submodules** (`submodule_transport`, git 2.38.1's fix for
+  CVE-2022-39253). A local path, a `file://` URL, or a relative URL resolved against a remote
+  that is a path, is cloned (Add, Update of a fresh submodule, a clone's submodules, the
+  recursive preflight's fetch) only when the user's config (`Config::open_default`, never the
+  superproject's: git's clone reads none) sets `protocol.file.allow`, else `protocol.allow`, to
+  `always`; and fetched into a checked-out submodule (`download_target_from_origin`) only when
+  the submodule's own config does. git runs both with `GIT_PROTOCOL_FROM_USER=0`, so its default
+  `user` refuses. A pull's update with `submodule.recurse` (`update_recorded`) fetches into a
+  checked-out submodule as the user (`Requester::User`), as `git pull`'s
+  `fetch --recurse-submodules` does: `user` allows it, `never` refuses. An update that finds the
+  recorded commit in the submodule transfers nothing and checks nothing, as git. Init and Sync
+  never transfer and check nothing. `SubmoduleError::FileTransportNotAllowed` says git's
+  "transport 'file' not allowed". Tests: `tests/submodule_file_transport.rs` (each against the
+  git CLI, with a user config of the test's own); every other test binary that clones submodules
+  from local paths uses `hermetic_git!(allow_file_transport)`.
 - **Submodule update modes (#1356).** libgit2's `git_submodule_update` has no update modes,
   so `submodule_update_mode` reads `submodule.<name>.update` (the superproject's config, else the
   work tree's `.gitmodules`) before anything is fetched: `none` returns at once (Update all, a
@@ -4862,7 +4877,13 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   and the sidecar binary, so the developer's or CI runner's own git config never leaks in. A
   test that needs a global config builds its own `git2::Config` or passes `HOME` to a child —
   never moves the process-wide search path. New test binaries must include the macro (a
-  `tests/common` module counts).
+  `tests/common` module counts). `hermetic_git!(allow_file_transport)` (the git-core test
+  binaries that clone submodules from local paths, next to `common`'s guard, and git-core's and
+  repo-service's lib tests) points the global search path at a
+  `.gitconfig` with `protocol.file.allow = always` instead, for tests that clone submodules from
+  local paths; `test_support::file_transport_home()` is that folder, as a `HOME` for a child
+  such as the sidecar. A binary that pins the default refusal (`submodule_file_transport.rs`)
+  moves the search path per test under its own mutex.
   The guard also removes every inherited `GIT_*` variable (a hook's or `git rebase -x`'s
   `GIT_DIR`/`GIT_INDEX_FILE`/`GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS`, `GIT_AUTHOR_*`, …) and
   sets an empty `GNUPGHOME` and `LC_ALL=C` (#282).
