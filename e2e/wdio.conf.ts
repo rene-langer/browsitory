@@ -463,7 +463,10 @@ export const config: WebdriverIO.Config = {
     // and GnuPG home, and no SSH agent (#1112). tauri-driver is found under the real HOME, so
     // resolve it first (`startTauriDriver`).
     process.env.TAURI_DRIVER_PATH ??= path.resolve(os.homedir(), ".cargo", "bin", "tauri-driver");
-    isolateHome(E2E_HOME);
+    const home = isolateHome(E2E_HOME);
+    // submodule.spec.ts updates a submodule cloned from a local path, which the app (as git
+    // since 2.38.1) refuses unless the user's git config allows the `file` transport.
+    fs.writeFileSync(home.GIT_CONFIG_GLOBAL, '[protocol "file"]\n\tallow = always\n');
     setupFixtureRepo(E2E_PARENT_SOURCE_PATH);
     setupSubmoduleFixture(E2E_PARENT_SOURCE_PATH);
     resetFixtureRepo();

@@ -360,21 +360,16 @@ fn assert_refused(
     );
 }
 
+/// A local URL's refusal is `submodule_file_transport.rs`'s: this binary allows the `file`
+/// transport.
 #[test]
-fn refuses_urls_git_would_keep_secrets_in_or_that_reach_local_files() {
+fn refuses_urls_git_would_keep_secrets_in() {
     if !test_support::require_tool("git") {
         return;
     }
     let dir = tempfile::TempDir::new().unwrap();
     let sup = superproject(dir.path(), "sup");
 
-    assert_refused(
-        &sup,
-        "file:///etc",
-        "c",
-        None,
-        |error| matches!(error, SubmoduleError::DisallowedUrlScheme(url) if url == "file:///etc"),
-    );
     assert_refused(
         &sup,
         "https://user:secret@example.test/r.git",
@@ -636,58 +631,53 @@ fn syncs_recursively_as_git_submodule_sync_recursive_does() {
     );
 }
 
-/// A `file://` URL would let a later update read local files (SEC-002): never written.
+/// A `file://` URL is copied as any other, as `git submodule sync` copies it: Update refuses
+/// to clone or fetch from it unless git would (`submodule_file_transport.rs`).
 #[test]
-fn sync_refuses_a_file_url_and_syncs_the_others() {
+fn syncs_a_file_url_as_git_submodule_sync_does() {
     if !test_support::require_tool("git") {
         return;
     }
     let dir = tempfile::TempDir::new().unwrap();
     let d = dir.path();
     sources(d);
-    let sup = checkout_with_a(d, "sup");
-    git_ok(&sup, &["submodule", "init", "-q", "--", "b"]);
-    git_ok(
-        &sup,
-        &[
-            "config",
-            "-f",
-            ".gitmodules",
-            "submodule.a.url",
-            "file:///etc",
-        ],
-    );
-    git_ok(
-        &sup,
-        &[
-            "config",
-            "-f",
-            ".gitmodules",
-            "submodule.b.url",
-            "/elsewhere/b",
-        ],
-    );
-    let a_url = git_ok(&sup, &["config", "--get", "submodule.a.url"]);
+    let ours = checkout_with_a(d, "ours");
+    let theirs = checkout_with_a(d, "theirs");
+    for sup in [&ours, &theirs] {
+        git_ok(sup, &["submodule", "init", "-q", "--", "b"]);
+        git_ok(
+            sup,
+            &[
+                "config",
+                "-f",
+                ".gitmodules",
+                "submodule.a.url",
+                "file:///etc",
+            ],
+        );
+        git_ok(
+            sup,
+            &[
+                "config",
+                "-f",
+                ".gitmodules",
+                "submodule.b.url",
+                "/elsewhere/b",
+            ],
+        );
+    }
 
-    let error = sync_submodules(&open(&sup), false).unwrap_err();
+    sync_submodules(&open(&ours), false).unwrap();
+    git_ok(&theirs, &["submodule", "sync", "-q"]);
 
-    let SubmoduleError::Failures(failures) = error else {
-        panic!("unexpected error: {error:?}");
-    };
-    assert_eq!(failures.failures.len(), 1);
-    assert_eq!(failures.failures[0].path, "a");
-    assert!(matches!(
-        failures.failures[0].error,
-        SubmoduleError::DisallowedUrlScheme(_)
-    ));
-    assert_eq!(git_ok(&sup, &["config", "--get", "submodule.a.url"]), a_url);
+    assert_eq!(synced_state(&ours), synced_state(&theirs));
     assert_eq!(
-        git_ok(&sup.join("a"), &["config", "--get", "remote.origin.url"]),
-        a_url
+        git_ok(&ours, &["config", "--get", "submodule.a.url"]),
+        "file:///etc\n"
     );
     assert_eq!(
-        git_ok(&sup, &["config", "--get", "submodule.b.url"]),
-        "/elsewhere/b\n"
+        git_ok(&ours.join("a"), &["config", "--get", "remote.origin.url"]),
+        "file:///etc\n"
     );
 }
 
@@ -1014,7 +1004,7 @@ fn update_all_reports_a_failed_submodule_and_updates_the_others() {
     sources(d);
     let sup = checkout(d, "sup");
     git_ok(&sup, &["submodule", "init", "-q"]);
-    git_ok(&sup, &["config", "submodule.a.url", "file:///etc"]);
+    git_ok(&sup, &["config", "submodule.a.update", "!true"]);
 
     let error = update_all_submodules(&open(&sup), false).unwrap_err();
 
@@ -1025,7 +1015,7 @@ fn update_all_reports_a_failed_submodule_and_updates_the_others() {
     assert_eq!(failures.failures[0].path, "a");
     assert!(matches!(
         failures.failures[0].error,
-        SubmoduleError::DisallowedUrlScheme(_)
+        SubmoduleError::UpdateCommand { .. }
     ));
     assert_eq!(checked_out(&sup, "a"), "-");
     let gitlink = git_ok(&sup, &["rev-parse", "HEAD:b"]);
@@ -1044,26 +1034,33 @@ fn failures_name_each_submodule_and_keep_the_first_error_as_their_source() {
     sources(d);
     let sup = checkout(d, "sup");
     git_ok(&sup, &["submodule", "init", "-q"]);
-    git_ok(&sup, &["config", "submodule.a.url", "file:///etc"]);
+    git_ok(&sup, &["config", "submodule.a.update", "!true"]);
+    let refused = |name: &str| {
+        format!(
+            "Submodule '{name}' is set to update by running a command (submodule.{name}.update = \
+             !true). Browsitory doesn't run commands from git settings; update it with git \
+             submodule update in a terminal if you trust the command."
+        )
+    };
 
     let one = update_all_submodules(&open(&sup), false).unwrap_err();
-    assert_eq!(
-        one.to_string(),
-        "Submodule a: submodule url uses a disallowed scheme: file:///etc"
-    );
+    assert_eq!(one.to_string(), format!("Submodule a: {}", refused("a")));
     let source = std::error::Error::source(&one)
         .and_then(std::error::Error::source)
         .and_then(|error| error.downcast_ref::<SubmoduleError>());
     assert!(
-        matches!(source, Some(SubmoduleError::DisallowedUrlScheme(_))),
+        matches!(source, Some(SubmoduleError::UpdateCommand { .. })),
         "{source:?}"
     );
 
-    git_ok(&sup, &["config", "submodule.b.url", "file:///usr"]);
+    git_ok(&sup, &["config", "submodule.b.update", "!true"]);
     let two = update_all_submodules(&open(&sup), false).unwrap_err();
     assert_eq!(
         two.to_string(),
-        "2 submodules failed. a: submodule url uses a disallowed scheme: file:///etc; \
-         b: submodule url uses a disallowed scheme: file:///usr"
+        format!(
+            "2 submodules failed. a: {}; b: {}",
+            refused("a"),
+            refused("b")
+        )
     );
 }

@@ -183,13 +183,14 @@ fn a_refused_add_submodule_says_why() {
 
     let error = worker
         .handle()
-        .add_submodule("file:///etc".into(), "c".into(), None)
+        .add_submodule(
+            "https://user:secret@example.test/r.git".into(),
+            "c".into(),
+            None,
+        )
         .unwrap_err();
 
-    assert_eq!(
-        error.message,
-        "submodule url uses a disallowed scheme: file:///etc"
-    );
+    assert_eq!(error.message, "The URL contains a password or token.");
     assert!(!dir.path().join(".gitmodules").exists());
 }
 

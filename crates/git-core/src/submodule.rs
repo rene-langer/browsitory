@@ -9,7 +9,7 @@ use crate::worktree_guard::{CasePolicy, GuardSource};
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_against_backslash_path, validate_remote_url_scheme};
+    use super::resolve_against_backslash_path;
 
     #[test]
     fn resolves_a_relative_url_against_a_drive_path_with_backslashes() {
@@ -93,25 +93,6 @@ mod tests {
             None
         );
         assert_eq!(resolve_against_backslash_path(r"C:", "../child"), None);
-    }
-
-    #[test]
-    fn rejects_a_file_url() {
-        assert!(validate_remote_url_scheme("file:///etc/passwd").is_err());
-    }
-
-    #[test]
-    fn allows_https_ssh_and_git_urls() {
-        assert!(validate_remote_url_scheme("https://example.test/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("ssh://git@example.test/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("git://example.test/repo.git").is_ok());
-    }
-
-    #[test]
-    fn allows_scp_shorthand_and_bare_local_paths() {
-        assert!(validate_remote_url_scheme("git@example.test:org/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("../sibling-repo").is_ok());
-        assert!(validate_remote_url_scheme("/abs/path/to/repo").is_ok());
     }
 }
 
