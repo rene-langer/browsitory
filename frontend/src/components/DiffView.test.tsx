@@ -172,10 +172,10 @@ describe("DiffView", () => {
     const group = screen.getByRole("group", { name: "Diff hunks" });
 
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenLastCalledWith(1, 1);
+    expect(onStageHunk).toHaveBeenLastCalledWith(1, 1, []);
     fireEvent.keyDown(group, { key: "]" });
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenLastCalledWith(9, 11);
+    expect(onStageHunk).toHaveBeenLastCalledWith(9, 11, []);
   });
 
   it("d discards the active hunk at once: Undo brings it back (#662)", () => {
@@ -185,7 +185,7 @@ describe("DiffView", () => {
     const group = screen.getByRole("group", { name: "Diff hunks" });
 
     fireEvent.keyDown(group, { key: "d" });
-    expect(onDiscardHunk).toHaveBeenCalledExactlyOnceWith(5, 7);
+    expect(onDiscardHunk).toHaveBeenCalledExactlyOnceWith(5, 7, []);
     expect(screen.queryByText("Confirm discard")).not.toBeInTheDocument();
   });
 
@@ -210,7 +210,7 @@ describe("DiffView", () => {
     render(<DiffView hunks={hunks} onStageHunk={onStageHunk} />);
     fireEvent.click(screen.getByText("Stage hunk"));
 
-    expect(onStageHunk).toHaveBeenCalledWith(5, 7);
+    expect(onStageHunk).toHaveBeenCalledWith(5, 7, []);
   });
 
   it("clicking Unstage Hunk calls onUnstageHunk with that hunk's old/new start", () => {
@@ -222,7 +222,7 @@ describe("DiffView", () => {
     render(<DiffView hunks={hunks} onUnstageHunk={onUnstageHunk} />);
     fireEvent.click(screen.getByText("Unstage hunk"));
 
-    expect(onUnstageHunk).toHaveBeenCalledWith(5, 7);
+    expect(onUnstageHunk).toHaveBeenCalledWith(5, 7, []);
   });
 
   it("clicking Discard hunk calls onDiscardHunk at once, with no second confirmation", () => {
@@ -234,7 +234,7 @@ describe("DiffView", () => {
     render(<DiffView hunks={hunks} onDiscardHunk={onDiscardHunk} />);
     fireEvent.click(screen.getByText("Discard hunk"));
 
-    expect(onDiscardHunk).toHaveBeenCalledExactlyOnceWith(5, 7);
+    expect(onDiscardHunk).toHaveBeenCalledExactlyOnceWith(5, 7, []);
   });
 
   it("marks Discard hunk with the danger tone and names each hunk action's key (#648)", () => {
@@ -364,10 +364,10 @@ describe("DiffView", () => {
     const group = screen.getByRole("group", { name: "Diff hunks" });
 
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenLastCalledWith(1, 1);
+    expect(onStageHunk).toHaveBeenLastCalledWith(1, 1, []);
     fireEvent.keyDown(group, { key: "]" });
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenLastCalledWith(9, 11);
+    expect(onStageHunk).toHaveBeenLastCalledWith(9, 11, []);
   });
 });
 
@@ -427,7 +427,7 @@ describe("DiffView line selection", () => {
     const { container } = render(<DiffView hunks={[lineHunk]} onStageHunk={onStageHunk} onStageLines={onStageLines} />);
     const group = screen.getByRole("group", { name: "Diff hunks" });
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenCalledWith(1, 1);
+    expect(onStageHunk).toHaveBeenCalledWith(1, 1, shown);
     fireEvent.click(row(container, 4));
     fireEvent.keyDown(group, { key: "s" });
     expect(onStageLines).toHaveBeenCalledWith(1, 1, [4], shown);

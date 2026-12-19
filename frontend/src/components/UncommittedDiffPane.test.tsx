@@ -205,7 +205,7 @@ describe("working-tree view (#639)", () => {
 
     fireEvent.click(within(viewer()).getByText("Stage hunk"));
 
-    expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" });
+    expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" }, ["unstaged b.txt"]);
   });
 
   it("with Expand untracked files off (#623), loads an untracked file only on Show contents", async () => {
