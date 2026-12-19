@@ -77,7 +77,14 @@ code `-32001`, and emit one id-less `transportStatus` notification carrying the 
 Requests are never retained for replay, because repository methods include mutations whose
 completion is unknowable after transport loss. A later repository request makes one fresh spawn
 attempt; a synchronous spawn failure moves to `failed`, rejects that request, and waits for a
-later user retry rather than scheduling background restarts. Panel closure and extension
+later user retry rather than scheduling background restarts. A sidecar that exits before it
+wrote anything to stdout, with something on stderr, couldn't start on this machine (#1465: a C
+library too old for it, a broken install): the bridge moves to `failed` with "Browsitory sidecar
+couldn't start (exited with code N): <stderr, on one line, its first 1000 characters>. Close and
+reopen the Browsitory panel to try again." and answers every later request with that message
+instead of spawning again, until the panel (and its bridge) is closed. One that exits without a
+word on stderr, or after it answered, is restarted as before. The linux-x64 sidecar is a static
+musl build, so no glibc version is needed (see `docs/RELEASING.md`). Panel closure and extension
 deactivation dispose the webview listener and bridge and drain pending ids. A live child's stdin
 is ended rather than the child killed (#961): the sidecar then lets its running request threads
 finish before it exits, since one cut off in a libgit2 write leaves `.git/index.lock` behind. The
@@ -4315,8 +4322,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   with the reason (`RepoClient.userCommandsBlocked`; the desktop app answers `null` without a
   call). The workspace then leaves the commands out of the menus (`UserCommandsContext` is
   `null`) and the palette lists them as unavailable with that reason. Editing them in
-  Preferences stays possible. (The extension doesn't declare `untrustedWorkspaces` support, so
-  VSCode keeps it disabled in Restricted Mode anyway; this check holds should that change.)
+  Preferences stays possible. `extension/package.json` declares
+  `capabilities.untrustedWorkspaces: { supported: "limited" }` (#1469), so VSCode runs the
+  extension in Restricted Mode, where this check is what withholds the commands; without the
+  declaration VSCode disabled the extension there. Its two settings run nothing, so no
+  `restrictedConfigurations`. Hooks still run in Restricted Mode, as git's do in VSCode's
+  terminal (owner decision pending in #1468). `virtualWorkspaces` is `false`: a virtual
+  workspace (`vscode-vfs:`) has no files on disk for libgit2. The VSIX smoke test
+  (`runVsixSmoke.ts`) runs the installed package in Restricted Mode, since VSCode never disables
+  a development extension for Workspace Trust; it starts VSCode itself (`runVSCodeTests`),
+  because test-electron's `runTests` always passes `--disable-workspace-trust`.
 
 ## Fetch all
 
