@@ -1,6 +1,11 @@
 #[allow(dead_code)]
 mod common;
 
+// Its tests clone submodules from local paths, which git and Browsitory allow only with
+// `protocol.file.allow=always` (`submodule_file_transport.rs` tests without it). Whichever of
+// this and `common`'s guard runs first, the global config ends up allowing it.
+test_support::hermetic_git!(allow_file_transport);
+
 use std::path::{Path, PathBuf};
 
 use git_core::clone::{clone_repo, CloneError, CloneOptions};
@@ -616,7 +621,14 @@ fn leaves_submodules_alone_when_not_requested() {
 
 #[test]
 fn a_failing_submodule_is_reported_and_the_clone_still_succeeds() {
-    let (_dir, url) = source_with_submodule(url_for); // file:// is refused for submodules
+    // A submodule URL that leads nowhere.
+    let (_dir, url) = source_with_submodule(|child| {
+        child
+            .with_file_name("missing")
+            .to_str()
+            .unwrap()
+            .to_string()
+    });
     let target = tempfile::TempDir::new().unwrap();
     let dest = target.path().join("clone");
     let mut options = opts(&url, dest.clone());

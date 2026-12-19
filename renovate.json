@@ -44,6 +44,13 @@
       "minimumReleaseAge": "1 day"
     },
     {
+      "description": "extension/ and extension/e2e/ run in VS Code's extension host (engines.vscode ^1.134.0), which runs Node 24: keep their @types/node on 24, so they never type-check against Node 26 APIs that fail at runtime. Lift this once VS Code ships Node 26 (#364). frontend/ and e2e/ follow the Node CI runs",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["extension/package.json", "extension/e2e/package.json"],
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25"
+    },
+    {
       "matchManagers": ["pip-compile"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Python docs tools (non-major)"
