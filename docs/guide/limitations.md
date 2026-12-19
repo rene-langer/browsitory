@@ -22,6 +22,7 @@ repository.
 | Git | Browsitory | Details |
 |---|---|---|
 | Reads diff and merge tools and signing programs from the repository's own config too | Reads them from your global, XDG or system config only. | [Security](security.md#what-a-repository-can-make-browsitory-run) |
+| Reads the proxy and TLS settings (`http.proxy`, `remote.<name>.proxy`, `http.<url>.proxy`, `http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`) from the repository's own config too | Reads them from your global, XDG or system config and git's environment variables only. | [Troubleshooting](troubleshooting.md#a-remote-cant-be-reached-behind-a-proxy-or-an-internal-ca) |
 | Runs `core.sshCommand`, `GIT_SSH_COMMAND` and `GIT_SSH` | Ignores them: set **SSH program** in Preferences and options in `~/.ssh/config`. | [SSH program](external-tools.md#ssh-program) |
 | Applies `core.autocrlf`, `core.excludesFile` and similar settings from an `includeIf "hasconfig:remote.*.url:…"` file wherever it is included | Applies those from such a file only when your user or system config includes it, not the repository's own config. | [Writing the commit message](staging-and-committing.md#writing-the-commit-message) |
 | `safe.directory` accepts a path ending in `/*` (git 2.46 and later) | Accepts only exact paths and `*`. | [Folders owned by another user](security.md#folders-owned-by-another-user) |
