@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(
             first,
             format!(
-                "browsitory: ignoring text state {}: rejected bad one",
+                "ignoring text state {}: rejected bad one",
                 store.file.display()
             )
         );
