@@ -4377,6 +4377,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   UI opens "Push to…" instead (`UpstreamInfo.push_branch` = null). The force-push lease reads the
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
+- **Force push as shown (#1493).** The confirmation reads `get_force_push_preview`
+  (`git_core::force_push::force_push_preview`): per destination, the tracking tip (the lease) and
+  the commits it loses, split into `rewritten` (reachable from the local branch's reflog: earlier
+  versions of your commits) and `foreign`. Confirming sends those tips as `leases`;
+  `force_push_current_branch` refuses before any transfer (`check_shown`) when a tracking tip
+  moved since (`LeaseMovedSinceShown`: a fetch landed while the dialog was open) or when the tip
+  was never on the local branch (`NotIntegrated`, git's `--force-if-includes`, always on: the
+  tip is reachable from a reflog entry newer than the tracking ref's last reflog entry, as git's
+  `is_reachable_in_reflog`, or from the branch). The UI keeps **Force push** off while there are
+  `foreign` commits. A pre-push hook retry reuses the same leases.
 - **The push remote (#1295).** `UpstreamInfo.push_remote` is git's `@{push}` remote:
   `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote, and
   `push_branch` is resolved against it (another remote than the upstream's: `simple` acts like

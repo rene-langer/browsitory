@@ -186,14 +186,27 @@ files have to be staged or stashed first (untracked files are fine). It runs no 
 When a push is rejected because the remote has commits you don't, the error offers **Pull** first,
 then **Force push…** (with lease). The command palette has it too, as **Force push current branch…** in the
 Remotes group; it is hidden on a detached HEAD or when the branch has no upstream. It always
-asks for confirmation, which says how many commits the remote branch loses (when the counts are
-known) and that Undo can't take back a push.
+asks for confirmation, which lists the commits the remote branch loses, in two groups: earlier
+versions of your own commits (the ones you rewrote, for example by a rebase or an amend), and
+commits you never had locally, with their authors. It also says that Undo can't take back a push.
+
+If the remote branch has commits you never had locally (a colleague pushed while you rewrote
+yours, and a fetch brought them in), **Force push** stays off: pull or review those commits
+first, so you don't overwrite someone else's work unseen.
 
 ??? note "Details"
-    The push is refused if the remote branch changed since your last fetch ("⟨remote⟩/⟨branch⟩
-    changed since your last fetch. Fetch and review before force pushing."). Like `git push
-    --force-with-lease`, a fetch between reviewing and pushing refreshes the lease, so review the
-    remote branch after your last fetch, not before.
+    The push uses the lease the confirmation showed: if a fetch moves the remote-tracking branch
+    while the confirmation is open (a manual Fetch, **Fetch automatically**, or a fetch from a
+    terminal or another app), the push is refused ("⟨remote⟩/⟨branch⟩ changed since the force push
+    was shown to you…"); open it again to review the new state. On the remote itself it is
+    `git push --force-with-lease`: refused if the remote branch moved since your last fetch.
+
+    "Commits you never had" follows `git push --force-if-includes` (git 2.30), always on here
+    whatever `push.useForceIfIncludes` says: the remote-tracking tip must be reachable from an
+    entry of your branch's reflog (the entries since the remote-tracking branch last changed), or
+    from the branch itself. A commit you had and then rewrote counts as yours. Without a reflog
+    for the branch (`core.logAllRefUpdates=false`), a force push over commits your branch doesn't
+    contain is refused, as git does.
 
 ## Cherry-picking or reverting several commits
 
