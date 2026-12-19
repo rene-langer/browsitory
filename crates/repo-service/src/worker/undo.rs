@@ -21,6 +21,9 @@ pub(super) const MAX_LABEL_CHARS: usize = 80;
 pub(super) const UNDO_BUSY: &str =
     "Another Browsitory window is changing this repository's undo history. Try again in a moment.";
 
+/// Why a command that ran wasn't recorded while another holder kept the state lock (#1490).
+const HISTORY_BUSY: &str = "another Browsitory window was changing the undo history";
+
 /// The reply of a command that destroys work-tree content with no other way back (discards, a
 /// hard reset) while another holder keeps the state lock past `LOCK_WAIT` (M4, option C).
 pub(super) const DISCARD_BUSY: &str = "Another Browsitory window is changing this repository's \
@@ -346,6 +349,8 @@ pub(super) struct UndoRecorder {
     lock: StateLock,
     logged_busy: bool,
     logged_unavailable: bool,
+    /// The latest command that ran but couldn't be recorded (#1490), for the UI to report.
+    not_recorded: Option<NotRecorded>,
 }
 
 impl UndoRecorder {
@@ -360,6 +365,7 @@ impl UndoRecorder {
             lock: StateLock::open(repo),
             logged_busy: false,
             logged_unavailable: false,
+            not_recorded: None,
         }
     }
 
@@ -475,6 +481,9 @@ impl UndoRecorder {
     /// Snapshots before a recordable command. Skipped while an operation is paused: whatever
     /// runs then (staging, resolving, the final commit) belongs to that operation's entry.
     ///
+    /// A snapshot that fails refuses the command (#1490): run unrecorded, it would leave the
+    /// step before it as the newest, and the next Undo would take that one back instead.
+    ///
     /// A command that destroys work-tree content (`UndoPlan::discard`) is recorded or refused,
     /// never run unrecorded (#225, #1147): while an operation is paused or the index has
     /// conflicts it gets a work-tree entry of its own when it changes only the work tree, and is
@@ -491,10 +500,11 @@ impl UndoRecorder {
             if !paused {
                 match snapshot(repo, &plan) {
                     Ok(before) => self.active = Some((plan, before)),
-                    Err(error) => eprintln!(
-                        "browsitory: not recording \"{}\" for undo: {error}",
-                        plan.label
-                    ),
+                    Err(error) => {
+                        return Some(format!(
+                            "Couldn't save the state for undo, so nothing was changed: {error}"
+                        ))
+                    }
                 }
             }
             return None;
@@ -545,6 +555,7 @@ impl UndoRecorder {
         let stale_unsettled = self.stale_unsettled.take();
         if let Some((plan, before)) = self.active.take() {
             let Some(_exclusive) = self.exclusive(guard, Duration::ZERO) else {
+                self.report_not_recorded(plan.label, HISTORY_BUSY.to_string());
                 return;
             };
             // A work-tree entry is its own step, even during a pause (#1147).
@@ -614,6 +625,7 @@ impl UndoRecorder {
             Ok(after) => after,
             Err(error) => {
                 eprintln!("browsitory: not recording \"{label}\" for undo: {error}");
+                self.report_not_recorded(label, error.to_string());
                 if ends_pending {
                     self.persist(repo);
                 }
@@ -629,8 +641,9 @@ impl UndoRecorder {
             }
             return;
         }
+        let id = self.new_id();
         self.stacks.undo.push(UndoEntry {
-            id: String::new(),
+            id,
             label,
             before,
             after,
@@ -650,11 +663,45 @@ impl UndoRecorder {
     }
 
     pub fn status(&mut self) -> UndoStatus {
+        let state = self.state();
+        let undo_id = self
+            .stacks
+            .undo
+            .last()
+            .map(|entry| entry.id.clone())
+            .filter(|id| !id.is_empty());
         UndoStatus {
-            state: self.state(),
-            undo_id: None,
-            not_recorded: None,
+            state,
+            undo_id,
+            not_recorded: self.not_recorded.clone(),
         }
+    }
+
+    /// An id no entry of the history has: the time in nanoseconds, so entries other processes
+    /// record in the same `undo.json` don't share it either.
+    fn new_id(&self) -> String {
+        let mut nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        loop {
+            let id = format!("{nanos:x}");
+            let taken = self
+                .stacks
+                .undo
+                .iter()
+                .chain(&self.stacks.redo)
+                .any(|e| e.id == id)
+                || self.not_recorded.as_ref().is_some_and(|n| n.id == id);
+            if !taken {
+                return id;
+            }
+            nanos += 1;
+        }
+    }
+
+    fn report_not_recorded(&mut self, label: String, message: String) {
+        let id = self.new_id();
+        self.not_recorded = Some(NotRecorded { id, label, message });
     }
 
     /// Restores the last entry's "before". Under the caller's guard, or the lock taken within
@@ -668,8 +715,7 @@ impl UndoRecorder {
         marker: impl Fn() -> Option<String>,
         expected: Option<&str>,
     ) -> Result<UndoOutcome, ErrorDto> {
-        let _ = expected;
-        self.step(repo, guard, marker, Direction::Undo)
+        self.step(repo, guard, marker, Direction::Undo, expected)
     }
 
     pub fn redo(
@@ -678,7 +724,7 @@ impl UndoRecorder {
         guard: Option<&StateGuard>,
         marker: impl Fn() -> Option<String>,
     ) -> Result<UndoOutcome, ErrorDto> {
-        self.step(repo, guard, marker, Direction::Redo)
+        self.step(repo, guard, marker, Direction::Redo, None)
     }
 
     fn step(
@@ -687,6 +733,7 @@ impl UndoRecorder {
         guard: Option<&StateGuard>,
         marker: impl Fn() -> Option<String>,
         direction: Direction,
+        expected: Option<&str>,
     ) -> Result<UndoOutcome, ErrorDto> {
         let Some(_exclusive) = self.exclusive(guard, LOCK_WAIT) else {
             return Err(UNDO_BUSY.into());
@@ -705,6 +752,11 @@ impl UndoRecorder {
         let Some(entry) = entry else {
             return Ok(UndoOutcome::Nothing);
         };
+        if expected.is_some_and(|expected| expected != entry.id) {
+            return Ok(UndoOutcome::Superseded {
+                label: entry.label.clone(),
+            });
+        }
         let (expected, target) = match direction {
             Direction::Undo => (&entry.after, &entry.before),
             Direction::Redo => (&entry.before, &entry.after),

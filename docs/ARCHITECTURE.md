@@ -1772,6 +1772,19 @@ certificate.
   terminal rebase's own message), and one whose snapshot fails is refused too
   (`UndoRecorder::begin` returns the reply; the worker answers it and runs nothing). The stored
   operation's gate is checked first, so a gated command keeps the gate's reply.
+- **No unrecorded steps (#1490).** Every recordable command whose before-snapshot fails is
+  refused the same way ("Couldn't save the state for undo, so nothing was changed: …"), not only
+  the discards: run unrecorded, it would leave the step before it as the newest, and the next
+  Undo would take that one back. A command that ran but whose after-snapshot failed (or whose
+  entry couldn't be written while another holder kept the lock) is kept as
+  `UndoRecorder::not_recorded` and reported in `UndoState.notRecorded` (an id per occurrence; the
+  UI warns once). Each entry has an `id` (hex nanoseconds, unique in the history; absent in
+  entries saved before, then `UndoState.undoId` is absent too). `undo_last` takes the `expected`
+  id: another newest step answers `Superseded` and restores nothing. A success toast's Undo
+  records the newest id once its operation settled and compares it with the id from before the
+  operation's busy period (`useUndoRedoActions`): unchanged means no step was recorded, and the
+  Undo says so instead of undoing; otherwise it sends that id, as the toolbar's Undo sends the
+  id it shows.
 - **Size limit** (#1065): a `Full` snapshot stores no file over `SNAPSHOT_FILE_LIMIT` (50 MiB);
   it leaves the file out of the worktree tree and notes its stat data (size, mtime, inode, git
   mode) in `RepoSnapshot::skipped`, persisted in `undo.json` as an optional `skipped` map. Stored

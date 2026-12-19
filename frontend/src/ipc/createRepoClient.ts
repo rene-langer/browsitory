@@ -544,7 +544,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     listOperations: (repoPath: string, before: number | null, limit: number) =>
       call<OperationLogPage>("list_operations", { repoPath, before, limit }),
     getUndoState: (repoPath: string) => call<UndoState>("get_undo_state", { repoPath }),
-    undo: (repoPath: string) => call<UndoOutcome>("undo_last", { repoPath }),
+    undo: (repoPath: string, expected?: string) =>
+      call<UndoOutcome>("undo_last", expected === undefined ? { repoPath } : { repoPath, expected }),
     redo: (repoPath: string) => call<UndoOutcome>("redo_last", { repoPath }),
     clearUndoHistory: (repoPath: string) => call<void>("clear_undo_history", { repoPath }),
     // `recordOrigin` is sent only when set (#1350), like `signOff`.

@@ -9,3 +9,9 @@
   `git push --force-if-includes` refuses them. The push uses the lease the confirmation showed,
   so a fetch while it is open (for example **Fetch automatically**) makes it refuse instead of
   silently moving the lease (#1493).
+- Fixed: Undo never takes back an operation other than the one it names. An operation whose
+  state can't be saved for undo (a file that can't be read) is no longer run without an undo
+  step; it is refused, and the message names the file. One that ran but couldn't be saved
+  afterwards is reported, and its notification's Undo says it can't take it back instead of
+  undoing the operation before. The notification's and the toolbar's Undo change nothing when
+  another step, also from another window, became the newest (#1490).
