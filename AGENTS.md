@@ -229,6 +229,14 @@ both, and a removed one leaves both. It scans comments too: a host the app never
 (a docs link, an XML namespace) goes on its `NON_NETWORK_HOSTS`, and a URL built without a
 literal host (`format!("https://{host}")`) on its `DYNAMIC_URLS`, each with the reason.
 
+## Trust boundary and known limitations
+
+A change that reads a new repository-controlled input (a config key, an attribute, a file in
+`.git` or the work tree) naming a program, a host, an outside file or a credential updates
+`docs/ARCHITECTURE.md`'s "Trust boundary" and `docs/guide/security.md` in the same PR. A new
+known difference from git (something git does that Browsitory can't or deliberately doesn't)
+adds a row to `docs/guide/limitations.md`; removing one removes its row.
+
 ## Versioning & releases
 
 Semantic versioning; a `release/MAJOR.MINOR.PATCH` tag (no `v` prefix) triggers

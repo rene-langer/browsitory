@@ -3944,6 +3944,52 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   overwritten. The write is one recorded worker command (`RefsAndIndex`), so Undo restores the
   previous entry.
 
+## Trust boundary
+
+What a repository can make Browsitory run or send. The user-facing statement is
+`docs/guide/security.md` ("Opening repositories you don't trust"); this section is the
+maintainers' side of it. A feature that reads a new repository-controlled input (a config key, an
+attribute, a file in `.git` or the work tree) that names a program, a host, a file outside the
+repository or a credential updates both, in the same PR.
+
+The rule: a repository's own config (`.git/config` and the files it includes, at
+`ConfigLevel::Local`/`Worktree`) arrives with the folder (an archive, a shared drive), so it never
+chooses a program Browsitory runs, with one exception that matches git: hooks.
+
+- **Runs, as in git:** hooks from `.git/hooks`, `core.hooksPath` and `hook.<name>.command`,
+  repository config included (see "Git hooks"). `git maintenance run --auto` (`git-core::maintenance`,
+  after commit, fetch, a fast-forward merge and `am`, #1438) is the git CLI, which reads the
+  repository's config itself and can run `pre-auto-gc`.
+- **Read from the user's levels only** (system, XDG, global; `tools::trusted_string`): diff and
+  merge tools (see "External tools"), the signing programs and `gpg.ssh.allowedSignersFile` (see
+  "Commit signing"). A file a `hasconfig:remote.*.url` include adds counts at the level of the
+  file holding the include (`remote_url_includes`).
+- **Never run, from any level:** filter drivers (refused before a write, see "Worktree writes and
+  symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
+  (libgit2 has neither), `core.fsmonitor` (libgit2 has no fsmonitor), credential helpers
+  (`repo-service::credentials` uses only Browsitory's own store, keyed by host and user name),
+  `core.sshCommand`/`GIT_SSH_COMMAND`/`GIT_SSH` (see "SSH program"), a submodule's
+  `update = !command` (`submodule`).
+- **Honoured from the repository's config, as in git:** remote URLs and `insteadOf`, proxy, TLS
+  and `http.extraHeader` settings (`network`), `include.path`/`includeIf`, and the
+  `browsitory.remote.<name>` sign-in choice.
+- **Transports:** a local or `file://` submodule URL follows `protocol.file.allow`
+  (`submodule_transport`, #364); libgit2 has no command-running transport (no `ext::`).
+- **Ownership:** libgit2's owner validation stays on (nothing calls
+  `git2::opts::set_verify_owner_validation`); `safe.directory` comes from the global and system
+  config only, as an exact path or `*`.
+- **Work tree:** forced checkouts and writes never follow a link that replaced a tracked path
+  (see "Worktree writes and symlinks"); the default app never opens a file the system would run
+  (`launch`).
+- **VS Code:** `extension/package.json` declares no `capabilities.untrustedWorkspaces`, so VS Code
+  keeps the extension disabled in Restricted Mode; user commands are also refused there (see
+  "User commands").
+
+Open decisions for the owner: whether `git maintenance` should run with the repository's own
+config at all (it reads it as git does); whether credential helpers, once supported (#1464), may
+come from the repository's config (the proposal there: user levels only); what the VS Code
+extension offers in Restricted Mode (#1469).
+
 ## Syntax highlighting
 
 Shiki tokenizes in a Web Worker, not on the page (#843): a 2,000-line TypeScript file took 1 to

@@ -34,8 +34,9 @@ selected and pushes them: **Push to ⟨remote⟩**, or, with several remotes, pi
 **Push**. **Clear selection** unticks them. To push one tag, use **Push ⟨tag⟩ to ⟨remote⟩** in its
 menu; **Push all tags to ⟨remote⟩** in the command palette pushes every tag. A tag's other actions are in its menu: the **…** button (it appears when you point at or tab into
 the row), a right-click, or the Menu key or Shift+F10 on the row, its checkbox or its **…**. The menu has the same items as the tag's
-badge in the graph: push to a remote, **Branch from tag**, **Switch to (detached)**, **Compare
-with current branch** (see [Compare](compare.md)), **Export as archive…** (see
+badge in the graph: push to a remote, **Branch from tag**, **Switch to (detached)**, **Merge
+⟨tag⟩ into ⟨current⟩…** (see [Merging](branches-and-remotes.md#merging)), **Compare with current
+branch** (see [Compare](compare.md)), **Export as archive…** (see
 [Exporting as an archive](files-at-a-commit.md#exporting-as-an-archive)), **Copy tag name**,
 **Delete from remote…** and
 **Delete tag…** (the local tag, after a confirmation; a copy on a remote stays, and **Undo**
@@ -76,7 +77,8 @@ Selecting a commit with annotated tags shows a **Tag ⟨name⟩** section for ea
 details: the tagger and date, the whole message (links work as in commit messages) and, for a
 signed tag, its **Signature** status, the same statuses as a commit's (see
 [Signing](signing.md)). Right-click a badge in the graph to push that tag to a remote, create a branch
-from it (**Branch from tag**), check out its commit (detached), delete the tag on a remote, or
+from it (**Branch from tag**), check out its commit (detached), merge it into the current
+branch, delete the tag on a remote, or
 delete the local tag. The Tags panel remains the keyboard path for pushing and deleting tags;
 **Switch to tag … (detached)** in the command palette checks out a tag's commit.
 
