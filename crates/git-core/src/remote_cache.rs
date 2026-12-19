@@ -3,7 +3,38 @@
 //! configuration grows with the tracking branches (`branch.<name>.remote`/`.merge`), so a lookup
 //! per branch makes the branch list quadratic in them.
 
+use std::collections::HashMap;
+
 use git2::{Remote, Repository};
+
+/// The remotes one read looked up, by name: each looked up once however many branches name it.
+/// A remote that isn't configured (or fails to load) is kept as `None`.
+pub(crate) struct Remotes<'r> {
+    repo: &'r Repository,
+    found: HashMap<String, Option<Remote<'r>>>,
+}
+
+impl<'r> Remotes<'r> {
+    pub(crate) fn new(repo: &'r Repository) -> Self {
+        Self {
+            repo,
+            found: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn repo(&self) -> &'r Repository {
+        self.repo
+    }
+
+    /// The remote `name`, `None` when there is none.
+    pub(crate) fn get(&mut self, name: &str) -> Option<&Remote<'r>> {
+        let repo = self.repo;
+        self.found
+            .entry(name.to_string())
+            .or_insert_with(|| find_remote(repo, name).ok())
+            .as_ref()
+    }
+}
 
 #[cfg(test)]
 thread_local! {
