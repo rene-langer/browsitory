@@ -29,9 +29,9 @@ export interface StagingActions {
   // action from the UI locked the app up on a large changeset.
   stageAllFiles(paths: string[]): Promise<void>;
   unstageAllFiles(paths: string[]): Promise<void>;
-  stageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
-  unstageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
-  discardHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  stageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
+  unstageHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
+  discardHunk(path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   /** `path`'s staged text for "Edit staged version…" (#1261); rejects with why it can't be edited. */
   readStagedText(path: string): Promise<string>;
   /** Saves `text` as `path`'s staged version when it is still `expected`, one undo step; `true` once saved. */
@@ -155,13 +155,13 @@ export function useStagingActions(
     [client, runOptimisticMutation, repoPath],
   );
   const stageHunk = useCallback(
-    (path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      runMutation(() => client.stageHunk(repoPath, path, oldStart, newStart, hunk), failedOperation.stageHunk(path)),
+    (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      runMutation(() => client.stageHunk(repoPath, path, oldStart, newStart, hunk, expectedLines), failedOperation.stageHunk(path)),
     [client, runMutation, repoPath],
   );
   const unstageHunk = useCallback(
-    (path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      runMutation(() => client.unstageHunk(repoPath, path, oldStart, newStart, hunk), failedOperation.unstageHunk(path)),
+    (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      runMutation(() => client.unstageHunk(repoPath, path, oldStart, newStart, hunk, expectedLines), failedOperation.unstageHunk(path)),
     [client, runMutation, repoPath],
   );
   const readStagedText = useCallback((path: string) => client.readStagedText(repoPath, path), [client, repoPath]);
@@ -171,8 +171,8 @@ export function useStagingActions(
     [client, runMutationWithOutcome, repoPath],
   );
   const discardHunk = useCallback(
-    (path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      runMutation(() => client.discardHunk(repoPath, path, oldStart, newStart, hunk), failedOperation.discardHunk(path)),
+    (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      runMutation(() => client.discardHunk(repoPath, path, oldStart, newStart, hunk, expectedLines), failedOperation.discardHunk(path)),
     [client, runMutation, repoPath],
   );
   const stageLines = useCallback(

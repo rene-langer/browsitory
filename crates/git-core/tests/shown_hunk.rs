@@ -35,7 +35,15 @@ fn staging_a_hunk_as_shown_stages_it() {
     let hunks = working_diff(&repo, "f", false, &DiffOptions::default()).unwrap();
 
     let h = &hunks[0];
-    stage_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h)).unwrap();
+    stage_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    )
+    .unwrap();
 
     assert_eq!(staged_text(&repo), "A\nb\nc\nd\n");
 }
@@ -47,9 +55,19 @@ fn staging_a_hunk_whose_file_changed_since_it_was_shown_is_refused() {
     write_file(dir.path(), "f", "A\ntoken=SECRET\nb\nc\nd\n");
 
     let h = &hunks[0];
-    let result = stage_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h));
+    let result = stage_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    );
 
-    assert!(matches!(result, Err(StageError::HunkNotFound)), "{result:?}");
+    assert!(
+        matches!(result, Err(StageError::HunkNotFound)),
+        "{result:?}"
+    );
     assert_eq!(staged_text(&repo), "a\nb\nc\nd\n");
 }
 
@@ -62,10 +80,19 @@ fn unstaging_a_hunk_whose_staged_side_changed_since_it_was_shown_is_refused() {
     stage_file(&repo, "f").unwrap();
 
     let h = &hunks[0];
-    let result =
-        unstage_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h));
+    let result = unstage_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    );
 
-    assert!(matches!(result, Err(StageError::HunkNotFound)), "{result:?}");
+    assert!(
+        matches!(result, Err(StageError::HunkNotFound)),
+        "{result:?}"
+    );
     assert_eq!(staged_text(&repo), "A\ntoken=SECRET\nb\nc\nd\n");
 }
 
@@ -76,8 +103,15 @@ fn unstaging_a_hunk_as_shown_unstages_it() {
     let hunks = working_diff(&repo, "f", true, &DiffOptions::default()).unwrap();
 
     let h = &hunks[0];
-    unstage_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h))
-        .unwrap();
+    unstage_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    )
+    .unwrap();
 
     assert_eq!(staged_text(&repo), "a\nb\nc\nd\n");
 }
@@ -89,10 +123,19 @@ fn discarding_a_hunk_whose_file_changed_since_it_was_shown_is_refused() {
     write_file(dir.path(), "f", "A\nunseen edit\nb\nc\nd\n");
 
     let h = &hunks[0];
-    let result =
-        discard_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h));
+    let result = discard_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    );
 
-    assert!(matches!(result, Err(StageError::HunkNotFound)), "{result:?}");
+    assert!(
+        matches!(result, Err(StageError::HunkNotFound)),
+        "{result:?}"
+    );
     let on_disk = std::fs::read_to_string(dir.path().join("f")).unwrap();
     assert_eq!(on_disk, "A\nunseen edit\nb\nc\nd\n");
 }
@@ -103,8 +146,15 @@ fn discarding_a_hunk_as_shown_reverts_it() {
     let hunks = working_diff(&repo, "f", false, &DiffOptions::default()).unwrap();
 
     let h = &hunks[0];
-    discard_shown_hunk(&repo, "f", h.old_start, h.new_start, common::hunk_ctx(3), &shown(h))
-        .unwrap();
+    discard_shown_hunk(
+        &repo,
+        "f",
+        h.old_start,
+        h.new_start,
+        common::hunk_ctx(3),
+        &shown(h),
+    )
+    .unwrap();
 
     let on_disk = std::fs::read_to_string(dir.path().join("f")).unwrap();
     assert_eq!(on_disk, "a\nb\nc\nd\n");

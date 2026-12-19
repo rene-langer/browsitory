@@ -290,9 +290,8 @@ pub(super) fn stage_hunk(
     expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = expected_lines;
     let _ = reply.send(
-        git_core::stage::stage_hunk(repo, &path, old_start, new_start, hunk)
+        git_core::stage::stage_shown_hunk(repo, &path, old_start, new_start, hunk, &expected_lines)
             .map_err(ErrorDto::from_error),
     );
 }
@@ -305,10 +304,16 @@ pub(super) fn unstage_hunk(
     expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = expected_lines;
     let _ = reply.send(
-        git_core::stage::unstage_hunk(repo, &path, old_start, new_start, hunk)
-            .map_err(ErrorDto::from_error),
+        git_core::stage::unstage_shown_hunk(
+            repo,
+            &path,
+            old_start,
+            new_start,
+            hunk,
+            &expected_lines,
+        )
+        .map_err(ErrorDto::from_error),
     );
 }
 
@@ -342,10 +347,16 @@ pub(super) fn discard_hunk(
     expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
-    let _ = expected_lines;
     let _ = reply.send(
-        git_core::stage::discard_hunk(repo, &path, old_start, new_start, hunk)
-            .map_err(ErrorDto::from_error),
+        git_core::stage::discard_shown_hunk(
+            repo,
+            &path,
+            old_start,
+            new_start,
+            hunk,
+            &expected_lines,
+        )
+        .map_err(ErrorDto::from_error),
     );
 }
 

@@ -285,15 +285,15 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     unstageFile: (repoPath: string, path: string) => call<void>("unstage_file", { repoPath, path }),
     stagePaths: (repoPath: string, paths: string[]) => call<void>("stage_paths", { repoPath, paths }),
     unstagePaths: (repoPath: string, paths: string[]) => call<void>("unstage_paths", { repoPath, paths }),
-    stageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("stage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
-    unstageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("unstage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
+    stageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("stage_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
+    unstageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("unstage_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
     readStagedText: (repoPath: string, path: string) => call<string>("read_staged_text", { repoPath, path }),
     writeStagedText: (repoPath: string, path: string, expected: string, text: string) =>
       call<void>("write_staged_text", { repoPath, path, expected, text }),
-    discardHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("discard_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
+    discardHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("discard_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
     stageLines: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) =>
       call<void>("stage_lines", { repoPath, path, oldStart, newStart, ...hunk, lineIndices, expectedLines }),
     unstageLines: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) =>

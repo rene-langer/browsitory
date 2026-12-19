@@ -2094,11 +2094,11 @@ export interface RepoClient {
   stagePaths(repoPath: string, paths: string[]): Promise<void>;
   /** Unstages `paths` as one undo step; rejects, unstaging none of them, when one fails (#528). */
   unstagePaths(repoPath: string, paths: string[]): Promise<void>;
-  stageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  stageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   stageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
-  unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   unstageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
-  discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   /**
    * `path`'s staged (index) text for "Edit staged version…" (#1261), line endings as `\n`.
    * Rejects for a conflicted, intent-to-add or skip-worktree path, a symbolic link or submodule,
