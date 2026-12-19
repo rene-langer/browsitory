@@ -1,8 +1,5 @@
 # Security policy
 
-> **Draft.** Values marked **[owner: confirm]** are placeholders the maintainer has yet to
-> decide.
-
 ## Reporting a vulnerability
 
 Report security problems privately through GitHub's private vulnerability reporting:
@@ -22,10 +19,9 @@ A useful report says:
 ## Supported versions
 
 Only the latest release gets security fixes, for both the desktop app and the VSCode extension.
-**[owner: confirm]** Fixes ship as a new version (usually a patch release); older versions get
-no backports. The desktop app checks for updates by itself unless you turned that off, and the
-extension updates through its marketplace; a `.vsix` installed by hand has to be updated by
-hand. See
+Fixes ship as a new version (usually a patch release); older versions get no backports. The
+desktop app checks for updates by itself unless you turned that off, and the extension updates
+through its marketplace; a `.vsix` installed by hand has to be updated by hand. See
 [Compatibility and support](docs/guide/compatibility.md) for the support window.
 
 | Version | Security fixes |
@@ -50,7 +46,6 @@ itself runs (hooks, filters and tools you configured, see [Hooks](docs/guide/hoo
 weren't meant for, to a log or to another process; a way to make the app install an update not
 signed with the release key; a page in the app's window or the extension's webview reaching
 the backend in ways it shouldn't; writes outside the repository a command was asked to change.
-**[owner: confirm the list]**
 
 Out of scope:
 
@@ -66,11 +61,11 @@ Out of scope:
 
 Browsitory has a single maintainer, so everything below is best effort, not a guarantee:
 
-- an acknowledgement within about **7 days** **[owner: confirm]**;
+- an acknowledgement within about **7 days**;
 - an assessment, and a fix plan if it is a vulnerability, as soon as practical;
 - the fix released as a new version, then a GitHub Security Advisory published with credit to
   you (unless you prefer not to be named). Where it applies, GitHub assigns a CVE through the
-  advisory. **[owner: confirm]**
+  advisory.
 
 Please keep the details private until the advisory is published. If a fix takes longer than
-**90 days** **[owner: confirm]**, we agree on a disclosure date together.
+**90 days**, we agree on a disclosure date together.

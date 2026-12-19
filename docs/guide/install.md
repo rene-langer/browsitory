@@ -12,7 +12,7 @@ Download the installer for your system from the
 | System | File |
 |---|---|
 | Windows (x64) | `Browsitory_<version>_x64-setup.exe` or `Browsitory_<version>_x64_en-US.msi` |
-| macOS (Intel and Apple silicon) | `Browsitory_<version>_universal.dmg` |
+| macOS 13 or newer (Intel and Apple silicon) | `Browsitory_<version>_universal.dmg` |
 | Linux (x64) | `.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
 
 On Linux, the app needs glibc 2.39 or newer (for example Ubuntu 24.04, Debian 13, Fedora 40 or
