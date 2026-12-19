@@ -1619,8 +1619,8 @@ describe("vscodeRepoClient", () => {
     expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 6, method: "checkout_commit", params: { repoPath: "/repo", commitId: "abc" } });
     respond(6, null);
     await p6;
-    const p7 = vscodeRepoClient.forcePushCurrentBranch("/repo", "origin", true);
-    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 7, method: "force_push_current_branch", params: { repoPath: "/repo", remoteName: "origin", noVerify: true } });
+    const p7 = vscodeRepoClient.forcePushCurrentBranch("/repo", "origin", true, [{ destination: "refs/heads/main", tip: "abc" }]);
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 7, method: "force_push_current_branch", params: { repoPath: "/repo", remoteName: "origin", noVerify: true, leases: [{ destination: "refs/heads/main", tip: "abc" }] } });
     respond(7, null);
     await p7;
   });

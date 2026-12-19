@@ -2617,6 +2617,23 @@ describe("App", () => {
           client={pickClient({
             listRemotes: async () => [{ name: "origin", fetchUrl: "x", pushUrl: null, authMode: null, authUsername: null, prune: false }],
             getCurrentUpstream: async () => ({ localBranch: "main", remoteName: "origin", remoteBranch: "main", ahead: 1, behind: 2, pushBranch: "main" }),
+            getForcePushPreview: async () => ({
+              targets: [
+                {
+                  destination: "refs/heads/main",
+                  tracking: "origin/main",
+                  tip: "c9",
+                  rewritten: {
+                    count: 2,
+                    commits: [
+                      { id: "c9", summary: "two", author: "Me" },
+                      { id: "c8", summary: "one", author: "Me" },
+                    ],
+                  },
+                  foreign: { count: 0, commits: [] },
+                },
+              ],
+            }),
           })}
         />,
       );
@@ -2624,7 +2641,7 @@ describe("App", () => {
       await runPaletteCommand("Force push", "Force push current branch…");
       const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
       expect(within(dialog).getByRole("heading", { name: "Force push to origin/main", hidden: true })).toBeInTheDocument();
-      expect(dialog).toHaveTextContent("The 2 commits on origin/main that your branch doesn't have are removed from it.");
+      expect(await within(dialog).findByText(/origin\/main loses the 2 earlier versions of your commits/)).toBeInTheDocument();
       expect(dialog).toHaveTextContent("--force-with-lease");
       expect(dialog).toHaveTextContent("Undo can't take back a push.");
       expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toHaveAttribute("data-tone", "danger");
@@ -2646,7 +2663,8 @@ describe("App", () => {
       await screen.findByText(/c1 one/);
       await runPaletteCommand("Force push", "Force push current branch…");
       const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
-      expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toBeEnabled();
+      // Enabled once the preview the lease is pinned to has loaded (#1493).
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toBeEnabled());
 
       terminalRebase = { kind: "Rebase", branch: "topic", onto: "c1", currentStep: 1, totalSteps: 2 };
       await runPaletteCommand("Refresh", "Refresh");

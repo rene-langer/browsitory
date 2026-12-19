@@ -694,7 +694,7 @@ describe("tauriRepoClient transfer progress subscription", () => {
   // #504: the force push emits transfer events and these commands emit hook events, like the
   // fetches and commit, but didn't wait for the listeners.
   it.each([
-    ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false)],
+    ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false, [])],
     ["switchBranch", "subscribeHookProgress", () => tauriRepoClient.switchBranch("/r", "topic")],
     ["checkoutCommit", "subscribeHookProgress", () => tauriRepoClient.checkoutCommit("/r", "abc")],
     ["bisectStart", "subscribeHookProgress", () => tauriRepoClient.bisectStart("/r", "abc", null)],
@@ -854,8 +854,8 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("redo_last", { repoPath: "/repo" });
     await tauriRepoClient.getHeadInfo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("get_head_info", { repoPath: "/repo" });
-    await tauriRepoClient.forcePushCurrentBranch("/repo", "origin", true);
-    expect(invoke).toHaveBeenLastCalledWith("force_push_current_branch", { repoPath: "/repo", remoteName: "origin", noVerify: true });
+    await tauriRepoClient.forcePushCurrentBranch("/repo", "origin", true, [{ destination: "refs/heads/main", tip: "abc" }]);
+    expect(invoke).toHaveBeenLastCalledWith("force_push_current_branch", { repoPath: "/repo", remoteName: "origin", noVerify: true, leases: [{ destination: "refs/heads/main", tip: "abc" }] });
   });
 });
 
