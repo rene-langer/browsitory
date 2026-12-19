@@ -478,15 +478,26 @@ pub(crate) fn connect<'remote, 'repo, 'cb>(
 mod tests {
     use super::*;
 
-    fn config(text: &str) -> (tempfile::TempDir, git2::Config) {
+    /// A config whose files hold `levels`' texts, each at its level.
+    fn levels(levels: &[(git2::ConfigLevel, &str)]) -> (tempfile::TempDir, git2::Config) {
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("config");
-        std::fs::write(&path, text).unwrap();
         let mut config = git2::Config::new().unwrap();
-        config
-            .add_file(&path, git2::ConfigLevel::Local, false)
-            .unwrap();
+        for (index, (level, text)) in levels.iter().enumerate() {
+            let path = dir.path().join(format!("{index}.gitconfig"));
+            std::fs::write(&path, text).unwrap();
+            config.add_file(&path, *level, false).unwrap();
+        }
         (dir, config)
+    }
+
+    /// A repository's own config holding `text`.
+    fn config(text: &str) -> (tempfile::TempDir, git2::Config) {
+        levels(&[(git2::ConfigLevel::Local, text)])
+    }
+
+    /// The user's global config holding `text`.
+    fn user_config(text: &str) -> (tempfile::TempDir, git2::Config) {
+        levels(&[(git2::ConfigLevel::Global, text)])
     }
 
     fn no_env(_: &str) -> Option<OsString> {
@@ -495,7 +506,7 @@ mod tests {
 
     #[test]
     fn without_settings_certificates_are_checked_against_the_system_s_cas() {
-        let (_dir, config) = config("");
+        let (_dir, config) = user_config("");
         assert_eq!(
             TlsSettings::read_with(&config, &no_env),
             TlsSettings {
@@ -508,8 +519,9 @@ mod tests {
 
     #[test]
     fn the_config_names_the_cas_and_turns_the_check_off() {
-        let (_dir, config) =
-            config("[http]\n\tsslVerify = false\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n");
+        let (_dir, config) = user_config(
+            "[http]\n\tsslVerify = false\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n",
+        );
         assert_eq!(
             TlsSettings::read_with(&config, &no_env),
             TlsSettings {
@@ -524,8 +536,9 @@ mod tests {
     /// `GIT_SSL_NO_VERIFY` turns the check off whatever its value, even an empty one.
     #[test]
     fn the_environment_wins_over_the_config() {
-        let (_dir, config) =
-            config("[http]\n\tsslVerify = true\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n");
+        let (_dir, config) = user_config(
+            "[http]\n\tsslVerify = true\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n",
+        );
         let env = |name: &str| match name {
             "GIT_SSL_NO_VERIFY" => Some(OsString::new()),
             "GIT_SSL_CAINFO" => Some(OsString::from("/b/ca.pem")),
@@ -543,7 +556,7 @@ mod tests {
     }
 
     fn proxy(config_text: &str, url: &str, env: &[(&str, &str)]) -> Option<String> {
-        let (_dir, config) = config(config_text);
+        let (_dir, config) = user_config(config_text);
         let env = |name: &str| {
             env.iter()
                 .find(|(key, _)| *key == name)
@@ -655,7 +668,7 @@ mod tests {
 
     #[test]
     fn an_empty_setting_names_no_ca() {
-        let (_dir, config) = config("[http]\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath =\n");
+        let (_dir, config) = user_config("[http]\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath =\n");
         let env = |name: &str| (name == "GIT_SSL_CAINFO").then(OsString::new);
         assert_eq!(
             TlsSettings::read_with(&config, &env),
