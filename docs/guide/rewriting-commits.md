@@ -206,7 +206,8 @@ first, so you don't overwrite someone else's work unseen.
     entry of your branch's reflog (the entries since the remote-tracking branch last changed), or
     from the branch itself. A commit you had and then rewrote counts as yours. Without a reflog
     for the branch (`core.logAllRefUpdates=false`), a force push over commits your branch doesn't
-    contain is refused, as git does.
+    contain is refused, as git does. Unlike git, a push whose branch contains the remote branch
+    is never refused for its reflog: the remote loses nothing.
 
 ## Cherry-picking or reverting several commits
 

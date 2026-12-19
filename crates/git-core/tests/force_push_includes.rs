@@ -5,7 +5,9 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use git_core::force_push::{force_push_as_shown, force_push_preview, ForcePushPreview, ShownLease};
+use git_core::force_push::{
+    check_shown, force_push_as_shown, force_push_preview, ForcePushPreview, ShownLease,
+};
 use git_core::remote::{CredentialProvider, RemoteError, TransferProgress, TransferReporter};
 
 struct NoCredentials;
@@ -270,4 +272,54 @@ fn a_fetch_after_the_confirmation_was_shown_refuses_the_push() {
          commits). Review it and force push again."
     );
     assert_eq!(remote_main(&fixture), before, "the remote is untouched");
+}
+
+/// `check_shown` alone (the worker's up-front refusal) refuses what `force_push_as_shown` does:
+/// a tip never had locally, and a lease that isn't the one shown.
+#[test]
+fn check_shown_refuses_a_tip_never_had_and_a_lease_not_shown() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = scenario(true, false);
+    let repo = git2::Repository::open(&fixture.me).unwrap();
+    let preview = force_push_preview(&repo, "origin").unwrap();
+
+    let never_had = check_shown(&repo, "origin", &shown(&preview)).unwrap_err();
+    assert!(
+        matches!(never_had, RemoteError::NotIntegrated { .. }),
+        "{never_had:?}"
+    );
+    let stale = check_shown(&repo, "origin", &[]).unwrap_err();
+    assert!(
+        matches!(stale, RemoteError::LeaseMovedSinceShown { .. }),
+        "{stale:?}"
+    );
+
+    let own = scenario(false, false);
+    let repo = git2::Repository::open(&own.me).unwrap();
+    let preview = force_push_preview(&repo, "origin").unwrap();
+    check_shown(&repo, "origin", &shown(&preview)).unwrap();
+}
+
+/// A branch that contains the remote-tracking tip is pushed whatever its reflog says: the remote
+/// loses nothing. Here it has no reflog at all (`core.logAllRefUpdates=false`), where git's
+/// `--force-if-includes` refuses even this fast-forward; Browsitory deliberately doesn't (#1493).
+#[test]
+fn a_branch_that_contains_the_tip_is_pushed_without_a_reflog_unlike_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = scenario(false, false);
+    git(&fixture.me, &["reset", "-q", "--hard", "origin/main"]);
+    git(&fixture.me, &["config", "core.logAllRefUpdates", "false"]);
+    std::fs::remove_file(fixture.me.join(".git/logs/refs/heads/main")).unwrap();
+    commit(&fixture.me, "f4", "mine 4");
+    assert!(!git_would_push(&fixture), "git's own verdict");
+    let repo = git2::Repository::open(&fixture.me).unwrap();
+    let preview = force_push_preview(&repo, "origin").unwrap();
+
+    push(&fixture, &shown(&preview)).unwrap();
+
+    assert_eq!(remote_main(&fixture), rev(&fixture.me, "HEAD"));
 }
