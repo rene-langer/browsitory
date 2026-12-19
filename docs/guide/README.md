@@ -57,6 +57,8 @@ it. Open several repositories as tabs, and save groups of them as workspaces.
 - [Command palette and shortcuts](command-palette.md)
 - [Troubleshooting](troubleshooting.md)
 - [Privacy](privacy.md)
+- [Compatibility and support](compatibility.md)
 
 Found a problem, or a page that's wrong? Report it on
-[GitHub](https://github.com/rene-langer/browsitory/issues).
+[GitHub](https://github.com/rene-langer/browsitory/issues). Security problems go privately
+through [the security policy](https://github.com/rene-langer/browsitory/blob/main/SECURITY.md) instead.

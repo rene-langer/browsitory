@@ -16,7 +16,8 @@ Download the installer for your system from the
 | Linux (x64) | `.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
 
 On Linux, the app needs glibc 2.39 or newer (for example Ubuntu 24.04, Debian 13, Fedora 40 or
-newer) and WebKitGTK 4.1.
+newer) and WebKitGTK 4.1. [Compatibility and support](compatibility.md) lists every supported
+system and what is tested on it.
 
 The installers are not signed with an Apple or Microsoft certificate yet, so your system may
 warn you the first time:

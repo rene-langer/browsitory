@@ -5,6 +5,9 @@ of build, test and E2E commands, and the rules every change follows, are in
 [AGENTS.md](AGENTS.md); it is written for coding agents, but it is the reference for people
 too.
 
+Report security problems privately as [SECURITY.md](SECURITY.md) says, never in a public issue
+or pull request.
+
 ## How it fits together
 
 Browsitory has a Rust backend (`git2`, in `crates/`) and one React frontend (`frontend/`) shared
