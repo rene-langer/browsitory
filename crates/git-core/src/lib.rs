@@ -73,6 +73,7 @@ pub mod stash;
 pub mod status;
 pub mod submodule;
 mod submodule_recurse;
+mod submodule_transport;
 mod submodule_update_mode;
 mod tag_sort;
 pub mod tools;

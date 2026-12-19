@@ -77,7 +77,9 @@ folder and offers to open the result. The rest of this section is about the desk
   branch. A remote cloned this way has **Fetch all branches from *remote*** in the command
   palette.
 - **Include submodules** — on by default. A submodule that can't be fetched doesn't stop the
-  clone; the toast says how many failed and the Submodules panel shows them.
+  clone; the toast says how many failed and the Submodules panel shows them. A submodule whose
+  URL is a folder on your computer is fetched only when your git config allows it, as in git
+  (see [Worktrees and submodules](worktrees-and-submodules.md)).
 - **HTTPS credentials** — for private repositories with an HTTPS (`https://`) URL, enter a
   username and access token. The token is saved to your system keychain, and the remote set to
   use it, **only after the clone succeeds**. SSH URLs use your SSH agent, or the
