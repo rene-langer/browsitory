@@ -56,6 +56,19 @@ fn records_with(text: &str) -> Vec<Record> {
 }
 
 #[test]
+fn the_start_line_is_logged_as_a_note() {
+    captured();
+    repo_service::diagnostics::log_startup("test host #1491", "4.5.6");
+    let lines = records_with("(test host #1491)");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].level, log::Level::Info);
+    assert_eq!(
+        lines[0].message,
+        repo_service::diagnostics::startup_report("test host #1491", "4.5.6")
+    );
+}
+
+#[test]
 fn an_unreadable_undo_history_is_a_warning_from_the_repositorys_worker_thread() {
     captured();
     let dir = tempfile::tempdir().unwrap();

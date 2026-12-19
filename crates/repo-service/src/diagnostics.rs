@@ -134,6 +134,17 @@ mod tests {
     }
 
     #[test]
+    fn the_sidecar_logs_notes_warnings_and_errors_but_no_debug_output() {
+        use log::Log;
+        let enabled = |level| StderrLogger.enabled(&log::Metadata::builder().level(level).build());
+        assert!(enabled(log::Level::Error));
+        assert!(enabled(log::Level::Warn));
+        assert!(enabled(log::Level::Info));
+        assert!(!enabled(log::Level::Debug));
+        assert!(!enabled(log::Level::Trace));
+    }
+
+    #[test]
     fn the_sidecar_writes_warnings_as_before_and_names_errors() {
         assert_eq!(
             stderr_line(log::Level::Warn, &"could not save undo history: denied"),
