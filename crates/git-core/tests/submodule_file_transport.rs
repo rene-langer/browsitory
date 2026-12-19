@@ -448,6 +448,30 @@ fn add_refuses_a_local_path_a_file_url_and_a_relative_url_against_a_local_remote
     }
 }
 
+/// `../child` against a remote on a server is a server URL: not the `file` transport's to
+/// refuse (the clone then fails to connect, for git too).
+#[test]
+fn add_checks_a_relative_url_once_resolved_against_the_remote_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let fixture = fixture();
+    let (ours, theirs) = fixture.twins();
+    let config = user_config("");
+    let remote = "https://127.0.0.1:9/org/parent.git";
+    for clone in [&ours, &theirs] {
+        git_ok(clone, &["remote", "set-url", "origin", remote]);
+    }
+
+    let message = add(&ours, "../child", "new").unwrap_err().to_string();
+    let output = twin(&theirs, &config, &["submodule", "add", "../child", "new"]);
+    assert!(!message.contains(REFUSED), "{message}");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("127.0.0.1"), "{stderr}");
+    assert!(!stderr.contains(REFUSED), "{stderr}");
+}
+
 #[test]
 fn add_clones_a_local_path_when_the_user_config_allows_it_as_git_does() {
     if !test_support::require_tool("git") {
@@ -590,6 +614,50 @@ fn a_pull_fetches_into_a_checked_out_submodule_as_git_pull_does() {
     twin_ok(&theirs, &config, &["pull", "-q"]);
     assert_eq!(checked_out(&ours, "sub"), Some(c2.clone()));
     assert_eq!(checked_out(&theirs, "sub"), Some(c2));
+}
+
+/// The pull's fetch reads the submodule's config: `user` allows the user's own fetch, `never`
+/// refuses it.
+#[test]
+fn a_pull_s_fetch_into_a_submodule_follows_user_and_never_in_its_config_as_git_s_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for (setting, allowed) in [("user", true), ("never", false)] {
+        let fixture = fixture();
+        let (ours, theirs) = fixture.twins();
+        for clone in [&ours, &theirs] {
+            git_ok(clone, &["submodule", "update", "-q", "--init", "--", "sub"]);
+            git_ok(clone, &["config", "submodule.recurse", "true"]);
+            git_ok(
+                &clone.join("sub"),
+                &["config", "protocol.file.allow", setting],
+            );
+        }
+        let c2 = fixture.bump();
+        let config = user_config("");
+
+        let result = pull(&ours);
+        let theirs_pull = twin(&theirs, &config, &["pull", "-q"]);
+        let expected = match allowed {
+            true => c2,
+            false => fixture.c1.clone(),
+        };
+        assert_eq!(
+            checked_out(&ours, "sub"),
+            Some(expected.clone()),
+            "{setting}"
+        );
+        assert_eq!(checked_out(&theirs, "sub"), Some(expected), "{setting}");
+        if allowed {
+            result.unwrap();
+            assert!(theirs_pull.status.success(), "{theirs_pull:?}");
+        } else {
+            assert_refused(result);
+            let stderr = String::from_utf8_lossy(&theirs_pull.stderr);
+            assert!(stderr.contains(REFUSED), "{stderr}");
+        }
+    }
 }
 
 /// The update after `git pull` clones an initialized submodule that isn't checked out yet, as
