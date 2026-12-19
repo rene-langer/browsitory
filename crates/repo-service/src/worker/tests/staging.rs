@@ -4,6 +4,49 @@ const HUNK: git_core::diff::HunkOptions = git_core::diff::HunkOptions {
     algorithm: git_core::diff::DiffAlgorithm::Default,
 };
 
+/// Every line's content of `hunk`, as the UI displays it.
+fn shown(hunk: &git_core::diff::DiffHunk) -> Vec<String> {
+    hunk.lines.iter().map(|line| line.content.clone()).collect()
+}
+
+/// #1494: a whole-hunk stage, unstage or discard of a file that changed since its diff was shown
+/// is refused, and the file and index stay as they are.
+#[test]
+fn whole_hunk_commands_refuse_a_hunk_that_changed_since_it_was_shown() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "f", "a\nb\nc\nd\n");
+    commit_all(&repo, "init");
+    write_file(dir.path(), "f", "A\nb\nc\nd\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let diff = |staged| {
+        handle
+            .get_working_diff("f".into(), staged, git_core::diff::DiffOptions::default(), None)
+            .unwrap()
+    };
+    let unstaged = diff(false);
+    write_file(dir.path(), "f", "A\ntoken=SECRET\nb\nc\nd\n");
+    let h = &unstaged[0];
+
+    let staged = handle.stage_hunk("f".into(), h.old_start, h.new_start, HUNK, shown(h));
+    assert!(staged.unwrap_err().message.contains("hunk not found"));
+    let discarded = handle.discard_hunk("f".into(), h.old_start, h.new_start, HUNK, shown(h));
+    assert!(discarded.unwrap_err().message.contains("hunk not found"));
+    let on_disk = std::fs::read_to_string(dir.path().join("f")).unwrap();
+    assert_eq!(on_disk, "A\ntoken=SECRET\nb\nc\nd\n");
+    assert!(diff(true).is_empty(), "nothing was staged");
+
+    write_file(dir.path(), "f", "A\nb\nc\nd\n");
+    handle.stage_file("f".into()).unwrap();
+    let shown_staged = diff(true);
+    write_file(dir.path(), "f", "A\nB\nc\nd\n");
+    handle.stage_file("f".into()).unwrap();
+    let h = &shown_staged[0];
+    let unstaged = handle.unstage_hunk("f".into(), h.old_start, h.new_start, HUNK, shown(h));
+    assert!(unstaged.unwrap_err().message.contains("hunk not found"));
+    assert_eq!(diff(true)[0].lines.len(), shown_staged[0].lines.len() + 2);
+}
+
 #[test]
 fn failed_signing_replies_err_and_records_no_undo_entry() {
     let (dir, repo) = init_repo();
@@ -54,6 +97,7 @@ fn stage_hunk_then_commit_round_trips_through_the_worker() {
             hunks[0].old_start,
             hunks[0].new_start,
             HUNK,
+            shown(&hunks[0]),
         )
         .unwrap();
 
@@ -84,6 +128,7 @@ fn unstage_hunk_round_trips_through_the_worker() {
             hunks[0].old_start,
             hunks[0].new_start,
             HUNK,
+            shown(&hunks[0]),
         )
         .unwrap();
 
@@ -93,6 +138,7 @@ fn unstage_hunk_round_trips_through_the_worker() {
             hunks[0].old_start,
             hunks[0].new_start,
             HUNK,
+            shown(&hunks[0]),
         )
         .unwrap();
 
@@ -124,6 +170,7 @@ fn discard_hunk_round_trips_through_the_worker() {
             hunks[0].old_start,
             hunks[0].new_start,
             HUNK,
+            shown(&hunks[0]),
         )
         .unwrap();
 
@@ -347,6 +394,7 @@ fn a_diff_over_the_size_limit_is_diff_too_large_and_stages_once_loaded_anyway() 
             hunks[0].old_start,
             hunks[0].new_start,
             HUNK,
+            shown(&hunks[0]),
         )
         .unwrap();
     let staged = handle

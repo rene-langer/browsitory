@@ -298,6 +298,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     UnstageHunk {
@@ -305,6 +307,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     /// #1261: the staged text of `path`, for "Edit staged version…".
@@ -324,6 +328,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     StageLines {

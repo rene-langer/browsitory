@@ -264,7 +264,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(RefsAndIndex, Stage hunk in a.txt) lock busy=Repository hold",
         ),
@@ -273,7 +274,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(RefsAndIndex, Unstage hunk in a.txt) lock busy=Repository hold",
         ),
@@ -290,7 +292,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(FullUncapped, Discard hunk in a.txt) lock busy=Discard hold",
         ),
@@ -1552,7 +1555,8 @@ fn discards_that_change_only_the_work_tree() {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             true,
         ),
@@ -1673,7 +1677,8 @@ diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             Some(Some(vec!["a.txt"])),
         ),

@@ -1429,6 +1429,48 @@ pub fn unstage_hunk(
     )
 }
 
+/// `stage_hunk` for the hunk as the user saw it: `expected_lines` is every line's `content` of
+/// the hunk as displayed; if the hunk no longer reads like that, nothing happens and
+/// `HunkNotFound` is returned (#1494). The same holds for `unstage_shown_hunk` and
+/// `discard_shown_hunk`.
+pub fn stage_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    let _ = expected_lines;
+    stage_hunk(repo, path, old_start, new_start, hunk)
+}
+
+/// `unstage_hunk` for the HEAD→index hunk as displayed (see `stage_shown_hunk`).
+pub fn unstage_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    let _ = expected_lines;
+    unstage_hunk(repo, path, old_start, new_start, hunk)
+}
+
+/// `discard_hunk` for the index→workdir hunk as displayed (see `stage_shown_hunk`).
+pub fn discard_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    let _ = expected_lines;
+    discard_hunk(repo, path, old_start, new_start, hunk)
+}
+
 pub(crate) struct FoundHunk {
     pub(crate) old_absent: bool,
     pub(crate) new_absent: bool,

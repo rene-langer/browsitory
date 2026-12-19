@@ -400,6 +400,25 @@ const TestDiffSettings = ({
   </DiffSettingsContext.Provider>
 );
 
+describe("DiffView whole-hunk actions", () => {
+  it("send the hunk's lines as shown, so a hunk that changed since is refused (#1494)", () => {
+    const onStageHunk = vi.fn();
+    const onDiscardHunk = vi.fn();
+    render(<DiffView hunks={[lineHunk]} onStageHunk={onStageHunk} onDiscardHunk={onDiscardHunk} />);
+    fireEvent.click(screen.getByText("Stage hunk"));
+    fireEvent.click(screen.getByText("Discard hunk"));
+    expect(onStageHunk).toHaveBeenCalledExactlyOnceWith(1, 1, shown);
+    expect(onDiscardHunk).toHaveBeenCalledExactlyOnceWith(1, 1, shown);
+  });
+
+  it("Unstage hunk sends the staged hunk's lines as shown (#1494)", () => {
+    const onUnstageHunk = vi.fn();
+    render(<DiffView hunks={[lineHunk]} onUnstageHunk={onUnstageHunk} />);
+    fireEvent.click(screen.getByText("Unstage hunk"));
+    expect(onUnstageHunk).toHaveBeenCalledExactlyOnceWith(1, 1, shown);
+  });
+});
+
 describe("DiffView line selection", () => {
   it("click then shift-click selects a range and stages those lines", () => {
     const onStageLines = vi.fn();
