@@ -609,7 +609,7 @@ fn configured_push_target(
     local_branch: &str,
     remote_name: &str,
 ) -> Result<Option<PushTarget>, git2::Error> {
-    let Ok(remote) = repo.find_remote(remote_name) else {
+    let Ok(remote) = crate::remote_cache::find_remote(repo, remote_name) else {
         return Ok(None);
     };
     let current = repo
@@ -792,7 +792,7 @@ pub(crate) fn upstream_tracking_ref(
     if remote_name == "." {
         return Some(source);
     }
-    if repo.find_remote(remote_name).is_err() {
+    if crate::remote_cache::find_remote(repo, remote_name).is_err() {
         return Some(format!("refs/remotes/{remote_name}/{remote_branch}"));
     }
     tracking_ref_of(repo, remote_name, &source).ok().flatten()
@@ -2645,7 +2645,7 @@ fn tracking_ref_of(
     remote_name: &str,
     source: &str,
 ) -> Result<Option<String>, RemoteError> {
-    let remote = repo.find_remote(remote_name)?;
+    let remote = crate::remote_cache::find_remote(repo, remote_name)?;
     for refspec in remote.refspecs() {
         if refspec.direction() != git2::Direction::Fetch || !refspec.src_matches(source) {
             continue;

@@ -320,3 +320,85 @@ fn an_upstream_no_refspec_maps_has_no_tracking_name() {
     assert_eq!(upstream_short(&loc, "feature"), "", "git");
     assert_eq!(upstream.tracking_name, None);
 }
+
+/// `branch` as git's `%(upstream:short) %(upstream:track)` shows it.
+fn shown(branch: &BranchInfo) -> String {
+    let track = match (branch.upstream_gone, branch.ahead, branch.behind) {
+        (true, _, _) => "[gone]".to_string(),
+        (false, Some(ahead), Some(behind)) if ahead > 0 && behind > 0 => {
+            format!("[ahead {ahead}, behind {behind}]")
+        }
+        (false, Some(ahead), Some(_)) if ahead > 0 => format!("[ahead {ahead}]"),
+        (false, Some(_), Some(behind)) if behind > 0 => format!("[behind {behind}]"),
+        _ => String::new(),
+    };
+    format!(
+        "{} {track}",
+        branch.tracking_name.as_deref().unwrap_or_default()
+    )
+    .trim()
+    .to_string()
+}
+
+#[test]
+fn branches_tracking_several_remotes_in_one_list_show_what_git_shows() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // Each remote is looked up once for the whole list (#1495): branches of different remotes,
+    // listed in turn, must still each get their own remote's refspecs.
+    let (dir, repo) = common::init_repo();
+    let path = dir.path();
+    git(path, &["checkout", "-q", "-b", "main"]);
+    git(path, &["commit", "-q", "--allow-empty", "-m", "i"]);
+    git(path, &["commit", "-q", "--allow-empty", "-m", "j"]);
+    git(
+        path,
+        &["remote", "add", "origin", "https://example.invalid/o.git"],
+    );
+    git(
+        path,
+        &["remote", "add", "mirror", "https://example.invalid/m.git"],
+    );
+    git(
+        path,
+        &[
+            "config",
+            "remote.mirror.fetch",
+            "+refs/heads/*:refs/remotes/copy/*",
+        ],
+    );
+    git(path, &["update-ref", "refs/remotes/origin/a", "HEAD"]);
+    git(path, &["update-ref", "refs/remotes/copy/b", "HEAD~1"]);
+    git(path, &["update-ref", "refs/remotes/copy/a2", "HEAD~1"]);
+    for (name, start, remote, merge) in [
+        ("a", "HEAD~1", "origin", "refs/heads/a"),
+        ("b", "HEAD", "mirror", "refs/heads/b"),
+        ("a2", "HEAD", "origin", "refs/heads/gone"),
+        ("c", "HEAD~1", ".", "refs/heads/main"),
+        ("t", "HEAD", "origin", "refs/tags/x"),
+        ("b2", "HEAD", "mirror", "refs/heads/a2"),
+    ] {
+        git(path, &["branch", name, start]);
+        git(path, &["config", &format!("branch.{name}.remote"), remote]);
+        git(path, &["config", &format!("branch.{name}.merge"), merge]);
+    }
+
+    let branches = list_branches(&repo).unwrap();
+
+    for name in ["a", "b", "a2", "c", "t", "b2", "main"] {
+        let git_shows = git_out(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(upstream:short) %(upstream:track)",
+                &format!("refs/heads/{name}"),
+            ],
+        );
+        assert_eq!(
+            shown(branch(&branches, name)),
+            git_shows.trim(),
+            "branch {name}"
+        );
+    }
+}
