@@ -311,3 +311,141 @@ fn http_proxy_comes_from_a_hasconfig_include_in_the_user_s_config() {
     let lines = proxy.request_lines();
     assert_eq!(lines.first(), Some(&expected), "{lines:?}");
 }
+
+/// A repository whose own config sets `text` (git config text) at the end of `.git/config`, with
+/// `origin` at `url`.
+fn repo_setting(url: &str, text: &str) -> (tempfile::TempDir, git2::Repository) {
+    let (dir, repo) = init_repo();
+    repo.remote("origin", url).unwrap();
+    let path = repo.path().join("config");
+    let mut config = std::fs::read_to_string(&path).unwrap();
+    config.push_str(text);
+    std::fs::write(&path, config).unwrap();
+    (dir, repo)
+}
+
+/// The proxy settings in the forms git reads, naming `proxy`, as the repository's own config
+/// could hold them: directly, and in a file it includes (written into `files`).
+fn repository_proxy_settings(proxy: &str, files: &std::path::Path) -> Vec<String> {
+    let included = files.join("proxy.inc");
+    std::fs::write(&included, format!("[http]\n\tproxy = {proxy}\n")).unwrap();
+    let included = included.to_str().unwrap().replace('\\', "/");
+    vec![
+        format!("[http]\n\tproxy = {proxy}\n"),
+        format!("[remote \"origin\"]\n\tproxy = {proxy}\n"),
+        format!("[http \"https://{REMOTE_HOST}\"]\n\tproxy = {proxy}\n"),
+        format!("[include]\n\tpath = {included}\n"),
+    ]
+}
+
+/// A proxy only the repository's own config names is never used: such a config comes with the
+/// folder, from whoever made it. (git uses it.)
+#[test]
+fn a_fetch_ignores_a_proxy_only_the_repository_s_config_names() {
+    let files = tempfile::TempDir::new().unwrap();
+    let proxy = AuthServer::start();
+    for setting in repository_proxy_settings(&proxy.base, files.path()) {
+        let (_dir, repo) = repo_setting(&format!("https://{REMOTE_HOST}/repo.git"), &setting);
+        fetch(&repo);
+        assert_eq!(proxy.request_lines(), Vec::<String>::new(), "{setting}");
+    }
+}
+
+#[test]
+fn a_push_ignores_a_proxy_only_the_repository_s_config_names() {
+    let files = tempfile::TempDir::new().unwrap();
+    let proxy = AuthServer::start();
+    for setting in repository_proxy_settings(&proxy.base, files.path()) {
+        let (dir, repo) = repo_setting(&format!("https://{REMOTE_HOST}/repo.git"), &setting);
+        common::write_file(dir.path(), "a.txt", "a\n");
+        common::commit_all(&repo, "first");
+        let _ = push_current_branch(
+            &repo,
+            "origin",
+            true,
+            &mut NoCredentials,
+            &mut Quiet,
+            &|| false,
+        );
+        assert_eq!(proxy.request_lines(), Vec::<String>::new(), "{setting}");
+    }
+}
+
+/// The user's proxy stays in use: the repository's config can neither turn it off with an empty
+/// value nor name another one for its remote.
+#[test]
+fn the_repository_s_config_can_t_change_the_user_s_proxy() {
+    let other = AuthServer::start();
+    for setting in [
+        "[remote \"origin\"]\n\tproxy =\n".to_string(),
+        "[http]\n\tproxy =\n".to_string(),
+        format!("[remote \"origin\"]\n\tproxy = {}\n", other.base),
+    ] {
+        let proxy = AuthServer::start();
+        let (_dir, repo) = repo_setting(&format!("https://{REMOTE_HOST}/repo.git"), &setting);
+        common::user_config(&repo)
+            .set_str("http.proxy", &proxy.base)
+            .unwrap();
+
+        fetch(&repo);
+
+        let expected = format!("CONNECT {REMOTE_HOST} HTTP/1.1");
+        let lines = proxy.request_lines();
+        assert_eq!(lines.first(), Some(&expected), "{setting}: {lines:?}");
+    }
+    assert_eq!(other.request_lines(), Vec::<String>::new());
+}
+
+/// A plain `http://` remote with a proxy only the repository's config names is no proxy case:
+/// the fetch reaches the remote directly instead of being refused.
+#[cfg(not(windows))]
+#[test]
+fn a_plain_http_fetch_with_a_proxy_only_the_repository_names_reaches_the_remote() {
+    let proxy = AuthServer::start();
+    let remote = AuthServer::start();
+    let (_dir, repo) = repo_setting(
+        &remote.url("repo.git"),
+        &format!("[http]\n\tproxy = {}\n", proxy.base),
+    );
+
+    let error = fetch_remote(
+        &repo,
+        "origin",
+        None,
+        String::new(),
+        &mut NoCredentials,
+        &mut Quiet,
+        &|| false,
+    )
+    .unwrap_err();
+
+    assert_ne!(
+        error.transfer_error_kind(),
+        git_core::remote::TransferErrorKind::ProxyUnsupported,
+        "{error}"
+    );
+    assert!(
+        !remote.request_lines().is_empty(),
+        "the remote was never asked"
+    );
+    assert_eq!(proxy.request_lines(), Vec::<String>::new());
+}
+
+/// A `hasconfig:remote.*.url` include in the repository's own config is the repository's
+/// config too: the proxy in the file it adds is never used.
+#[test]
+fn a_proxy_from_a_hasconfig_include_in_the_repository_s_config_is_not_used() {
+    let proxy = AuthServer::start();
+    let files = tempfile::TempDir::new().unwrap();
+    let file = files.path().join("work.inc");
+    std::fs::write(&file, format!("[http]\n\tproxy = {}\n", proxy.base)).unwrap();
+    let path = file.to_str().unwrap().replace('\\', "/");
+    let (_dir, repo) = repo_setting(
+        &format!("https://{REMOTE_HOST}/work/x.git"),
+        &format!("[includeIf \"hasconfig:remote.*.url:https://{REMOTE_HOST}/work/**\"]\n\tpath = {path}\n"),
+    );
+
+    fetch(&repo);
+
+    assert_eq!(proxy.request_lines(), Vec::<String>::new());
+}

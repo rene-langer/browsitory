@@ -219,3 +219,38 @@ fn ssl_ca_path_trusts_its_certificates_as_git_does() {
             .unwrap();
     });
 }
+
+/// The TLS settings in the repository's own config change nothing: the server is still refused.
+/// Its CAs would otherwise be trusted by the whole process, for every repository opened after
+/// it. (git uses them for that repository.)
+#[test]
+fn the_repository_s_own_tls_settings_are_ignored() {
+    if !test_support::require_tool("openssl") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let server = TlsServer::start(dir.path(), "browsitory-repository-tls");
+    let cas = dir.path().join("cas");
+    std::fs::create_dir(&cas).unwrap();
+    std::fs::copy(&server.cert, cas.join("server.pem")).unwrap();
+    let rehashed = Command::new("openssl")
+        .arg("rehash")
+        .arg(&cas)
+        .status()
+        .expect("run openssl rehash");
+    assert!(rehashed.success(), "openssl rehash failed");
+    let settings: [(&str, &str); 3] = [
+        ("http.sslVerify", "false"),
+        ("http.sslCAInfo", server.cert.to_str().unwrap()),
+        ("http.sslCAPath", cas.to_str().unwrap()),
+    ];
+    for (key, value) in settings {
+        let (_repo_dir, repo) = init_repo();
+        repo.remote("origin", &server.url()).unwrap();
+        repo.config().unwrap().set_str(key, value).unwrap();
+
+        let refused = fetch(&repo);
+
+        assert!(certificate_failure(&refused), "{key}: {refused:?}");
+    }
+}
