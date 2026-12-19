@@ -33,7 +33,7 @@ pub(super) fn head_info(
             info.rebase = probe.rebase(repo).map(|state| {
                 let health =
                     git_core::rebase::rebase_health(repo, &state).unwrap_or_else(|error| {
-                        eprintln!("browsitory: can't check the paused rebase: {error}");
+                        log::warn!("can't check the paused rebase: {error}");
                         git_core::rebase::RebaseHealth::Diverged(
                             git_core::rebase::RebaseDivergence::OtherOperation,
                         )
@@ -57,7 +57,7 @@ fn persist(sequence_store: &SequenceStore, run: SequenceRun) -> Result<SequenceO
     let Err(store_error) = saved else {
         return run.outcome.map_err(ErrorDto::from_error);
     };
-    eprintln!("browsitory: could not update the sequence state: {store_error}");
+    log::warn!("could not update the sequence state: {store_error}");
     match run.outcome {
         // Nothing to continue: the sequence is over, a leftover file only offers Abort.
         Ok(outcome) if !keep => Ok(outcome),

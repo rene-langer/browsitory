@@ -1471,6 +1471,7 @@ dependencies = [
  "git2",
  "libc",
  "libgit2-sys",
+ "log",
  "serde",
  "serde_json",
  "sha2",

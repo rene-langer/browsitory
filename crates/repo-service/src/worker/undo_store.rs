@@ -305,15 +305,15 @@ impl UndoStore {
                 }),
             },
             Ok(file) => {
-                eprintln!(
-                    "browsitory: ignoring undo history with unknown version {}",
+                log::warn!(
+                    "ignoring undo history with unknown version {}",
                     file.version
                 );
                 self.blocked = true;
                 UndoStacks::default()
             }
             Err(error) => {
-                eprintln!("browsitory: ignoring unreadable undo history: {error}");
+                log::warn!("ignoring unreadable undo history: {error}");
                 UndoStacks::default()
             }
         }

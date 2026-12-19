@@ -74,18 +74,17 @@ pub(super) fn log_hook_result(hook: &str, result: &Result<HookOutcome, HookError
     match result {
         Ok(HookOutcome::Ran(run)) if post && !run.success => {
             let note = if run.timed_out { " (timed out)" } else { "" };
-            eprintln!(
-                "browsitory: the {hook} hook failed{note} (ignored):\n{}",
-                run.output
-            )
+            // Without its output, which can hold anything the hook printed: the log file is
+            // kept on disk, the operation log shows the output.
+            log::warn!("the {hook} hook failed{note} (ignored)")
         }
         Ok(HookOutcome::NotExecutable) => {
-            eprintln!("browsitory: ignored the {hook} hook because it is not executable")
+            log::warn!("ignored the {hook} hook because it is not executable")
         }
         Ok(HookOutcome::NoShell) if post => {
-            eprintln!("browsitory: skipped the {hook} hook: no sh.exe next to git.exe or on PATH")
+            log::warn!("skipped the {hook} hook: no sh.exe next to git.exe or on PATH")
         }
-        Err(error) if post => eprintln!("browsitory: {error}"),
+        Err(error) if post => log::warn!("{error}"),
         _ => {}
     }
 }

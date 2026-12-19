@@ -576,6 +576,28 @@ pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// Opens the folder of `browsitory.log` in the file manager (#1491), for a bug report. The log
+/// plugin creates it at start; created here too, so a missing folder opens instead of failing.
+#[tauri::command]
+pub async fn open_log_folder(app: tauri::AppHandle) -> Result<(), ErrorDto> {
+    use tauri::Manager;
+    let folder = app.path().app_log_dir().map_err(ErrorDto::from_error)?;
+    std::fs::create_dir_all(&folder).map_err(ErrorDto::from_error)?;
+    tauri_plugin_opener::open_path(folder, None::<&str>).map_err(ErrorDto::from_error)
+}
+
+/// The page zoom the frontend allows (#1459), so a bad value can't make the window unusable.
+const ZOOM_FACTORS: std::ops::RangeInclusive<f64> = 0.25..=5.0;
+
+/// Zooms the window's page (#1459): 1.0 is the built-in size. The frontend keeps the level.
+#[tauri::command]
+pub fn set_zoom(window: tauri::WebviewWindow, factor: f64) -> Result<(), ErrorDto> {
+    if !ZOOM_FACTORS.contains(&factor) {
+        return Err(format!("Zoom factor out of range: {factor}").into());
+    }
+    window.set_zoom(factor).map_err(ErrorDto::from_error)
+}
+
 /// See `exit::recover_from_failed_update` (#1194).
 #[tauri::command]
 pub async fn recover_from_failed_update(app: tauri::AppHandle) -> bool {

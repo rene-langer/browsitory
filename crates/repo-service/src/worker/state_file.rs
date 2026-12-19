@@ -66,12 +66,12 @@ impl<C: StateCodec> StateFile<C> {
 
     fn ignore(&self, reason: String) -> Option<C::State> {
         let message = format!(
-            "browsitory: ignoring {} state {}: {reason}",
+            "ignoring {} state {}: {reason}",
             C::WHAT,
             self.file.display()
         );
         if self.last_warning.borrow().as_deref() != Some(message.as_str()) {
-            eprintln!("{message}");
+            log::warn!("{message}");
             self.last_warning.replace(Some(message));
         }
         None
