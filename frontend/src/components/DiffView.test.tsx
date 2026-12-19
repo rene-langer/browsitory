@@ -956,9 +956,10 @@ describe("DiffView large and generated diffs (#686)", () => {
     const onStageHunk = vi.fn();
     const onStageLines = vi.fn();
     const first = addedHunk(2500);
+    const second = addedHunk(10, 5000);
     render(
       <DiffView
-        hunks={[first, addedHunk(10, 5000)]}
+        hunks={[first, second]}
         path="big.txt"
         onStageHunk={onStageHunk}
         onStageLines={onStageLines}
@@ -974,7 +975,7 @@ describe("DiffView large and generated diffs (#686)", () => {
     fireEvent.keyDown(group, { key: "]" });
     expect(renderedLines()).toBe(2510);
     fireEvent.keyDown(group, { key: "s" });
-    expect(onStageHunk).toHaveBeenCalledWith(0, 5000);
+    expect(onStageHunk).toHaveBeenCalledWith(0, 5000, second.lines.map((l) => l.content));
   });
 
   it("shows more when the line cursor moves past the window", () => {

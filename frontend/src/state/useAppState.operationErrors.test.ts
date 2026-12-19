@@ -280,9 +280,9 @@ describe("a failed operation's banner (#1032)", () => {
       ["stage files", { stagePaths: rejects() }, (app) => app.stageAllFiles(["a.ts", "b.ts"]), "Couldn't stage 2 files", `${LOCKED}, then stage again.`],
       ["stage one file of a selection", { stagePaths: rejects() }, (app) => app.stageAllFiles(["a.ts"]), "Couldn't stage a.ts", `${LOCKED}, then stage again.`],
       ["unstage files", { unstagePaths: rejects() }, (app) => app.unstageAllFiles(["a.ts", "b.ts"]), "Couldn't unstage 2 files", `${LOCKED}, then unstage again.`],
-      ["stage a hunk", { stageHunk: rejects() }, (app) => app.stageHunk("a.ts", 1, 1, HUNK), "Couldn't stage the hunk in a.ts", `${CHANGED} stage it again.`],
-      ["unstage a hunk", { unstageHunk: rejects() }, (app) => app.unstageHunk("a.ts", 1, 1, HUNK), "Couldn't unstage the hunk in a.ts", `${CHANGED} unstage it again.`],
-      ["discard a hunk", { discardHunk: rejects() }, (app) => app.discardHunk("a.ts", 1, 1, HUNK), "Couldn't discard the hunk in a.ts", `${CHANGED} discard it again.`],
+      ["stage a hunk", { stageHunk: rejects() }, (app) => app.stageHunk("a.ts", 1, 1, HUNK, ["x"]), "Couldn't stage the hunk in a.ts", `${CHANGED} stage it again.`],
+      ["unstage a hunk", { unstageHunk: rejects() }, (app) => app.unstageHunk("a.ts", 1, 1, HUNK, ["x"]), "Couldn't unstage the hunk in a.ts", `${CHANGED} unstage it again.`],
+      ["discard a hunk", { discardHunk: rejects() }, (app) => app.discardHunk("a.ts", 1, 1, HUNK, ["x"]), "Couldn't discard the hunk in a.ts", `${CHANGED} discard it again.`],
       [
         "stage lines",
         { stageLines: rejects() },
