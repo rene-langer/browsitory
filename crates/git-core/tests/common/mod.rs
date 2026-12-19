@@ -1,7 +1,5 @@
-// Hide the developer's / CI runner's global and system git config from every test (#111). The
-// tests clone submodules from local paths, which git and Browsitory allow only with
-// `protocol.file.allow=always` (`submodule_file_transport.rs` tests without it).
-test_support::hermetic_git!(allow_file_transport);
+// Hide the developer's / CI runner's global and system git config from every test (#111).
+test_support::hermetic_git!();
 
 use std::path::Path;
 

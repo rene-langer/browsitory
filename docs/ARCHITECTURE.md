@@ -4877,8 +4877,9 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   and the sidecar binary, so the developer's or CI runner's own git config never leaks in. A
   test that needs a global config builds its own `git2::Config` or passes `HOME` to a child —
   never moves the process-wide search path. New test binaries must include the macro (a
-  `tests/common` module counts). `hermetic_git!(allow_file_transport)` (git-core's
-  `tests/common` and lib tests, repo-service's lib tests) points the global search path at a
+  `tests/common` module counts). `hermetic_git!(allow_file_transport)` (the git-core test
+  binaries that clone submodules from local paths, next to `common`'s guard, and git-core's and
+  repo-service's lib tests) points the global search path at a
   `.gitconfig` with `protocol.file.allow = always` instead, for tests that clone submodules from
   local paths; `test_support::file_transport_home()` is that folder, as a `HOME` for a child
   such as the sidecar. A binary that pins the default refusal (`submodule_file_transport.rs`)
