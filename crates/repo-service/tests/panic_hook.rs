@@ -53,7 +53,10 @@ fn a_panic_is_logged_with_its_thread_message_and_backtrace_then_the_previous_hoo
         message.starts_with("panic on thread 'repo worker /tmp/panicking': "),
         "{message}"
     );
-    assert!(message.contains("tests/panic_hook.rs"), "{message}");
+    // Where it panicked, as Rust writes the path: `\` between folders on Windows.
+    let file =
+        ["crates", "repo-service", "tests", "panic_hook.rs"].join(std::path::MAIN_SEPARATOR_STR);
+    assert!(message.contains(&format!("{file}:")), "{message}");
     assert!(message.contains("\nstack backtrace:\n"), "{message}");
     assert!(previous_ran.load(Ordering::SeqCst));
 }
