@@ -30,7 +30,8 @@ away; with nothing to filter it starts on **Open repository…**.
 `.git` folder or file in it) says "This folder isn't a Git repository" and lists the repositories
 in its direct subfolders, each with **Open**. Hidden folders and `node_modules` are left out.
 When Git refuses a folder that does have a `.git` (one owned by another user, a format it doesn't
-support, a broken HEAD), the banner shows Git's message with **Retry**. **Copy details** copies
+support, a broken HEAD), the banner shows Git's message with **Retry**. For a folder owned by
+another user, see [Folders owned by another user](security.md#folders-owned-by-another-user). **Copy details** copies
 Git's message in either case.
 
 Browsitory reopens the tabs you had open last time. To open another repository next to them,

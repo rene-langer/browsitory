@@ -56,6 +56,8 @@ it. Open several repositories as tabs, and save groups of them as workspaces.
 - [Your own commands](user-commands.md)
 - [Command palette and shortcuts](command-palette.md)
 - [Troubleshooting](troubleshooting.md)
+- [Known limitations](limitations.md)
+- [Opening repositories you don't trust](security.md)
 - [Privacy](privacy.md)
 
 Found a problem, or a page that's wrong? Report it on
