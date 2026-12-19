@@ -292,6 +292,12 @@ oldPath: string | null, insertions: number, deletions: number, binary: boolean, 
 
 export type FontFamily = { name: string, monospace: boolean, };
 
+export type ForcePushLease = { destination: string, tip: string | null, };
+
+export type ForcePushPreview = { targets: Array<ForcePushTarget>, };
+
+export type ForcePushTarget = { destination: string, tracking: string | null, tip: string | null, rewritten: LostCommits, foreign: LostCommits, };
+
 export type ForgeProvider = "GitHub" | "Bitbucket";
 
 export type ForgeRepository = { provider: ForgeProvider, host: string, owner: string, name: string, remoteName: string, };
@@ -453,6 +459,10 @@ export type LineHistoryEntry = { commit: GraphCommit, path: string, oldPath: str
 startLine: number, endLine: number, };
 
 export type LoadedGraph = { walk: string, badges: string, rows: number, };
+
+export type LostCommit = { id: string, summary: string, author: string, };
+
+export type LostCommits = { count: number, commits: Array<LostCommit>, };
 
 export type MarkResolvedOutcome = "Resolved" | "MarkersRemain";
 

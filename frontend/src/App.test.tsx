@@ -2647,6 +2647,58 @@ describe("App", () => {
       expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toHaveAttribute("data-tone", "danger");
     });
 
+    const forcePushTarget = (foreign: { count: number; commits: { id: string; summary: string; author: string }[] }) => ({
+      destination: "refs/heads/main",
+      tracking: "origin/main",
+      tip: "c9",
+      rewritten: { count: 1, commits: [{ id: "c8", summary: "mine", author: "Me" }] },
+      foreign,
+    });
+    const forcePushClient = (
+      preview: Awaited<ReturnType<RepoClient["getForcePushPreview"]>>,
+      forcePushCurrentBranch: RepoClient["forcePushCurrentBranch"],
+    ) =>
+      pickClient({
+        listRemotes: async () => [{ name: "origin", fetchUrl: "x", pushUrl: null, authMode: null, authUsername: null, prune: false }],
+        getCurrentUpstream: async () => ({ localBranch: "main", remoteName: "origin", remoteBranch: "main", ahead: 1, behind: 2, pushBranch: "main" }),
+        getForcePushPreview: async () => preview,
+        forcePushCurrentBranch,
+      });
+
+    it("the force push confirmation names commits you never had and doesn't push over them (#1493)", async () => {
+      const forcePushCurrentBranch = vi.fn<RepoClient["forcePushCurrentBranch"]>().mockResolvedValue("push-1");
+      const foreign = { count: 1, commits: [{ id: "c9", summary: "their work", author: "Colleague" }] };
+      render(<App client={forcePushClient({ targets: [forcePushTarget(foreign)] }, forcePushCurrentBranch)} />);
+      await screen.findByText(/c1 one/);
+      await runPaletteCommand("Force push", "Force push current branch…");
+      const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
+
+      expect(await within(dialog).findByText(/origin\/main has 1 commit you never had locally, by Colleague/)).toBeInTheDocument();
+      expect(dialog).toHaveTextContent("their work");
+      expect(dialog).toHaveTextContent("loses the earlier version of your commit");
+      const confirm = within(dialog).getByRole("button", { name: "Force push", hidden: true });
+      expect(confirm).toBeDisabled();
+      fireEvent.click(confirm);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(forcePushCurrentBranch).not.toHaveBeenCalled();
+    });
+
+    it("Force push sends the leases its confirmation showed (#1493)", async () => {
+      const forcePushCurrentBranch = vi.fn<RepoClient["forcePushCurrentBranch"]>().mockResolvedValue("push-1");
+      render(<App client={forcePushClient({ targets: [forcePushTarget({ count: 0, commits: [] })] }, forcePushCurrentBranch)} />);
+      await screen.findByText(/c1 one/);
+      await runPaletteCommand("Force push", "Force push current branch…");
+      const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
+      const confirm = within(dialog).getByRole("button", { name: "Force push", hidden: true });
+      await waitFor(() => expect(confirm).toBeEnabled());
+
+      fireEvent.click(confirm);
+
+      await waitFor(() =>
+        expect(forcePushCurrentBranch).toHaveBeenCalledWith(expect.any(String), "origin", false, [{ destination: "refs/heads/main", tip: "c9" }]),
+      );
+    });
+
     it("the force push confirmation is disabled once a terminal rebase starts (#514)", async () => {
       let terminalRebase: { kind: "Rebase"; branch: string; onto: string; currentStep: number; totalSteps: number } | null = null;
       const forcePushCurrentBranch = vi.fn<RepoClient["forcePushCurrentBranch"]>().mockResolvedValue("push-1");

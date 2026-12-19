@@ -83,6 +83,7 @@ where
             | Command::GetStashFiles { .. }
             | Command::GetMergeDefaults { .. }
             | Command::GetMergePreview { .. }
+            | Command::GetForcePushPreview { .. }
             | Command::GetConflictHunks { .. }
             | Command::GetHeadInfo { .. }
             | Command::GetMergeMessage { .. }
@@ -757,6 +758,7 @@ where
             Command::ForcePushCurrentBranch {
                 remote_name,
                 no_verify,
+                leases,
                 operation_id,
                 events,
                 reply,
@@ -767,6 +769,7 @@ where
                     credentials,
                     remote_name,
                     no_verify,
+                    leases,
                     remote::TransferOp::new(operation_id),
                     events,
                     reply,

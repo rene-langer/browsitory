@@ -68,6 +68,8 @@ import type {
   GraphCommit,
   MergeOptions,
   MergePreview,
+  ForcePushLease,
+  ForcePushPreview,
   PullRequestBranch,
   PullRequestCheckout,
   PullRequestHead,
@@ -581,8 +583,10 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     bisectMark: (repoPath: string, mark: BisectMark, commitId: string) =>
       call<void>("bisect_mark", { repoPath, mark, commitId }),
     bisectReset: (repoPath: string) => call<void>("bisect_reset", { repoPath }),
-    forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean) =>
-      call<string>("force_push_current_branch", { repoPath, remoteName, noVerify }),
+    forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean, leases: ForcePushLease[]) =>
+      call<string>("force_push_current_branch", { repoPath, remoteName, noVerify, leases }),
+    getForcePushPreview: (repoPath: string, remoteName: string) =>
+      call<ForcePushPreview>("get_force_push_preview", { repoPath, remoteName }),
     resolveAddDeleteConflict: (repoPath: string, path: string, choice: FileConflictChoice) =>
       call<void>("resolve_add_delete_conflict", { repoPath, path, choice }),
     commitsSince: (repoPath: string, onto: string) =>

@@ -3316,6 +3316,101 @@ pub enum FastForwardDto {
     Only,
 }
 
+/// `getForcePushPreview` (#1493): see `git_core::force_push::ForcePushPreview`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushPreview"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushPreviewDto {
+    pub targets: Vec<ForcePushTargetDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushTarget"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushTargetDto {
+    pub destination: String,
+    pub tracking: Option<String>,
+    pub tip: Option<String>,
+    pub rewritten: LostCommitsDto,
+    pub foreign: LostCommitsDto,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "LostCommits"))]
+#[serde(rename_all = "camelCase")]
+pub struct LostCommitsDto {
+    pub count: usize,
+    pub commits: Vec<LostCommitDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "LostCommit"))]
+#[serde(rename_all = "camelCase")]
+pub struct LostCommitDto {
+    pub id: String,
+    pub summary: String,
+    pub author: String,
+}
+
+impl From<git_core::force_push::LostCommits> for LostCommitsDto {
+    fn from(lost: git_core::force_push::LostCommits) -> Self {
+        LostCommitsDto {
+            count: lost.count,
+            commits: lost
+                .commits
+                .into_iter()
+                .map(|commit| LostCommitDto {
+                    id: commit.id,
+                    summary: commit.summary,
+                    author: commit.author,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<git_core::force_push::ForcePushPreview> for ForcePushPreviewDto {
+    fn from(preview: git_core::force_push::ForcePushPreview) -> Self {
+        ForcePushPreviewDto {
+            targets: preview
+                .targets
+                .into_iter()
+                .map(|target| ForcePushTargetDto {
+                    destination: target.destination,
+                    tracking: target.tracking,
+                    tip: target.tip,
+                    rewritten: target.rewritten.into(),
+                    foreign: target.foreign.into(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// One remote branch's lease as the force push confirmation showed it (#1493): the push is
+/// refused when the remote-tracking branch no longer points at `tip`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushLease"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushLeaseDto {
+    pub destination: String,
+    pub tip: Option<String>,
+}
+
+impl From<ForcePushLeaseDto> for git_core::force_push::ShownLease {
+    fn from(lease: ForcePushLeaseDto) -> Self {
+        git_core::force_push::ShownLease {
+            destination: lease.destination,
+            tip: lease.tip,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "MergeOptions"))]
@@ -5181,6 +5276,11 @@ mod ts_bindings {
             MergePreviewDto,
             MergePreviewFileDto,
             MergePreviewConflictDto,
+            ForcePushPreviewDto,
+            ForcePushTargetDto,
+            LostCommitsDto,
+            LostCommitDto,
+            ForcePushLeaseDto,
             FastForwardDto,
             MergeOptionsDto,
             StashOptionsDto,

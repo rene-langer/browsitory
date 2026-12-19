@@ -1415,6 +1415,45 @@ export interface MergePreviewConflict {
   mergeDriver: string | null;
 }
 
+/**
+ * What force pushing the current branch to a remote replaces (#1493), per remote branch it pushes
+ * to.
+ */
+export interface ForcePushPreview {
+  targets: ForcePushTarget[];
+}
+
+export interface ForcePushTarget {
+  /** The remote branch as a full ref (`refs/heads/<name>`). */
+  destination: string;
+  /** Its remote-tracking branch (`origin/main`). */
+  tracking: string | null;
+  /** The lease: what the remote-tracking branch says the remote has; `null`: no such branch. */
+  tip: string | null;
+  /** Lost commits that were on the local branch once (its reflog): your earlier versions. */
+  rewritten: LostCommits;
+  /** Lost commits the local branch never had: someone else's, a force push refuses them. */
+  foreign: LostCommits;
+}
+
+export interface LostCommits {
+  count: number;
+  /** The newest of them, at most 20. */
+  commits: LostCommit[];
+}
+
+export interface LostCommit {
+  id: string;
+  summary: string;
+  author: string;
+}
+
+/** One remote branch's lease as the force push confirmation showed it (#1493). */
+export interface ForcePushLease {
+  destination: string;
+  tip: string | null;
+}
+
 export interface StashOptions {
   /** `null` or blank → git's default "WIP on …" message. */
   message: string | null;
@@ -2506,7 +2545,9 @@ export interface RepoClient {
   /** Ends the bisect where it started. */
   bisectReset(repoPath: string): Promise<void>;
   /** Resolves with the transfer operation id; progress arrives via `subscribeTransferProgress`. */
-  forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
+  forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean, leases: ForcePushLease[]): Promise<string>;
+  /** What a force push of the current branch to `remoteName` replaces, for its confirmation (#1493). */
+  getForcePushPreview(repoPath: string, remoteName: string): Promise<ForcePushPreview>;
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;
   /** Takes one side's whole file for any conflict shape (`git checkout --ours/--theirs` + add). */
   resolveWholeFile(repoPath: string, path: string, side: ConflictSide): Promise<void>;

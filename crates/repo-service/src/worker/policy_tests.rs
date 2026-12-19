@@ -799,6 +799,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "read",
         ),
+        (
+            cmd!(GetForcePushPreview {
+                remote_name: s("origin")
+            }),
+            "read",
+        ),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
         (
             cmd!(ResolveConflict {
@@ -1158,6 +1164,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(ForcePushCurrentBranch {
                 remote_name: s("origin"),
                 no_verify: false,
+                leases: Vec::new(),
                 operation_id: op(),
                 events: channel().0
             }),

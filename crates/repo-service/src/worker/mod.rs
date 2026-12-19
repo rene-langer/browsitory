@@ -734,6 +734,11 @@ pub(crate) enum Command {
         branch_name: String,
         reply: Sender<Result<git_core::merge::MergePreview, ErrorDto>>,
     },
+    /// What force pushing the current branch to `remote_name` would replace (#1493).
+    GetForcePushPreview {
+        remote_name: String,
+        reply: Sender<Result<git_core::force_push::ForcePushPreview, ErrorDto>>,
+    },
     #[allow(dead_code)]
     GetConflictHunks {
         path: String,
@@ -1056,6 +1061,9 @@ pub(crate) enum Command {
     ForcePushCurrentBranch {
         remote_name: String,
         no_verify: bool,
+        /// The leases the confirmation showed (#1493): refused when a remote-tracking branch
+        /// moved since.
+        leases: Vec<git_core::force_push::ShownLease>,
         operation_id: cancel::OperationId,
         events: Sender<TransferEvent>,
         reply: Sender<Result<String, ErrorDto>>,
