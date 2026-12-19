@@ -128,8 +128,14 @@ class Sidecar:
 def check_image(engine: str, image: str, sidecar: str, repository: str, head_id: str) -> str | None:
     """None when the sidecar worked in `image`, else what went wrong."""
     pull(engine, image)
+    # As the repository's owner, or libgit2 refuses it (safe.directory): docker runs as root by
+    # default, rootless podman maps the host user to root unless told to keep its id.
+    if os.path.basename(engine) == "podman":
+        user = ["--userns", "keep-id"]
+    else:
+        user = ["--user", f"{os.getuid()}:{os.getgid()}"]
     command = [
-        engine, "run", "--rm", "-i", "--network", "none", "-e", "HOME=/tmp",
+        engine, "run", "--rm", "-i", "--network", "none", "-e", "HOME=/tmp", *user,
         "-v", f"{sidecar}:/opt/browsitory/vscode-sidecar:ro,Z",
         "-v", f"{repository}:/repo:Z",
         image, "/opt/browsitory/vscode-sidecar",
