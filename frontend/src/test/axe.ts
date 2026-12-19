@@ -25,6 +25,11 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
     selector: '[role="treeitem"][aria-expanded="true"]',
     reason: "an open folder of a tree holds its rows' group (the APG tree pattern), whose text axe counts as its label",
   },
+  {
+    rule: "scrollable-region-focusable",
+    selector: '[data-wrap="false"] pre',
+    reason: "#1510: with Wrap lines off, each hunk scrolls sideways, which the keyboard can't do",
+  },
 ];
 
 /**

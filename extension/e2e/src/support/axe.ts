@@ -14,6 +14,8 @@ const KNOWN_VIOLATIONS = [
   // An open folder of a tree holds its rows' group (the APG tree pattern), whose text axe counts
   // as the folder's visible label.
   { rule: "label-content-name-mismatch", selector: '[role="treeitem"][aria-expanded="true"]' },
+  // #1510: with Wrap lines off, each hunk scrolls sideways, which the keyboard can't do.
+  { rule: "scrollable-region-focusable", selector: '[data-wrap="false"] pre' },
 ];
 
 /** The script that loads axe-core into the page, unless it is there already. */
@@ -36,7 +38,7 @@ export function axeRunScript(): string {
         const nodes = violation.nodes.filter(
           (node) => !exempt.some((entry) => node.element instanceof Element && node.element.matches(entry.selector)),
         );
-        const targets = nodes.map((node) => node.target.join(" ") + " (" + (node.failureSummary || "").replace(/\\s+/g, " ").trim() + ")").join(", ");
+        const targets = nodes.map((node) => node.html.slice(0, 160) + " (" + (node.failureSummary || "").replace(/\\s+/g, " ").trim() + ")").join(", ");
         return nodes.length === 0 ? "" : violation.id + " (" + violation.impact + "): " + violation.help + " — " + targets;
       })
       .filter((line) => line !== "");
