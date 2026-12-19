@@ -579,7 +579,7 @@ pub fn get_app_version(app: tauri::AppHandle) -> String {
 /// Opens the folder of `browsitory.log` in the file manager (#1491), for a bug report. The log
 /// plugin creates it at start; created here too, so a missing folder opens instead of failing.
 #[tauri::command]
-pub async fn open_log_folder(app: tauri::AppHandle) -> Result<(), ErrorDto> {
+pub async fn open_logs(app: tauri::AppHandle) -> Result<(), ErrorDto> {
     use tauri::Manager;
     let folder = app.path().app_log_dir().map_err(ErrorDto::from_error)?;
     std::fs::create_dir_all(&folder).map_err(ErrorDto::from_error)?;

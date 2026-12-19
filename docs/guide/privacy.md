@@ -128,13 +128,17 @@ the one thing a Git command of yours can copy elsewhere: see below.
 | HTTPS tokens for Git remotes and pull request tokens | Your system's credential store: Keychain on macOS, Credential Manager on Windows, the Secret Service (for example GNOME Keyring or KWallet) on Linux, under the names `com.browsitory.git` and `com.browsitory.forge` |
 | Undo and redo history, a paused rebase, cherry-pick or revert | Inside each repository: the folder `.git/browsitory/` (in a linked worktree, `browsitory/` in that worktree's own Git folder, `.git/worktrees/<name>/`) and Git references under `refs/browsitory/`, shared by all worktrees |
 | How you sign in to each remote: HTTPS token or SSH agent, and the HTTPS user name (not the token) | The repository's Git config (`.git/config`), under `browsitory.remote.<remote name>` |
-| A log file of errors, with up to 5 older copies (desktop app) | `browsitory.log` in the app's log folder, see [Troubleshooting](troubleshooting.md) |
+| A log file of errors and warnings, up to 2 MB, with up to 5 older copies (desktop app) | `browsitory.log` in the app's log folder, see [Troubleshooting](troubleshooting.md) |
 | The [operation log](operation-log.md): the last 500 operations in each repository, with their parameters, errors and the output of hooks, signing programs and your own commands (16 KB each), without credentials | Memory only, while the app runs; never written to disk, cleared when you quit |
 
-The log file holds errors, warnings and a few notes, for example the folders the app moved
-when its identifier changed. A message can contain a file path, a branch name or a remote's
+The log file holds errors, warnings and a few notes: at each start the app's version, the
+operating system and its architecture and the libgit2 version; failed commands; problems with
+Browsitory's own files (undo history, a paused rebase); skipped or failed hooks, without what
+they printed; and a crash of a background thread, with the repository's path and the program's
+stack (function names, no data). A message can contain a file path, a branch name or a remote's
 address, without the user name and password of any URL or the value of any `Authorization`
-header. Browsitory writes no other log files.
+header, and never file contents or a token. It stays on your computer until you attach it to a
+bug report. Browsitory writes no other log files.
 
 The web storage holds the path of each repository it remembers something for, the text of
 your recent searches and commit messages, the commit message you are writing with the names and

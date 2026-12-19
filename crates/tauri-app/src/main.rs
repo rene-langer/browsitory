@@ -91,7 +91,7 @@ use commands::{list_pinned_repos, pin_recent_repo, unpin_recent_repo};
 // Show the window again after a failed Restart to update (#1194).
 use commands::recover_from_failed_update;
 // The log folder for a bug report (#1491) and the page zoom (#1459).
-use commands::{open_log_folder, set_zoom};
+use commands::{open_logs, set_zoom};
 // Open or create .gitignore and .gitattributes (#624).
 use commands::{create_root_file, get_root_files};
 // Open .git/info/exclude (#1418) and forget a recorded resolution (#1420).
@@ -369,7 +369,7 @@ commands![
     set_update_settings,
     recover_from_failed_update,
     background_fetch,
-    open_log_folder,
+    open_logs,
     set_zoom,
 ];
 

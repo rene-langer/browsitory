@@ -2447,6 +2447,17 @@ export interface RepoClient {
    * downloaded update dropped. Desktop only: the VSCode extension rejects without calling anything.
    */
   recoverFromFailedUpdate(): Promise<boolean>;
+  /**
+   * Shows the log a bug report needs (#1491): the desktop app opens the folder of
+   * `browsitory.log` in the file manager, the VSCode extension shows its "Browsitory" output
+   * channel.
+   */
+  openLogs(): Promise<void>;
+  /**
+   * Zooms the desktop window's page by `factor` (1 is the built-in size, #1459). The VSCode
+   * extension rejects without calling anything: VSCode's own zoom scales its window.
+   */
+  setZoom(factor: number): Promise<void>;
   /** Labels of the next undo/redo step for this repo; `null` when the stack is empty. */
   getUndoState(repoPath: string): Promise<UndoState>;
   /** Refusals (`Nothing`, `RepositoryChanged`, `BranchHeld`, `FileNotSaved`, `OperationInProgress`) resolve; only real failures reject. */

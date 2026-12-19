@@ -189,6 +189,12 @@ Each change shows at once, without a restart:
 - **Code font size (px)**: the size of file content in diffs, blame, the file viewer and
   conflicts, from 10 to 24 pixels. Empty keeps each view's built-in size.
 - **Interface size**: Small, Normal or Large text for the rest of the window.
+- **Zoom** (desktop app): the whole window, icons and the graph included, from 50 % to 300 %.
+  **Ctrl+=** (or **Ctrl++**) zooms in, **Ctrl+-** zooms out and **Ctrl+0** goes back to 100 %
+  (**⌘=**, **⌘-** and **⌘0** on macOS), anywhere in the window; so do **Zoom in**, **Zoom out**
+  and **Reset zoom** in the [command palette](command-palette.md). The zoom is kept on this
+  computer. In VSCode, use VSCode's own zoom (**View → Appearance → Zoom In**), which scales the
+  Browsitory panel too.
 - **Date format**: **ISO** (2026-11-11 14:05, the default) or **System**, your operating
   system's short date and time. Every date follows it: the history's date tooltips, search
   results, file history, the Reflog, stashes and commit details. "3 days ago" labels stay in English.

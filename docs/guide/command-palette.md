@@ -124,6 +124,7 @@ palette, Ctrl+K closes the palette). The list names each as the command palette 
 | Ctrl+Shift+T | ⇧⌘T | **Reopen closed tab**: the last one closed |
 | Alt+← / Alt+→ | ⌘[ / ⌘] | **Back to previous commit**, **Forward to next commit** through the selected commits (outside a text field) |
 | ? | ? | Show the keyboard shortcuts (outside a text field) |
+| Ctrl+= or Ctrl++, Ctrl+-, Ctrl+0 | ⌘= or ⌘+, ⌘-, ⌘0 | **Zoom in**, **Zoom out**, **Reset zoom** (desktop app; see [Appearance](main-window.md)) |
 
 A shortcut that can't run says why in a notification, for example "Can't pull now. No upstream
 set for the current branch." In the desktop app on macOS, the app menu takes ⌘W before

@@ -33,6 +33,7 @@ const MENU_KEYS = [k("ContextMenu"), k("F10", { shift: true })];
 function globalEntry(shortcut: GlobalShortcut, apple: boolean, vscode: boolean): ShortcutEntry | null {
   // A shortcut the user took every key from (#898) has no row.
   if (chordsFor(shortcut.id, apple).length === 0) return null;
+  if (vscode && shortcut.desktopOnly === true) return null;
   // In VSCode the extension contributes these keys for the Browsitory panel (#679), so they work.
   const claimed = shortcut.hostMayClaim === true && !(vscode && shortcut.vscodeKeybinding === true);
   const description = claimed ? `${shortcut.description} (where the host doesn't claim it)` : shortcut.description;

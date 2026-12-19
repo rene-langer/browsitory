@@ -174,6 +174,16 @@ a character, and Backspace, Delete, Home, End, PageUp or PageDown with any modif
 No window shortcut runs while the focus is in a dialog, a menu or the palette
 (`useWorkspaceShortcuts`, #1117), except the palette's own key, which closes it.
 
+**Window zoom (#1459).** The desktop app zooms its webview as a browser does
+(`Webview::set_zoom` through the `set_zoom` command; Tauri's own zoom keys stay off), so icons,
+row heights and the graph scale with the text. `lib/zoom.ts` keeps the level (50 to 300 %) in
+web storage, and `state/useWindowZoom.ts` applies it at start and on each change and binds the
+`zoom-in`/`zoom-out`/`zoom-reset` shortcuts on the window itself, with or without a repository,
+in text fields and dialogs too. They are ordinary rebindable shortcuts marked `desktopOnly`:
+the VSCode webview never zooms (`setZoom` rejects there) and its shortcut sheet leaves them
+out, as VSCode's own zoom scales the panel. Interface size (`data-ui-size`) still sets only
+the text size, on top of the zoom.
+
 **VSCode's keys (#900).** In VSCode the keys are rebound in VSCode's own Keyboard Shortcuts
 (owner decision); Preferences → Keyboard links there (`open_vscode_keybindings` runs
 `workbench.action.openGlobalKeybindings` filtered to `browsitory.shortcut.`). VSCode has no API
@@ -4858,6 +4868,27 @@ while it runs) and while a transfer runs (#411). The runner counts the mutations
 (`InFlightCount`, shared with `useAppState`): a mutation that ends leaves `pending` set while
 another one or a transfer (`transferSubject`) still runs, and `useAppState`'s update wrapper
 keeps it set while any mutation runs, so a transfer that ends first doesn't clear it either.
+
+### The diagnostics log (#1491)
+
+What the backend can't answer a request with (an undo history it dropped or couldn't save, a
+state file it couldn't write, the state lock, the watcher, a skipped hook) goes through the `log`
+crate as `log::warn!`, never `eprintln!`: `clippy::print_stderr` is denied in `git-core`'s and
+`repo-service`'s non-test code. The desktop app's log plugin writes the records to
+`browsitory.log` (rotated at 2 MB, `LOG_FILE_SIZE`, 5 old files kept); the sidecar installs
+`repo_service::diagnostics::init_stderr_logger`, which writes them to stderr as `browsitory: …`
+lines, and the extension forwards stderr to its "Browsitory" output channel. A message never
+carries hook output, file contents or a credential (the operation log keeps hook output in
+memory only).
+
+Both hosts log `diagnostics::startup_report` first (version, host, OS, architecture, libgit2
+version; the extension passes its version to the sidecar in `BROWSITORY_VERSION`, as the
+crate's version isn't the release's) and install `diagnostics::install_panic_hook`: a panic is
+logged as an error with its thread's name and a captured backtrace. Each repository's worker
+thread is named `repo worker <repository key>`, so the entry says whose worker stopped. The
+desktop app chains the hook to Rust's default (stderr); the sidecar doesn't, as its logger
+already writes to stderr. Help → **Open log folder** (`open_logs`) opens the log folder; in
+VSCode the extension host answers `open_logs` with the output channel.
 
 ## Testing strategy
 

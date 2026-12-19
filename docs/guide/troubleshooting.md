@@ -10,10 +10,20 @@ the output of the hooks it ran. When reading the repository failed, there is no 
 show: the banner has **Copy details** instead, which copies the full error.
 
 The desktop app writes a log file, `browsitory.log`, to your system's log folder, so a bug
-report doesn't require a live dev session to reproduce. When the file reaches 40 KB, it is
-renamed with the date and time (`browsitory_2026-11-06_14-30-00.log`) and a new one starts; the
-5 most recent old files are kept. Attach `browsitory.log` (and the newest old file, if the
-problem was earlier) to a bug report:
+report doesn't require a live dev session to reproduce. It starts each session with the app's
+version, your operating system and the libgit2 version, and holds errors and warnings: failed
+commands, an undo history that couldn't be read or saved, a state file that couldn't be written,
+a skipped hook, and a crash of a repository's background thread with its stack. When the file
+reaches 2 MB, it is renamed with the date and time (`browsitory_2026-11-06_14-30-00.log`) and a
+new one starts; the 5 most recent old files are kept.
+
+**Attach the log to a bug report.** Choose **Help → Open log folder** (or **Open log folder** in
+the [command palette](command-palette.md)), then attach `browsitory.log`, and the newest old
+file if the problem was earlier. Look through it first if you like: it holds file paths, branch
+names and remote addresses, never passwords or tokens. In VSCode, **Help → Show Browsitory
+output** opens the "Browsitory" output channel instead; copy its text into the report.
+
+The folder is:
 
 - **Linux:** `~/.local/share/com.browsitory.desktop/logs` (or
   `$XDG_DATA_HOME/com.browsitory.desktop/logs` if you set `XDG_DATA_HOME`)
