@@ -1,31 +1,69 @@
-//! Transfer progress passed on at a bounded rate (#1496).
+//! Transfer progress passed on at a bounded rate (#1496). libgit2 reports progress about once
+//! per object received or indexed and once per file checked out, millions of times for a large
+//! clone; each report passed on is an IPC message and a render. Within one phase at most one
+//! report is passed on per [`INTERVAL`], the latest; a report with the remote's own message, the
+//! first of a phase and the last of a transfer always are.
 
 use std::time::{Duration, Instant};
 
-use git_core::remote::TransferProgress;
+use git_core::remote::{TransferPhase, TransferProgress};
 
 /// How often a transfer's progress is passed on at most, within one phase.
 pub(crate) const INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
-pub(crate) struct ProgressThrottle {}
+pub(crate) struct ProgressThrottle {
+    /// When a report was last passed on.
+    sent_at: Option<Instant>,
+    /// The phase of the latest report.
+    phase: Option<TransferPhase>,
+    /// The latest report not passed on yet.
+    held: Option<TransferProgress>,
+}
 
 impl ProgressThrottle {
-    /// `progress`, reported at `now`: sends what is due.
+    /// `progress`, reported at `now`: sends what is due, in order.
     pub(crate) fn offer(
         &mut self,
         progress: TransferProgress,
-        _now: Instant,
+        now: Instant,
         send: &mut dyn FnMut(TransferProgress),
     ) {
+        let new_phase = self.phase != Some(progress.phase);
+        self.phase = Some(progress.phase);
+        if new_phase || progress.message.is_some() {
+            // What came before it is no longer the latest of its kind: passed on first.
+            self.finish(send);
+        } else if !self.due(now) {
+            self.held = Some(progress);
+            return;
+        }
+        // A report held back is superseded by this one.
+        self.held = None;
+        self.sent_at = Some(now);
         send(progress);
     }
 
-    /// Sends the progress held back once [`INTERVAL`] has passed since the last one sent.
-    pub(crate) fn tick(&mut self, _now: Instant, _send: &mut dyn FnMut(TransferProgress)) {}
+    /// Sends the report held back once [`INTERVAL`] has passed since the last one sent.
+    pub(crate) fn tick(&mut self, now: Instant, send: &mut dyn FnMut(TransferProgress)) {
+        if self.held.is_some() && self.due(now) {
+            self.sent_at = Some(now);
+            self.finish(send);
+        }
+    }
 
-    /// Sends the progress held back, if any: the transfer ended.
-    pub(crate) fn finish(&mut self, _send: &mut dyn FnMut(TransferProgress)) {}
+    /// Sends the report held back, if any: the transfer ended, or a report that must not wait
+    /// follows it.
+    pub(crate) fn finish(&mut self, send: &mut dyn FnMut(TransferProgress)) {
+        if let Some(held) = self.held.take() {
+            send(held);
+        }
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        self.sent_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= INTERVAL)
+    }
 }
 
 #[cfg(test)]

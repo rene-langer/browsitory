@@ -24,6 +24,7 @@ use git_core::remote::{
 };
 
 use crate::credentials::{CredentialService, CredentialStore, RemoteCredentialProvider};
+use crate::progress_throttle::ProgressThrottle;
 use crate::worker::{TransferEvent, STALLED_CANCEL_GRACE};
 
 /// How often the caller looks at a helper that sends nothing.
@@ -380,28 +381,35 @@ impl<S: CredentialStore> CloneService<S> {
         }
         // When the caller first saw the cancel.
         let mut cancelled_at: Option<Instant> = None;
-        loop {
+        let mut throttle = ProgressThrottle::default();
+        let mut send = |progress: TransferProgress| {
+            let _ = events.send(TransferEvent::Progress(TransferProgress {
+                operation_id: operation_id.to_string(),
+                ..progress
+            }));
+        };
+        let result = loop {
             match rx.recv_timeout(POLL) {
                 Ok(HelperMessage::Progress(progress)) => {
-                    let _ = events.send(TransferEvent::Progress(TransferProgress {
-                        operation_id: operation_id.to_string(),
-                        ..progress
-                    }));
+                    throttle.offer(progress, Instant::now(), &mut send);
                 }
-                Ok(HelperMessage::Done(result)) => return result,
+                Ok(HelperMessage::Done(result)) => break result,
                 Err(RecvTimeoutError::Timeout) => {}
                 // The helper panicked.
-                Err(RecvTimeoutError::Disconnected) => return Err(helper_lost()),
+                Err(RecvTimeoutError::Disconnected) => break Err(helper_lost()),
             }
+            throttle.tick(Instant::now(), &mut send);
             if cancelled_at.is_none() && flag.load(Ordering::Relaxed) {
                 cancelled_at = Some(Instant::now());
             }
             if cancelled_at.is_some_and(|at| at.elapsed() >= STALLED_CANCEL_GRACE)
                 && phase.abandon()
             {
-                return Err(CloneError::Cancelled);
+                break Err(CloneError::Cancelled);
             }
-        }
+        };
+        throttle.finish(&mut send);
+        result
     }
 }
 
