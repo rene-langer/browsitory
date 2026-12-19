@@ -21,7 +21,8 @@ unless `hook.<name>.enabled` or `hook.<event>.enabled` is `false` (the hook file
 then). Each such hook gets the same arguments and input; when one fails, the event fails, after
 all of them ran. As in git, this includes a `core.hooksPath` or a hook set in the repository's
 own config; only open repositories you trust. (External diff and merge tools are stricter, see
-[Diff and merge tools](external-tools.md#diff-and-merge-tools).) They run in the repository root with the same arguments and standard input git
+[Diff and merge tools](external-tools.md#diff-and-merge-tools), and
+[Opening repositories you don't trust](security.md) for everything else a repository can set.) They run in the repository root with the same arguments and standard input git
 gives them, and like git Browsitory does not set `GIT_DIR`, so a hook can `cd` into a
 subdirectory (for example `cd frontend && npx lint-staged`) and run git there. On macOS
 and Linux a hook must be executable. Hook managers such as husky, pre-commit or lefthook work
