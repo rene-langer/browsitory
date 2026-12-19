@@ -21,7 +21,12 @@ fn whole_hunk_commands_refuse_a_hunk_that_changed_since_it_was_shown() {
     let handle = worker.handle();
     let diff = |staged| {
         handle
-            .get_working_diff("f".into(), staged, git_core::diff::DiffOptions::default(), None)
+            .get_working_diff(
+                "f".into(),
+                staged,
+                git_core::diff::DiffOptions::default(),
+                None,
+            )
             .unwrap()
     };
     let unstaged = diff(false);
@@ -41,10 +46,11 @@ fn whole_hunk_commands_refuse_a_hunk_that_changed_since_it_was_shown() {
     let shown_staged = diff(true);
     write_file(dir.path(), "f", "A\nB\nc\nd\n");
     handle.stage_file("f".into()).unwrap();
+    let staged_now = diff(true);
     let h = &shown_staged[0];
     let unstaged = handle.unstage_hunk("f".into(), h.old_start, h.new_start, HUNK, shown(h));
     assert!(unstaged.unwrap_err().message.contains("hunk not found"));
-    assert_eq!(diff(true)[0].lines.len(), shown_staged[0].lines.len() + 2);
+    assert_eq!(diff(true), staged_now, "the index is unchanged");
 }
 
 #[test]
