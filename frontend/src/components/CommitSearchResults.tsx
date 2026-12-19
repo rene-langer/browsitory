@@ -104,7 +104,7 @@ export function CommitSearchResults({
         <InlineError message={results.error.message} hint={results.error.hint} onDismiss={onClose} onRetry={onRetry} />
       ) : (
         <p className={styles.status} role="status">
-          {searchStatusText(results)}
+          {searchStatusText(results, dateFormat)}
         </p>
       )}
       <span aria-live="polite" className={graphStyles.srOnly}>

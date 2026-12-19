@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DiffSource, FileSide, FileSides, RepoClient } from "../ipc/RepoClient";
 import { describeError, type DescribedError } from "../lib/errorMessages";
 import { formatBytes } from "../lib/fileSize";
+import { useDateFormat } from "../state/useDateFormat";
 import { imageDataUrl } from "../lib/imageTypes";
 import styles from "./ImageDiff.module.css";
 import { InlineError } from "./primitives/InlineError";
@@ -107,11 +108,12 @@ function SideBody({
 }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [failed, setFailed] = useState(false);
+  const dateFormat = useDateFormat();
   // Validating up to ~27 MB of base64 is not free: once per side, not on every render.
   const url = useMemo(() => (side.kind === "Loaded" ? imageDataUrl(side.mime, side.base64) : null), [side]);
   if (side.kind === "Missing") return <p className={styles.placeholder}>{missingText}</p>;
   if (side.kind === "TooLarge") {
-    return <p className={styles.placeholder}>Too large to preview ({formatBytes(side.size)})</p>;
+    return <p className={styles.placeholder}>Too large to preview ({formatBytes(side.size, dateFormat)})</p>;
   }
   if (url === null || failed) return <p className={styles.placeholder}>Can't display this image</p>;
   return (
@@ -128,7 +130,7 @@ function SideBody({
         />
       </div>
       <p className={styles.meta}>
-        {size === null ? formatBytes(side.size) : `${size.width} × ${size.height} px · ${formatBytes(side.size)}`}
+        {size === null ? formatBytes(side.size, dateFormat) : `${size.width} × ${size.height} px · ${formatBytes(side.size, dateFormat)}`}
       </p>
     </>
   );
