@@ -40,9 +40,9 @@ In scope:
 - the release artifacts on the GitHub releases page and in the extension marketplaces, and the
   workflows that build them.
 
-Examples of what counts: code that runs when you open or browse a repository beyond what git
-itself runs (hooks, filters and tools you configured, see [Hooks](docs/guide/hooks.md) and
-[External tools](docs/guide/external-tools.md)); credentials or tokens leaking to a host they
+Examples of what counts: code that runs when you open or browse a repository beyond what
+[Opening repositories you don't trust](docs/guide/security.md) says Browsitory runs (hooks, git's
+own maintenance, and the filters and tools you configured yourself); credentials or tokens leaking to a host they
 weren't meant for, to a log or to another process; a way to make the app install an update not
 signed with the release key; a page in the app's window or the extension's webview reaching
 the backend in ways it shouldn't; writes outside the repository a command was asked to change.
@@ -51,8 +51,8 @@ Out of scope:
 
 - bugs in git or libgit2 themselves. Report those upstream, or privately here if you aren't sure
   where the problem lies: the maintainer forwards an upstream bug to its project;
-- behaviour that matches git's, such as running the hooks `core.hooksPath` points to, or the
-  filter and diff drivers a repository's configuration names;
+- behaviour that matches git's and that the security model page documents, such as running a
+  repository's hooks (including those `core.hooksPath` points to);
 - problems that need an attacker who already controls your user account or your computer;
 - missing hardening without a demonstrated attack (no specific header, no code signing
   certificate on the installers yet).

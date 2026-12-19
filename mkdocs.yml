@@ -118,5 +118,7 @@ nav:
       - command-palette.md
       - operation-log.md
       - troubleshooting.md
+      - limitations.md
+      - security.md
       - privacy.md
       - compatibility.md
