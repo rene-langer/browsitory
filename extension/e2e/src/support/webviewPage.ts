@@ -28,6 +28,8 @@
 // accepts a *nested* (depth >= 1) leaf frame that already has a live execution context with a
 // real `document.body`, and keeps re-polling until one appears.
 
+import { axeInstallScript, axeRunScript } from "./axe";
+
 const TARGET_DISCOVERY_TIMEOUT_MS = 15000;
 const CONTENT_FRAME_TIMEOUT_MS = 45000;
 const CDP_REQUEST_TIMEOUT_MS = 10000;
@@ -164,6 +166,8 @@ export interface WebviewSession {
   attributes(selector: string, name: string): Promise<string[]>;
   /** The current `value` of every text field matching `selector` (what was typed, not the attribute). */
   values(selector: string): Promise<string[]>;
+  /** axe-core's serious and critical violations in the page (`support/axe.ts`, #1458). */
+  axeViolations(): Promise<string[]>;
   /** Detaches from the webview target and closes the underlying CDP socket. Idempotent. */
   close(): Promise<void>;
 }
@@ -333,6 +337,11 @@ class CdpWebviewSession implements WebviewSession {
         }
       })()
     `);
+  }
+
+  async axeViolations(): Promise<string[]> {
+    await this.evaluate(axeInstallScript());
+    return this.evaluate<string[]>(axeRunScript());
   }
 
   async bodyText(): Promise<string> {
