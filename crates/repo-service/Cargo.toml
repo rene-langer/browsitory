@@ -31,6 +31,9 @@ git-core = { path = "../git-core" }
 config = { path = "../config" }
 git2 = "0.21"
 keyring = { version = "4.1.6", features = ["v1"] }
+# Warnings and notes go through `log` (#1491): the desktop app writes them to its log file, the
+# VSCode sidecar to stderr, which the extension's output channel shows.
+log = { version = "0.4", features = ["std"] }
 # `rustls-no-provider`: rustls, with certificates checked against the OS trust store
 # (rustls-platform-verifier), but no crypto provider chosen by reqwest.
 # `pull_requests::install_crypto_provider` installs rustls' aws-lc-rs provider (hybrid

@@ -3384,6 +3384,7 @@ dependencies = [
  "git-core",
  "git2",
  "keyring",
+ "log",
  "notify",
  "reqwest",
  "rustls",
