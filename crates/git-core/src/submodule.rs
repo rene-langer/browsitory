@@ -2,14 +2,14 @@ use std::path::{Component, Path, PathBuf};
 
 use git2::{ObjectType, Oid, Repository, Tree};
 use thiserror::Error;
-use url::Url;
 
+use crate::submodule_transport::Requester;
 use crate::submodule_update_mode::{Step, UpdateMode};
 use crate::worktree_guard::{CasePolicy, GuardSource};
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_against_backslash_path, validate_remote_url_scheme};
+    use super::resolve_against_backslash_path;
 
     #[test]
     fn resolves_a_relative_url_against_a_drive_path_with_backslashes() {
@@ -94,25 +94,6 @@ mod tests {
         );
         assert_eq!(resolve_against_backslash_path(r"C:", "../child"), None);
     }
-
-    #[test]
-    fn rejects_a_file_url() {
-        assert!(validate_remote_url_scheme("file:///etc/passwd").is_err());
-    }
-
-    #[test]
-    fn allows_https_ssh_and_git_urls() {
-        assert!(validate_remote_url_scheme("https://example.test/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("ssh://git@example.test/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("git://example.test/repo.git").is_ok());
-    }
-
-    #[test]
-    fn allows_scp_shorthand_and_bare_local_paths() {
-        assert!(validate_remote_url_scheme("git@example.test:org/repo.git").is_ok());
-        assert!(validate_remote_url_scheme("../sibling-repo").is_ok());
-        assert!(validate_remote_url_scheme("/abs/path/to/repo").is_ok());
-    }
 }
 
 #[derive(Debug, Error)]
@@ -121,8 +102,12 @@ pub enum SubmoduleError {
     NotFound,
     #[error("submodule path is invalid")]
     InvalidPath,
-    #[error("submodule url uses a disallowed scheme: {0}")]
-    DisallowedUrlScheme(String),
+    /// git's refusal of a local submodule URL (CVE-2022-39253), see `submodule_transport`.
+    #[error(
+        "transport 'file' not allowed: {0}. git clones and fetches a submodule from a local path \
+         or a file:// URL only when protocol.file.allow is set to always in your git config."
+    )]
+    FileTransportNotAllowed(String),
     #[error("git operation failed: {0}")]
     Git(git2::Error),
     #[error("{0}")]
@@ -334,7 +319,10 @@ pub(crate) fn add_submodule_with<'c>(
         crate::clone::CloneError::CredentialBearingUrl => SubmoduleError::CredentialBearingUrl,
         _ => SubmoduleError::InvalidUrl,
     })?;
-    validate_remote_url_scheme(url)?;
+    // A relative URL is checked once libgit2 has resolved it, below.
+    if !is_relative_url(url) {
+        refuse_file_transport(&git2::Config::open_default()?, url, Requester::Submodule)?;
+    }
     let path = new_submodule_path(&opts.path)?;
     let branch = opts
         .branch
@@ -512,14 +500,14 @@ fn clone_new_submodule<'c>(
     let resolved = repo
         .config()?
         .get_string(&format!("submodule.{name}.url"))?;
-    validate_remote_url_scheme(&resolved)?;
+    let user_config = git2::Config::open_default()?;
+    refuse_file_transport(&user_config, &resolved, Requester::Submodule)?;
 
     let mut credentials = credentials_for(&resolved);
     // No checkout yet: the tree is checked first (#156, #114).
     let mut no_checkout = git2::build::CheckoutBuilder::new();
     no_checkout.dry_run();
     let mut options = git2::SubmoduleUpdateOptions::new();
-    let user_config = git2::Config::open_default()?;
     crate::network::refuse_plain_http_through_proxy(&user_config, Some("origin"), &resolved)?;
     options.fetch(fetch_options(
         &user_config,
@@ -593,7 +581,7 @@ fn switch_to_remote_branch(sub: &Repository, branch: &str) -> Result<(), Submodu
 
 /// As `git submodule sync [--recursive]`: copies each initialized submodule's URL from
 /// `.gitmodules` into the config, and into the remote of the checked-out ones. A submodule that
-/// fails (a `file://` URL, a link in its path) is reported; the others are still synced.
+/// fails (a link in its path) is reported; the others are still synced.
 pub fn sync_submodules(repo: &Repository, recursive: bool) -> Result<(), SubmoduleError> {
     let mut failures = Vec::new();
     sync_in(repo, "", recursive, &mut failures)?;
@@ -631,9 +619,6 @@ fn sync_one(repo: &Repository, submodule: &mut git2::Submodule<'_>) -> Result<()
         .is_err()
     {
         return Ok(());
-    }
-    if let Some(url) = submodule.url()? {
-        validate_remote_url_scheme(url)?;
     }
     // libgit2 writes the checked-out submodule's config, through a link standing in its path.
     if let Some(workdir) = repo.workdir() {
@@ -858,16 +843,18 @@ pub(crate) fn update_recorded(
     mode: UpdateMode,
 ) -> Result<(), SubmoduleError> {
     let mut submodule = find_submodule(repo, path)?;
-    if let Ok(url) = repo
-        .config()?
-        .get_string(&format!("submodule.{}.url", submodule.name()?))
-    {
-        validate_remote_url_scheme(&url)?;
-    }
     if let Some(workdir) = repo.workdir() {
         crate::worktree_guard::refuse_linked_path(workdir, submodule.path())?;
     }
-    guarded_update(repo, &mut submodule, mode, CasePolicy::FromRepo, None)
+    // git's pull fetches in a checked-out submodule as the user's own fetch.
+    guarded_update(
+        repo,
+        &mut submodule,
+        mode,
+        CasePolicy::FromRepo,
+        None,
+        Requester::User,
+    )
 }
 
 /// The paths of `repo`'s initialized submodules (a URL in its config), in listing order.
@@ -893,20 +880,6 @@ pub(crate) fn update_submodule_with(
         return Ok(());
     }
 
-    // Validated unconditionally, not just on the recursive path: `submodule.update` below fetches
-    // straight from this configured URL via libgit2's own native update when the submodule isn't
-    // yet checked out, with no protocol check of its own — the recursive-only preflight
-    // (`ensure_recursive_update_is_safe`) doesn't run for a plain non-recursive update, which was
-    // the actual common case (the frontend defaults to non-recursive) SEC-002 initially missed.
-    // Reads the local `submodule.<name>.url` config key, same as `ensure_recursive_update_is_safe`
-    // does below, since that (not `Submodule::url()`, which reflects `.gitmodules` and ignores a
-    // local override) is what `submodule.update` actually fetches from once initialized.
-    if let Ok(name) = submodule.name() {
-        if let Ok(url) = repo.config()?.get_string(&format!("submodule.{name}.url")) {
-            validate_remote_url_scheme(&url)?;
-        }
-    }
-
     // libgit2 clones into the submodule's path as it finds it, following a symlink that stands
     // there or above it out of the repository.
     if let Some(workdir) = repo.workdir() {
@@ -923,6 +896,7 @@ pub(crate) fn update_submodule_with(
         mode,
         policy,
         reborrow(&mut credentials),
+        Requester::Submodule,
     )?;
 
     if recursive {
@@ -942,12 +916,16 @@ pub(crate) fn update_submodule_with(
 ///
 /// As in git, a checked-out submodule whose HEAD is the target is left alone, and with `mode`
 /// `rebase` or `merge` its branch is fast-forwarded (or refused, see `submodule_update_mode`).
+///
+/// A local URL is cloned, and fetched from in a checked-out submodule for `requester`, only as
+/// git allows it (see `submodule_transport`).
 fn guarded_update(
     repo: &Repository,
     submodule: &mut git2::Submodule<'_>,
     mode: UpdateMode,
     policy: CasePolicy,
     mut credentials: Credentials<'_>,
+    requester: Requester,
 ) -> Result<(), SubmoduleError> {
     let name = submodule.name()?.to_string();
     // A file another program holds open: say so, not libgit2's raw error (#303). Named from the
@@ -971,7 +949,7 @@ fn guarded_update(
             .ok_or_else(|| git2::Error::from_str("could not get ID of submodule in index"))?;
         if sub.find_commit(target).is_err() {
             // libgit2 would fetch it from the submodule's default remote too.
-            download_target_from_origin(&sub, target, reborrow(&mut credentials))?;
+            download_target_from_origin(&sub, target, reborrow(&mut credentials), requester)?;
         }
         let commit = sub.find_commit(target)?;
         let tree = commit.tree()?;
@@ -1050,6 +1028,10 @@ fn guarded_update(
     let mut options = git2::SubmoduleUpdateOptions::new();
     options.checkout(no_checkout);
     let user_config = git2::Config::open_default()?;
+    // libgit2 clones from the URL `init` wrote into the config.
+    if let Ok(configured) = repo.config()?.get_string(&format!("submodule.{name}.url")) {
+        refuse_file_transport(&user_config, &configured, Requester::Submodule)?;
+    }
     let url = submodule
         .url()
         .ok()
@@ -1139,6 +1121,7 @@ fn update_nested_submodules(
             mode,
             policy,
             reborrow(&mut credentials),
+            Requester::Submodule,
         )?;
         update_nested_submodules(&submodule.open()?, policy, reborrow(&mut credentials))?;
     }
@@ -1161,7 +1144,12 @@ fn ensure_recursive_update_is_safe(
 
     if submodule.workdir_id().is_some() {
         let selected_repo = submodule.open()?;
-        download_target_from_origin(&selected_repo, target_id, reborrow(&mut credentials))?;
+        download_target_from_origin(
+            &selected_repo,
+            target_id,
+            reborrow(&mut credentials),
+            Requester::Submodule,
+        )?;
         ensure_nested_submodules_initialized_at(
             &selected_repo,
             target_id,
@@ -1202,6 +1190,7 @@ fn ensure_nested_submodules_initialized_at(
                 &nested_repo,
                 nested_target_id,
                 reborrow(&mut credentials),
+                Requester::Submodule,
             )?;
             ensure_nested_submodules_initialized_at(
                 &nested_repo,
@@ -1259,16 +1248,19 @@ fn collect_gitlinks(
     Ok(())
 }
 
+/// A fetch in the checked-out submodule `repo`, which reads its own config, as git's does.
 fn download_target_from_origin(
     repo: &Repository,
     target_id: Oid,
     credentials: Credentials<'_>,
+    requester: Requester,
 ) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
         let mut origin = repo.find_remote("origin")?;
         let url = origin.url().unwrap_or_default().to_string();
         crate::network::refuse_plain_http_through_proxy(&repo.config()?, Some("origin"), &url)?;
         let config = crate::remote_url_includes::config(repo)?;
+        refuse_file_transport(&config, &url, requester)?;
         let mut options = fetch_options(&config, &url, credentials)?;
         origin.download::<&str>(&[], Some(&mut options))?;
     }
@@ -1283,7 +1275,8 @@ fn download_target_from_url(
     credentials: Credentials<'_>,
 ) -> Result<(), SubmoduleError> {
     if repo.find_commit(target_id).is_err() {
-        validate_remote_url_scheme(url)?;
+        // In place of the submodule's clone: the user's config, as git's clone reads.
+        refuse_file_transport(&git2::Config::open_default()?, url, Requester::Submodule)?;
         let mut remote = repo.remote_anonymous(url)?;
         crate::network::refuse_plain_http_through_proxy(&repo.config()?, None, url)?;
         let config = crate::remote_url_includes::config(repo)?;
@@ -1365,27 +1358,24 @@ fn default_remote_url(repo: &Repository) -> Option<String> {
     remote.url().ok().map(str::to_string)
 }
 
-/// Rejects an explicit `file://` submodule URL before this preflight check fetches it. `url`
-/// here comes straight from `.gitmodules`/`submodule.<name>.url`, i.e. it's attacker-controlled
-/// if the outer repo is untrusted — a malicious `.gitmodules` pointing a submodule at
-/// `file:///etc/passwd`-style would otherwise let this preflight check read arbitrary local
-/// paths on the host. See issue SEC-002.
-///
-/// Deliberately narrow: bare/relative local filesystem paths (`../sibling-repo`) and scp-like
-/// `user@host:path` SSH shorthand are left alone, matching vanilla `git submodule`'s own
-/// behavior — this repo's own test fixtures rely on local-path "remotes" to simulate a remote
-/// without a network, and a real user may legitimately point a submodule at a local repo. Only
-/// an explicit `file://` scheme is both a distinct attacker-actionable vector (real
-/// `.gitmodules` configs targeting a local repo essentially never write it with a `file://`
-/// prefix) and reliably detectable via `Url::parse`, unlike distinguishing a hostile bare path
-/// from a legitimate one.
-fn validate_remote_url_scheme(url: &str) -> Result<(), SubmoduleError> {
-    if let Ok(parsed) = Url::parse(url) {
-        if parsed.scheme() == "file" {
-            return Err(SubmoduleError::DisallowedUrlScheme(url.to_string()));
-        }
+/// [`SubmoduleError::FileTransportNotAllowed`] when `config` doesn't let `requester` clone or
+/// fetch from `url`.
+fn refuse_file_transport(
+    config: &git2::Config,
+    url: &str,
+    requester: Requester,
+) -> Result<(), SubmoduleError> {
+    match crate::submodule_transport::allowed(config, url, requester) {
+        true => Ok(()),
+        false => Err(SubmoduleError::FileTransportNotAllowed(url.to_string())),
     }
-    Ok(())
+}
+
+/// `./…` or `../…` (either separator): resolved against the superproject's remote.
+fn is_relative_url(url: &str) -> bool {
+    ["./", "../", ".\\", "..\\"]
+        .iter()
+        .any(|prefix| url.starts_with(prefix))
 }
 
 fn uninitialized_nested_submodule(path: &Path) -> SubmoduleError {

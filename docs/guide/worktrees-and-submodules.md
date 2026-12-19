@@ -56,6 +56,28 @@ you no longer need them.
 **Update recursively** to also update the submodules inside it; it shows once the repository
 has a submodule.
 
+A submodule whose URL is a folder on your computer is cloned or fetched only when your git
+config allows it, as git does since version 2.38.1. That covers a path (`/srv/git/lib`,
+`C:\repos\lib`), a `file://` URL, and a relative URL such as `../lib` when this repository's
+remote is itself a folder. Update, Add submodule and a clone with submodules then fail with
+"transport 'file' not allowed". To allow it, set `protocol.file.allow` to `always` in your own
+git config (`git config --global protocol.file.allow always`). Do that only if you trust the
+repositories whose submodules you update: their `.gitmodules` decides which folders are read.
+
+??? note "Details"
+    - Browsitory reads the setting where git does. For a clone (Add submodule, Update of a
+      submodule that isn't checked out yet, a clone with submodules) that is your own and the
+      system's git config; the repository's own settings don't count, as git doesn't read them
+      for the clone. For a fetch into a checked-out submodule (its recorded commit is missing)
+      that is the submodule's own settings, which include yours. `protocol.allow` counts when
+      `protocol.file.allow` isn't set, as in git; `user` (git's default) refuses here.
+    - An Update that finds the recorded commit already in the submodule fetches nothing, so a
+      local URL doesn't stop it.
+    - With `submodule.recurse`, a pull fetches a missing commit into a checked-out submodule as
+      `git pull` does: as your own fetch, which git's default `user` allows; `never` refuses
+      it. A pull clones no submodule from a local URL without `always`, as `git pull` doesn't.
+    - Sync copies a local or `file://` URL into the settings as `git submodule sync` does.
+
 Update follows the submodule's `update` setting (`submodule.⟨name⟩.update` in the repository's
 settings, else in `.gitmodules`), as `git submodule update` does: `none` skips the submodule
 (it is never cloned, also not by a clone with submodules), `checkout` (the default) checks out
@@ -120,7 +142,8 @@ and the others are still done.
 
 ??? note "Details"
 
-    - Add submodule refuses a `file://` URL, a URL holding a password or token (it would be
+    - Add submodule refuses a local path or `file://` URL unless your git config allows it
+      (see above), a URL holding a password or token (it would be
       written to `.gitmodules`), a folder outside the repository or named `.git`, a folder that
       is already in the index or holds files, and a folder beneath a symbolic link. A folder
       that exists and is empty is used. It also refuses when `.git/modules` still holds a

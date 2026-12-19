@@ -39,6 +39,30 @@ impl Sidecar {
     }
 }
 
+impl Sidecar {
+    /// [`Sidecar::spawn`] with a `HOME` whose `.gitconfig` allows the `file` transport, for
+    /// submodules cloned from local paths (git and Browsitory refuse them by default).
+    fn spawn_allowing_file_transport() -> Self {
+        let home = test_support::file_transport_home();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_vscode-sidecar"))
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("spawn vscode-sidecar");
+        let stdin = child.stdin.take().expect("child stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("child stdout"));
+        Self {
+            child,
+            stdin,
+            stdout,
+        }
+    }
+}
+
 impl Drop for Sidecar {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -1809,7 +1833,7 @@ fn submodule_add_and_section_actions_through_the_sidecar() {
     write_file(dir.path(), "a.txt", "a");
     commit_all(&repo, "base");
     let repo_path = dir.path().to_str().unwrap().to_string();
-    let mut sidecar = Sidecar::spawn();
+    let mut sidecar = Sidecar::spawn_allowing_file_transport();
     sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
 
     let added = sidecar.call(
@@ -1862,7 +1886,7 @@ fn submodule_add_takes_a_typed_token_through_the_sidecar() {
     write_file(dir.path(), "a.txt", "a");
     commit_all(&repo, "base");
     let repo_path = dir.path().to_str().unwrap().to_string();
-    let mut sidecar = Sidecar::spawn();
+    let mut sidecar = Sidecar::spawn_allowing_file_transport();
     sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
 
     let added = sidecar.call(

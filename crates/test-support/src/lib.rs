@@ -132,12 +132,21 @@ pub fn join_ts_declarations(
 
 /// Registers a constructor that runs [`install`] before `main` in the test binary this
 /// expands into. Use once per test binary, at module level.
+///
+/// `hermetic_git!(allow_file_transport)` runs [`install_allowing_file_transport`] instead, for
+/// a binary whose tests have Browsitory clone or fetch submodules from local paths.
 #[macro_export]
 macro_rules! hermetic_git {
     () => {
         #[$crate::__ctor::ctor(unsafe, crate_path = $crate::__ctor)]
         fn __browsitory_hermetic_git() {
             $crate::install();
+        }
+    };
+    (allow_file_transport) => {
+        #[$crate::__ctor::ctor(unsafe, crate_path = $crate::__ctor)]
+        fn __browsitory_hermetic_git() {
+            $crate::install_allowing_file_transport();
         }
     };
 }
@@ -235,6 +244,44 @@ pub fn install() {
             }
         }
     });
+}
+
+/// [`install`], then libgit2's global config is a file holding only `protocol.file.allow =
+/// always`: what a user sets to have submodules cloned and fetched from local paths, which git
+/// (since 2.38.1) and Browsitory refuse by default. Spawned `git` keeps the empty
+/// `GIT_CONFIG_GLOBAL`: a twin passes `-c protocol.file.allow=always` itself. Runs at most once
+/// per process, before any other thread, as [`install`] (use [`hermetic_git!`]).
+pub fn install_allowing_file_transport() {
+    static ONCE: Once = Once::new();
+    install();
+    ONCE.call_once(|| {
+        let dir = file_transport_home();
+        // SAFETY: as in `install`, this runs once, before `main`, with no other thread.
+        if let Err(err) = unsafe { git2::opts::set_search_path(git2::ConfigLevel::Global, dir) } {
+            eprintln!("test-support: could not set the file-transport global config: {err}");
+        }
+    });
+}
+
+/// A folder holding only `.gitconfig` with `protocol.file.allow = always`: libgit2's global
+/// config for [`install_allowing_file_transport`], and a `HOME` for a process a test starts
+/// (such as the sidecar) that should allow the `file` transport too. Created on first use and
+/// never deleted while tests run.
+pub fn file_transport_home() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = root_dir().join("file-transport-allowed");
+        let _ = std::fs::create_dir_all(dir.join(".config"));
+        let config = dir.join(".gitconfig");
+        let text = "[protocol \"file\"]\n\tallow = always\n";
+        if std::fs::read_to_string(&config).ok().as_deref() != Some(text) {
+            // Another test binary may read it meanwhile: never a half-written file.
+            let partial = dir.join(format!(".gitconfig.{}", std::process::id()));
+            let _ = std::fs::write(&partial, text);
+            let _ = std::fs::rename(&partial, &config);
+        }
+        dir
+    })
 }
 
 /// What a session's SSH agent hands its processes (#805). `ssh-keygen -Y sign`, which SSH
