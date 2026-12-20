@@ -133,6 +133,12 @@ impl Drop for NoPrompts {
     }
 }
 
+/// Whether a program started on this thread may ask the user for anything: not inside
+/// [`NoPrompts`].
+pub(crate) fn prompts_allowed() -> bool {
+    !NO_PROMPTS.with(Cell::get)
+}
+
 /// The program for a new SSH connection, `None` for the built-in transport.
 fn chosen_program() -> Result<Option<SshProgram>, String> {
     let Some(source) = SOURCE.get() else {
