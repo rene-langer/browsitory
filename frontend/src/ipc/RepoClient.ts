@@ -797,7 +797,11 @@ export type TransferErrorKind =
   | "HookFailed"
   | "LockHeld"
   /** A plain `http:` remote while a proxy is set, which libgit2 would reach around it (#1312). */
-  | "ProxyUnsupported";
+  | "ProxyUnsupported"
+  /** The built-in SSH met a host key `known_hosts` doesn't list or contradicts (#1467). */
+  | "SshHostKey"
+  /** The built-in SSH needs a key file's passphrase, or the one given didn't work (#1467). */
+  | "SshKeyPassphrase";
 
 /**
  * Mirrors `repo_service::wire::ErrorKind` (#496): what kind of failure a rejected request was,
@@ -1577,6 +1581,23 @@ export interface ExternalToolSettings {
 export interface SshSettings {
   program: string | null;
 }
+/**
+ * What the built-in SSH transport needs answered (#1467): a host key `known_hosts` doesn't list
+ * (confirm its fingerprint to add it), one that differs from the recorded key (never accepted
+ * here), or a key file's passphrase (`again` when the one given didn't work).
+ */
+export type SshPrompt =
+  | { kind: "UnknownHostKey"; host: string; port: number; keyType: string; fingerprint: string }
+  | {
+      kind: "ChangedHostKey";
+      host: string;
+      port: number;
+      keyType: string;
+      fingerprint: string;
+      knownHosts: string;
+      line: number;
+    }
+  | { kind: "Passphrase"; key: string; again: boolean };
 export type GitConfigSource = "System" | "Xdg" | "Global" | "Local" | "Worktree" | "Other";
 /** Where a user command (#893) appears besides the command palette. */
 export type UserCommandTarget = "Commit" | "Branch" | "Tag" | "File" | "Repository";
@@ -2617,6 +2638,15 @@ export interface RepoClient {
   getSshSettings(): Promise<SshSettings>;
   /** Refuses a program that can't be found. */
   setSshSettings(settings: SshSettings): Promise<void>;
+  /**
+   * What the built-in SSH transport's last failed connection needs answered (#1467): after a
+   * transfer failed with `SshHostKey` or `SshKeyPassphrase`; `null` when nothing is waiting.
+   */
+  sshPrompt(): Promise<SshPrompt | null>;
+  /** Adds the unknown host key shown with `fingerprint` to `~/.ssh/known_hosts`. */
+  acceptSshHostKey(host: string, port: number, fingerprint: string): Promise<void>;
+  /** The passphrase of the key file `key`, for its next connection only: never stored. */
+  unlockSshKey(key: string, passphrase: string): Promise<void>;
   /** The app-wide user commands and, with `repoPath`, that repository's own (#893). */
   listUserCommands(repoPath: string | null): Promise<UserCommands>;
   /**

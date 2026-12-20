@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use git_core::forge::ForgeProvider;
 use git_core::remote::{
     CredentialProvider, RemoteAuthMode, CREDENTIAL_STORE_FAILURE_ERROR, MISSING_CREDENTIAL_ERROR,
-    SSH_AGENT_FAILURE_ERROR,
 };
 use url::Url;
 
@@ -401,6 +400,8 @@ pub(crate) struct RemoteCredentialProvider<'a, S: CredentialStore, A = Libgit2Ss
     service: &'a CredentialService<S>,
     profile: Option<RemoteAuthMode>,
     ssh_agent: A,
+    /// The built-in SSH transport's sign-in: the agent, then the identity files (#1467).
+    ssh_keys: git_core::ssh_keys::SshKeys,
     /// A background fetch: HTTPS tokens come from `lookup_https_without_prompt`.
     without_prompt: bool,
 }
@@ -411,6 +412,7 @@ impl<'a, S: CredentialStore> RemoteCredentialProvider<'a, S, Libgit2SshAgent> {
             service,
             profile,
             ssh_agent: Libgit2SshAgent,
+            ssh_keys: Default::default(),
             without_prompt: false,
         }
     }
@@ -439,8 +441,19 @@ impl<'a, S: CredentialStore, A: SshAgent> RemoteCredentialProvider<'a, S, A> {
             service,
             profile,
             ssh_agent,
+            ssh_keys: Default::default(),
             without_prompt: false,
         }
+    }
+}
+
+impl<S: CredentialStore, A: SshAgent> RemoteCredentialProvider<'_, S, A> {
+    fn ssh_key(&mut self, url: &str, username: Option<&str>) -> Result<git2::Cred, git2::Error> {
+        let agent = &self.ssh_agent;
+        self.ssh_keys
+            .credential(url, username.unwrap_or("git"), &|user| {
+                agent.credential(user)
+            })
     }
 }
 
@@ -471,14 +484,8 @@ impl<S: CredentialStore, A: SshAgent> CredentialProvider for RemoteCredentialPro
                 };
                 git2::Cred::userpass_plaintext(&credential.username, &credential.token)
             }
-            Some(RemoteAuthMode::SshAgent) => self
-                .ssh_agent
-                .credential(username.unwrap_or("git"))
-                .map_err(|_| git2::Error::from_str(SSH_AGENT_FAILURE_ERROR)),
-            None if _allowed.is_ssh_key() => self
-                .ssh_agent
-                .credential(username.unwrap_or("git"))
-                .map_err(|_| git2::Error::from_str(SSH_AGENT_FAILURE_ERROR)),
+            Some(RemoteAuthMode::SshAgent) => self.ssh_key(url, username),
+            None if _allowed.is_ssh_key() => self.ssh_key(url, username),
             None if url.starts_with("https://") || url.starts_with("http://") => {
                 Err(git2::Error::from_str(MISSING_CREDENTIAL_ERROR))
             }
@@ -497,12 +504,12 @@ mod tests {
     use std::collections::HashMap;
 
     use git_core::forge::ForgeProvider;
-    use git_core::remote::{CredentialProvider, RemoteAuthMode};
+    use git_core::remote::{CredentialProvider, RemoteAuthMode, SSH_AGENT_FAILURE_ERROR};
 
     use super::{
         CredentialKey, CredentialService, CredentialSession, CredentialStore, CredentialStoreError,
         RemoteCredentialProvider, CREDENTIAL_LOOKUP_FAILURE_ERROR, CREDENTIAL_STORE_FAILURE_ERROR,
-        MISSING_CREDENTIAL_ERROR, SSH_AGENT_FAILURE_ERROR,
+        MISSING_CREDENTIAL_ERROR,
     };
 
     #[derive(Default)]

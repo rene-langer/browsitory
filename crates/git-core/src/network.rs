@@ -258,15 +258,23 @@ impl TlsSettings {
     }
 
     /// With `verify` off, a server's certificate is accepted whatever libgit2 found. An SSH host
-    /// key is never the TLS settings' business.
-    pub(crate) fn check_certificates(&self, callbacks: &mut git2::RemoteCallbacks<'_>) {
-        if self.verify {
+    /// key is never the TLS settings' business: `ssh_keys` checks it against every
+    /// `known_hosts` file OpenSSH reads (#1467). An HTTPS remote whose certificates are verified
+    /// gets no callback: with one, libgit2 reports a refused certificate as a generic error.
+    pub(crate) fn check_certificates(&self, url: &str, callbacks: &mut git2::RemoteCallbacks<'_>) {
+        let lower = url.to_ascii_lowercase();
+        if self.verify && (lower.starts_with("https://") || lower.starts_with("http://")) {
             return;
         }
-        callbacks.certificate_check(|certificate, _host| {
+        let verify = self.verify;
+        callbacks.certificate_check(move |certificate, host| {
+            if let Some(key) = certificate.as_hostkey().and_then(|key| key.hostkey()) {
+                crate::ssh_keys::check_host_key(host, key)?;
+                return Ok(git2::CertificateCheckStatus::CertificateOk);
+            }
             Ok(match certificate.as_x509() {
-                Some(_) => git2::CertificateCheckStatus::CertificateOk,
-                None => git2::CertificateCheckStatus::CertificatePassthrough,
+                Some(_) if !verify => git2::CertificateCheckStatus::CertificateOk,
+                _ => git2::CertificateCheckStatus::CertificatePassthrough,
             })
         });
     }

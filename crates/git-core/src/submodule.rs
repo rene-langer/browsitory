@@ -809,7 +809,7 @@ fn fetch_options<'a>(
             credentials.credential(url, username, allowed)
         });
     }
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(url, &mut callbacks);
     let headers = crate::network::extra_headers(config, url);
     let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
     let mut fetch = git2::FetchOptions::new();

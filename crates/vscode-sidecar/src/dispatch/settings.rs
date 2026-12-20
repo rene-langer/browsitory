@@ -1,7 +1,7 @@
 use repo_service::wire::ErrorDto;
 use repo_service::wire::{
     AppearanceSettingsDto, CommitMessageSettingsDto, DiffSettingsDto, FetchSettingsDto,
-    FontFamilyDto, KeybindingSettingsDto, SshSettingsDto, UpdateSettingsDto,
+    FontFamilyDto, KeybindingSettingsDto, SshPromptDto, SshSettingsDto, UpdateSettingsDto,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -67,6 +67,38 @@ pub(super) fn get_ssh_settings() -> Result<Value, ErrorDto> {
 pub(super) fn set_ssh_settings(params: SetSshSettingsParams) -> Result<Value, ErrorDto> {
     git_core::ssh_program::check_ssh_program(params.settings.program.as_deref())?;
     config::set_ssh_settings(&params.settings.into()).map_err(ErrorDto::from_error)?;
+    Ok(Value::Null)
+}
+
+/// What the built-in SSH transport's last failed connection needs answered (#1467).
+pub(super) fn ssh_prompt() -> Result<Value, ErrorDto> {
+    let prompt = git_core::ssh_keys::latest_prompt().map(SshPromptDto::from);
+    serde_json::to_value(prompt).map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AcceptSshHostKeyParams {
+    host: String,
+    port: u16,
+    fingerprint: String,
+}
+
+/// Adds the unknown host key shown with `fingerprint` to `~/.ssh/known_hosts`.
+pub(super) fn accept_ssh_host_key(params: AcceptSshHostKeyParams) -> Result<Value, ErrorDto> {
+    git_core::ssh_keys::accept_host_key(&params.host, params.port, &params.fingerprint)?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+pub(super) struct UnlockSshKeyParams {
+    key: String,
+    passphrase: String,
+}
+
+/// The passphrase of the key file `key`, for its next connection only: never stored.
+pub(super) fn unlock_ssh_key(params: UnlockSshKeyParams) -> Result<Value, ErrorDto> {
+    git_core::ssh_keys::give_passphrase(std::path::Path::new(&params.key), &params.passphrase);
     Ok(Value::Null)
 }
 

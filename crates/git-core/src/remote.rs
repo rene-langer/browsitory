@@ -1173,6 +1173,15 @@ impl RemoteError {
                 TransferErrorKind::SshAgentFailure
             }
             Self::Git(error) | Self::Unreachable(error)
+                if error.class() == git2::ErrorClass::Ssh
+                    && error.code() == ErrorCode::Certificate =>
+            {
+                TransferErrorKind::SshHostKey
+            }
+            Self::Git(error) if error.message() == SSH_KEY_PASSPHRASE_ERROR => {
+                TransferErrorKind::SshKeyPassphrase
+            }
+            Self::Git(error) | Self::Unreachable(error)
                 if error.message() == PLAIN_HTTP_PROXY_ERROR =>
             {
                 TransferErrorKind::ProxyUnsupported
@@ -1610,7 +1619,7 @@ fn fetch_with(
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
-    tls.check_certificates(&mut connect_callbacks);
+    tls.check_certificates(&remote_url, &mut connect_callbacks);
     let local = !remote.url().is_ok_and(|url| !is_local_url(url));
     let mut connection = crate::network::connect(
         &mut remote,
@@ -1681,7 +1690,7 @@ fn fetch_with(
         });
         true
     });
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(&remote_url, &mut callbacks);
     let mut options = FetchOptions::new();
     options
         .remote_callbacks(callbacks)
@@ -3629,7 +3638,7 @@ fn push_refs(
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
-    tls.check_certificates(&mut connect_callbacks);
+    tls.check_certificates(&push_url, &mut connect_callbacks);
     let mut connection = crate::network::connect(
         &mut remote,
         Direction::Push,
@@ -3706,7 +3715,7 @@ fn push_refs(
         Ok(())
     });
 
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(&push_url, &mut callbacks);
     let mut options = PushOptions::new();
     options
         .remote_callbacks(callbacks)

@@ -1294,6 +1294,40 @@ pub fn fetch_settings() -> Cases<config::FetchSettings> {
     ]
 }
 
+/// #1467: one prompt of each kind the built-in SSH leaves.
+pub fn ssh_prompts() -> Cases<git_core::ssh_keys::SshPrompt> {
+    use git_core::ssh_keys::SshPrompt;
+    vec![
+        case(
+            "unknown-host-key",
+            SshPrompt::UnknownHostKey {
+                host: "example.org".to_string(),
+                port: 22,
+                key_type: "ssh-ed25519".to_string(),
+                fingerprint: "SHA256:abc".to_string(),
+            },
+        ),
+        case(
+            "changed-host-key",
+            SshPrompt::ChangedHostKey {
+                host: "example.org".to_string(),
+                port: 2222,
+                key_type: "ssh-ed25519".to_string(),
+                fingerprint: "SHA256:def".to_string(),
+                known_hosts: std::path::PathBuf::from("/home/u/.ssh/known_hosts"),
+                line: 3,
+            },
+        ),
+        case(
+            "passphrase",
+            SshPrompt::Passphrase {
+                key: std::path::PathBuf::from("/home/u/.ssh/id_ed25519"),
+                again: true,
+            },
+        ),
+    ]
+}
+
 pub fn ssh_settings() -> Cases<config::SshSettings> {
     vec![
         case("built-in", config::SshSettings { program: None }),

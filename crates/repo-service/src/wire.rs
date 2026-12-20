@@ -4506,6 +4506,71 @@ impl From<SshSettingsDto> for config::SshSettings {
     }
 }
 
+/// What the built-in SSH transport needs the user to answer (#1467), left by the last
+/// connection that failed with `SshHostKey` or `SshKeyPassphrase`.
+#[derive(Debug, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "SshPrompt"))]
+#[serde(tag = "kind", rename_all_fields = "camelCase")]
+pub enum SshPromptDto {
+    /// `known_hosts` doesn't list the host: confirm `fingerprint` to add it.
+    UnknownHostKey {
+        host: String,
+        port: u16,
+        key_type: String,
+        fingerprint: String,
+    },
+    /// The host's key isn't the one `known_hosts` records at `line`: never accepted here.
+    ChangedHostKey {
+        host: String,
+        port: u16,
+        key_type: String,
+        fingerprint: String,
+        known_hosts: String,
+        line: usize,
+    },
+    /// The key file `key` needs its passphrase; `again` when the one given didn't work.
+    Passphrase { key: String, again: bool },
+}
+
+impl From<git_core::ssh_keys::SshPrompt> for SshPromptDto {
+    fn from(prompt: git_core::ssh_keys::SshPrompt) -> Self {
+        use git_core::ssh_keys::SshPrompt;
+        match prompt {
+            SshPrompt::UnknownHostKey {
+                host,
+                port,
+                key_type,
+                fingerprint,
+            } => Self::UnknownHostKey {
+                host,
+                port,
+                key_type,
+                fingerprint,
+            },
+            SshPrompt::ChangedHostKey {
+                host,
+                port,
+                key_type,
+                fingerprint,
+                known_hosts,
+                line,
+            } => Self::ChangedHostKey {
+                host,
+                port,
+                key_type,
+                fingerprint,
+                known_hosts: known_hosts.display().to_string(),
+                line,
+            },
+            SshPrompt::Passphrase { key, again } => Self::Passphrase {
+                key: key.display().to_string(),
+                again,
+            },
+        }
+    }
+}
+
 /// The `[keybindings]` preferences (#898): each shortcut the user changed, by id, with its keys
 /// as names ("mod+shift+k", "F4"); an empty list is a shortcut without keys. The frontend owns
 /// the ids and the key names and drops what it can't use.
@@ -5167,6 +5232,7 @@ mod ts_bindings {
             StopTrackingIgnoreDto,
             ExternalToolSettingsDto,
             SshSettingsDto,
+            SshPromptDto,
             UserCommandTargetDto,
             UserCommandDto,
             UserCommandInput,

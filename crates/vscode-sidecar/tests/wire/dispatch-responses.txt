@@ -9,6 +9,9 @@ abort_rebase/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"in
 abort_sequence/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct AbortSequenceParams","data":{"kind":"Other","message":"invalid type: null, expected struct AbortSequenceParams"}}}
 abort_sequence/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 abort_sequence/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct AbortSequenceParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct AbortSequenceParams"}}}
+accept_ssh_host_key/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct AcceptSshHostKeyParams","data":{"kind":"Other","message":"invalid type: null, expected struct AcceptSshHostKeyParams"}}}
+accept_ssh_host_key/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `host`","data":{"kind":"Other","message":"missing field `host`"}}}
+accept_ssh_host_key/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct AcceptSshHostKeyParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct AcceptSshHostKeyParams"}}}
 add_remote/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct AddRemoteParams","data":{"kind":"Other","message":"invalid type: null, expected struct AddRemoteParams"}}}
 add_remote/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 add_remote/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct AddRemoteParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct AddRemoteParams"}}}
@@ -621,6 +624,9 @@ set_update_settings/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"messa
 set_user_commands/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct SetUserCommandsParams","data":{"kind":"Other","message":"invalid type: null, expected struct SetUserCommandsParams"}}}
 set_user_commands/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `commands`","data":{"kind":"Other","message":"missing field `commands`"}}}
 set_user_commands/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct SetUserCommandsParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct SetUserCommandsParams"}}}
+ssh_prompt/absent {"jsonrpc":"2.0","id":7,"result":null}
+ssh_prompt/empty {"jsonrpc":"2.0","id":7,"result":null}
+ssh_prompt/string {"jsonrpc":"2.0","id":7,"result":null}
 stage_file/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RepoFilePathParams","data":{"kind":"Other","message":"invalid type: null, expected struct RepoFilePathParams"}}}
 stage_file/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 stage_file/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RepoFilePathParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RepoFilePathParams"}}}
@@ -657,6 +663,9 @@ sync_submodules/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":
 undo_last/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: null, expected struct RepoPathParams"}}}
 undo_last/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `repoPath`","data":{"kind":"Other","message":"missing field `repoPath`"}}}
 undo_last/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct RepoPathParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct RepoPathParams"}}}
+unlock_ssh_key/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct UnlockSshKeyParams","data":{"kind":"Other","message":"invalid type: null, expected struct UnlockSshKeyParams"}}}
+unlock_ssh_key/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `key`","data":{"kind":"Other","message":"missing field `key`"}}}
+unlock_ssh_key/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct UnlockSshKeyParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct UnlockSshKeyParams"}}}
 unpin_recent_repo/absent {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: null, expected struct PinRecentRepoParams","data":{"kind":"Other","message":"invalid type: null, expected struct PinRecentRepoParams"}}}
 unpin_recent_repo/empty {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"missing field `path`","data":{"kind":"Other","message":"missing field `path`"}}}
 unpin_recent_repo/string {"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"invalid type: string \"x\", expected struct PinRecentRepoParams","data":{"kind":"Other","message":"invalid type: string \"x\", expected struct PinRecentRepoParams"}}}
