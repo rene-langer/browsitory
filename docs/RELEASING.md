@@ -89,6 +89,14 @@ then set `TAURI_CLI_VERSION` to the new version. The warning goes away and the r
 back. If a release's `build-release` still fails on a download, re-run that job:
 the tag doesn't need to move.
 
+### OpenSSL build tools (Windows)
+
+On Windows, libssh2 is built against a vendored OpenSSL (#1520), which MSVC builds compile with
+a native Perl and NASM. The Windows jobs of `build-release`, `build-vsix-release` and CI's
+`rust`, `build-dist` and `build-vsix` run `scripts/ci-windows-openssl-tools.ps1` first: it
+installs NASM from Chocolatey at a pinned version (with retries) and points the build at the
+image's Strawberry Perl. A Chocolatey outage fails that step; re-run the job.
+
 ### Preparing the changelog
 
 Pull requests don't edit `CHANGELOG.md`. Each adds a fragment, `changelog.d/<issue>-<slug>.md`

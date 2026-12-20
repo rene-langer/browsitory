@@ -291,7 +291,8 @@ jobs:
     # Runs even when `changes` failed (then everything runs); see there.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Windows took about 30 minutes before it built OpenSSL too (#1520).
+    timeout-minutes: 55
     # "true" unless the `changes` job said "false"; each step checks it.
     env:
       RUN_STEPS: ${{ needs.changes.outputs.rust != 'false' }}
@@ -319,6 +320,11 @@ jobs:
       - name: Install Rust
         if: env.RUN_STEPS == 'true'
         run: rustup toolchain install
+      # NASM and Strawberry Perl for the OpenSSL libssh2 is built against on Windows (#1520).
+      - name: OpenSSL build tools (Windows)
+        if: env.RUN_STEPS == 'true' && matrix.os == 'windows-latest'
+        shell: pwsh
+        run: scripts/ci-windows-openssl-tools.ps1
       # Caches ~/.cargo and the dependencies in target/ (#308). The key is the job id plus the
       # rustc version and host, so each OS gets its own cache. Only main saves; PRs restore
       # main's cache and never write one, so a PR can't evict or poison it. The action sets
@@ -703,6 +709,11 @@ jobs:
         run: |
           rustup toolchain install
           for target in ${TARGETS//,/ }; do rustup target add "$target"; done
+      # NASM and Strawberry Perl for the OpenSSL libssh2 is built against on Windows (#1520).
+      - name: OpenSSL build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci-windows-openssl-tools.ps1
       # Caches ~/.cargo only (the registry), not target/:
       # the release builds for three OSes would take a large share of the 10 GB repository
       # cache limit and evict the caches the PR jobs use. This job runs only on main.
@@ -799,6 +810,11 @@ jobs:
         run: |
           rustup toolchain install
           for target in ${TARGETS//,/ }; do rustup target add "$target"; done
+      # NASM and Strawberry Perl for the OpenSSL libssh2 is built against on Windows (#1520).
+      - name: OpenSSL build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci-windows-openssl-tools.ps1
       - uses: pnpm/action-setup@v6
         with:
           version: 12

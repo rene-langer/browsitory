@@ -19,6 +19,24 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
+# OpenSSL, which libssh2 is built against (#1520), is compiled from source: its Configure needs a
+# native Windows Perl (Git for Windows' and MSYS2's Perl fail), and NASM for its assembly, which
+# the build would otherwise leave out without a word.
+$perl = if ($env:OPENSSL_SRC_PERL) { $env:OPENSSL_SRC_PERL } elseif ($env:PERL) { $env:PERL } else { "perl" }
+if (-not (Get-Command $perl -ErrorAction SilentlyContinue)) {
+    Write-Error "perl not found: install Strawberry Perl (https://strawberryperl.com)"
+    exit 1
+}
+$perlOs = & $perl -e 'print $^O'
+if ($perlOs -ne "MSWin32") {
+    Write-Error "$perl is a $perlOs Perl; OpenSSL's build needs a native Windows Perl such as Strawberry Perl: put it first on PATH or set OPENSSL_SRC_PERL to its perl.exe"
+    exit 1
+}
+if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+    Write-Error "nasm not found on PATH (https://www.nasm.us)"
+    exit 1
+}
+
 Write-Host "==> Installing frontend dependencies"
 pnpm --dir "$repoRoot\frontend" install --frozen-lockfile
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
