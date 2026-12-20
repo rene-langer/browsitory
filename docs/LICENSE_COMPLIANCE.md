@@ -47,7 +47,7 @@ carry their own verification date in the Notes column. CI checks the full transi
 | tauri-plugin-process 2 | Apache-2.0 OR MIT | `tauri-app` — restarts the app to apply a downloaded update. Source: [crates.io](https://crates.io/crates/tauri-plugin-process); verified with `cargo info tauri-plugin-process` on 2026-08-26. |
 | tauri-plugin-single-instance 2 | Apache-2.0 OR MIT | `tauri-app` — a second launch shows the running app's window instead of starting a second process (#1136); pulls in no crate the tree didn't have (zbus on Linux already came with it). Source: [crates.io](https://crates.io/crates/tauri-plugin-single-instance/2.5.5); verified with `cargo info tauri-plugin-single-instance@2` on 2026-11-27. |
 | webkit2gtk 2.0.2 | MIT | `tauri-app`, Linux only — turns on spell checking for the window's web context with the locale's languages (#1291), which Tauri and wry don't expose. Already in the tree through wry (the same 2.0.2, Tauri's own `v2_40` feature), so it adds no crate and leaves the shipped tree and `THIRD_PARTY_NOTICES.md` as they were. Owner-approved in #1291. Source: [crates.io](https://crates.io/crates/webkit2gtk/2.0.2); verified with `cargo info webkit2gtk@2.0.2` on 2026-12-02. |
-| log 0.4 | MIT OR Apache-2.0 | `tauri-app` — logging facade used for the panic hook and any future backend log calls. Source: [crates.io](https://crates.io/crates/log); verified with `cargo info log` on 2026-08-28. |
+| log 0.4 | MIT OR Apache-2.0 | `tauri-app`, `repo-service`, `git-core` — logging facade: the backend's warnings, the start line and the panic hook (#1491), which the desktop app's log plugin writes to its file and the VSCode sidecar's logger to stderr. Already in the tree, so the shipped tree and `THIRD_PARTY_NOTICES.md` stay as they were. Source: [crates.io](https://crates.io/crates/log); verified with `cargo info log` on 2026-08-28 and 2026-12-19 (0.4.35). |
 | tauri-plugin-log 2 | Apache-2.0 OR MIT | `tauri-app` — rotated file logging (OS log dir) for failure diagnosis, backing `frontend`'s `@tauri-apps/plugin-log`. Source: [crates.io](https://crates.io/crates/tauri-plugin-log); verified with `cargo info tauri-plugin-log` on 2026-08-28. |
 
 ## JavaScript (`npm info <package> license`)
@@ -69,6 +69,8 @@ carry their own verification date in the Notes column. CI checks the full transi
 | @eslint/js | MIT | dev only |
 | eslint-plugin-react-hooks | MIT | dev only |
 | eslint-plugin-react-refresh | MIT | dev only |
+| eslint-plugin-jsx-a11y 6.10.2 | MIT | dev only; accessibility lint (#1458). Pulls in `axe-core` (MPL-2.0) and, through `language-tags`, `language-subtag-registry` (CC0-1.0), both under "JavaScript dev-tree exceptions". Source: `npm info eslint-plugin-jsx-a11y@6.10.2 license`, verified 2026-12-19. |
+| axe-core 4.14.1 | MPL-2.0 | dev only; the accessibility checks in Vitest (`src/test/axe.ts`, #1458). A licence outside the allowed list: owner exception for dev/test use only, never shipped (see "JavaScript dev-tree exceptions"). Source: `npm info axe-core@4.14.1 license`, verified 2026-12-19. |
 | typescript-eslint | MIT | dev only |
 | globals | MIT | dev only |
 | @vitejs/plugin-react | MIT | dev only |
@@ -133,6 +135,7 @@ and are dev-only test tooling, but are recorded here for completeness.
 | typescript | Apache-2.0 | same package as `frontend/`'s row above |
 | @types/node | MIT | same package as `frontend/`'s row above |
 | @types/mocha | MIT | |
+| axe-core | MPL-2.0 | the accessibility spec (`support/axe.ts`, #1458) injects it into the app's webview; owner exception, see "JavaScript dev-tree exceptions" |
 
 ## JavaScript, `extension/e2e/` (`npm info <package> license`)
 
@@ -152,6 +155,7 @@ library is involved, so this table has no dependency row for one.
 | @vscode/test-electron 2.5.2 | MIT | dev only; downloads/launches a real VSCode Extension Development Host for the harness. Source: `npm info @vscode/test-electron@2.5.2 license`, verified 2026-09-01. |
 | mocha 11.8.0 | MIT | dev only; test runner loaded by `suite/index.ts`. |
 | typescript 6.0.3 | Apache-2.0 | dev only; same package as the frontend row above. |
+| axe-core 4.14.1 | MPL-2.0 | dev only; the accessibility spec (`support/axe.ts`, #1458) injects it into the webview over CDP. Owner exception, see "JavaScript dev-tree exceptions". |
 
 ## JavaScript, `extension/publish/` (`npm info <package> license`)
 
@@ -330,11 +334,13 @@ not a lookalike such as `lightningcss-plugin`. Owner decision 2026-11-03 (#273).
 | lightningcss, lightningcss-*-* | 1 | MPL-2.0 | Vite's CSS minifier and its per-platform native binaries (`frontend/`, `extension/`'s vitest). A build tool; its output isn't covered. |
 | caniuse-lite | 1 | CC-BY-4.0 | Browser support data for browserslist (`eslint-plugin-react-hooks` > `@babel/core`). |
 | spdx-license-ids | 3 | CC0-1.0 | SPDX id list for package metadata tools (`@wdio/cli`, `e2e/` only). |
+| language-subtag-registry | 0.3 | CC0-1.0 | BCP 47 language tag data for `eslint-plugin-jsx-a11y` > `language-tags` (`frontend/` lint only). Owner decision 2026-12-20 (#1458), for this package alone. |
 | spdx-exceptions | 2 | CC-BY-3.0 | SPDX exception list, same tools. |
 | stream-buffers | 3 | Unlicense | `@wdio/local-runner` (`e2e/` only). |
 | @promptbook/utils | 0 | CC-BY-4.0 | `@wdio/utils` > `locate-app` (`e2e/` only). |
 | binaryextensions, editions, istextorbinary, textextensions, version-range | 6, 6, 9, 6, 4 | Artistic-2.0 | `@vscode/vsce` > secretlint > `istextorbinary` (packaging only). |
 | ovsx | 1 | EPL-2.0 | Open VSX's publishing tool, run only by `release.yml` from `extension/publish/` (#1110); before that the same version ran through `npx` as a build-only CI tool. Owner decision 2026-11-25 (#1110). |
+| axe-core | 4 | MPL-2.0 | The accessibility checks (#1458): Vitest in `frontend/` and the axe specs of `e2e/` and `extension/e2e/`. Dev and test only, never bundled or shipped. Owner decision 2026-12-19 (#1458), for axe-core alone: its wrappers (`vitest-axe`, `@axe-core/webdriverio`) aren't used, and no other MPL package is covered. |
 | @vscode/vsce-sign, @vscode/vsce-sign-*-* | 2 | Microsoft licence terms (`SEE LICENSE IN LICENSE.txt`, reported as Unknown) | Required by Microsoft's own publishing tool `@vscode/vsce`. Used only to package and publish, locally and in CI; never redistributed in the VSIX or the app. |
 
 | Clarified package | Versions | License | Reason |

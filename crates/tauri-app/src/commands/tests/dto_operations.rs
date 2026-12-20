@@ -125,6 +125,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         working_tree_encodings: Vec::new(),
         shallow: false,
         untracked_files_hidden: false,
+        partial_clone: false,
     });
     assert_eq!(
         serde_json::to_value(dto).unwrap(),
@@ -149,6 +150,7 @@ fn head_info_dto_serializes_camel_case_with_operation_name() {
         working_tree_encodings: Vec::new(),
         shallow: false,
         untracked_files_hidden: false,
+        partial_clone: false,
     });
     assert_eq!(
         serde_json::to_value(dto).unwrap()["squashMessage"],
@@ -252,6 +254,7 @@ fn sequence_outcome_and_progress_dtos_serialize_tagged_camel_case() {
             working_tree_encodings: Vec::new(),
             shallow: false,
             untracked_files_hidden: false,
+            partial_clone: false,
         }))
         .unwrap()
     };
@@ -529,6 +532,7 @@ fn head_info_with_rebase(health: git_core::rebase::RebaseHealth) -> serde_json::
         working_tree_encodings: Vec::new(),
         shallow: false,
         untracked_files_hidden: false,
+        partial_clone: false,
     }))
     .unwrap()
 }
@@ -577,6 +581,7 @@ fn head_info_dto_serializes_a_terminal_sequence() {
             working_tree_encodings: Vec::new(),
             shallow: false,
             untracked_files_hidden: false,
+            partial_clone: false,
         }))
         .unwrap()
     };
@@ -627,6 +632,7 @@ fn head_info_dto_serializes_a_terminal_rebase() {
             working_tree_encodings: Vec::new(),
             shallow: false,
             untracked_files_hidden: false,
+            partial_clone: false,
         }))
         .unwrap()
     };
@@ -682,6 +688,7 @@ fn head_info_dto_serializes_a_bisect() {
             working_tree_encodings: Vec::new(),
             shallow: false,
             untracked_files_hidden: false,
+            partial_clone: false,
         }))
         .unwrap()
     };

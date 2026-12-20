@@ -11,8 +11,9 @@ repository.
 
 | Git | Browsitory | Details |
 |---|---|---|
-| Repositories with SHA-256 object names (`git init --object-format=sha256`) or reftable refs (`--ref-format=reftable`) | Can't open them: the error shows Git's message. | [Open repositories](opening-repositories.md) |
-| Partial clones (`git clone --filter=blob:none`) download missing objects when needed | Opens them, but anything that needs an object not downloaded yet (an older diff, blame, a switch) fails with "object not found". | None yet |
+| Reftable refs (`git init --ref-format=reftable`, the default planned for Git 3.0) | Can't open them: the error says to convert the repository with `git refs migrate --ref-format=files`. | [Repository formats](opening-repositories.md#repository-formats-browsitory-cant-open) |
+| SHA-256 object names (`git init --object-format=sha256`), a repository format version above 1, or another extension libgit2 doesn't know | Can't open them: the error names the format or the extension. | [Repository formats](opening-repositories.md#repository-formats-browsitory-cant-open) |
+| Partial clones (`git clone --filter=blob:none`) download missing objects when needed | Opens them with a notice, but can't download a missing object: anything that needs one (an older diff, blame, a switch) fails, saying to run it with git or to download the files with `git backfill`. **Clone…** has no filter option. | [Partial clones](opening-repositories.md#partial-clones) |
 | `git clone --depth` from a local folder or `file://` URL | Refused: clone such a repository with **Full** history. | [Cloning](opening-repositories.md#cloning-and-creating-repositories) |
 | File names that aren't valid UTF-8 | Listed in a note, but Browsitory can't stage, discard or delete them. | [The file list](staging-and-committing.md#the-file-list) |
 | With `core.ignorecase` on Linux, two files whose names differ only in case lose one of them | Refuses the action that would lose one, before it changes anything. | [Troubleshooting](troubleshooting.md#files-whose-names-differ-only-in-case) |

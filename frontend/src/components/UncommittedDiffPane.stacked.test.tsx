@@ -207,12 +207,12 @@ describe("stacked view of all diffs (#793)", () => {
 
     fireEvent.click(await within(section("b.txt (unstaged)")).findByRole("button", { name: "Stage hunk" }));
     await waitFor(() =>
-      expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" }),
+      expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" }, ["unstaged b.txt"]),
     );
 
     fireEvent.click(await within(section("c.txt (staged)")).findByRole("button", { name: "Unstage hunk" }));
     await waitFor(() =>
-      expect(onUnstageHunk).toHaveBeenCalledWith("c.txt", 1, 1, { contextLines: 3, algorithm: "Default" }),
+      expect(onUnstageHunk).toHaveBeenCalledWith("c.txt", 1, 1, { contextLines: 3, algorithm: "Default" }, ["staged c.txt"]),
     );
   });
 

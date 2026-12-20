@@ -65,7 +65,7 @@ impl RebaseSlot<'_> {
                 Ok(())
             }
             Err(error) => {
-                eprintln!("browsitory: could not remove the ended rebase's state: {error}");
+                log::warn!("could not remove the ended rebase's state: {error}");
                 self.memory.forgotten = self.store.load(repo);
                 Err(error.into())
             }
@@ -90,7 +90,7 @@ impl RebaseSlot<'_> {
             *self.memory = RebaseMemory::default();
             return outcome;
         };
-        eprintln!("browsitory: could not update the rebase state: {store_error}");
+        log::warn!("could not update the rebase state: {store_error}");
         self.memory.fallback = Some(state.clone());
         match outcome {
             Ok(_) => Err(format!(

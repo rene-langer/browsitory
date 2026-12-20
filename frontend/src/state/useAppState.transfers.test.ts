@@ -63,6 +63,38 @@ describe("useAppState", () => {
     expect(result.current.state.pending).toBe(false);
   });
 
+  it("renders a burst of progress events a bounded number of times, ending with the latest (#1496)", async () => {
+    let listener: ((progress: TransferProgress) => void) | null = null;
+    const client = transferClient({
+      subscribeTransferProgress: (next) => {
+        listener = next;
+        return () => {};
+      },
+      pushCurrentBranch: async () => {
+        listener?.({ operationId: "push-7", operation: "PushBranch", phase: "Starting", errorKind: null, current: 0, total: 0, receivedBytes: 0, message: null, hookOutput: null });
+        return "push-7";
+      },
+    });
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useAppState(client, TEST_REPO_PATH);
+    });
+    await act(() => result.current.refresh());
+    await act(() => result.current.pushCurrentBranch("origin"));
+    const before = renders;
+
+    // Each IPC event arrives as its own task, so each is its own `act`.
+    for (let current = 1; current <= 1000; current++) {
+      act(() =>
+        listener?.({ operationId: "push-7", operation: "PushBranch", phase: "Receiving", errorKind: null, current, total: 1000, receivedBytes: current, message: null, hookOutput: null }),
+      );
+    }
+
+    expect(renders - before).toBeLessThan(200);
+    await waitFor(() => expect(result.current.state.transfer).toMatchObject({ phase: "Receiving", current: 1000 }));
+  });
+
   it("accepts a pull start event that arrives after the outcome fallback", async () => {
     let listener: ((progress: import("../ipc/RepoClient").TransferProgress) => void) | null = null;
     const client = transferClient({

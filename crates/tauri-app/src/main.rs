@@ -26,22 +26,22 @@ use commands::{
     get_commit_stats, get_commit_template, get_commit_tree, get_compare_commits,
     get_conflict_hunks, get_current_upstream, get_diff_settings, get_edit_rest,
     get_external_tool_settings, get_fetch_settings, get_file_at_commit, get_file_history,
-    get_file_sides, get_git_tools, get_graph_branch_selection, get_graph_remote_branch_selection,
-    get_head_info, get_keybinding_settings, get_last_seen_version, get_line_history,
-    get_merge_message, get_merge_options, get_merge_preview, get_patch, get_range_diff,
-    get_range_files, get_reflog, get_remote_upstreams, get_ssh_settings, get_stash_files,
-    get_status, get_status_with_stamp, get_tag_signature, get_undo_state, get_update_settings,
-    get_working_diff, get_working_tree_compare_diff, get_working_tree_compare_files,
-    has_https_credential, ignore_path, init_repo, init_submodule, list_branches,
-    list_font_families, list_open_repos, list_pull_requests, list_recent_authors,
-    list_recent_repos, list_reflog_refs, list_remote_branches, list_remotes, list_stashes,
-    list_submodules, list_tags, list_untracked_folder, list_workspaces, list_worktrees,
-    locate_commit, mark_resolved, open_diff_tool, open_external_url, open_in_editor,
-    open_merge_tool, open_patch_file, open_repo, open_terminal, persist_open_repos,
-    pick_repo_folder, pop_stash, preview_patch, prune_worktrees, pull_current_upstream,
-    pull_rebase, push_branch, push_commit, push_current_branch, push_notes, push_tags,
-    rebase_commit_part, rebase_continue, redo_last, remove_remote, remove_worktree, rename_branch,
-    rename_remote, reset_to_commit, resolve_add_delete_conflict, resolve_conflict,
+    get_file_sides, get_force_push_preview, get_git_tools, get_graph_branch_selection,
+    get_graph_remote_branch_selection, get_head_info, get_keybinding_settings,
+    get_last_seen_version, get_line_history, get_merge_message, get_merge_options,
+    get_merge_preview, get_patch, get_range_diff, get_range_files, get_reflog,
+    get_remote_upstreams, get_ssh_settings, get_stash_files, get_status, get_status_with_stamp,
+    get_tag_signature, get_undo_state, get_update_settings, get_working_diff,
+    get_working_tree_compare_diff, get_working_tree_compare_files, has_https_credential,
+    ignore_path, init_repo, init_submodule, list_branches, list_font_families, list_open_repos,
+    list_pull_requests, list_recent_authors, list_recent_repos, list_reflog_refs,
+    list_remote_branches, list_remotes, list_stashes, list_submodules, list_tags,
+    list_untracked_folder, list_workspaces, list_worktrees, locate_commit, mark_resolved,
+    open_diff_tool, open_external_url, open_in_editor, open_merge_tool, open_patch_file, open_repo,
+    open_terminal, persist_open_repos, pick_repo_folder, pop_stash, preview_patch, prune_worktrees,
+    pull_current_upstream, pull_rebase, push_branch, push_commit, push_current_branch, push_notes,
+    push_tags, rebase_commit_part, rebase_continue, redo_last, remove_remote, remove_worktree,
+    rename_branch, rename_remote, reset_to_commit, resolve_add_delete_conflict, resolve_conflict,
     resolve_whole_file, restore_file_version, restore_reflog_entry, restore_stash_file,
     reveal_in_file_manager, revert_commit, revert_many, save_file_version, save_forge_token,
     save_https_credential, save_patch_file, save_stash, save_workspace, scan_repos_in_root,
@@ -90,6 +90,8 @@ use commands::{list_missing_recent_repos, remove_recent_repo};
 use commands::{list_pinned_repos, pin_recent_repo, unpin_recent_repo};
 // Show the window again after a failed Restart to update (#1194).
 use commands::recover_from_failed_update;
+// The log folder for a bug report (#1491) and the page zoom (#1459).
+use commands::{open_logs, set_zoom};
 // Open or create .gitignore and .gitattributes (#624).
 use commands::{create_root_file, get_root_files};
 // Open .git/info/exclude (#1418) and forget a recorded resolution (#1420).
@@ -263,6 +265,7 @@ commands![
     cancel_transfer,
     push_current_branch,
     force_push_current_branch,
+    get_force_push_preview,
     get_head_info,
     amend_commit,
     get_undo_state,
@@ -367,7 +370,12 @@ commands![
     set_update_settings,
     recover_from_failed_update,
     background_fetch,
+    open_logs,
+    set_zoom,
 ];
+
+/// The size at which `browsitory.log` is renamed and a new one starts, in bytes.
+const LOG_FILE_SIZE: u128 = 2_000_000;
 
 fn main() {
     // Before any repository is opened: process-wide libgit2 settings (#840).
@@ -379,10 +387,10 @@ fn main() {
 
     // Installed before `.run()`, so it only fires once the log plugin below has a chance to
     // set up its logger: catches a worker thread panic (see worker/mod.rs's threading model
-    // notes) that would otherwise just silently stop replying to that repo's commands.
-    std::panic::set_hook(Box::new(|info| {
-        log::error!("panic: {info}");
-    }));
+    // notes) that would otherwise just silently stop replying to that repo's commands. Logged
+    // with the thread (a worker names its repository) and a backtrace, then Rust's default hook
+    // prints it to stderr as before (#1491).
+    repo_service::diagnostics::install_panic_hook(true);
 
     let mut builder = tauri::Builder::default();
     // First of all: a second launch shows the running app's window and exits before any other
@@ -403,6 +411,9 @@ fn main() {
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
                 ])
                 .level(log::LevelFilter::Info)
+                // Up to 6 files of 2 MB: enough for the sessions before a bug report, where the
+                // plugin's 40 KB kept little more than a few failed commands (#1491).
+                .max_file_size(LOG_FILE_SIZE)
                 .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))
                 .build(),
         )
@@ -414,6 +425,10 @@ fn main() {
         .manage(CloneState::default())
         .manage(launch::LaunchState::default())
         .setup(|app| {
+            repo_service::diagnostics::log_startup(
+                "desktop app",
+                &app.package_info().version.to_string(),
+            );
             identifier_migration::log_report(app.handle());
             commands::canonicalize_saved_repo_paths();
             app.manage(WatchState::new(app.handle().clone()));

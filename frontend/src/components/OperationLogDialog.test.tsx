@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { OperationLogChange, OperationLogEntry, OperationLogPage, RepoClient } from "../ipc/RepoClient";
+import { DEFAULT_APPEARANCE_SETTINGS } from "../ipc/RepoClient";
+import { AppearanceSettingsContext } from "../state/useAppearanceSettings";
 import { fakeRepoClient } from "../test/fakeRepoClient";
 import { OperationLogDialog } from "./OperationLogDialog";
 
@@ -343,6 +345,51 @@ describe("OperationLogDialog's details, cause first (#1022)", () => {
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+
+  // #1460: like every other date, the log's follow Preferences → Appearance → Date format and Time.
+  describe("with the Date format and Time preferences", () => {
+    const startedAt = new Date(2026, 10, 13, 14, 5, 7).getTime();
+
+    function renderWith(time: "H12" | "H24") {
+      const { repoClient } = client([page([entry(1, "Commit", { target: "First", startedAt })])]);
+      const settings = { ...DEFAULT_APPEARANCE_SETTINGS, dateFormat: "Iso" as const, timeFormat: time };
+      render(
+        <AppearanceSettingsContext.Provider
+          value={{ settings, update: vi.fn(), error: null, dismissError: vi.fn(), listFontFamilies: async () => [] }}
+        >
+          <OperationLogDialog client={repoClient} repoPath="/repo" focus="latest" onClose={vi.fn()} />
+        </AppearanceSettingsContext.Provider>,
+      );
+    }
+
+    it("writes the row's time and the details' start as ISO with a 24-hour clock", async () => {
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      try {
+        renderWith("H24");
+        const row = await screen.findByRole("button", { name: /^Commit First/ });
+        expect(row).toHaveTextContent("14:05:07 · 1.5 s");
+        expect(row).toHaveAccessibleName("Commit First, Succeeded, 14:05:07, 1.5 s");
+
+        fireEvent.click(row);
+        const details = screen.getByRole("region", { name: "Operation details" });
+        expect(within(details).getByText("Started").nextElementSibling).toHaveTextContent(/^2026-11-13 14:05:07$/);
+        fireEvent.click(within(details).getByRole("button", { name: "Copy details" }));
+        await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("\nStarted: 2026-11-13 14:05:07\n")));
+      } finally {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    });
+
+    it("writes them with a 12-hour clock when chosen", async () => {
+      renderWith("H12");
+      const row = await screen.findByRole("button", { name: /^Commit First/ });
+      expect(row).toHaveTextContent("2:05:07 PM · 1.5 s");
+      fireEvent.click(row);
+      const details = screen.getByRole("region", { name: "Operation details" });
+      expect(within(details).getByText("Started").nextElementSibling).toHaveTextContent(/^2026-11-13 2:05:07 PM$/);
+    });
   });
 
   it.each([

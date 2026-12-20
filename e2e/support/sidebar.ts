@@ -5,13 +5,13 @@ import { withFailureDiagnostics } from "./diagnostics";
 // (#394).
 
 /**
- * The header button that opens and closes the sidebar section `title`. `AccordionSection` labels
- * it with the section's title; matching that label keeps the selector unique, since a section's
- * body has toggles of its own (branch folders, remotes).
+ * The header button that opens and closes the sidebar section `title`: the button in the
+ * heading of the section's own header row (`AccordionSection`), which keeps the selector unique,
+ * since a section's body and its actions have toggles of their own (branch folders, menus).
  */
 export function sidebarSectionToggle(title: string): string {
   // The shown workspace only: the last few tabs stay mounted, hidden, in the background (#642).
-  return `[data-active-repo='true'] section[aria-label='${title}'] button[aria-expanded][aria-label='${title}']`;
+  return `[data-active-repo='true'] section[aria-label='${title}'] > [data-part='header'] > :is(h2, h3, h4) > button[aria-expanded]`;
 }
 
 /**

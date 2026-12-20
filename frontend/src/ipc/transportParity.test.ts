@@ -60,13 +60,14 @@ const SUBSCRIPTIONS = [
  * Desktop only. VSCode has its own Git: Clone and Git: Initialize Repository commands, so the
  * extension reports `supportsCloneAndInit: false` and these reject without calling anything.
  * `recoverFromFailedUpdate` follows a failed "Restart to update" (#1194); the extension updates
- * through VSCode.
+ * through VSCode. `setZoom` (#1459): VSCode zooms its own window.
  */
 const VSCODE_UNSUPPORTED = [
   "cloneRepo",
   "cancelClone",
   "initRepo",
   "recoverFromFailedUpdate",
+  "setZoom",
 ] as const satisfies readonly Method[];
 
 /**
@@ -250,6 +251,7 @@ describe("transport parity", () => {
       oldStart: ARGS[2],
       newStart: ARGS[3],
       ...ARGS[4],
+      expectedLines: ARGS[5],
     });
   });
 

@@ -205,7 +205,7 @@ describe("working-tree view (#639)", () => {
 
     fireEvent.click(within(viewer()).getByText("Stage hunk"));
 
-    expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" });
+    expect(onStageHunk).toHaveBeenCalledWith("b.txt", 1, 1, { contextLines: 3, algorithm: "Default" }, ["unstaged b.txt"]);
   });
 
   it("with Expand untracked files off (#623), loads an untracked file only on Show contents", async () => {
@@ -1186,6 +1186,41 @@ describe("untracked files hidden by status.showUntrackedFiles (#1357)", () => {
       />,
     );
     expect(screen.queryByText(/Untracked files aren't listed/)).toBeNull();
+  });
+});
+
+// #1472: a partial clone opens, but Browsitory can't download the objects it left out.
+describe("partial clone notice (#1472)", () => {
+  beforeEach(() => localStorage.clear());
+  const note =
+    "This repository is a partial clone: git downloads some of its files only when they're needed, " +
+    "and Browsitory can't download them. A diff, blame or switch that needs one fails: run it with git in " +
+    "a terminal, or download the missing files with git backfill.";
+
+  it("says what a partial clone can't do, until dismissed", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[entry("a.txt", false)]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc", partialClone: true }}
+      />,
+    );
+    const notice = screen.getByText(/is a partial clone/);
+    expect(notice).toHaveTextContent(note);
+
+    fireEvent.click(within(notice.closest("p")!).getByRole("button", { name: "Dismiss notice" }));
+    expect(screen.queryByText(/is a partial clone/)).toBeNull();
+  });
+
+  it("says nothing for a full clone", () => {
+    render(
+      <Pane
+        client={fakeRepoClient({ getWorkingDiff: diffNamingFile }, "empty")}
+        status={[entry("a.txt", false)]}
+        headInfo={{ ...NO_HEAD_INFO, headId: "abc" }}
+      />,
+    );
+    expect(screen.queryByText(/is a partial clone/)).toBeNull();
   });
 });
 

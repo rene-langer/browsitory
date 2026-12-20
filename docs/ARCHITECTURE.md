@@ -181,6 +181,16 @@ a character, and Backspace, Delete, Home, End, PageUp or PageDown with any modif
 No window shortcut runs while the focus is in a dialog, a menu or the palette
 (`useWorkspaceShortcuts`, #1117), except the palette's own key, which closes it.
 
+**Window zoom (#1459).** The desktop app zooms its webview as a browser does
+(`Webview::set_zoom` through the `set_zoom` command; Tauri's own zoom keys stay off), so icons,
+row heights and the graph scale with the text. `lib/zoom.ts` keeps the level (50 to 300 %) in
+web storage, and `state/useWindowZoom.ts` applies it at start and on each change and binds the
+`zoom-in`/`zoom-out`/`zoom-reset` shortcuts on the window itself, with or without a repository,
+in text fields and dialogs too. They are ordinary rebindable shortcuts marked `desktopOnly`:
+the VSCode webview never zooms (`setZoom` rejects there) and its shortcut sheet leaves them
+out, as VSCode's own zoom scales the panel. Interface size (`data-ui-size`) still sets only
+the text size, on top of the zoom.
+
 **VSCode's keys (#900).** In VSCode the keys are rebound in VSCode's own Keyboard Shortcuts
 (owner decision); Preferences → Keyboard links there (`open_vscode_keybindings` runs
 `workbench.action.openGlobalKeybindings` filtered to `browsitory.shortcut.`). VSCode has no API
@@ -598,7 +608,11 @@ remote folders' branch lists and a branch compare's range). When the
 history reads do run, the worker keeps each branch's ahead/behind count by its pair of tips
 (`git_core::ahead_behind::AheadBehindCache`, #112): only a branch or upstream that moved is
 counted again, the upstream reads after the branch list count nothing, the branch list drops the
-pairs it no longer lists, and a changed shallow or graft file forgets every count. The stash
+pairs it no longer lists, and a changed shallow or graft file forgets every count. These reads
+look up each remote once per call, not per branch (`git_core::remote_cache::Remotes`, #1495):
+libgit2's remote lookup reads the whole configuration, which grows with the tracking branches,
+so a lookup per branch made them quadratic (1,000 tracking branches: 38 s before, under 0.1 s
+after). The stash
 list, which every refresh reads, keeps each stash's file count and "has staged changes" by its
 commit id (`git_core::stash::StashCountCache`, #1070): a stash commit never changes, so its
 trees (an untracked folder saved with it included) are walked once per worker, and the list
@@ -756,6 +770,25 @@ registers its handlers there and shows the verdict on its rows like a branch dra
 `commitDropActions` (`lib/actions/commitActions.ts`): the commit menu's Cherry-pick rules, or the
 multi-selection's for several commits, and only the current branch takes the drop. The drop
 menu's choice runs back through the session: the pick, the parent picker or a sequence.
+
+### Language, dates and numbers
+
+Browsitory 1.0 is English only (owner decision on #1461): every string is an English literal in
+its component, plurals are built in place, backend error text is shown as it comes with an
+English hint by its kind (`lib/errorMessages.ts`), the extension's contributions have no
+`package.nls.json`, `<html lang="en">` is fixed, and the layout isn't checked right to left.
+There is no i18n framework; what one would take is in #1508 (Backlog).
+
+What does follow the user's locale is formatting, and it follows one rule, Preferences →
+Appearance → **Date format**: with **ISO** (the default) dates are `YYYY-MM-DD HH:MM` and
+numbers English (`1,234`, `1.5 s`); with **System**, dates, times and numbers all use the
+operating system's or webview's locale, as `Intl` sees it. Dates go through `lib/formatDate.ts`
+(`formatAbsoluteDate`, `formatShortDate`, `formatTime`, each taking `useDateFormat()`, which
+carries **Time** too), numbers through `lib/formatNumber.ts` (`formatNumber`, and
+`formatBytes` in `lib/fileSize.ts` on top of it): counts, sizes, durations, the find bar's and
+the search's status. No component calls `toLocaleString` or `Intl` with a hard-coded or default
+locale of its own. Words stay English whatever the setting: "3 days ago"
+(`formatRelativeDate`), the history's compact ages ("5m", "2d") and the units ("lines", "KB").
 
 ## git2 API gotchas
 
@@ -1779,6 +1812,19 @@ certificate.
   terminal rebase's own message), and one whose snapshot fails is refused too
   (`UndoRecorder::begin` returns the reply; the worker answers it and runs nothing). The stored
   operation's gate is checked first, so a gated command keeps the gate's reply.
+- **No unrecorded steps (#1490).** Every recordable command whose before-snapshot fails is
+  refused the same way ("Couldn't save the state for undo, so nothing was changed: …"), not only
+  the discards: run unrecorded, it would leave the step before it as the newest, and the next
+  Undo would take that one back. A command that ran but whose after-snapshot failed (or whose
+  entry couldn't be written while another holder kept the lock) is kept as
+  `UndoRecorder::not_recorded` and reported in `UndoState.notRecorded` (an id per occurrence; the
+  UI warns once). Each entry has an `id` (hex nanoseconds, unique in the history; absent in
+  entries saved before, then `UndoState.undoId` is absent too). `undo_last` takes the `expected`
+  id: another newest step answers `Superseded` and restores nothing. A success toast's Undo
+  records the newest id once its operation settled and compares it with the id from before the
+  operation's busy period (`useUndoRedoActions`): unchanged means no step was recorded, and the
+  Undo says so instead of undoing; otherwise it sends that id, as the toolbar's Undo sends the
+  id it shows.
 - **Size limit** (#1065): a `Full` snapshot stores no file over `SNAPSHOT_FILE_LIMIT` (50 MiB);
   it leaves the file out of the worktree tree and notes its stat data (size, mtime, inode, git
   mode) in `RepoSnapshot::skipped`, persisted in `undo.json` as an optional `skipped` map. Stored
@@ -4456,6 +4502,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   removed too: git-core asks `TransferReporter::clone_complete` before handing it over, and the
   phase (`Running` → `Complete`, or `Abandoned`) changes under one lock. The token typed in the
   dialog is saved on the helper, only for a clone handed over.
+- **Transfer progress is passed on at a bounded rate (#1496).** libgit2 reports progress about
+  once per object received or indexed and once per file checked out (1.4 million callbacks for
+  a 1-million-object clone). The worker's and the clone's wait loops pass their helper's reports
+  through `repo_service::progress_throttle::ProgressThrottle`: within one phase at most one per
+  100 ms, the latest; the first report of a phase, every report carrying the remote's own
+  message, and the last one before the operation ends always go out, so both transports (the
+  Tauri `transfer-progress` event, the sidecar's progress notifications) see a bounded stream
+  that ends with the final counts. The frontend does the same per render
+  (`lib/progressThrottle.ts`, used by `useRemoteTransferActions` and `CloneDialog`): each IPC
+  event is its own task, so React would otherwise render once per event.
 - Push and force push of the current branch go where `git-core::remote::push_target` resolves
   from `push.default` (unset = `simple`): `upstream`/`tracking` push to the upstream's branch,
   `current` to the local name, `simple`/`matching` only when the names match, `nothing` never.
@@ -4463,6 +4519,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   UI opens "Push to…" instead (`UpstreamInfo.push_branch` = null). The force-push lease reads the
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
+- **Force push as shown (#1493).** The confirmation reads `get_force_push_preview`
+  (`git_core::force_push::force_push_preview`): per destination, the tracking tip (the lease) and
+  the commits it loses, split into `rewritten` (reachable from the local branch's reflog: earlier
+  versions of your commits) and `foreign`. Confirming sends those tips as `leases`;
+  `force_push_current_branch` refuses before any transfer (`check_shown`) when a tracking tip
+  moved since (`LeaseMovedSinceShown`: a fetch landed while the dialog was open) or when the tip
+  was never on the local branch (`NotIntegrated`, git's `--force-if-includes`, always on: the
+  tip is reachable from a reflog entry newer than the tracking ref's last reflog entry, as git's
+  `is_reachable_in_reflog`, or from the branch). The UI keeps **Force push** off while there are
+  `foreign` commits. A pre-push hook retry reuses the same leases.
 - **The push remote (#1295).** `UpstreamInfo.push_remote` is git's `@{push}` remote:
   `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote, and
   `push_branch` is resolved against it (another remote than the upstream's: `simple` acts like
@@ -4568,6 +4634,40 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   and `graph_refresh_cached` sends a whole first page when the shallow or graft file changed since
   the loaded rows (their parents and marks would be stale). `RemoteInfo.single_branch`: the remote
   has fetch refspecs and none takes `refs/heads/*`.
+
+## Repository formats and partial clones (#1472)
+
+libgit2 1.9 opens only repositories with format version 0 or 1 and the extensions it knows
+(`noop`, `objectformat` with SHA-1 alone in our build, `worktreeconfig`, `preciousobjects`,
+`relativeworktrees`); anything else fails in `git_repository_open` with its own text
+("unsupported extension name extensions.refstorage"). Reftable and SHA-256 support aren't there,
+so `repo::open` doesn't try: when libgit2's open fails with an error of class `Repository`,
+`repo_format::diagnose` finds the git folder again (`Repository::discover_path`, which checks no
+extensions), reads the config of its common folder (`commondir`, for a linked worktree) and
+answers `RepoError::UnsupportedFormat`: a version above 1, then `objectformat = sha256`, then
+`refstorage = reftable` (with `git refs migrate --ref-format=files`), then the other extensions
+`git2::opts::get_extensions` doesn't list, by name. As in git and libgit2, extensions count only
+from version 1. Opening a repository in the hosts goes through `repo::open` (the worker, the
+registry's `repo_key`, the watcher), so the desktop app's open, recent list and clone result
+and the VSCode panel all show that message; `crates/git-core/tests/repository_format.rs` pins each case
+with repositories `git init` made, and that the conversion's result opens.
+
+A partial clone (`git clone --filter`) opens: git writes `remote.<name>.promisor = true` and no
+extension, and `configure_libgit2` adds `partialclone` to libgit2's extensions
+(`git2::opts::set_extensions`) for the `extensions.partialClone` older git wrote.
+`partial_clone::is_partial_clone` tells one as git does and fills `HeadInfo.partial_clone`, which
+the Changes pane shows as a notice. libgit2 has no promisor support: an object the clone left
+out reads as `ErrorCode::NotFound` of class `Odb`, which `ErrorKind::of_error` makes
+`ErrorKind::MissingObject` along any typed error's source chain. `ReadHandle::send`, which every
+request goes through, then asks whether the repository is a partial clone (only on such an
+error, so a clone made partial or full since the worker started counts as it is now) and puts
+`partial_clone::NOT_DOWNLOADED` before libgit2's text. A missing object elsewhere keeps
+libgit2's text: there it means a damaged repository. An error the worker turns into text before
+it becomes an `ErrorDto` keeps libgit2's text too. A failed checkout (a switch to files not
+downloaded) stops before it writes anything. libgit2's fetch sends no filter, so it downloads
+every object of the new commits; `git backfill` downloads the left-out blobs into promisor packs
+libgit2 then reads. The clone dialog offers no filter, since nothing could download the rest
+later.
 
 ## Commit details: Follows (#1323)
 
@@ -4947,6 +5047,27 @@ while it runs) and while a transfer runs (#411). The runner counts the mutations
 another one or a transfer (`transferSubject`) still runs, and `useAppState`'s update wrapper
 keeps it set while any mutation runs, so a transfer that ends first doesn't clear it either.
 
+### The diagnostics log (#1491)
+
+What the backend can't answer a request with (an undo history it dropped or couldn't save, a
+state file it couldn't write, the state lock, the watcher, a skipped hook) goes through the `log`
+crate as `log::warn!`, never `eprintln!`: `clippy::print_stderr` is denied in `git-core`'s and
+`repo-service`'s non-test code. The desktop app's log plugin writes the records to
+`browsitory.log` (rotated at 2 MB, `LOG_FILE_SIZE`, 5 old files kept); the sidecar installs
+`repo_service::diagnostics::init_stderr_logger`, which writes them to stderr as `browsitory: …`
+lines, and the extension forwards stderr to its "Browsitory" output channel. A message never
+carries hook output, file contents or a credential (the operation log keeps hook output in
+memory only).
+
+Both hosts log `diagnostics::startup_report` first (version, host, OS, architecture, libgit2
+version; the extension passes its version to the sidecar in `BROWSITORY_VERSION`, as the
+crate's version isn't the release's) and install `diagnostics::install_panic_hook`: a panic is
+logged as an error with its thread's name and a captured backtrace. Each repository's worker
+thread is named `repo worker <repository key>`, so the entry says whose worker stopped. The
+desktop app chains the hook to Rust's default (stderr); the sidecar doesn't, as its logger
+already writes to stderr. Help → **Open log folder** (`open_logs`) opens the log folder; in
+VSCode the extension host answers `open_logs` with the output channel.
+
 ## Testing strategy
 
 - `git-core`/`config`: `cargo test`, real temp-dir repos/files, no mocks.
@@ -4999,6 +5120,17 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   method needs no edit in the tests. `useAppState` tests use `transferClient` in
   `frontend/src/state/useAppStateTestClient.ts`, which adds an empty repository tracking
   `origin/main` on top.
+- Accessibility (#1458): axe-core runs over the rendered app. `frontend/src/Accessibility.test.tsx`
+  renders the workspace (graph, sidebar tree, changes, diff, commit box, a commit), every page
+  of Preferences, the command palette and a menu, a form dialog, a confirmation, the operation
+  log and both views of the merge editor; `frontend/src/test/axe.ts` fails on serious and
+  critical violations. jsdom has no layout, so colour contrast and visible-text rules are left
+  to the E2E suites: `e2e/specs/accessibility.spec.ts` checks the main window, a commit and
+  Preferences in the light and the dark palette, and `extension/e2e/src/specs/accessibility.spec.ts`
+  the extension's view and Preferences in VSCode's theme. A violation the checks accept is a
+  `KNOWN_VIOLATIONS` entry, the same in all three helpers: one rule, a selector for the
+  elements, and the reason or its issue. axe-core is MPL-2.0, an owner exception for dev and
+  test use (`docs/LICENSE_COMPLIANCE.md`).
 - Transport parity (#306): `frontend/src/ipc/transportParity.test.ts` calls every method of
   both `RepoClient` implementations with a mocked transport and records the backend name and
   params each sends; the params must match for every method both send (#504). It checks those names against four generated lists in `frontend/src/ipc/generated/`:

@@ -22,6 +22,9 @@ const READABLE_VERSIONS: std::ops::RangeInclusive<u32> = 1..=FORMAT_VERSION;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct UndoEntry {
+    /// Names this entry among every entry of the history, so an Undo meant for it is never
+    /// applied to another (#1490). Empty in entries saved before ids existed.
+    pub id: String,
     pub label: String,
     pub before: RepoSnapshot,
     pub after: RepoSnapshot,
@@ -117,6 +120,8 @@ impl From<StoredSkipped> for SkippedFile {
 
 #[derive(Serialize, Deserialize)]
 struct StoredEntry {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
     label: String,
     before: StoredSnapshot,
     after: StoredSnapshot,
@@ -190,6 +195,7 @@ fn to_stored(entries: &[UndoEntry]) -> Vec<StoredEntry> {
     entries
         .iter()
         .map(|entry| StoredEntry {
+            id: entry.id.clone(),
             label: entry.label.clone(),
             before: (&entry.before).into(),
             after: (&entry.after).into(),
@@ -201,6 +207,7 @@ fn from_stored(entries: Vec<StoredEntry>) -> Vec<UndoEntry> {
     entries
         .into_iter()
         .map(|entry| UndoEntry {
+            id: entry.id,
             label: entry.label,
             before: entry.before.into(),
             after: entry.after.into(),
@@ -305,15 +312,15 @@ impl UndoStore {
                 }),
             },
             Ok(file) => {
-                eprintln!(
-                    "browsitory: ignoring undo history with unknown version {}",
+                log::warn!(
+                    "ignoring undo history with unknown version {}",
                     file.version
                 );
                 self.blocked = true;
                 UndoStacks::default()
             }
             Err(error) => {
-                eprintln!("browsitory: ignoring unreadable undo history: {error}");
+                log::warn!("ignoring unreadable undo history: {error}");
                 UndoStacks::default()
             }
         }
@@ -474,6 +481,7 @@ mod tests {
     fn entry(repo: &Repository, label: &str) -> UndoEntry {
         let snapshot = capture(repo, SnapshotScope::Full).unwrap();
         UndoEntry {
+            id: String::new(),
             label: label.into(),
             before: snapshot.clone(),
             after: snapshot,
@@ -616,6 +624,7 @@ mod tests {
         assert_eq!(with.intent_to_add, BTreeSet::from(["new.txt".to_string()]));
         let (mut store, mut stacks) = UndoStore::open(&repo);
         stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Stage a.txt".into(),
             before: with.clone(),
             after: with,
@@ -635,6 +644,7 @@ mod tests {
         assert!(output.status.success(), "{output:?}");
         let without = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
         stacks.undo = vec![UndoEntry {
+            id: String::new(),
             label: "Stage a.txt".into(),
             before: without.clone(),
             after: without,
@@ -655,6 +665,7 @@ mod tests {
         assert_eq!(snapshot.index_tree, None);
         let (mut store, mut stacks) = UndoStore::open(&repo);
         stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Discard changes to a.txt".into(),
             before: snapshot.clone(),
             after: snapshot,
@@ -688,6 +699,7 @@ mod tests {
         );
         let (mut store, mut stacks) = UndoStore::open(&repo);
         stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Delete branch topic".into(),
             before: with.clone(),
             after: with,
@@ -817,6 +829,7 @@ mod tests {
         let after = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
         let (mut store, mut stacks) = UndoStore::open(&repo);
         stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Delete branch feature".into(),
             before,
             after,
@@ -873,6 +886,7 @@ mod tests {
         let main_snapshot = capture(&repo, SnapshotScope::RefsAndIndex).unwrap();
         let (mut main_store, mut main_stacks) = UndoStore::open(&repo);
         main_stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Main".into(),
             before: main_snapshot.clone(),
             after: main_snapshot,
@@ -930,6 +944,7 @@ mod tests {
             .id();
         let (mut store, mut stacks) = UndoStore::open(&repo);
         stacks.undo.push(UndoEntry {
+            id: String::new(),
             label: "Stage".into(),
             before: snapshot.clone(),
             after: snapshot,

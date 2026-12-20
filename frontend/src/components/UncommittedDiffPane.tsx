@@ -166,6 +166,11 @@ const UNTRACKED_HIDDEN_NOTE =
   "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
   "Stage all and Delete untracked… leave them alone.";
 
+const PARTIAL_CLONE_NOTE =
+  "This repository is a partial clone: git downloads some of its files only when they're needed, " +
+  "and Browsitory can't download them. A diff, blame or switch that needs one fails: run it with git in " +
+  "a terminal, or download the missing files with git backfill.";
+
 /** A working tree file to make current (#1353); each request is a new object. */
 export interface WorkingFileRequest {
   path: string;
@@ -313,12 +318,12 @@ export function UncommittedDiffPane({
     });
   };
   const wrapHunkAction =
-    (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void | Promise<void>) =>
-    (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => {
+    (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) => void | Promise<void>) =>
+    (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) => {
       // `useAppState`'s hunk actions never reject (`runMutation` records failures in
       // `state.error`), but `finally` keeps a rejecting caller from skipping the bump too — a
       // failed mutation may still have partially applied.
-      void Promise.resolve(action(path, oldStart, newStart, hunk)).finally(() => bumpPathVersions(path));
+      void Promise.resolve(action(path, oldStart, newStart, hunk, expectedLines)).finally(() => bumpPathVersions(path));
     };
   const wrapLineAction =
     (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) => void | Promise<void>) =>
@@ -350,6 +355,7 @@ export function UncommittedDiffPane({
   // Dismissed until the files it names change.
   const [dismissedUnlisted, setDismissedUnlisted] = useState<string | null>(null);
   const [untrackedNoteDismissed, setUntrackedNoteDismissed] = useState(false);
+  const [partialCloneNoteDismissed, setPartialCloneNoteDismissed] = useState(false);
   const layout = useFileListLayout();
   // The current file's diff only, or every shown file's diff stacked (#793).
   const stackedView = useDiffLayout() === "stacked";
@@ -1390,6 +1396,14 @@ export function UncommittedDiffPane({
           <GoToNotice
             notice={{ message: UNTRACKED_HIDDEN_NOTE, action: null }}
             onDismiss={() => setUntrackedNoteDismissed(true)}
+          />
+        </div>
+      )}
+      {headInfo.partialClone === true && !partialCloneNoteDismissed && (
+        <div className={styles.filterNotice}>
+          <GoToNotice
+            notice={{ message: PARTIAL_CLONE_NOTE, action: null }}
+            onDismiss={() => setPartialCloneNoteDismissed(true)}
           />
         </div>
       )}

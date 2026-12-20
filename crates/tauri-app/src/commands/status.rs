@@ -360,6 +360,8 @@ pub async fn unstage_paths(
 }
 
 #[tauri::command]
+// Each argument is a top-level IPC field, so they can't be grouped without changing the wire.
+#[allow(clippy::too_many_arguments)]
 pub async fn stage_hunk(
     repo_path: String,
     path: String,
@@ -367,15 +369,18 @@ pub async fn stage_hunk(
     new_start: u32,
     context_lines: u32,
     algorithm: repo_service::wire::DiffAlgorithmDto,
+    expected_lines: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorDto> {
     let hunk = repo_service::wire::hunk_options(context_lines, algorithm);
     repo_worker(&state, &repo_path)?
-        .call(move |w| w.stage_hunk(path, old_start, new_start, hunk))
+        .call(move |w| w.stage_hunk(path, old_start, new_start, hunk, expected_lines))
         .await
 }
 
 #[tauri::command]
+// Each argument is a top-level IPC field, so they can't be grouped without changing the wire.
+#[allow(clippy::too_many_arguments)]
 pub async fn unstage_hunk(
     repo_path: String,
     path: String,
@@ -383,11 +388,12 @@ pub async fn unstage_hunk(
     new_start: u32,
     context_lines: u32,
     algorithm: repo_service::wire::DiffAlgorithmDto,
+    expected_lines: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorDto> {
     let hunk = repo_service::wire::hunk_options(context_lines, algorithm);
     repo_worker(&state, &repo_path)?
-        .call(move |w| w.unstage_hunk(path, old_start, new_start, hunk))
+        .call(move |w| w.unstage_hunk(path, old_start, new_start, hunk, expected_lines))
         .await
 }
 
@@ -418,6 +424,8 @@ pub async fn write_staged_text(
 }
 
 #[tauri::command]
+// Each argument is a top-level IPC field, so they can't be grouped without changing the wire.
+#[allow(clippy::too_many_arguments)]
 pub async fn discard_hunk(
     repo_path: String,
     path: String,
@@ -425,11 +433,12 @@ pub async fn discard_hunk(
     new_start: u32,
     context_lines: u32,
     algorithm: repo_service::wire::DiffAlgorithmDto,
+    expected_lines: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorDto> {
     let hunk = repo_service::wire::hunk_options(context_lines, algorithm);
     repo_worker(&state, &repo_path)?
-        .call(move |w| w.discard_hunk(path, old_start, new_start, hunk))
+        .call(move |w| w.discard_hunk(path, old_start, new_start, hunk, expected_lines))
         .await
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAbsoluteDate, formatCompactAge, formatRelativeDate, formatShortDate } from "./formatDate";
+import { formatAbsoluteDate, formatCompactAge, formatRelativeDate, formatShortDate, formatTime } from "./formatDate";
 
 describe("formatDate", () => {
   it("formats a relative date in days", () => {
@@ -95,5 +95,40 @@ describe("formatAbsoluteDate with a time format", () => {
   it("formats the date alone the same whatever the clock", () => {
     expect(formatShortDate(afternoon, { date: "Iso", time: "H12" })).toBe("2026-11-11");
     expect(formatShortDate(afternoon, { date: "System", time: "H12" }, "en-GB")).toBe("11/11/2026");
+  });
+});
+
+// #1460: the operation log shows seconds; with them, dates and times follow the same preferences.
+describe("formatAbsoluteDate and formatTime with seconds", () => {
+  const afternoon = new Date(2026, 10, 11, 14, 5, 30).getTime() / 1000;
+  const intl = (locale: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, options).format(new Date(afternoon * 1000));
+
+  it("adds the seconds to an ISO date-time on either clock", () => {
+    expect(formatAbsoluteDate(afternoon, { date: "Iso", time: "H24" }, undefined, { seconds: true })).toBe(
+      "2026-11-11 14:05:30",
+    );
+    expect(formatAbsoluteDate(afternoon, { date: "Iso", time: "H12" }, undefined, { seconds: true })).toBe(
+      "2026-11-11 2:05:30 PM",
+    );
+  });
+
+  it("adds the seconds to the system's date-time", () => {
+    expect(formatAbsoluteDate(afternoon, { date: "System", time: "H24" }, "en-US", { seconds: true })).toBe(
+      intl("en-US", { dateStyle: "short", timeStyle: "medium", hour12: false }),
+    );
+  });
+
+  it("writes the time of day alone, as the date-time writes it", () => {
+    expect(formatTime(afternoon, { date: "Iso", time: "H24" })).toBe("14:05");
+    expect(formatTime(afternoon, { date: "Iso", time: "H24" }, undefined, { seconds: true })).toBe("14:05:30");
+    expect(formatTime(afternoon, { date: "Iso", time: "System" }, undefined, { seconds: true })).toBe("14:05:30");
+    expect(formatTime(afternoon, { date: "Iso", time: "H12" }, undefined, { seconds: true })).toBe("2:05:30 PM");
+    expect(formatTime(afternoon, { date: "System", time: "System" }, "en-US", { seconds: true })).toBe(
+      intl("en-US", { timeStyle: "medium" }),
+    );
+    expect(formatTime(afternoon, { date: "System", time: "H24" }, "en-US")).toBe(
+      intl("en-US", { timeStyle: "short", hour12: false }),
+    );
   });
 });

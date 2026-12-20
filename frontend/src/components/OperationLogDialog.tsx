@@ -10,6 +10,9 @@ import type {
 } from "../ipc/RepoClient";
 import { copyText } from "../lib/clipboard";
 import { hintForKind } from "../lib/errorMessages";
+import { type DateStyle, formatAbsoluteDate, formatTime } from "../lib/formatDate";
+import { formatNumber } from "../lib/formatNumber";
+import { useDateFormat } from "../state/useDateFormat";
 import { CopyDetailsButton } from "./primitives/InlineError";
 import { Overlay } from "./primitives/Overlay";
 import { Panel } from "./primitives/Panel";
@@ -81,15 +84,15 @@ function cause(entry: OperationLogEntry): string | null {
 }
 
 /** What Copy details copies: the title, the cause and git's full text, then the facts. */
-function details(entry: OperationLogEntry): string {
+function details(entry: OperationLogEntry, dateFormat: DateStyle): string {
   const lines = [title(entry)];
   const why = cause(entry);
   if (why !== null) lines.push(why);
   if (entry.message !== null) lines.push(entry.message);
   lines.push(
     `Result: ${entry.outcome}`,
-    `Started: ${new Date(entry.startedAt).toLocaleString()}`,
-    `Duration: ${formatDuration(entry.durationMs)}`,
+    `Started: ${formatStarted(entry.startedAt, dateFormat)}`,
+    `Duration: ${formatDuration(entry.durationMs, dateFormat)}`,
   );
   if (entry.transferError !== null) lines.push(`Transfer: ${TRANSFER_ERROR[entry.transferError]}`);
   for (const param of entry.params) lines.push(`${param.name}: ${param.value}`);
@@ -99,14 +102,20 @@ function details(entry: OperationLogEntry): string {
   return lines.join("\n");
 }
 
-function formatTime(startedAt: number): string {
-  return new Date(startedAt).toLocaleTimeString();
+// `startedAt` is in milliseconds; seconds show, as operations often start within one minute.
+function formatStartTime(startedAt: number, dateFormat: DateStyle): string {
+  return formatTime(startedAt / 1000, dateFormat, undefined, { seconds: true });
 }
 
-function formatDuration(ms: number | null): string {
+function formatStarted(startedAt: number, dateFormat: DateStyle): string {
+  return formatAbsoluteDate(startedAt / 1000, dateFormat, undefined, { seconds: true });
+}
+
+function formatDuration(ms: number | null, dateFormat: DateStyle): string {
   if (ms === null) return "running";
-  if (ms < 1000) return `${ms} ms`;
-  return `${(ms / 1000).toFixed(1)} s`;
+  if (ms < 1000) return `${formatNumber(ms, dateFormat)} ms`;
+  const tenths = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  return `${formatNumber(ms / 1000, dateFormat, tenths)} s`;
 }
 
 /** The last part of a program's path: "pre-push" for `/repo/.git/hooks/pre-push`. */
@@ -147,6 +156,7 @@ export function OperationLogDialog({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [failedOnly, setFailedOnly] = useState(false);
   const [hideAutomatic, setHideAutomatic] = useState(false);
+  const dateFormat = useDateFormat();
   // The repository key the backend names this log by; change events carry the same key.
   const repoKey = useRef<string | null>(null);
   const focused = useRef(false);
@@ -246,7 +256,7 @@ export function OperationLogDialog({
                         type="button"
                         className={`${styles.row} ${isFailure(entry) ? styles.failed : ""}`}
                         aria-current={entry.id === selectedId ? "true" : undefined}
-                        aria-label={`${title(entry)}, ${entry.outcome}, ${formatTime(entry.startedAt)}, ${formatDuration(entry.durationMs)}`}
+                        aria-label={`${title(entry)}, ${entry.outcome}, ${formatStartTime(entry.startedAt, dateFormat)}, ${formatDuration(entry.durationMs, dateFormat)}`}
                         onClick={() => setSelectedId(entry.id)}
                       >
                         <span className={styles.icon} aria-hidden="true">
@@ -254,7 +264,7 @@ export function OperationLogDialog({
                         </span>
                         <span className={styles.rowTitle}>{title(entry)}</span>
                         <span className={styles.rowMeta}>
-                          {formatTime(entry.startedAt)} · {formatDuration(entry.durationMs)}
+                          {formatStartTime(entry.startedAt, dateFormat)} · {formatDuration(entry.durationMs, dateFormat)}
                         </span>
                       </button>
                     </li>
@@ -276,6 +286,7 @@ export function OperationLogDialog({
 }
 
 function OperationDetails({ entry, runAgain }: { entry: OperationLogEntry; runAgain: RunAgain | undefined }) {
+  const dateFormat = useDateFormat();
   // Only fetches, pulls and pushes carry a `rerun` (owner decision on #890), and only a failure
   // is offered again.
   const rerun = entry.outcome === "Failed" ? entry.rerun : null;
@@ -291,9 +302,9 @@ function OperationDetails({ entry, runAgain }: { entry: OperationLogEntry; runAg
         <dt>Result</dt>
         <dd>{entry.outcome}</dd>
         <dt>Started</dt>
-        <dd>{new Date(entry.startedAt).toLocaleString()}</dd>
+        <dd>{formatStarted(entry.startedAt, dateFormat)}</dd>
         <dt>Duration</dt>
-        <dd>{formatDuration(entry.durationMs)}</dd>
+        <dd>{formatDuration(entry.durationMs, dateFormat)}</dd>
         {entry.transferError !== null && (
           <>
             <dt>Transfer</dt>
@@ -328,7 +339,7 @@ function OperationDetails({ entry, runAgain }: { entry: OperationLogEntry; runAg
             {blocked !== null && <span className={styles.muted}>{blocked}</span>}
           </>
         )}
-        <CopyDetailsButton key={entry.id} text={details(entry)} className="" />
+        <CopyDetailsButton key={entry.id} text={details(entry, dateFormat)} className="" />
       </div>
     </section>
   );

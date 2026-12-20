@@ -256,7 +256,7 @@ export type EditRest = "Commit" | "Discard";
 
 export type EditableNote = { notesRef: string, message: string | null, };
 
-export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed";
+export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed" | "MissingObject";
 
 export type ExternalToolSettings = { editor: string | null, terminal: string | null, };
 
@@ -291,6 +291,12 @@ export type FileStats = { path: string,
 oldPath: string | null, insertions: number, deletions: number, binary: boolean, };
 
 export type FontFamily = { name: string, monospace: boolean, };
+
+export type ForcePushLease = { destination: string, tip: string | null, };
+
+export type ForcePushPreview = { targets: Array<ForcePushTarget>, };
+
+export type ForcePushTarget = { destination: string, tracking: string | null, tip: string | null, rewritten: LostCommits, foreign: LostCommits, };
 
 export type ForgeProvider = "GitHub" | "Bitbucket";
 
@@ -417,7 +423,12 @@ shallow?: boolean,
  * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
  * otherwise.
  */
-untrackedFilesHidden?: boolean, };
+untrackedFilesHidden?: boolean, 
+/**
+ * The repository is a partial clone (#1472): objects it hasn't downloaded can't be read.
+ * Absent otherwise.
+ */
+partialClone?: boolean, };
 
 export type HistoryEditKind = "Reword" | "Squash" | "Fixup" | "MoveUp" | "MoveDown" | "Drop" | "Edit" | "Split";
 
@@ -454,6 +465,10 @@ startLine: number, endLine: number, };
 
 export type LoadedGraph = { walk: string, badges: string, rows: number, };
 
+export type LostCommit = { id: string, summary: string, author: string, };
+
+export type LostCommits = { count: number, commits: Array<LostCommit>, };
+
 export type MarkResolvedOutcome = "Resolved" | "MarkersRemain";
 
 export type MergeOptions = { fastForward: FastForwardMode, squash: boolean, 
@@ -469,6 +484,8 @@ export type MergePreview = { upToDate: boolean, fastForward: boolean, incoming: 
 export type MergePreviewConflict = { path: string, mergeDriver: string | null, };
 
 export type MergePreviewFile = { path: string, insertions: number, deletions: number, binary: boolean, };
+
+export type NotRecorded = { id: string, label: string, message: string, };
 
 export type OpenRepoEntry = { path: string, workspaceId: string | null, };
 
@@ -786,9 +803,18 @@ export type TreeListing = { entries: Array<TreeEntry>, truncated: boolean, };
 
 export type UiSize = "Small" | "Normal" | "Large";
 
-export type UndoOutcome = { "kind": "Done", label: string, } | { "kind": "Nothing" } | { "kind": "RepositoryChanged", label: string, } | { "kind": "BranchHeld", label: string, message: string, } | { "kind": "FileNotSaved", label: string, message: string, } | { "kind": "OperationInProgress" };
+export type UndoOutcome = { "kind": "Done", label: string, } | { "kind": "Nothing" } | { "kind": "RepositoryChanged", label: string, } | { "kind": "BranchHeld", label: string, message: string, } | { "kind": "FileNotSaved", label: string, message: string, } | { "kind": "OperationInProgress" } | { "kind": "Superseded", label: string, };
 
-export type UndoState = { undo: string | null, redo: string | null, };
+export type UndoState = { undo: string | null, redo: string | null, 
+/**
+ * The id of the step Undo would take back (#1490), to pass to `undo_last` as `expected`;
+ * absent with an empty stack, or for a step saved before ids existed.
+ */
+undoId?: string, 
+/**
+ * The latest command that ran but couldn't be recorded for undo (#1490).
+ */
+notRecorded?: NotRecorded, };
 
 export type UpdateSettings = { checkAutomatically: boolean, };
 

@@ -130,7 +130,7 @@ describe("tauriRepoClient failure logging", () => {
     expect(String(error)).toBe(message);
   });
 
-  it.each(["LockHeld", "NotFastForward"] as const)("reads a rejection of kind %s as that kind (#1033)", async (kind) => {
+  it.each(["LockHeld", "NotFastForward", "MissingObject"] as const)("reads a rejection of kind %s as that kind (#1033, #1472)", async (kind) => {
     vi.mocked(invoke).mockRejectedValueOnce({ kind, message: "raw" });
 
     const error: unknown = await tauriRepoClient.stageFile(TEST_REPO_PATH, "a.txt").catch((caught: unknown) => caught);
@@ -694,7 +694,7 @@ describe("tauriRepoClient transfer progress subscription", () => {
   // #504: the force push emits transfer events and these commands emit hook events, like the
   // fetches and commit, but didn't wait for the listeners.
   it.each([
-    ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false)],
+    ["forcePushCurrentBranch", "subscribeTransferProgress", () => tauriRepoClient.forcePushCurrentBranch("/r", "origin", false, [])],
     ["switchBranch", "subscribeHookProgress", () => tauriRepoClient.switchBranch("/r", "topic")],
     ["checkoutCommit", "subscribeHookProgress", () => tauriRepoClient.checkoutCommit("/r", "abc")],
     ["bisectStart", "subscribeHookProgress", () => tauriRepoClient.bisectStart("/r", "abc", null)],
@@ -850,12 +850,15 @@ describe("tauriRepoClient transfer progress subscription", () => {
     expect(invoke).toHaveBeenLastCalledWith("get_undo_state", { repoPath: "/repo" });
     await tauriRepoClient.undo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("undo_last", { repoPath: "/repo" });
+    // #1490: the step the Undo is meant for.
+    await tauriRepoClient.undo("/repo", "c1");
+    expect(invoke).toHaveBeenLastCalledWith("undo_last", { repoPath: "/repo", expected: "c1" });
     await tauriRepoClient.redo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("redo_last", { repoPath: "/repo" });
     await tauriRepoClient.getHeadInfo("/repo");
     expect(invoke).toHaveBeenLastCalledWith("get_head_info", { repoPath: "/repo" });
-    await tauriRepoClient.forcePushCurrentBranch("/repo", "origin", true);
-    expect(invoke).toHaveBeenLastCalledWith("force_push_current_branch", { repoPath: "/repo", remoteName: "origin", noVerify: true });
+    await tauriRepoClient.forcePushCurrentBranch("/repo", "origin", true, [{ destination: "refs/heads/main", tip: "abc" }]);
+    expect(invoke).toHaveBeenLastCalledWith("force_push_current_branch", { repoPath: "/repo", remoteName: "origin", noVerify: true, leases: [{ destination: "refs/heads/main", tip: "abc" }] });
   });
 });
 
@@ -919,16 +922,16 @@ describe("tauriRepoClient diff pane commands", () => {
     expect(invoke).toHaveBeenLastCalledWith("get_working_diff", { repoPath: "/repo", path: "new.txt", staged: true, opts, oldPath: "old.txt" });
     await tauriRepoClient.getCommitDiff("/repo", "abc", "f.txt", opts);
     expect(invoke).toHaveBeenLastCalledWith("get_commit_diff", { repoPath: "/repo", commitId: "abc", path: "f.txt", opts });
-    await tauriRepoClient.stageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
-    expect(invoke).toHaveBeenLastCalledWith("stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
-    await tauriRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
-    expect(invoke).toHaveBeenLastCalledWith("unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
+    await tauriRepoClient.stageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]);
+    expect(invoke).toHaveBeenLastCalledWith("stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] });
+    await tauriRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]);
+    expect(invoke).toHaveBeenLastCalledWith("unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] });
     await tauriRepoClient.readStagedText("/repo", "f.txt");
     expect(invoke).toHaveBeenLastCalledWith("read_staged_text", { repoPath: "/repo", path: "f.txt" });
     await tauriRepoClient.writeStagedText("/repo", "f.txt", "old\n", "new\n");
     expect(invoke).toHaveBeenLastCalledWith("write_staged_text", { repoPath: "/repo", path: "f.txt", expected: "old\n", text: "new\n" });
-    await tauriRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" });
-    expect(invoke).toHaveBeenLastCalledWith("discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" });
+    await tauriRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]);
+    expect(invoke).toHaveBeenLastCalledWith("discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] });
     await tauriRepoClient.stageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3, 4], ["a\n", "+b\n"]);
     expect(invoke).toHaveBeenLastCalledWith("stage_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3, 4], expectedLines: ["a\n", "+b\n"] });
     await tauriRepoClient.unstageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]);
@@ -1251,5 +1254,17 @@ describe("tauriRepoClient after a failed update install", () => {
     vi.mocked(invoke).mockResolvedValueOnce(true);
     await expect(tauriRepoClient.recoverFromFailedUpdate()).resolves.toBe(true);
     expect(invoke).toHaveBeenLastCalledWith("recover_from_failed_update", undefined);
+  });
+
+  it("opens the log folder through open_logs (#1491)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.openLogs();
+    expect(invoke).toHaveBeenLastCalledWith("open_logs", undefined);
+  });
+
+  it("zooms the window through set_zoom (#1459)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.setZoom(1.25);
+    expect(invoke).toHaveBeenLastCalledWith("set_zoom", { factor: 1.25 });
   });
 });

@@ -83,6 +83,7 @@ HeadInfo/external-filters key-order
 HeadInfo/operation-CherryPick key-order
 HeadInfo/operation-Merge key-order
 HeadInfo/operation-Revert key-order
+HeadInfo/partial-clone key-order
 HeadInfo/unborn key-order
 HeadInfo/untracked-files-hidden key-order
 HeadInfo/working-tree-encodings key-order
@@ -225,6 +226,8 @@ TransferProgress/Started-PushTags key-order
 TreeListing/folder key-order
 UndoState/both key-order
 UndoState/none key-order
+UndoState/notRecorded key-order
+UndoState/undoId key-order
 UpstreamInfo/known key-order
 UpstreamInfo/unknown key-order
 UserCommand/everything key-order

@@ -68,6 +68,8 @@ import type {
   GraphCommit,
   MergeOptions,
   MergePreview,
+  ForcePushLease,
+  ForcePushPreview,
   PullRequestBranch,
   PullRequestCheckout,
   PullRequestHead,
@@ -140,6 +142,9 @@ export type BackendCall = <T>(method: string, params?: Record<string, unknown>) 
  * - file drops (#649, #818): the desktop webview's drag and drop events; the page's own in VSCode,
  *   whose Explorer drops the extension host turns into paths.
  * - `recoverFromFailedUpdate` (#1194): only the desktop app updates itself.
+ * - `openLogs` (#1491): the desktop app's log folder, the extension's output channel. Both are
+ *   called `open_logs`, but the extension host answers it, not the sidecar.
+ * - `setZoom` (#1459): only the desktop app zooms its window; VSCode zooms its own.
  * - `logFrontendError`: the desktop app writes through its log plugin and has no command for it.
  * - `subscribeHostRequests` (#677): the VSCode extension host's notifications; none on the desktop.
  */
@@ -160,6 +165,8 @@ export type TransportSpecific =
   | "subscribeArchiveProgress"
   | "subscribeFileDrops"
   | "recoverFromFailedUpdate"
+  | "openLogs"
+  | "setZoom"
   | "subscribeHostRequests"
   | "logFrontendError";
 
@@ -285,15 +292,15 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     unstageFile: (repoPath: string, path: string) => call<void>("unstage_file", { repoPath, path }),
     stagePaths: (repoPath: string, paths: string[]) => call<void>("stage_paths", { repoPath, paths }),
     unstagePaths: (repoPath: string, paths: string[]) => call<void>("unstage_paths", { repoPath, paths }),
-    stageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("stage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
-    unstageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("unstage_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
+    stageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("stage_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
+    unstageHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("unstage_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
     readStagedText: (repoPath: string, path: string) => call<string>("read_staged_text", { repoPath, path }),
     writeStagedText: (repoPath: string, path: string, expected: string, text: string) =>
       call<void>("write_staged_text", { repoPath, path, expected, text }),
-    discardHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions) =>
-      call<void>("discard_hunk", { repoPath, path, oldStart, newStart, ...hunk }),
+    discardHunk: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) =>
+      call<void>("discard_hunk", { repoPath, path, oldStart, newStart, ...hunk, expectedLines }),
     stageLines: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) =>
       call<void>("stage_lines", { repoPath, path, oldStart, newStart, ...hunk, lineIndices, expectedLines }),
     unstageLines: (repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) =>
@@ -542,7 +549,8 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     listOperations: (repoPath: string, before: number | null, limit: number) =>
       call<OperationLogPage>("list_operations", { repoPath, before, limit }),
     getUndoState: (repoPath: string) => call<UndoState>("get_undo_state", { repoPath }),
-    undo: (repoPath: string) => call<UndoOutcome>("undo_last", { repoPath }),
+    undo: (repoPath: string, expected?: string) =>
+      call<UndoOutcome>("undo_last", expected === undefined ? { repoPath } : { repoPath, expected }),
     redo: (repoPath: string) => call<UndoOutcome>("redo_last", { repoPath }),
     clearUndoHistory: (repoPath: string) => call<void>("clear_undo_history", { repoPath }),
     // `recordOrigin` is sent only when set (#1350), like `signOff`.
@@ -581,8 +589,10 @@ export function createRepoClient(call: BackendCall): SharedRepoClient {
     bisectMark: (repoPath: string, mark: BisectMark, commitId: string) =>
       call<void>("bisect_mark", { repoPath, mark, commitId }),
     bisectReset: (repoPath: string) => call<void>("bisect_reset", { repoPath }),
-    forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean) =>
-      call<string>("force_push_current_branch", { repoPath, remoteName, noVerify }),
+    forcePushCurrentBranch: (repoPath: string, remoteName: string, noVerify: boolean, leases: ForcePushLease[]) =>
+      call<string>("force_push_current_branch", { repoPath, remoteName, noVerify, leases }),
+    getForcePushPreview: (repoPath: string, remoteName: string) =>
+      call<ForcePushPreview>("get_force_push_preview", { repoPath, remoteName }),
     resolveAddDeleteConflict: (repoPath: string, path: string, choice: FileConflictChoice) =>
       call<void>("resolve_add_delete_conflict", { repoPath, path, choice }),
     commitsSince: (repoPath: string, onto: string) =>

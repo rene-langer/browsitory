@@ -357,17 +357,33 @@ pub async fn push_current_branch(
     Ok(operation_id)
 }
 
+/// What force pushing the current branch to `remote_name` would replace (#1493).
+#[tauri::command]
+pub async fn get_force_push_preview(
+    repo_path: String,
+    remote_name: String,
+    state: State<'_, AppState>,
+) -> Result<repo_service::wire::ForcePushPreviewDto, ErrorDto> {
+    Ok(repo_service::wire::ForcePushPreviewDto::from(
+        repo_worker(&state, &repo_path)?
+            .read(move |w| w.force_push_preview(remote_name))
+            .await?,
+    ))
+}
+
 #[tauri::command]
 pub async fn force_push_current_branch(
     repo_path: String,
     remote_name: String,
     no_verify: bool,
+    leases: Vec<repo_service::wire::ForcePushLeaseDto>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String, ErrorDto> {
     let (event_tx, event_rx) = mpsc::channel();
+    let leases = leases.into_iter().map(Into::into).collect();
     let operation_id = repo_worker(&state, &repo_path)?
-        .call(move |w| w.force_push_current_branch(remote_name, no_verify, event_tx))
+        .call(move |w| w.force_push_current_branch(remote_name, no_verify, leases, event_tx))
         .await?;
     emit_transfer_events(app, event_rx);
     Ok(operation_id)

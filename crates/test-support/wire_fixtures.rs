@@ -236,6 +236,15 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
                 output: "Rebasing a published branch is not allowed.\n".into(),
             }),
         ),
+        // libgit2's answer for an object that isn't there (#1472), as a diff gets it.
+        case(
+            "MissingObject",
+            ErrorDto::from_error(git_core::diff::DiffError::Diff(git2::Error::new(
+                git2::ErrorCode::NotFound,
+                git2::ErrorClass::Odb,
+                "object not found - no match for id (5626abf0f72e58d7a153368ba57db4c673c0e171)",
+            ))),
+        ),
     ];
     assert_every_variant!(
         cases
@@ -261,6 +270,7 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
         ErrorKind::NotFastForward,
         ErrorKind::MissingCredential,
         ErrorKind::HookFailed,
+        ErrorKind::MissingObject,
     );
     cases
 }
@@ -2119,6 +2129,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         working_tree_encodings: Vec::new(),
         shallow: false,
         untracked_files_hidden: false,
+        partial_clone: false,
     }
 }
 
@@ -2162,6 +2173,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 working_tree_encodings: Vec::new(),
                 shallow: false,
                 untracked_files_hidden: false,
+                partial_clone: false,
             },
         ),
         // A new repository (#983): HEAD names a branch with no commit yet.
@@ -2193,6 +2205,14 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
             "untracked-files-hidden",
             git_core::repo::HeadInfo {
                 untracked_files_hidden: true,
+                ..empty_head()
+            },
+        ),
+        // A partial clone (#1472).
+        case(
+            "partial-clone",
+            git_core::repo::HeadInfo {
+                partial_clone: true,
                 ..empty_head()
             },
         ),
@@ -2364,20 +2384,55 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
     )]
 }
 
-pub fn undo_states() -> Cases<repo_service::worker::UndoState> {
+pub fn undo_states() -> Cases<repo_service::worker::UndoStatus> {
+    use repo_service::worker::{NotRecorded, UndoState, UndoStatus};
     vec![
         case(
             "both",
-            repo_service::worker::UndoState {
-                undo: some("Commit"),
-                redo: some("Discard"),
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Commit"),
+                    redo: some("Discard"),
+                },
+                undo_id: None,
+                not_recorded: None,
+            },
+        ),
+        case(
+            "undoId",
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Commit"),
+                    redo: None,
+                },
+                undo_id: some("18c2f0a1b2c3d4e5"),
+                not_recorded: None,
             },
         ),
         case(
             "none",
-            repo_service::worker::UndoState {
-                undo: None,
-                redo: None,
+            UndoStatus {
+                state: UndoState {
+                    undo: None,
+                    redo: None,
+                },
+                undo_id: None,
+                not_recorded: None,
+            },
+        ),
+        case(
+            "notRecorded",
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Stage a.txt"),
+                    redo: None,
+                },
+                undo_id: None,
+                not_recorded: Some(NotRecorded {
+                    id: "18c2f0a1b2c3d4e6".to_string(),
+                    label: "Commit “feat: x”".to_string(),
+                    message: "failed to write the snapshot: disk full".to_string(),
+                }),
             },
         ),
     ]
@@ -2460,6 +2515,12 @@ pub fn undo_outcomes() -> Cases<repo_service::worker::UndoOutcome> {
             },
         ),
         case("OperationInProgress", UndoOutcome::OperationInProgress),
+        case(
+            "Superseded",
+            UndoOutcome::Superseded {
+                label: "Stage b.txt".to_string(),
+            },
+        ),
     ];
     assert_every_variant!(
         cases.iter().map(|(_, outcome)| outcome),
@@ -2469,6 +2530,7 @@ pub fn undo_outcomes() -> Cases<repo_service::worker::UndoOutcome> {
         UndoOutcome::BranchHeld { .. },
         UndoOutcome::FileNotSaved { .. },
         UndoOutcome::OperationInProgress,
+        UndoOutcome::Superseded { .. },
     );
     cases
 }

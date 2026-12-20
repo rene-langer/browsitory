@@ -3,7 +3,10 @@ import type { GraphCommit } from "../ipc/RepoClient";
 import type { SelectedRow } from "./useAppState";
 import type { CommitSearchResultsState } from "./useCommitSearch";
 
-const count = (n: number) => n.toLocaleString("en-US");
+import type { DateFormat } from "../ipc/RepoClient";
+import type { DateStyle } from "../lib/formatDate";
+import { formatNumber } from "../lib/formatNumber";
+import { useDateFormat } from "./useDateFormat";
 
 export interface SearchMatches {
   /** The matching commits' ids, for the graph to dim the others; `null` without a search. */
@@ -18,8 +21,17 @@ export interface SearchMatches {
   step(direction: -1 | 1): Promise<void>;
 }
 
-/** What the search bar's match count says (#687); the counted total once known (#776). */
-export function matchCountText(results: CommitSearchResultsState, current: number): string {
+/**
+ * What the search bar's match count says (#687); the counted total once known (#776), in the
+ * date format's digits (`formatNumber`).
+ */
+export function matchCountText(
+  results: CommitSearchResultsState,
+  current: number,
+  format: DateFormat | DateStyle = "Iso",
+  locale?: string,
+): string {
+  const count = (n: number) => formatNumber(n, format, undefined, locale);
   const total = results.total ?? results.commits.length;
   const more = results.nextCursor !== null && results.total === null ? "+" : "";
   if (results.queryError !== null) return "";
@@ -42,6 +54,7 @@ export function useSearchMatches(
   loadMore: () => Promise<GraphCommit[]>,
   reveal: (commitId: string) => void,
 ): SearchMatches {
+  const dateFormat = useDateFormat();
   const selectedId = typeof selectedRow === "object" ? selectedRow.commitId : null;
   const matchList = results?.commits;
   const ids = useMemo(() => (matchList === undefined ? null : new Set(matchList.map((c) => c.id))), [matchList]);
@@ -83,7 +96,7 @@ export function useSearchMatches(
   return {
     ids,
     current,
-    text: matchCountText(results, current),
+    text: matchCountText(results, current, dateFormat),
     canGoPrevious: total > 0 && current !== 0,
     canGoNext: total > 0 && (current < total - 1 || results.nextCursor !== null),
     step,

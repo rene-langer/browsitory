@@ -613,7 +613,11 @@ pub fn push_target(
     local_branch: &str,
     remote_name: &str,
 ) -> Result<PushTarget, RemoteError> {
-    if let Some(target) = configured_push_target(repo, local_branch, remote_name)? {
+    if let Some(target) = configured_push_target(
+        &mut crate::remote_cache::Remotes::new(repo),
+        local_branch,
+        remote_name,
+    )? {
         return Ok(target);
     }
     let config = crate::remote_url_includes::config(repo)?;
@@ -632,11 +636,12 @@ pub fn push_target(
 /// The `PushTarget` `remote_name`'s `remote.<name>.push` entries give `local_branch`; `None`
 /// when it has none (or doesn't exist, which the push itself reports).
 fn configured_push_target(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     local_branch: &str,
     remote_name: &str,
 ) -> Result<Option<PushTarget>, git2::Error> {
-    let Ok(remote) = repo.find_remote(remote_name) else {
+    let repo = remotes.repo();
+    let Some(remote) = remotes.get(remote_name) else {
         return Ok(None);
     };
     let current = repo
@@ -646,7 +651,7 @@ fn configured_push_target(
         .and_then(|head| head.shorthand().ok().map(|name| name == local_branch))
         .unwrap_or(false);
     Ok(
-        configured_push_destinations(&remote, local_branch, current)?.map(|destinations| {
+        configured_push_destinations(remote, local_branch, current)?.map(|destinations| {
             if destinations.is_empty() {
                 PushTarget::NotPushed {
                     remote: remote_name.to_string(),
@@ -666,14 +671,14 @@ fn configured_push_target(
 /// and pushing to `push_remote`: the first ref a `remote.<name>.push` entry sends it to (a
 /// branch by its name, any other ref by its full name, #1325), else what `push.default` gives.
 fn upstream_push_branch(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     config: &git2::Config,
     local_branch: &str,
     push_remote: &str,
     remote_name: &str,
     remote_branch: &str,
 ) -> Result<Option<String>, git2::Error> {
-    match configured_push_target(repo, local_branch, push_remote)? {
+    match configured_push_target(remotes, local_branch, push_remote)? {
         Some(PushTarget::Refs { destinations, .. }) => {
             let reference = &destinations[0].reference;
             return Ok(Some(
@@ -811,7 +816,7 @@ pub(crate) fn configured_upstream(
 /// `None` when none maps it (git: "upstream branch not stored as a remote-tracking branch").
 /// For a remote that isn't configured, `refs/remotes/<remote>/<remote_branch>`.
 pub(crate) fn upstream_tracking_ref(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     remote_name: &str,
     remote_branch: &str,
 ) -> Option<String> {
@@ -819,10 +824,10 @@ pub(crate) fn upstream_tracking_ref(
     if remote_name == "." {
         return Some(source);
     }
-    if repo.find_remote(remote_name).is_err() {
+    let Some(remote) = remotes.get(remote_name) else {
         return Some(format!("refs/remotes/{remote_name}/{remote_branch}"));
-    }
-    tracking_ref_of(repo, remote_name, &source).ok().flatten()
+    };
+    fetch_destination(remote, &source).ok().flatten()
 }
 
 /// The remote's ref an upstream `remote_branch` names: itself when a full ref, else the branch.
@@ -888,11 +893,11 @@ fn fetch_head_description(description: &str) -> (Option<String>, String) {
 /// The [`upstream_tracking_ref`] by its short name, as git's `%(upstream:short)` (#1412):
 /// without `refs/heads/` or `refs/remotes/`.
 pub(crate) fn upstream_tracking_name(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     remote_name: &str,
     remote_branch: &str,
 ) -> Option<String> {
-    let tracking = upstream_tracking_ref(repo, remote_name, remote_branch)?;
+    let tracking = upstream_tracking_ref(remotes, remote_name, remote_branch)?;
     let short = tracking
         .strip_prefix("refs/heads/")
         .or_else(|| tracking.strip_prefix("refs/remotes/"))
@@ -903,16 +908,17 @@ pub(crate) fn upstream_tracking_name(
 /// The tips of `local_branch` and of its [`upstream_tracking_ref`], or `None` when either
 /// cannot be resolved.
 pub(crate) fn tracking_pair(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     local_branch: &str,
     remote_name: &str,
     remote_branch: &str,
 ) -> Option<(git2::Oid, git2::Oid)> {
+    let repo = remotes.repo();
     let local = repo
         .find_reference(&format!("refs/heads/{local_branch}"))
         .ok()
         .and_then(|r| r.target())?;
-    let tracking = upstream_tracking_ref(repo, remote_name, remote_branch)?;
+    let tracking = upstream_tracking_ref(remotes, remote_name, remote_branch)?;
     let remote = repo
         .find_reference(&tracking)
         .ok()
@@ -923,14 +929,14 @@ pub(crate) fn tracking_pair(
 /// Ahead/behind of `local_branch` against its [`upstream_tracking_ref`], or
 /// `(None, None)` when either side cannot be resolved; counted once per pair of tips in `cache`.
 pub(crate) fn ahead_behind(
-    repo: &Repository,
+    remotes: &mut crate::remote_cache::Remotes<'_>,
     cache: &mut crate::ahead_behind::AheadBehindCache,
     local_branch: &str,
     remote_name: &str,
     remote_branch: &str,
 ) -> (Option<usize>, Option<usize>) {
-    let pair = tracking_pair(repo, local_branch, remote_name, remote_branch);
-    pair_ahead_behind(repo, cache, pair)
+    let pair = tracking_pair(remotes, local_branch, remote_name, remote_branch);
+    pair_ahead_behind(remotes.repo(), cache, pair)
 }
 
 /// Ahead/behind of a [`tracking_pair`]: `(None, None)` without one, or when the walk fails.
@@ -1101,6 +1107,22 @@ pub enum RemoteError {
     RejectedRemoteRef,
     #[error("the remote branch changed since the last fetch")]
     StaleLease,
+    /// A force push whose remote-tracking branch moved after its confirmation was shown (#1493):
+    /// nothing was sent.
+    #[error(
+        "{tracking} changed since the force push was shown to you (a fetch brought new commits). \
+         Review it and force push again."
+    )]
+    LeaseMovedSinceShown { tracking: String },
+    /// A force push over a remote-tracking tip the local branch never had (#1493), as git's
+    /// `--force-if-includes` refuses it: nothing was sent. `authors` names who wrote the commits
+    /// never had locally; `count` is 0 when all of them were, long ago.
+    #[error("{}", not_integrated_message(tracking, *count, authors))]
+    NotIntegrated {
+        tracking: String,
+        count: usize,
+        authors: String,
+    },
     #[error("the transfer was cancelled")]
     Cancelled,
     /// Connecting to the remote failed at the network level (the host name did not resolve, the
@@ -1175,7 +1197,9 @@ impl RemoteError {
             Self::Cancelled => TransferErrorKind::Cancelled,
             Self::NonFastForward => TransferErrorKind::NonFastForward,
             Self::RejectedRemoteRef => TransferErrorKind::RejectedRemoteRef,
-            Self::StaleLease => TransferErrorKind::StaleLease,
+            Self::StaleLease | Self::LeaseMovedSinceShown { .. } | Self::NotIntegrated { .. } => {
+                TransferErrorKind::StaleLease
+            }
             Self::HookFailed { .. } | Self::Hook(crate::hooks::HookError::Spawn { .. }) => {
                 TransferErrorKind::HookFailed
             }
@@ -1248,7 +1272,11 @@ pub fn fetch_for_pull(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
     let source = merge_source(remote_branch);
-    let only = match upstream_tracking_ref(repo, remote_name, remote_branch) {
+    let only = match upstream_tracking_ref(
+        &mut crate::remote_cache::Remotes::new(repo),
+        remote_name,
+        remote_branch,
+    ) {
         Some(_) => None,
         None => Some(ExplicitFetch {
             refspecs: vec![source.clone()],
@@ -2109,7 +2137,11 @@ pub fn push_current_branch(
 ) -> Result<(), RemoteError> {
     let local = current_local_branch_name(repo)?;
     let mode = crate::push_submodules::mode(repo, false)?;
-    match configured_push_target(repo, &local, remote_name)? {
+    match configured_push_target(
+        &mut crate::remote_cache::Remotes::new(repo),
+        &local,
+        remote_name,
+    )? {
         Some(PushTarget::Refs { destinations, .. }) => {
             let refspecs: Vec<String> = destinations
                 .iter()
@@ -2189,7 +2221,11 @@ pub(crate) fn current_branch_pushes(
     remote_name: &str,
 ) -> Result<Vec<crate::push_submodules::BranchPush>, RemoteError> {
     let local = current_local_branch_name(repo)?;
-    let destinations = match configured_push_target(repo, &local, remote_name)? {
+    let destinations = match configured_push_target(
+        &mut crate::remote_cache::Remotes::new(repo),
+        &local,
+        remote_name,
+    )? {
         Some(PushTarget::Refs { destinations, .. }) => destinations
             .into_iter()
             .map(|destination| destination.reference)
@@ -2262,9 +2298,50 @@ pub fn force_push_current_branch(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
+    let (local, destinations) = force_push_destinations(repo, remote_name)?;
+    let mut leases = Vec::new();
+    for dst in destinations {
+        // What our remote-tracking ref says the remote has; none means "must not exist".
+        let (_, expected) = tracking_tip(repo, remote_name, &dst)?;
+        leases.push((dst, expected.unwrap_or(git2::Oid::ZERO_SHA1)));
+    }
+    force_push_with_leases(
+        repo,
+        remote_name,
+        no_verify,
+        &local,
+        leases,
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// The message of [`RemoteError::NotIntegrated`].
+fn not_integrated_message(tracking: &str, count: usize, authors: &str) -> String {
+    if count == 0 {
+        return format!(
+            "{tracking} moved to a commit your branch hasn't had since. Pull or review it first."
+        );
+    }
+    format!(
+        "{tracking} has commits you never had locally ({count} by {authors}). Pull or review \
+         them first."
+    )
+}
+
+/// The current branch and the remote branches (full refs) a force push of it to `remote_name`
+/// writes: what `push_current_branch` resolves.
+pub(crate) fn force_push_destinations(
+    repo: &Repository,
+    remote_name: &str,
+) -> Result<(String, Vec<String>), RemoteError> {
     let local = current_local_branch_name(repo)?;
-    let mode = crate::push_submodules::mode(repo, false)?;
-    let destinations = match configured_push_target(repo, &local, remote_name)? {
+    let destinations = match configured_push_target(
+        &mut crate::remote_cache::Remotes::new(repo),
+        &local,
+        remote_name,
+    )? {
         Some(PushTarget::Refs { destinations, .. }) => destinations
             .into_iter()
             .map(|destination| destination.reference)
@@ -2281,21 +2358,47 @@ pub fn force_push_current_branch(
             vec![format!("refs/heads/{target}")]
         }
     };
+    Ok((local, destinations))
+}
+
+/// The remote-tracking ref of the remote branch `destination` (full refs both) and where it
+/// points; `None` for a branch no fetch refspec maps, or not fetched.
+pub(crate) fn tracking_tip(
+    repo: &Repository,
+    remote_name: &str,
+    destination: &str,
+) -> Result<(Option<String>, Option<git2::Oid>), RemoteError> {
+    let tracking = tracking_ref_of(repo, remote_name, destination)?;
+    let tip = tracking
+        .as_deref()
+        .and_then(|tracking| repo.find_reference(tracking).ok())
+        .and_then(|reference| reference.target());
+    Ok((tracking, tip))
+}
+
+/// Force-pushes `local` to each destination of `leases`, refused unless the remote's branch
+/// still points at its lease (`Oid::ZERO_SHA1`: must not exist). Runs the `pre-push` hook unless
+/// `no_verify`; the submodules are pushed or checked first as for `push_current_branch`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn force_push_with_leases(
+    repo: &Repository,
+    remote_name: &str,
+    no_verify: bool,
+    local: &str,
+    leases: Vec<(String, git2::Oid)>,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let mode = crate::push_submodules::mode(repo, false)?;
     let mut refspecs = Vec::new();
-    let mut leases = Vec::new();
     let mut branches = Vec::new();
-    for dst in destinations {
-        // What our remote-tracking ref says the remote has; none means "must not exist".
-        let expected = tracking_ref_of(repo, remote_name, &dst)?
-            .and_then(|tracking| repo.find_reference(&tracking).ok())
-            .and_then(|reference| reference.target())
-            .unwrap_or(git2::Oid::ZERO_SHA1);
+    for (dst, _) in &leases {
         refspecs.push(format!("+refs/heads/{local}:{dst}"));
         branches.push(crate::push_submodules::BranchPush {
-            local: local.clone(),
+            local: local.to_string(),
             destination: dst.clone(),
         });
-        leases.push((dst, expected));
     }
     push_refs(
         repo,
@@ -2675,7 +2778,15 @@ fn tracking_ref_of(
     remote_name: &str,
     source: &str,
 ) -> Result<Option<String>, RemoteError> {
-    let remote = repo.find_remote(remote_name)?;
+    let remote = crate::remote_cache::find_remote(repo, remote_name)?;
+    Ok(fetch_destination(&remote, source)?)
+}
+
+/// The local ref `remote`'s fetch refspecs map the remote's ref `source` to, if any.
+fn fetch_destination(
+    remote: &git2::Remote<'_>,
+    source: &str,
+) -> Result<Option<String>, git2::Error> {
     for refspec in remote.refspecs() {
         if refspec.direction() != git2::Direction::Fetch || !refspec.src_matches(source) {
             continue;
@@ -2763,7 +2874,11 @@ pub fn push_commit(
         }
         None => {
             let local = current_local_branch_name(repo)?;
-            match configured_push_target(repo, &local, remote_name)? {
+            match configured_push_target(
+                &mut crate::remote_cache::Remotes::new(repo),
+                &local,
+                remote_name,
+            )? {
                 Some(PushTarget::Refs { destinations, .. }) => destinations
                     .into_iter()
                     .map(|destination| destination.reference)
@@ -2872,24 +2987,27 @@ fn pull_fetched(
     remote_branch: &str,
 ) -> Result<PullOutcome, RemoteError> {
     crate::valueless_setting::refuse_for_checkout::<RemoteError>(repo)?;
-    let (upstream_ref, upstream_commit) =
-        match upstream_tracking_ref(repo, remote_name, remote_branch) {
-            Some(tracking) => {
-                let commit = repo.find_reference(&tracking)?.peel_to_commit()?;
-                (tracking, commit)
-            }
-            // No refspec maps it: what `fetch_for_pull` fetched into `FETCH_HEAD` (#1413).
-            None => {
-                let fetched =
-                    fetched_for_merge(repo, &merge_source(remote_branch)).ok_or_else(|| {
-                        RemoteError::UpstreamNotTracked {
-                            remote: remote_name.to_string(),
-                            branch: remote_branch.to_string(),
-                        }
-                    })?;
-                (FETCH_HEAD.to_string(), repo.find_commit(fetched)?)
-            }
-        };
+    let (upstream_ref, upstream_commit) = match upstream_tracking_ref(
+        &mut crate::remote_cache::Remotes::new(repo),
+        remote_name,
+        remote_branch,
+    ) {
+        Some(tracking) => {
+            let commit = repo.find_reference(&tracking)?.peel_to_commit()?;
+            (tracking, commit)
+        }
+        // No refspec maps it: what `fetch_for_pull` fetched into `FETCH_HEAD` (#1413).
+        None => {
+            let fetched =
+                fetched_for_merge(repo, &merge_source(remote_branch)).ok_or_else(|| {
+                    RemoteError::UpstreamNotTracked {
+                        remote: remote_name.to_string(),
+                        branch: remote_branch.to_string(),
+                    }
+                })?;
+            (FETCH_HEAD.to_string(), repo.find_commit(fetched)?)
+        }
+    };
     let rebases = pull_rebases(repo);
     if let Some(branch_ref) = unborn_branch_ref(repo)? {
         return pull_into_unborn(repo, &branch_ref, &upstream_commit, upstream_ref, rebases);
@@ -3318,24 +3436,25 @@ pub fn current_upstream_cached(
     let Some((remote_name, remote_branch)) = configured_upstream(&config, &local_branch)? else {
         return Ok(None);
     };
+    let remotes = &mut crate::remote_cache::Remotes::new(repo);
 
     let (ahead, behind) = if unborn.is_some() {
         (None, None)
     } else {
         cache.begin(repo);
-        ahead_behind(repo, cache, &local_branch, &remote_name, &remote_branch)
+        ahead_behind(remotes, cache, &local_branch, &remote_name, &remote_branch)
     };
     let push_remote =
         configured_push_remote(&config, &local_branch)?.unwrap_or_else(|| remote_name.clone());
     let push_branch = upstream_push_branch(
-        repo,
+        remotes,
         &config,
         &local_branch,
         &push_remote,
         &remote_name,
         &remote_branch,
     )?;
-    let tracking_name = upstream_tracking_name(repo, &remote_name, &remote_branch);
+    let tracking_name = upstream_tracking_name(remotes, &remote_name, &remote_branch);
     Ok(Some(UpstreamInfo {
         local_branch,
         push_remote,
@@ -3398,6 +3517,7 @@ pub fn remote_upstreams_cached(
 ) -> Result<Vec<UpstreamInfo>, RemoteError> {
     let config = crate::remote_url_includes::config(repo)?;
     cache.begin(repo);
+    let remotes = &mut crate::remote_cache::Remotes::new(repo);
     let mut upstreams = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {
         let (branch, _) = entry?;
@@ -3413,18 +3533,19 @@ pub fn remote_upstreams_cached(
             .strip_prefix("refs/heads/")
             .unwrap_or(&merge_ref)
             .to_string();
-        let (ahead, behind) = ahead_behind(repo, cache, local_branch, remote_name, &remote_branch);
+        let (ahead, behind) =
+            ahead_behind(remotes, cache, local_branch, remote_name, &remote_branch);
         let push_remote = configured_push_remote(&config, local_branch)?
             .unwrap_or_else(|| remote_name.to_string());
         let push_branch = upstream_push_branch(
-            repo,
+            remotes,
             &config,
             local_branch,
             &push_remote,
             remote_name,
             &remote_branch,
         )?;
-        let tracking_name = upstream_tracking_name(repo, remote_name, &remote_branch);
+        let tracking_name = upstream_tracking_name(remotes, remote_name, &remote_branch);
         upstreams.push(UpstreamInfo {
             local_branch: local_branch.to_string(),
             remote_name: remote_name.to_string(),

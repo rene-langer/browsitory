@@ -29,8 +29,8 @@ const HUNK = { contextLines: 5, algorithm: "Patience" } as const;
 describe("useStagingActions", () => {
   it("passes the hunk options through hunk actions", async () => {
     const { client, actions } = setup();
-    await actions.stageHunk("f.txt", 1, 2, HUNK);
-    expect(client.stageHunk).toHaveBeenCalledWith("/repo", "f.txt", 1, 2, HUNK);
+    await actions.stageHunk("f.txt", 1, 2, HUNK, ["x\n"]);
+    expect(client.stageHunk).toHaveBeenCalledWith("/repo", "f.txt", 1, 2, HUNK, ["x\n"]);
   });
 
   it("line actions call through with repoPath", async () => {

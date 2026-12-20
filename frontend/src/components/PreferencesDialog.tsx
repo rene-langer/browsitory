@@ -44,6 +44,8 @@ import {
   type DetailsPosition,
 } from "../lib/layoutPreferences";
 import { useAppearanceSettingsContext } from "../state/useAppearanceSettings";
+import { shortcutLabel } from "../lib/keybindings";
+import { ZOOM_LEVELS } from "../lib/zoom";
 import { useCommitMessageSettingsContext } from "../state/useCommitMessageSettings";
 import { useDiffSettingsContext } from "../state/useDiffSettings";
 import { useFileListLayout, writeFileListLayout } from "../lib/fileListLayoutPreference";
@@ -659,10 +661,19 @@ const THEME_LABEL: Record<ThemePreference, string> = { system: "System", light: 
  * theme by `useTheme`, stored in this webview, not in the config file. Without `theme` (VSCode,
  * where the editor's theme decides, #676) there is no theme field.
  */
+/** The zoom shortcuts' keys as the user set them (#898), for the Zoom field's hint. */
+function zoomKeysHint(): string {
+  const keys = (["zoom-in", "zoom-out", "zoom-reset"] as const).map((id) => shortcutLabel(id)).filter((label) => label !== "");
+  return keys.length === 0 ? "the zoom shortcuts" : keys.join(", ");
+}
+
 export function AppearanceSection({
   theme,
+  zoom,
 }: {
   theme?: { preference: ThemePreference; onChange: (preference: ThemePreference) => void };
+  /** The window's zoom in percent (#1459); absent where the host zooms itself (VSCode). */
+  zoom?: { level: number; onChange: (level: number) => void };
 } = {}) {
   const { settings, update, error, dismissError, listFontFamilies } = useAppearanceSettingsContext();
   const timeFormat = settings.timeFormat ?? "System";
@@ -719,6 +730,19 @@ export function AppearanceSection({
           </select>
         )}
       </Field>
+      {zoom !== undefined && (
+        <Field label="Zoom" hint={`The whole window, as ${zoomKeysHint()} do.`}>
+          {(props) => (
+            <select {...props} value={String(zoom.level)} onChange={(event) => zoom.onChange(Number(event.target.value))}>
+              {ZOOM_LEVELS.map((level) => (
+                <option key={level} value={String(level)}>
+                  {`${level}%`}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
       <Field label="Date format" hint="System uses your operating system's date and time format.">
         {(props) => (
           <select

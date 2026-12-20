@@ -296,7 +296,7 @@ where
             state_lock::Acquire::Unavailable(error) => {
                 if !self.logged_unavailable {
                     self.logged_unavailable = true;
-                    eprintln!("browsitory: undo history lock unavailable: {error}");
+                    log::warn!("undo history lock unavailable: {error}");
                 }
                 LockOutcome::Unlocked
             }

@@ -267,5 +267,7 @@ export const tauriRepoClient: RepoClient = {
     };
   },
   recoverFromFailedUpdate: () => call<boolean>("recover_from_failed_update"),
+  openLogs: () => call<void>("open_logs"),
+  setZoom: (factor: number) => call<void>("set_zoom", { factor }),
   logFrontendError: (context: string, error: unknown) => logFrontendError(context, error),
 };
