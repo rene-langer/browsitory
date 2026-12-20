@@ -33,7 +33,9 @@ repository.
 | Git | Browsitory | Details |
 |---|---|---|
 | Asks credential helpers (Git Credential Manager, `osxkeychain`, `gh`) for HTTPS passwords | Doesn't use them: save a personal access token in Browsitory for each HTTPS remote. | [Branches and remotes](branches-and-remotes.md) |
-| Asks for SSH passphrases in the terminal | Can't ask in a terminal: SSH signs in with your SSH agent (an **SSH program** can also ask through `SSH_ASKPASS`). | [SSH program](external-tools.md#ssh-program) |
+| Asks for SSH passphrases in the terminal | Asks in a dialog, for that one connection: the passphrase is never stored, so the next transfer asks again (your SSH agent keeps keys unlocked). The background fetch never asks. | [Built-in SSH](external-tools.md#built-in-ssh) |
+| `ssh` reads all of `~/.ssh/config` | The built-in SSH reads `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly` and `Include` only; `Match`, `ProxyJump`, `ProxyCommand` and the rest need `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |
+| `ssh` signs in with Ed25519 and ECDSA key files on every system | On Windows the built-in SSH reads only PEM RSA key files; other keys work through the SSH agent or with `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |
 | Sends a plain `http://` remote through a proxy | Refuses such a remote while a proxy applies to it (except on Windows). | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
 | `http.sslCAInfo` and `http.sslCAPath` trust only the CAs named | Trusts them besides the system's CAs, on Linux only; on macOS and Windows add the CA to the system's store. | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
 | With a `push` refspec, `git push` pushes every entry | Push sends only the current branch. | [Pushing and upstreams](branches-and-remotes.md#pushing-and-upstreams) |
