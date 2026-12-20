@@ -5225,17 +5225,16 @@ fn an_untrusted_workspace_runs_no_filter_driver() {
     let mut sidecar = Sidecar::spawn_with_home(&config_dir, home.path());
     sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
 
-    sidecar.send(
+    sidecar.call(
         2,
         "set_workspace_trust",
         serde_json::json!({"trusted": false}),
     );
-    sidecar.send(
+    let refused = sidecar.call(
         3,
         "stage_file",
         serde_json::json!({"repoPath": repo_path, "path": "a.rot"}),
     );
-    let refused = sidecar.response_to(3);
 
     let message = refused["error"]["message"].as_str().unwrap_or_default();
     assert!(
@@ -5243,17 +5242,16 @@ fn an_untrusted_workspace_runs_no_filter_driver() {
         "{refused}"
     );
 
-    sidecar.send(
+    sidecar.call(
         4,
         "set_workspace_trust",
         serde_json::json!({"trusted": true}),
     );
-    sidecar.send(
+    let staged = sidecar.call(
         5,
         "stage_file",
         serde_json::json!({"repoPath": repo_path, "path": "a.rot"}),
     );
-    let staged = sidecar.response_to(5);
 
     assert_eq!(staged["result"], serde_json::Value::Null, "{staged}");
     let mut index = repo.index().unwrap();
