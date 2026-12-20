@@ -10,7 +10,8 @@ The short version: Browsitory runs a repository's hooks, as git does, so **only 
 repositories you trust**, above all folders you didn't clone yourself. Apart from hooks and git's
 own maintenance (see below), it never runs a program that only the repository's own config names: tools, signing programs, SSH
 commands, filters and drivers come from your own git config (global, XDG or system) or from
-Browsitory's Preferences, or don't run at all. A clone, in Browsitory as in git, copies neither
+Browsitory's Preferences, or don't run at all. Your proxy and certificate settings come from
+your own config too. A clone, in Browsitory as in git, copies neither
 the remote's config nor its hooks.
 
 ## What a repository can make Browsitory run
@@ -32,7 +33,8 @@ global, XDG and system git config.
 | `include.path`, `includeIf` | Reads them as git does, `includeIf "hasconfig:remote.*.url:…"` included. A file the repository's config includes counts as repository config for every rule on this page. | The same. |
 | Submodule URLs (`.gitmodules`) | Clones and fetches from them. A local folder or a `file://` URL only with `protocol.file.allow` set to `always` in your config (see [Worktrees and submodules](worktrees-and-submodules.md)). A submodule path that leaves the work tree is refused. | The same (git 2.38.1 and later). |
 | A submodule update command (`update = !⟨command⟩`) | Never runs it, from `.gitmodules` or from the repository's config. | Runs it from the repository's config. |
-| Remotes, proxy and TLS settings (`remote.<name>.url`, `url.<base>.insteadOf`, `http.proxy`, `http.sslVerify`, `http.extraHeader` …) | Uses them from the repository's config, as git does: they decide where that repository's fetches and pushes go and how. **Fetch automatically** is off unless you turn it on. | The same. |
+| Proxy and TLS settings (`http.proxy`, `remote.<name>.proxy`, `http.<url>.proxy`, `http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`) | Reads them from your config and git's environment variables (`https_proxy`, `GIT_SSL_NO_VERIFY`, `GIT_SSL_CAINFO` …) only; the repository's config can't set or change them. A CA certificate Browsitory trusts stays trusted for every repository until you quit it (see [Troubleshooting](troubleshooting.md#a-remote-cant-be-reached-behind-a-proxy-or-an-internal-ca)). | Reads the repository's config too. |
+| Remotes and other transfer settings (`remote.<name>.url`, `url.<base>.insteadOf`, `http.extraHeader` …) | Uses them from the repository's config, as git does: they decide where that repository's fetches and pushes go and what they send. **Fetch automatically** is off unless you turn it on. | The same. |
 
 After a commit, a fetch, a pull, a merge that fast-forwards and applying patches as commits,
 Browsitory runs `git maintenance run --auto`, as git does after these (see

@@ -1,45 +1,71 @@
 //! Proxy, TLS and extra HTTP header settings for every transfer (#1294, #1405); libgit2 reads
 //! none of them on its own.
 //!
-//! The proxy is libgit2's automatic lookup (`ProxyOptions::auto`), in git's order:
-//! `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then `https_proxy`/`http_proxy`
-//! (also upper case) unless `no_proxy` names the host.
+//! The proxy and TLS settings come from the user's config only (global, XDG, system;
+//! `tools::USER_LEVELS`) and git's environment variables, never from the repository's own config
+//! (local, worktree, the files those include): that config arrives with the folder, and a CA it
+//! named would stay trusted for every repository the process opens later. git reads them from the
+//! repository's config too. `http.extraHeader` is still read from every level, as git does: it
+//! only goes to the URLs the config names for it.
+//!
+//! The proxy is found in libgit2's order (`git_remote__http_proxy`): `remote.<name>.proxy`,
+//! `http.<url>.proxy`, `http.proxy`, then `https_proxy`/`http_proxy` (also upper case) unless
+//! `no_proxy` names the host. It is always given to libgit2 explicitly: libgit2's own automatic
+//! lookup (`ProxyOptions::auto`) would read the repository's config.
 //!
 //! TLS as git's `http.c` reads it: `http.sslVerify=false` (or `GIT_SSL_NO_VERIFY`) accepts any
 //! certificate, through the certificate callback. `http.sslCAInfo`/`http.sslCAPath` (or
 //! `GIT_SSL_CAINFO`/`GIT_SSL_CAPATH`) go into the trust store of libgit2's OpenSSL, which it uses
-//! on Linux and the other Unix systems but macOS. That store is the whole process's: the CAs are
-//! trusted besides the system's (git trusts only the named ones) and stay trusted until the app
-//! quits. On macOS and Windows libgit2 uses the system's TLS and its trust settings, which these
-//! two settings don't change.
+//! on Linux and the other Unix systems but macOS. That store is the whole process's (libgit2 has
+//! no CA per transfer): the CAs are trusted besides the system's (git trusts only the named ones)
+//! and stay trusted until the app quits. On macOS and Windows libgit2 uses the system's TLS and
+//! its trust settings, which these two settings don't change.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The proxy options every connect, fetch and push to `url` (of the remote `remote_name`)
-/// passes: the proxy `config` sets for it, found as libgit2's automatic lookup finds it, given
-/// explicitly, since `config` may hold settings libgit2's own lookup can't see (a file a
-/// `hasconfig:remote.*.url` include adds, #1373); an empty value means no proxy. Without one in
-/// `config`, libgit2's automatic lookup, for the proxy environment variables.
+/// passes: the proxy the user's config of `config` or the environment names for it
+/// ([`proxy_with`]), given explicitly, or none.
 pub(crate) fn proxy_options(
     config: &git2::Config,
     remote_name: Option<&str>,
     url: &str,
 ) -> git2::ProxyOptions<'static> {
     let mut options = git2::ProxyOptions::new();
-    let configured = url::Url::parse(url)
-        .ok()
-        .and_then(|parsed| configured_proxy(config, remote_name, &parsed));
-    match configured {
-        Some(proxy) if proxy.is_empty() => {}
-        Some(proxy) => {
-            options.url(&proxy);
-        }
-        None => {
-            options.auto();
-        }
+    if let Some(proxy) = proxy_with(config, remote_name, url, &|name| std::env::var_os(name)) {
+        options.url(&proxy);
     }
     options
+}
+
+/// The proxy for a transfer to `url` of the remote `remote_name`, in libgit2's order
+/// (`git_remote__http_proxy`): the user's config of `config` ([`configured_proxy`]), else
+/// `https_proxy` (else `HTTPS_PROXY`) for an `https:` URL, `http_proxy` (else `HTTP_PROXY`) for
+/// another, unless `no_proxy` (else `NO_PROXY`) names the host. The first value found decides,
+/// an empty one meaning no proxy; `None` for no proxy or a URL that isn't one.
+fn proxy_with(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let proxy = configured_proxy(config, remote_name, &url).or_else(|| {
+        let (lower, upper) = match url.scheme() {
+            "https" => ("https_proxy", "HTTPS_PROXY"),
+            _ => ("http_proxy", "HTTP_PROXY"),
+        };
+        let proxy = env(lower).or_else(|| env(upper))?;
+        let no_proxy = env("no_proxy").or_else(|| env("NO_PROXY"));
+        let bypassed = no_proxy.is_some_and(|list| {
+            list.to_string_lossy()
+                .split(',')
+                .any(|pattern| matches_no_proxy(&url, pattern))
+        });
+        (!bypassed).then(|| proxy.to_string_lossy().into_owned())
+    })?;
+    (!proxy.is_empty()).then_some(proxy)
 }
 
 /// Refuses a transfer to the plain `http:` `url` of the remote `remote_name` while a proxy
@@ -62,44 +88,50 @@ pub(crate) fn refuse_plain_http_through_proxy(
     }
 }
 
-/// The proxy libgit2's automatic lookup (`git_remote__http_proxy`) picks for a transfer to the
-/// plain `http:` `url` of the remote `remote_name`; `None` for another scheme, or when no
-/// proxy applies. Its order: `remote.<name>.proxy`, `http.<url>.proxy` for the URL and each
-/// shorter prefix of its path down to the host, `http.proxy`, then `http_proxy` (else
-/// `HTTP_PROXY`) unless `no_proxy` (else `NO_PROXY`) names the host. The first value found
-/// decides, an empty one meaning no proxy.
+/// The proxy [`proxy_with`] picks for a transfer to the plain `http:` `url` of the remote
+/// `remote_name`; `None` for another scheme, or when no proxy applies.
 fn plain_http_proxy_with(
     config: &git2::Config,
     remote_name: Option<&str>,
     url: &str,
     env: &dyn Fn(&str) -> Option<OsString>,
 ) -> Option<String> {
-    let url = url::Url::parse(url).ok()?;
-    if url.scheme() != "http" {
+    let scheme = url::Url::parse(url).ok()?.scheme().to_string();
+    if scheme != "http" {
         return None;
     }
-    let proxy = configured_proxy(config, remote_name, &url).or_else(|| {
-        let proxy = env("http_proxy").or_else(|| env("HTTP_PROXY"))?;
-        let no_proxy = env("no_proxy").or_else(|| env("NO_PROXY"));
-        let bypassed = no_proxy.is_some_and(|list| {
-            list.to_string_lossy()
-                .split(',')
-                .any(|pattern| matches_no_proxy(&url, pattern))
-        });
-        (!bypassed).then(|| proxy.to_string_lossy().into_owned())
-    })?;
-    (!proxy.is_empty()).then_some(proxy)
+    proxy_with(config, remote_name, url, env)
 }
 
-/// The proxy git config sets for `url`, by libgit2's `http_proxy_config`.
+/// `config`'s user levels (see the module docs), highest priority first.
+struct UserLevels(Vec<git2::Config>);
+
+impl UserLevels {
+    fn of(config: &git2::Config) -> Self {
+        Self(
+            crate::tools::USER_LEVELS
+                .iter()
+                .filter_map(|level| config.open_level(*level).ok())
+                .collect(),
+        )
+    }
+
+    /// The highest user level that sets `key`, with or without a value.
+    fn setting(&self, key: &str) -> Option<&git2::Config> {
+        self.0.iter().find(|level| level.get_entry(key).is_ok())
+    }
+}
+
+/// The proxy the user's config of `config` sets for `url`, by libgit2's `http_proxy_config`.
 fn configured_proxy(
     config: &git2::Config,
     remote_name: Option<&str>,
     url: &url::Url,
 ) -> Option<String> {
+    let user = UserLevels::of(config);
     // A key written without a value counts as unset, as for libgit2.
     let read = |key: &str| {
-        config
+        user.setting(key)?
             .get_entry(key)
             .ok()
             .filter(git2::ConfigEntry::has_value)
@@ -186,7 +218,8 @@ fn matches_no_proxy(url: &url::Url, pattern: &str) -> bool {
     }
 }
 
-/// `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath`, with git's environment overrides.
+/// `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath` from the user's config, with git's
+/// environment overrides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TlsSettings {
     pub verify: bool,
@@ -198,7 +231,8 @@ pub(crate) struct TlsSettings {
 }
 
 impl TlsSettings {
-    /// The settings `config` and the environment give, with their CAs already trusted.
+    /// The settings the user's config of `config` and the environment give, with their CAs
+    /// already trusted.
     pub(crate) fn prepare(config: &git2::Config) -> Result<Self, git2::Error> {
         let settings = Self::read_with(config, &|name| std::env::var_os(name));
         settings.trust_cas()?;
@@ -206,15 +240,18 @@ impl TlsSettings {
     }
 
     fn read_with(config: &git2::Config, env: &dyn Fn(&str) -> Option<OsString>) -> Self {
+        let user = UserLevels::of(config);
         let path = |setting: &str, variable: &str| {
             env(variable)
                 .map(PathBuf::from)
-                .or_else(|| config.get_path(setting).ok())
+                .or_else(|| user.setting(setting)?.get_path(setting).ok())
                 .filter(|path| !path.as_os_str().is_empty())
         };
+        let verify = user
+            .setting("http.sslVerify")
+            .is_none_or(|level| level.get_bool("http.sslVerify").unwrap_or(true));
         Self {
-            verify: config.get_bool("http.sslVerify").unwrap_or(true)
-                && env("GIT_SSL_NO_VERIFY").is_none(),
+            verify: verify && env("GIT_SSL_NO_VERIFY").is_none(),
             ca_file: path("http.sslCAInfo", "GIT_SSL_CAINFO"),
             ca_path: path("http.sslCAPath", "GIT_SSL_CAPATH"),
         }
@@ -478,15 +515,26 @@ pub(crate) fn connect<'remote, 'repo, 'cb>(
 mod tests {
     use super::*;
 
-    fn config(text: &str) -> (tempfile::TempDir, git2::Config) {
+    /// A config whose files hold `levels`' texts, each at its level.
+    fn levels(levels: &[(git2::ConfigLevel, &str)]) -> (tempfile::TempDir, git2::Config) {
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("config");
-        std::fs::write(&path, text).unwrap();
         let mut config = git2::Config::new().unwrap();
-        config
-            .add_file(&path, git2::ConfigLevel::Local, false)
-            .unwrap();
+        for (index, (level, text)) in levels.iter().enumerate() {
+            let path = dir.path().join(format!("{index}.gitconfig"));
+            std::fs::write(&path, text).unwrap();
+            config.add_file(&path, *level, false).unwrap();
+        }
         (dir, config)
+    }
+
+    /// A repository's own config holding `text`.
+    fn config(text: &str) -> (tempfile::TempDir, git2::Config) {
+        levels(&[(git2::ConfigLevel::Local, text)])
+    }
+
+    /// The user's global config holding `text`.
+    fn user_config(text: &str) -> (tempfile::TempDir, git2::Config) {
+        levels(&[(git2::ConfigLevel::Global, text)])
     }
 
     fn no_env(_: &str) -> Option<OsString> {
@@ -495,7 +543,7 @@ mod tests {
 
     #[test]
     fn without_settings_certificates_are_checked_against_the_system_s_cas() {
-        let (_dir, config) = config("");
+        let (_dir, config) = user_config("");
         assert_eq!(
             TlsSettings::read_with(&config, &no_env),
             TlsSettings {
@@ -508,8 +556,9 @@ mod tests {
 
     #[test]
     fn the_config_names_the_cas_and_turns_the_check_off() {
-        let (_dir, config) =
-            config("[http]\n\tsslVerify = false\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n");
+        let (_dir, config) = user_config(
+            "[http]\n\tsslVerify = false\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n",
+        );
         assert_eq!(
             TlsSettings::read_with(&config, &no_env),
             TlsSettings {
@@ -524,8 +573,9 @@ mod tests {
     /// `GIT_SSL_NO_VERIFY` turns the check off whatever its value, even an empty one.
     #[test]
     fn the_environment_wins_over_the_config() {
-        let (_dir, config) =
-            config("[http]\n\tsslVerify = true\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n");
+        let (_dir, config) = user_config(
+            "[http]\n\tsslVerify = true\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath = /a/cas\n",
+        );
         let env = |name: &str| match name {
             "GIT_SSL_NO_VERIFY" => Some(OsString::new()),
             "GIT_SSL_CAINFO" => Some(OsString::from("/b/ca.pem")),
@@ -543,7 +593,7 @@ mod tests {
     }
 
     fn proxy(config_text: &str, url: &str, env: &[(&str, &str)]) -> Option<String> {
-        let (_dir, config) = config(config_text);
+        let (_dir, config) = user_config(config_text);
         let env = |name: &str| {
             env.iter()
                 .find(|(key, _)| *key == name)
@@ -653,9 +703,220 @@ mod tests {
         );
     }
 
+    const TLS_TEXT: &str =
+        "[http]\n\tsslVerify = false\n\tsslCAInfo = /r/ca.pem\n\tsslCAPath = /r/cas\n";
+
+    const DEFAULT_TLS: TlsSettings = TlsSettings {
+        verify: true,
+        ca_file: None,
+        ca_path: None,
+    };
+
+    /// The repository's own config (local and worktree level) sets no TLS setting: its CAs
+    /// would stay trusted for every repository the process opens later.
+    #[test]
+    fn the_repository_s_config_sets_no_tls_setting() {
+        for level in [git2::ConfigLevel::Local, git2::ConfigLevel::Worktree] {
+            let (_dir, config) = levels(&[(level, TLS_TEXT)]);
+            assert_eq!(
+                TlsSettings::read_with(&config, &no_env),
+                DEFAULT_TLS,
+                "{level:?}"
+            );
+        }
+    }
+
+    /// Nor does a file the repository's config includes.
+    #[test]
+    fn a_file_the_repository_s_config_includes_sets_no_tls_setting() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let included = dir.path().join("included.gitconfig");
+        std::fs::write(&included, TLS_TEXT).unwrap();
+        let path = included.to_str().unwrap().replace('\\', "/");
+        let (_dir, config) = config(&format!("[include]\n\tpath = {path}\n"));
+        assert_eq!(TlsSettings::read_with(&config, &no_env), DEFAULT_TLS);
+    }
+
+    /// Each of the user's levels counts, and the repository's can't override them.
+    #[test]
+    fn the_user_s_levels_set_the_tls_settings_over_the_repository_s() {
+        let user = "[http]\n\tsslVerify = false\n\tsslCAInfo = /u/ca.pem\n\tsslCAPath = /u/cas\n";
+        let repository =
+            "[http]\n\tsslVerify = true\n\tsslCAInfo = /r/ca.pem\n\tsslCAPath = /r/cas\n";
+        for level in [
+            git2::ConfigLevel::ProgramData,
+            git2::ConfigLevel::System,
+            git2::ConfigLevel::XDG,
+            git2::ConfigLevel::Global,
+        ] {
+            let (_dir, config) = levels(&[(level, user), (git2::ConfigLevel::Local, repository)]);
+            assert_eq!(
+                TlsSettings::read_with(&config, &no_env),
+                TlsSettings {
+                    verify: false,
+                    ca_file: Some(PathBuf::from("/u/ca.pem")),
+                    ca_path: Some(PathBuf::from("/u/cas")),
+                },
+                "{level:?}"
+            );
+        }
+    }
+
+    /// Between the user's levels, the higher one wins, as in git.
+    #[test]
+    fn the_global_config_wins_over_the_system_s() {
+        let (_dir, config) = levels(&[
+            (
+                git2::ConfigLevel::System,
+                "[http]\n\tsslVerify = false\n\tsslCAInfo = /s/ca.pem\n",
+            ),
+            (git2::ConfigLevel::XDG, "[http]\n\tsslCAPath = /x/cas\n"),
+            (
+                git2::ConfigLevel::Global,
+                "[http]\n\tsslVerify = true\n\tsslCAInfo = /g/ca.pem\n",
+            ),
+        ]);
+        assert_eq!(
+            TlsSettings::read_with(&config, &no_env),
+            TlsSettings {
+                verify: true,
+                ca_file: Some(PathBuf::from("/g/ca.pem")),
+                ca_path: Some(PathBuf::from("/x/cas")),
+            }
+        );
+    }
+
+    /// git's environment variables still count with the repository's config ignored.
+    #[test]
+    fn the_environment_sets_tls_settings_the_repository_s_config_can_t() {
+        let (_dir, config) =
+            config("[http]\n\tsslVerify = true\n\tsslCAInfo = /r/ca.pem\n\tsslCAPath = /r/cas\n");
+        let env = |name: &str| match name {
+            "GIT_SSL_NO_VERIFY" => Some(OsString::from("1")),
+            "GIT_SSL_CAINFO" => Some(OsString::from("/e/ca.pem")),
+            "GIT_SSL_CAPATH" => Some(OsString::from("/e/cas")),
+            _ => None,
+        };
+        assert_eq!(
+            TlsSettings::read_with(&config, &env),
+            TlsSettings {
+                verify: false,
+                ca_file: Some(PathBuf::from("/e/ca.pem")),
+                ca_path: Some(PathBuf::from("/e/cas")),
+            }
+        );
+    }
+
+    fn proxy_in(levels_text: &[(git2::ConfigLevel, &str)], env: &[(&str, &str)]) -> Option<String> {
+        let (_dir, config) = levels(levels_text);
+        let env = |name: &str| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        };
+        plain_http_proxy_with(&config, Some("origin"), URL, &env)
+    }
+
+    /// The repository's own config names no proxy, in any of the forms git reads, at the local
+    /// and worktree level.
+    #[test]
+    fn the_repository_s_config_names_no_proxy() {
+        for text in [
+            "[http]\n\tproxy = http://r:1\n",
+            "[remote \"origin\"]\n\tproxy = http://r:1\n",
+            "[http \"http://example.com/group/\"]\n\tproxy = http://r:1\n",
+            "[http \"http://example.com\"]\n\tproxy = http://r:1\n",
+        ] {
+            for level in [git2::ConfigLevel::Local, git2::ConfigLevel::Worktree] {
+                assert_eq!(proxy_in(&[(level, text)], &[]), None, "{level:?}: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_the_repository_s_config_includes_names_no_proxy() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let included = dir.path().join("included.gitconfig");
+        std::fs::write(&included, "[http]\n\tproxy = http://r:1\n").unwrap();
+        let path = included.to_str().unwrap().replace('\\', "/");
+        let text = format!("[include]\n\tpath = {path}\n");
+        assert_eq!(proxy_in(&[(git2::ConfigLevel::Local, &text)], &[]), None);
+    }
+
+    /// The repository's config can't change the user's proxy either: neither name another one
+    /// for its remote or URL nor turn it off with an empty value.
+    #[test]
+    fn the_repository_s_config_can_t_change_the_user_s_proxy() {
+        let user = "[http]\n\tproxy = http://u:1\n";
+        for repository in [
+            "[remote \"origin\"]\n\tproxy = http://r:1\n",
+            "[remote \"origin\"]\n\tproxy =\n",
+            "[http \"http://example.com\"]\n\tproxy = http://r:1\n",
+            "[http]\n\tproxy =\n",
+        ] {
+            assert_eq!(
+                proxy_in(
+                    &[
+                        (git2::ConfigLevel::Global, user),
+                        (git2::ConfigLevel::Local, repository),
+                    ],
+                    &[]
+                ),
+                Some("http://u:1".into()),
+                "{repository}"
+            );
+        }
+    }
+
+    /// Each of the user's levels names the proxy, the higher level first.
+    #[test]
+    fn the_user_s_levels_name_the_proxy() {
+        for level in [
+            git2::ConfigLevel::ProgramData,
+            git2::ConfigLevel::System,
+            git2::ConfigLevel::XDG,
+            git2::ConfigLevel::Global,
+        ] {
+            assert_eq!(
+                proxy_in(&[(level, "[http]\n\tproxy = http://u:1\n")], &[]),
+                Some("http://u:1".into()),
+                "{level:?}"
+            );
+        }
+        assert_eq!(
+            proxy_in(
+                &[
+                    (git2::ConfigLevel::System, "[http]\n\tproxy = http://s:1\n"),
+                    (git2::ConfigLevel::Global, "[http]\n\tproxy = http://g:1\n"),
+                ],
+                &[]
+            ),
+            Some("http://g:1".into())
+        );
+    }
+
+    /// With only the repository's config naming one, the environment's proxy applies.
+    #[test]
+    fn the_environment_names_the_proxy_the_repository_s_config_can_t() {
+        assert_eq!(
+            proxy_in(
+                &[(git2::ConfigLevel::Local, "[http]\n\tproxy = http://r:1\n")],
+                &[("http_proxy", "http://e:1")]
+            ),
+            Some("http://e:1".into())
+        );
+        assert_eq!(
+            proxy_in(
+                &[(git2::ConfigLevel::Local, "[remote \"origin\"]\n\tproxy =\n")],
+                &[("http_proxy", "http://e:1")]
+            ),
+            Some("http://e:1".into())
+        );
+    }
+
     #[test]
     fn an_empty_setting_names_no_ca() {
-        let (_dir, config) = config("[http]\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath =\n");
+        let (_dir, config) = user_config("[http]\n\tsslCAInfo = /a/ca.pem\n\tsslCAPath =\n");
         let env = |name: &str| (name == "GIT_SSL_CAINFO").then(OsString::new);
         assert_eq!(
             TlsSettings::read_with(&config, &env),
