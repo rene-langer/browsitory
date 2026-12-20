@@ -681,6 +681,8 @@ export type SignatureInput = { name: string, email: string, };
 
 export type SignatureStatus = "unsigned" | "good" | "goodUntrusted" | "bad" | "unknownKey" | "expired" | "expiredKey" | "revokedKey" | "error";
 
+export type SshPrompt = { "kind": "UnknownHostKey", host: string, port: number, keyType: string, fingerprint: string, } | { "kind": "ChangedHostKey", host: string, port: number, keyType: string, fingerprint: string, knownHosts: string, line: number, } | { "kind": "Passphrase", key: string, again: boolean, };
+
 export type SshSettings = { program: string | null, };
 
 export type StagedOutcome = { "kind": "Staged" } | { "kind": "Conflicted", files: Array<string>, conflictedCommit: string, notApplied: Array<string>, };
@@ -778,7 +780,7 @@ export type TimeFormat = "System" | "H12" | "H24";
 
 export type Trailer = { key: string, value: string, };
 
-export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "StaleLease" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "HookFailed" | "LockHeld" | "ProxyUnsupported";
+export type TransferErrorKind = "NonFastForward" | "RejectedRemoteRef" | "StaleLease" | "MissingCredential" | "CredentialStoreFailure" | "SshAgentFailure" | "TransferFailed" | "Cancelled" | "HookFailed" | "LockHeld" | "ProxyUnsupported" | "SshHostKey" | "SshKeyPassphrase";
 
 export type TransferOperation = "Fetch" | "FetchAll" | "Pull" | "PushBranch" | "ForcePushBranch" | "PushTags" | "PushCommit" | "PushNotes" | "DeleteRemoteBranch" | "DeleteRemoteTag" | "Clone" | "BackgroundFetch";
 

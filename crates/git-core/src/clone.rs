@@ -241,7 +241,7 @@ pub(crate) fn clone_repo_with(
                 });
                 true
             });
-            tls.check_certificates(&mut callbacks);
+            tls.check_certificates(url, &mut callbacks);
             if opts.single_branch {
                 single_branch = match branch {
                     Some(branch) => Some(branch.to_string()),
@@ -417,7 +417,7 @@ fn remote_default_branch(
     callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(url, &mut callbacks);
     let connection = crate::network::connect(
         &mut remote,
         git2::Direction::Fetch,

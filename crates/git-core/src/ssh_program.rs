@@ -133,8 +133,8 @@ impl Drop for NoPrompts {
     }
 }
 
-/// Whether a program started on this thread may ask the user for anything: not inside
-/// [`NoPrompts`].
+/// Whether a program or SSH connection started on this thread may ask the user for anything
+/// or leave something for them to answer: not inside [`NoPrompts`] (the background fetch).
 pub(crate) fn prompts_allowed() -> bool {
     !NO_PROMPTS.with(Cell::get)
 }
@@ -677,8 +677,200 @@ extern "C" fn builtin_subtransport(
     owner: *mut raw::git_transport,
     param: *mut c_void,
 ) -> c_int {
+    let mut inner: *mut raw::git_smart_subtransport = std::ptr::null_mut();
     // SAFETY: libgit2's arguments, passed on unchanged.
-    unsafe { git_smart_subtransport_ssh(out, owner, param) }
+    let error = unsafe { git_smart_subtransport_ssh(&mut inner, owner, param) };
+    if error < 0 {
+        return error;
+    }
+    let wrapper = Box::new(BuiltinSubtransport {
+        raw: raw::git_smart_subtransport {
+            action: Some(builtin_action),
+            close: Some(builtin_close),
+            free: Some(builtin_free),
+        },
+        inner,
+        url: None,
+    });
+    // SAFETY: `out` is libgit2's slot; `raw` is the struct's first field.
+    unsafe { *out = Box::into_raw(wrapper).cast() };
+    0
+}
+
+/// libgit2's own SSH subtransport, given the remote's URL with `~/.ssh/config`'s `HostName`,
+/// `Port` and `User` applied, and marking each connection for `ssh_keys` (#1467).
+#[repr(C)]
+struct BuiltinSubtransport {
+    raw: raw::git_smart_subtransport,
+    inner: *mut raw::git_smart_subtransport,
+    /// The URL the listing action connected with, for the action after it.
+    url: Option<CString>,
+}
+
+/// `url` with the host alias resolved through `~/.ssh/config`, and the connection marked for
+/// `ssh_keys`. A URL that needs no change is passed on as it is.
+fn resolve_alias(url: &str) -> Result<String, String> {
+    let target = parse_target(url)?;
+    let host = crate::ssh_config::resolve(&target.host);
+    let port = target.port.unwrap_or(host.port);
+    let user = target.user.clone().or_else(|| host.user.clone());
+    let unchanged = host.host_name == target.host.to_ascii_lowercase()
+        && port == target.port.unwrap_or(22)
+        && user == target.user;
+    let resolved = if unchanged {
+        url.to_string()
+    } else {
+        let path = url_path_as_written(url).unwrap_or_else(|| target.path.clone());
+        target_url(user.as_deref(), &host.host_name, port, &path)
+    };
+    crate::ssh_keys::begin_connection(&target.host, host, port);
+    Ok(resolved)
+}
+
+/// The path of an `ssh://` URL as libgit2 reads it: not percent-decoded, ending at a `?` or `#`
+/// (with `/~` read as `~`). `None` for an scp-like URL, whose path `parse_target` keeps as is.
+fn url_path_as_written(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let path = rest.find('/').map_or("", |slash| &rest[slash..]);
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    Some(
+        path.strip_prefix('/')
+            .filter(|p| p.starts_with('~'))
+            .unwrap_or(path)
+            .to_string(),
+    )
+}
+
+/// An `ssh://` URL libgit2 reads back as `user`, `host`, `port` and `path`: libgit2 decodes the
+/// user but not the path, so only the user is escaped (a relative path becomes `/~/path`, which
+/// libgit2 hands the server as `~/path`).
+fn target_url(user: Option<&str>, host: &str, port: u16, path: &str) -> String {
+    let encode = |text: &str| {
+        let mut out = String::with_capacity(text.len());
+        for byte in text.bytes() {
+            if byte <= b' ' || byte >= 0x7f || b"%#?@\"".contains(&byte) {
+                out.push_str(&format!("%{byte:02X}"));
+            } else {
+                out.push(byte as char);
+            }
+        }
+        out
+    };
+    let user = user
+        .map(|user| format!("{}@", encode(user).replace(':', "%3A")))
+        .unwrap_or_default();
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    let path = if path.starts_with('/') {
+        path.to_string()
+    } else if path.starts_with('~') {
+        format!("/{path}")
+    } else {
+        format!("/~/{path}")
+    };
+    format!("ssh://{user}{host}:{port}{path}")
+}
+
+fn last_error_message() -> String {
+    // SAFETY: libgit2's thread-local last error, read before anything else replaces it.
+    unsafe {
+        let error = raw::git_error_last();
+        if error.is_null() || (*error).message.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr((*error).message)
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+}
+
+extern "C" fn builtin_action(
+    out: *mut *mut raw::git_smart_subtransport_stream,
+    subtransport: *mut raw::git_smart_subtransport,
+    url: *const c_char,
+    service: raw::git_smart_service_t,
+) -> c_int {
+    // SAFETY: libgit2 passes back the subtransport `builtin_subtransport` made.
+    let wrapper = unsafe { &mut *subtransport.cast::<BuiltinSubtransport>() };
+    let listing = matches!(
+        service,
+        raw::GIT_SERVICE_UPLOADPACK_LS | raw::GIT_SERVICE_RECEIVEPACK_LS
+    );
+    if listing || wrapper.url.is_none() {
+        let resolved = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: the remote's URL, a NUL-terminated string.
+            let original = unsafe { CStr::from_ptr(url) }
+                .to_str()
+                .map_err(|_| "The SSH remote's URL isn't valid UTF-8.".to_string())?;
+            let resolved = resolve_alias(original)?;
+            CString::new(resolved).map_err(|_| "The SSH remote's URL holds a NUL.".to_string())
+        }));
+        match resolved {
+            Ok(Ok(resolved)) => wrapper.url = Some(resolved),
+            Ok(Err(message)) => {
+                set_error(&message);
+                return -1;
+            }
+            Err(_) => {
+                set_error("The SSH transport failed unexpectedly.");
+                return -1;
+            }
+        }
+    }
+    let url = wrapper
+        .url
+        .as_ref()
+        .map_or(url, |resolved| resolved.as_ptr());
+    let inner = wrapper.inner;
+    // SAFETY: the inner subtransport is libgit2's own, alive until `builtin_free`.
+    let error = unsafe {
+        match (*inner).action {
+            Some(action) => action(out, inner, url, service),
+            None => -1,
+        }
+    };
+    if error < 0 {
+        let message = last_error_message();
+        match catch_unwind(|| crate::ssh_keys::connection_failed(&message)) {
+            Ok(crate::ssh_keys::Failure::HostKey(message)) => set_error(&message),
+            Ok(crate::ssh_keys::Failure::Passphrase) => {
+                set_error(crate::remote::SSH_KEY_PASSPHRASE_ERROR)
+            }
+            _ => {}
+        }
+    }
+    error
+}
+
+extern "C" fn builtin_close(subtransport: *mut raw::git_smart_subtransport) -> c_int {
+    // SAFETY: as in `builtin_action`.
+    let wrapper = unsafe { &mut *subtransport.cast::<BuiltinSubtransport>() };
+    wrapper.url = None;
+    let inner = wrapper.inner;
+    // SAFETY: as in `builtin_action`.
+    unsafe {
+        match (*inner).close {
+            Some(close) => close(inner),
+            None => 0,
+        }
+    }
+}
+
+extern "C" fn builtin_free(subtransport: *mut raw::git_smart_subtransport) {
+    // SAFETY: made by `Box::into_raw` in `builtin_subtransport`; libgit2 frees it once, after
+    // the streams of its inner subtransport.
+    let wrapper = unsafe { Box::from_raw(subtransport.cast::<BuiltinSubtransport>()) };
+    let inner = wrapper.inner;
+    // SAFETY: libgit2's own subtransport, freed once here.
+    unsafe {
+        if let Some(free) = (*inner).free {
+            free(inner);
+        }
+    }
 }
 
 extern "C" fn program_subtransport(
@@ -881,6 +1073,19 @@ mod tests {
 
     fn args(style: SshStyle, url: &str, service: RemoteService, batch: bool) -> Vec<String> {
         ssh_args(style, url, service, batch).unwrap_or_else(|error| panic!("{url}: {error}"))
+    }
+
+    /// libgit2 decodes an `ssh://` URL's user but sends its path on as written.
+    #[test]
+    fn a_resolved_url_escapes_the_user_and_keeps_the_path() {
+        assert_eq!(
+            target_url(Some("a@b c:d%"), "h", 22, "/p q %41"),
+            "ssh://a%40b%20c%3Ad%25@h:22/p q %41"
+        );
+        assert_eq!(
+            target_url(None, "::1", 2222, "repo"),
+            "ssh://[::1]:2222/~/repo"
+        );
     }
 
     #[test]

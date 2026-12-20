@@ -312,6 +312,8 @@ describe("transferFailureMessage", () => {
     ["Fetch", "MissingCredential", "Save an HTTPS token for this remote before retrying."],
     ["Pull", "CredentialStoreFailure", "The operating-system credential store is unavailable. Unlock it and try again."],
     ["PushTags", "SshAgentFailure", "Load a key into your SSH agent and try again."],
+    ["Fetch", "SshHostKey", "The SSH server's host key isn't trusted. Check it in the dialog, then try again."],
+    ["PushBranch", "SshKeyPassphrase", "Your SSH key needs its passphrase. Enter it in the dialog, then try again."],
     ["ForcePushBranch", "StaleLease", "origin/main changed since your last fetch. Fetch and review before force pushing."],
     ["DeleteRemoteBranch", "RejectedRemoteRef", "The remote refused to delete the branch."],
     ["DeleteRemoteBranch", "TransferFailed", "Couldn't delete the remote branch. Check the remote and your connection, then try again."],

@@ -203,6 +203,24 @@ describe("useAutoFetch", () => {
     expect(options.notify).toHaveBeenCalledOnce();
   });
 
+  it.each<[TransferErrorKind, string]>([
+    ["SshHostKey", "Fetch automatically skipped origin: its SSH host key isn't trusted yet. Fetch once yourself to check it."],
+    [
+      "SshKeyPassphrase",
+      "Fetch automatically skipped origin: its SSH key needs a passphrase. Fetch once yourself to enter it.",
+    ],
+  ])("names a remote the built-in SSH can't reach without asking (%s)", async (kind, text) => {
+    const { asClient } = fakeClient((id, emit) => {
+      emit(event(id, "RemoteFailed", { remoteName: "origin", errorKind: kind }));
+      emit(event(id, "Failed", { errorKind: kind }));
+    });
+    const { options } = render(asClient);
+
+    await advance(5 * MINUTE);
+
+    expect(options.notify).toHaveBeenCalledExactlyOnceWith(text, { tone: "warning", action: undefined });
+  });
+
   it("keeps a transport failure quiet and still refreshes for the remotes that were fetched", async () => {
     const { asClient } = fakeClient((id, emit) => {
       emit(event(id, "RemoteFailed", { remoteName: "backup", errorKind: "TransferFailed" }));

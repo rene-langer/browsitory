@@ -53,11 +53,67 @@ in the repository's root folder. Without a terminal setting Browsitory uses:
 A terminal command in Preferences can use `{dir}`, for example `kitty --directory {dir}` or
 `wezterm start --cwd {dir}`.
 
+## Built-in SSH
+
+Fetch, pull, push and clone reach SSH remotes (`ssh://…` and `git@host:org/repo.git`) through
+Browsitory's built-in SSH unless you set an [SSH program](#ssh-program). It signs in the way
+OpenSSH does:
+
+1. with your SSH agent, when one runs (`SSH_AUTH_SOCK`; on Windows, OpenSSH's agent service),
+2. then with your key files: the ones `IdentityFile` names in `~/.ssh/config` for the host,
+   else `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa` and `~/.ssh/id_ed25519`.
+
+For a key protected by a passphrase, a dialog asks for the passphrase. Browsitory uses it for
+that one connection and never stores it: the next transfer asks again. To type it once per
+session, load the key into your agent (`ssh-add`).
+
+It reads these lines of `~/.ssh/config` for the host the remote names, so an alias such as
+`git@work:team/app.git` works as in a terminal: `HostName`, `User`, `Port`, `IdentityFile`
+and `IdentitiesOnly`, in `Host` blocks (patterns with `*`, `?` and `!`), and `Include`.
+
+The first time you connect to a server, a dialog shows its host key's fingerprint
+(`SHA256:…`). Compare it with the one the server's owner publishes (GitHub, GitLab and
+Bitbucket list theirs) before you choose **Trust host**: Browsitory then adds the key to
+`~/.ssh/known_hosts`, as `ssh` does, and you try again. If a server shows a different key than
+the one recorded, the connection is refused and the dialog says which `known_hosts` line holds
+the old key. It offers no way past that: someone could be intercepting the connection. If the
+server's owner confirms the new key, delete that line yourself and connect again.
+
+??? note "Details"
+    **`~/.ssh/config`.** The first value found for a setting wins, as in OpenSSH, and a port
+    in the remote's URL beats `Port`. `IdentityFile` takes `~`, `%d`, `%h`, `%r`, `%u` and
+    `%%`. `IdentitiesOnly yes` skips the agent. `Match` blocks are skipped, and every other
+    keyword (`ProxyJump`, `ProxyCommand`, `UserKnownHostsFile`, `HostKeyAlias`,
+    `CertificateFile`, …) is ignored: for those, set `ssh` as the
+    [SSH program](#ssh-program). Only your own file is read, not the system's
+    (`/etc/ssh/ssh_config`).
+
+    **Known hosts.** Browsitory checks `~/.ssh/known_hosts`, `~/.ssh/known_hosts2` and the
+    system's `ssh_known_hosts` files (`/etc/ssh/`, on Windows `%PROGRAMDATA%\ssh\`), with
+    plain and hashed host names, `[host]:port` entries, patterns and `@revoked`.
+    `@cert-authority` lines don't count: the built-in SSH has no host certificates. A key of
+    another type recorded for the host leaves the server's key unknown, as in OpenSSH. A
+    trusted key is written as `host keytype key` (`[host]:port …` for a port other than 22),
+    never hashed; a missing `~/.ssh` folder is made readable by you only.
+
+    **Key formats.** On Linux and macOS the built-in SSH reads OpenSSH and PEM keys of every
+    type (Ed25519, ECDSA, RSA), with or without a passphrase. On Windows it reads only PEM RSA
+    keys (`-----BEGIN RSA PRIVATE KEY-----`, made with `ssh-keygen -m PEM -t rsa`) from files;
+    Ed25519 and ECDSA keys work there through the agent, or with `ssh` as the SSH program.
+    A key file it can't read is skipped. A wrong passphrase reads, to the built-in SSH, like a
+    key the server refuses, so the dialog asks again after either.
+
+    **The background fetch** never asks: a remote whose key needs a passphrase, or whose server
+    shows a key `known_hosts` doesn't list, is skipped with a notice. Fetch it once yourself.
+
+    **Failures.** With no agent and no key file the server accepts, the transfer fails as
+    "SSH agent unavailable or has no matching key". Add your key to the agent (`ssh-add`), put
+    it in `~/.ssh` or name it with `IdentityFile`, or set an SSH program.
+
 ## SSH program
 
 Fetch, pull, push and clone reach SSH remotes (`ssh://…` and `git@host:org/repo.git`) through
-Browsitory's built-in SSH, which signs in with your SSH agent. To use your own SSH setup
-instead (your `~/.ssh/config`, `ProxyJump`, hardware keys, your known hosts), set **SSH
+Browsitory's [built-in SSH](#built-in-ssh). To use your own SSH setup instead (your `~/.ssh/config`, `ProxyJump`, hardware keys, your known hosts), set **SSH
 program** in **Preferences → External tools**, in the desktop app and in VSCode:
 
 - `ssh` (OpenSSH, also on Windows 10 and later), or its absolute path such as `/usr/bin/ssh` or

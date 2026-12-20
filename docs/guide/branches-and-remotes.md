@@ -97,9 +97,11 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     the saved shorthand, so the rule goes on applying to it.
 
     **Manage credentials….** The dialog sets how the remote signs in: an HTTPS user name and
-    token, or your SSH agent. Without a token, an HTTPS remote uses your git credential helpers
-    (see [Signing in to HTTPS remotes](#signing-in-to-https-remotes)). With an [SSH program](external-tools.md#ssh-program) set, an SSH
-    remote signs in through that program instead. The token goes to your system's credential
+    token, or SSH (your agent, then your key files; see
+    [Built-in SSH](external-tools.md#built-in-ssh)). Without a token, an HTTPS remote uses your
+    git credential helpers (see [Signing in to HTTPS remotes](#signing-in-to-https-remotes)).
+    With an [SSH program](external-tools.md#ssh-program) set, an SSH remote signs in through
+    that program instead. The token goes to your system's credential
     store, never into a file. **Forget HTTPS credential** shows when a token is saved for the remote's HTTPS user
     name, and disappears once it is forgotten. Opening the dialog never makes your system ask to
     unlock its credential store: until Browsitory has read or saved a token in this session (a
@@ -472,8 +474,9 @@ for the time and the interval.
       manual fetch, …) it waits, and an action you start stops a background fetch that is still
       running.
     - It never asks for a password or a token. A remote that would need one (no saved HTTPS
-      token and no credential helper that answered before, a locked credential store, no key in
-      the SSH agent) is skipped, and a short notice
+      token and no credential helper that answered before, a locked credential store, no
+      usable SSH key, an SSH key that needs its passphrase, a server whose SSH host key isn't
+      trusted yet) is skipped, and a short notice
       names it once per session; **Credentials…** in the notice opens that remote's
       credentials. Other failures stay quiet; the next fetch tries again.
     - It never keeps you waiting for a server that doesn't answer (VPN down, captive portal,

@@ -152,7 +152,7 @@ and the others are still done.
       case collision, or a link where the commit has a folder, refuses it. A refused or failed
       add puts `.gitmodules`, the repository's settings, the index and the folder back as they
       were and removes the clone.
-    - Signing in: an SSH URL uses your SSH agent, as Clone does. An HTTPS URL uses the token
+    - Signing in: an SSH URL uses your SSH agent and key files, as Clone does. An HTTPS URL uses the token
       typed in the dialog, offered only to that URL's server; without one, a token saved for a
       remote on the same server (**Manage credentials…**) is used. A typed token is saved, and
       the submodule's remote set to sign in with it, only when the server asked for it and the
@@ -160,7 +160,7 @@ and the others are still done.
     - Update, Update all and their recursive versions sign in the same way: an HTTPS submodule
       gets the token saved for its server under the username of a remote there (the checked-out
       submodule's own remote first, then this repository's remotes); an SSH one uses your SSH
-      agent. Without a saved token the update fails and says the repository needs a username and
+      agent and key files. Without a saved token the update fails and says the repository needs a username and
       token: save one with **Manage credentials…** on a remote on that server, or, once the
       submodule is checked out, on its remote in its own tab.
     - A relative URL resolves against this repository's remote also when the remote is a local

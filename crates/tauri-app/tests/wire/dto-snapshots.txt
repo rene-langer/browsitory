@@ -85,6 +85,9 @@ FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
 SshSettings/built-in {"program":null}
 SshSettings/program {"program":"/usr/bin/ssh"}
+SshPrompt/unknown-host-key {"kind":"UnknownHostKey","host":"example.org","port":22,"keyType":"ssh-ed25519","fingerprint":"SHA256:abc"}
+SshPrompt/changed-host-key {"kind":"ChangedHostKey","host":"example.org","port":2222,"keyType":"ssh-ed25519","fingerprint":"SHA256:def","knownHosts":"/home/u/.ssh/known_hosts","line":3}
+SshPrompt/passphrase {"kind":"Passphrase","key":"/home/u/.ssh/id_ed25519","again":true}
 KeybindingSettings/none {"overrides":{}}
 KeybindingSettings/rebound {"overrides":{"push":[],"refresh":["F5","mod+alt+r"]}}
 AppearanceSettings/default {"codeFont":null,"codeFontSize":null,"uiSize":"Normal","tabSize":4,"dateFormat":"Iso","timeFormat":"System"}
@@ -196,6 +199,8 @@ TransferProgress/RemoteFailed-Cancelled {"operationId":"op-2","operation":"Fetch
 TransferProgress/RemoteFailed-HookFailed {"operationId":"op-2","operation":"FetchAll","phase":"RemoteFailed","errorKind":"HookFailed","current":0,"total":0,"receivedBytes":0,"message":null,"remoteName":"backup","hookOutput":null}
 TransferProgress/RemoteFailed-LockHeld {"operationId":"op-2","operation":"FetchAll","phase":"RemoteFailed","errorKind":"LockHeld","current":0,"total":0,"receivedBytes":0,"message":null,"remoteName":"backup","hookOutput":null}
 TransferProgress/RemoteFailed-ProxyUnsupported {"operationId":"op-2","operation":"FetchAll","phase":"RemoteFailed","errorKind":"ProxyUnsupported","current":0,"total":0,"receivedBytes":0,"message":null,"remoteName":"backup","hookOutput":null}
+TransferProgress/RemoteFailed-SshHostKey {"operationId":"op-2","operation":"FetchAll","phase":"RemoteFailed","errorKind":"SshHostKey","current":0,"total":0,"receivedBytes":0,"message":null,"remoteName":"backup","hookOutput":null}
+TransferProgress/RemoteFailed-SshKeyPassphrase {"operationId":"op-2","operation":"FetchAll","phase":"RemoteFailed","errorKind":"SshKeyPassphrase","current":0,"total":0,"receivedBytes":0,"message":null,"remoteName":"backup","hookOutput":null}
 TransferProgress/Completed-ok {"operationId":"op-2","operation":"Pull","phase":"Completed","errorKind":null,"current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgress/Completed-NonFastForward {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"NonFastForward","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgress/Completed-RejectedRemoteRef {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"RejectedRemoteRef","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
@@ -208,6 +213,8 @@ TransferProgress/Completed-Cancelled {"operationId":"op-2","operation":"PushBran
 TransferProgress/Completed-HookFailed {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"HookFailed","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":"rejected\n"}
 TransferProgress/Completed-LockHeld {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"LockHeld","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgress/Completed-ProxyUnsupported {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"ProxyUnsupported","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
+TransferProgress/Completed-SshHostKey {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"SshHostKey","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
+TransferProgress/Completed-SshKeyPassphrase {"operationId":"op-2","operation":"PushBranch","phase":"Failed","errorKind":"SshKeyPassphrase","current":0,"total":0,"receivedBytes":0,"message":null,"hookOutput":null}
 TransferProgressEvent/Started-Fetch "transfer-progress"
 TransferProgressEvent/Started-FetchAll "transfer-progress"
 TransferProgressEvent/Started-Pull "transfer-progress"
@@ -245,6 +252,8 @@ TransferProgressEvent/RemoteFailed-Cancelled "transfer-progress"
 TransferProgressEvent/RemoteFailed-HookFailed "transfer-progress"
 TransferProgressEvent/RemoteFailed-LockHeld "transfer-progress"
 TransferProgressEvent/RemoteFailed-ProxyUnsupported "transfer-progress"
+TransferProgressEvent/RemoteFailed-SshHostKey "transfer-progress"
+TransferProgressEvent/RemoteFailed-SshKeyPassphrase "transfer-progress"
 TransferProgressEvent/Completed-ok "transfer-complete"
 TransferProgressEvent/Completed-NonFastForward "transfer-complete"
 TransferProgressEvent/Completed-RejectedRemoteRef "transfer-complete"
@@ -257,6 +266,8 @@ TransferProgressEvent/Completed-Cancelled "transfer-complete"
 TransferProgressEvent/Completed-HookFailed "transfer-complete"
 TransferProgressEvent/Completed-LockHeld "transfer-complete"
 TransferProgressEvent/Completed-ProxyUnsupported "transfer-complete"
+TransferProgressEvent/Completed-SshHostKey "transfer-complete"
+TransferProgressEvent/Completed-SshKeyPassphrase "transfer-complete"
 SequenceProgress/CherryPick {"kind":"CherryPick","currentStep":2,"totalSteps":3,"currentCommit":"cccccccccccccccccccccccccccccccccccccccc"}
 SequenceProgress/Revert {"kind":"Revert","currentStep":2,"totalSteps":3,"currentCommit":"cccccccccccccccccccccccccccccccccccccccc"}
 RebaseInfo/Paused {"branch":"topic","onto":"dddddddddddddddddddddddddddddddddddddddd","currentStep":1,"totalSteps":4,"health":{"kind":"Paused"},"editing":null,"splitParts":0}
@@ -402,6 +413,8 @@ CloneErrorPayload/clone-Transfer-Cancelled {"kind":"Cancelled","message":"The tr
 CloneErrorPayload/clone-Transfer-HookFailed {"kind":"HookFailed","message":"The transfer failed."}
 CloneErrorPayload/clone-Transfer-LockHeld {"kind":"LockHeld","message":"The transfer failed."}
 CloneErrorPayload/clone-Transfer-ProxyUnsupported {"kind":"ProxyUnsupported","message":"The transfer failed."}
+CloneErrorPayload/clone-Transfer-SshHostKey {"kind":"SshHostKey","message":"The transfer failed."}
+CloneErrorPayload/clone-Transfer-SshKeyPassphrase {"kind":"SshKeyPassphrase","message":"The transfer failed."}
 CloneErrorPayload/init-Open {"kind":"InitFailed","message":"failed to open repository: could not open"}
 CloneErrorPayload/init-UnsupportedFormat {"kind":"InitFailed","message":"This repository stores its branches and tags in the reftable format, which Browsitory can't read yet. Convert it to the files format with git refs migrate --ref-format=files (Git 2.46 or newer; it can't convert a repository that has linked worktrees), then open it again."}
 CloneErrorPayload/init-AlreadyRepository {"kind":"AlreadyRepository","message":"This folder is already a Git repository."}
