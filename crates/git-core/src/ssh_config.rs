@@ -196,7 +196,7 @@ pub(crate) fn glob(pattern: &str, text: &str) -> bool {
 /// `?` in its last part matched against that folder's entries (in name order).
 fn included_files(pattern: &str) -> Vec<PathBuf> {
     let expanded = expand_tilde(pattern);
-    let path = if expanded.is_absolute() {
+    let path = if expanded.has_root() {
         expanded
     } else {
         match home() {
@@ -300,7 +300,8 @@ pub fn identity_paths(host: &SshHost, alias: &str, user: &str) -> Vec<PathBuf> {
                 _ => None,
             });
             let path = expand_tilde(&expanded);
-            if path.is_absolute() {
+            // OpenSSH on Windows takes `/abs/key` (no drive) as absolute too.
+            if path.has_root() {
                 path
             } else {
                 home.join(path)
