@@ -236,6 +236,15 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
                 output: "Rebasing a published branch is not allowed.\n".into(),
             }),
         ),
+        // libgit2's answer for an object that isn't there (#1472), as a diff gets it.
+        case(
+            "MissingObject",
+            ErrorDto::from_error(git_core::diff::DiffError::Diff(git2::Error::new(
+                git2::ErrorCode::NotFound,
+                git2::ErrorClass::Odb,
+                "object not found - no match for id (5626abf0f72e58d7a153368ba57db4c673c0e171)",
+            ))),
+        ),
     ];
     assert_every_variant!(
         cases
@@ -261,6 +270,7 @@ pub fn errors() -> Cases<repo_service::wire::ErrorDto> {
         ErrorKind::NotFastForward,
         ErrorKind::MissingCredential,
         ErrorKind::HookFailed,
+        ErrorKind::MissingObject,
     );
     cases
 }
@@ -2119,6 +2129,7 @@ fn empty_head() -> git_core::repo::HeadInfo {
         working_tree_encodings: Vec::new(),
         shallow: false,
         untracked_files_hidden: false,
+        partial_clone: false,
     }
 }
 
@@ -2162,6 +2173,7 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
                 working_tree_encodings: Vec::new(),
                 shallow: false,
                 untracked_files_hidden: false,
+                partial_clone: false,
             },
         ),
         // A new repository (#983): HEAD names a branch with no commit yet.
@@ -2193,6 +2205,14 @@ pub fn head_infos() -> Cases<git_core::repo::HeadInfo> {
             "untracked-files-hidden",
             git_core::repo::HeadInfo {
                 untracked_files_hidden: true,
+                ..empty_head()
+            },
+        ),
+        // A partial clone (#1472).
+        case(
+            "partial-clone",
+            git_core::repo::HeadInfo {
+                partial_clone: true,
                 ..empty_head()
             },
         ),
