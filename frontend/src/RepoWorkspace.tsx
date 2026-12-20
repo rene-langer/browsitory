@@ -896,8 +896,8 @@ export function RepoWorkspace({
     onStageHunk: appState.stageHunk,
     onUnstageHunk: appState.unstageHunk,
     // One press, like every undoable action: the toast offers Undo (#662).
-    onDiscardHunk: (path, oldStart, newStart, hunk) =>
-      announce(`Discarded a hunk in ${path}`, appState.discardHunk, { undoable: true })(path, oldStart, newStart, hunk),
+    onDiscardHunk: (path, oldStart, newStart, hunk, expectedLines) =>
+      announce(`Discarded a hunk in ${path}`, appState.discardHunk, { undoable: true })(path, oldStart, newStart, hunk, expectedLines),
     onStageLines: (p, o, n, c, idx, shown) =>
       announce(linesToast("Staged", idx.length), appState.stageLines, { undoable: true })(p, o, n, c, idx, shown),
     onUnstageLines: (p, o, n, c, idx, shown) =>

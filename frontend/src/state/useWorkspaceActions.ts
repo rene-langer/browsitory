@@ -21,7 +21,14 @@ import type { StashLinesRequest } from "./workspaceDialog";
 import type { CommitMode } from "../lib/commitOptions";
 import type { ExternalToolsApi } from "./useExternalTools";
 
-type HunkAction = (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void | Promise<void>;
+// `expectedLines`: every line of the hunk as displayed; refused when it no longer reads so (#1494).
+type HunkAction = (
+  path: string,
+  oldStart: number,
+  newStart: number,
+  hunk: HunkOptions,
+  expectedLines: string[],
+) => void | Promise<void>;
 type LineAction = (
   path: string,
   oldStart: number,

@@ -763,9 +763,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Same pinned image as release.yml's build-vsix-release (#386).
+          # Same as release.yml's build-vsix-release: a static musl sidecar, which runs on any
+          # x64 Linux whatever its glibc (#1465).
           - os: ubuntu-24.04
-            rust_target: x86_64-unknown-linux-gnu
+            rust_target: x86_64-unknown-linux-musl
             vsix_target: linux-x64
             sidecar_suffix: ""
           - os: macos-latest
@@ -784,6 +785,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # musl-gcc, for the C the musl sidecar links (libgit2, OpenSSL, libssh2, AWS-LC, zlib).
+      - name: Install musl-tools (Linux)
+        if: runner.os == 'Linux'
+        # Bounded download retries that skip a slow mirror (#353); see the script's "Time budget".
+        timeout-minutes: 15
+        run: scripts/ci-apt-install.sh musl-tools
       # The version rust-toolchain.toml pins (#220), with its components.
       - name: Install Rust
         env:
@@ -828,9 +835,11 @@ jobs:
 
   # Packages the linux-x64 .vsix the way build-vsix and release.yml do, checks it
   # (extension/scripts/check-vsix.mjs), then installs that package into a real VSCode with
-  # `code --install-extension` and checks that it activates and that its bundled sidecar opens a
-  # repository (extension/e2e's smoke:vsix). e2e-vscode instead runs this checkout in
-  # development mode. Runs on every PR; build-vsix checks all four targets on main.
+  # `code --install-extension` and checks that it activates in Restricted Mode and that its
+  # bundled sidecar opens a repository (extension/e2e's smoke:vsix, #1469). e2e-vscode instead
+  # runs this checkout in development mode. Before that, the sidecar opens a repository in
+  # containers of older distributions, as on a remote host (#1465). Runs on every PR; build-vsix
+  # checks all four targets on main.
   vsix-smoke:
     needs: changes
     # Runs even when `changes` failed (then everything runs); see there.
@@ -847,17 +856,20 @@ jobs:
         run: echo "Nothing this pull request changes affects this job." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
         if: env.RUN_STEPS == 'true'
-      - name: Install Xvfb
+      - name: Install Xvfb and musl-tools
         if: env.RUN_STEPS == 'true'
         # Bounded download retries that skip a slow mirror (#353). The script's download phases
         # take at most 3 x (45 + 10) + 3 x (150 + 10) s = about 11 min, plus the install from
         # the cache (under 1 min so far); see the script's "Time budget".
         timeout-minutes: 15
-        run: scripts/ci-apt-install.sh xvfb dbus
-      # The version rust-toolchain.toml pins (#220), with its components.
+        run: scripts/ci-apt-install.sh xvfb dbus musl-tools
+      # The version rust-toolchain.toml pins (#220), with its components, and the musl target
+      # the shipped sidecar is built for (#1465).
       - name: Install Rust
         if: env.RUN_STEPS == 'true'
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
       # Own cache (job-id key): only the release vscode-sidecar.
       - uses: Swatinem/rust-cache@v2
         if: env.RUN_STEPS == 'true'
@@ -886,15 +898,28 @@ jobs:
         if: env.RUN_STEPS == 'true'
       - run: pnpm --dir extension run compile
         if: env.RUN_STEPS == 'true'
-      - run: cargo build --release -p vscode-sidecar
+      - run: cargo build --release -p vscode-sidecar --target x86_64-unknown-linux-musl
         if: env.RUN_STEPS == 'true'
+      # In a remote window the sidecar runs on the remote machine (#1465). Ubuntu 22.04,
+      # Debian 12, Rocky Linux 9 (as RHEL 9) and Amazon Linux 2023 have glibc 2.34 to 2.36; the
+      # static sidecar needs none. Each image is pulled with retries.
+      - name: Start the sidecar on older distributions
+        if: env.RUN_STEPS == 'true'
+        timeout-minutes: 10
+        run: >-
+          python3 scripts/check-sidecar-portability.py
+          --sidecar target/x86_64-unknown-linux-musl/release/vscode-sidecar
+          --image docker.io/library/ubuntu:22.04
+          --image docker.io/library/debian:12
+          --image docker.io/rockylinux/rockylinux:9
+          --image docker.io/library/amazonlinux:2023
       # Stable, like release.yml while VSIX_PRE_RELEASE is "false" (add --pre-release to both
       # steps if it goes back to "true").
       - name: Package the linux-x64 .vsix
         if: env.RUN_STEPS == 'true'
         run: >-
           pnpm --dir extension run package:vsix -- --target linux-x64
-          --sidecar target/release/vscode-sidecar
+          --sidecar target/x86_64-unknown-linux-musl/release/vscode-sidecar
           --out artifacts/browsitory-linux-x64.vsix
       - name: Check the package
         if: env.RUN_STEPS == 'true'

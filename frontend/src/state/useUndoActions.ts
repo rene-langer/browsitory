@@ -5,7 +5,11 @@ import type { AfterUndoStep } from "./useBranchActions";
 import type { RunMutationWithOutcome } from "./useMutationRunner";
 
 export interface UndoActions {
-  undo(): Promise<UndoOutcome | null>;
+  /**
+   * `expected`: the `undoId` of the step meant (#1490); the backend then restores nothing when
+   * another step is the newest (`Superseded`).
+   */
+  undo(expected?: string): Promise<UndoOutcome | null>;
   redo(): Promise<UndoOutcome | null>;
   /** Forgets the undo and redo history and the refs that keep its snapshots (#1123). */
   clearHistory(): Promise<void>;
@@ -37,10 +41,15 @@ export function useUndoActions(
   afterStep: AfterUndoStep,
 ): UndoActions {
   const step = useCallback(
-    async (verb: "undo" | "redo"): Promise<UndoOutcome | null> => {
+    async (verb: "undo" | "redo", expected?: string): Promise<UndoOutcome | null> => {
       let outcome: UndoOutcome | null = null;
       const ok = await runMutationWithOutcome(async () => {
-        const result = verb === "undo" ? await client.undo(repoPath) : await client.redo(repoPath);
+        const result =
+          verb === "redo"
+            ? await client.redo(repoPath)
+            : expected === undefined
+              ? await client.undo(repoPath)
+              : await client.undo(repoPath, expected);
         outcome = result;
         await afterStep(verb, result);
       });
@@ -55,7 +64,7 @@ export function useUndoActions(
     },
     [client, repoPath, runMutationWithOutcome, setState, afterStep],
   );
-  const undo = useCallback(() => step("undo"), [step]);
+  const undo = useCallback((expected?: string) => step("undo", expected), [step]);
   const redo = useCallback(() => step("redo"), [step]);
   const clearHistory = useCallback(async () => {
     await runMutationWithOutcome(() => client.clearUndoHistory(repoPath));

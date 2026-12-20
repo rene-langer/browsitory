@@ -2,14 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import styles from "./App.module.css";
-import { RepoError, type CommitOutcome, type HeadInfo, type HostRequest, type HookProgress, type OperationKind, type RebaseInfo, type RepoClient, type RootFileName, type SequenceOutcome, type StatusEntry, type TerminalSequence } from "./ipc/RepoClient";
+import { RepoError, type CommitOutcome, type HeadInfo, type HostRequest, type HookProgress, type OperationKind, type RebaseInfo, type RepoClient, type RootFileName, type SequenceOutcome, type StatusEntry, type TerminalSequence, type UndoState } from "./ipc/RepoClient";
 import { credentialRemediation } from "./lib/errorMessages";
 import { publishTransportStatus } from "./ipc/transportStatus";
 import type { ReleaseNotesEntry } from "./components/ReleaseNotesModal";
 import { fakeRepoClient, graphPage, commitFiles } from "./test/fakeRepoClient";
 import { blameOf } from "./test/blame";
 import { chooseCommitMenuItem, commitMenuItems } from "./test/commitMenu";
-import { STALE_UNDO_MESSAGE } from "./state/useUndoRedoActions";
+import { NOT_RECORDED_UNDO_MESSAGE, STALE_UNDO_MESSAGE } from "./state/useUndoRedoActions";
 import { writeSearchView } from "./lib/searchViewPreference";
 
 // A test that switches a search to its List view (#687) leaves the default for the next.
@@ -2617,6 +2617,23 @@ describe("App", () => {
           client={pickClient({
             listRemotes: async () => [{ name: "origin", fetchUrl: "x", pushUrl: null, authMode: null, authUsername: null, prune: false }],
             getCurrentUpstream: async () => ({ localBranch: "main", remoteName: "origin", remoteBranch: "main", ahead: 1, behind: 2, pushBranch: "main" }),
+            getForcePushPreview: async () => ({
+              targets: [
+                {
+                  destination: "refs/heads/main",
+                  tracking: "origin/main",
+                  tip: "c9",
+                  rewritten: {
+                    count: 2,
+                    commits: [
+                      { id: "c9", summary: "two", author: "Me" },
+                      { id: "c8", summary: "one", author: "Me" },
+                    ],
+                  },
+                  foreign: { count: 0, commits: [] },
+                },
+              ],
+            }),
           })}
         />,
       );
@@ -2624,10 +2641,62 @@ describe("App", () => {
       await runPaletteCommand("Force push", "Force push current branch…");
       const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
       expect(within(dialog).getByRole("heading", { name: "Force push to origin/main", hidden: true })).toBeInTheDocument();
-      expect(dialog).toHaveTextContent("The 2 commits on origin/main that your branch doesn't have are removed from it.");
+      expect(await within(dialog).findByText(/origin\/main loses the 2 earlier versions of your commits/)).toBeInTheDocument();
       expect(dialog).toHaveTextContent("--force-with-lease");
       expect(dialog).toHaveTextContent("Undo can't take back a push.");
       expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toHaveAttribute("data-tone", "danger");
+    });
+
+    const forcePushTarget = (foreign: { count: number; commits: { id: string; summary: string; author: string }[] }) => ({
+      destination: "refs/heads/main",
+      tracking: "origin/main",
+      tip: "c9",
+      rewritten: { count: 1, commits: [{ id: "c8", summary: "mine", author: "Me" }] },
+      foreign,
+    });
+    const forcePushClient = (
+      preview: Awaited<ReturnType<RepoClient["getForcePushPreview"]>>,
+      forcePushCurrentBranch: RepoClient["forcePushCurrentBranch"],
+    ) =>
+      pickClient({
+        listRemotes: async () => [{ name: "origin", fetchUrl: "x", pushUrl: null, authMode: null, authUsername: null, prune: false }],
+        getCurrentUpstream: async () => ({ localBranch: "main", remoteName: "origin", remoteBranch: "main", ahead: 1, behind: 2, pushBranch: "main" }),
+        getForcePushPreview: async () => preview,
+        forcePushCurrentBranch,
+      });
+
+    it("the force push confirmation names commits you never had and doesn't push over them (#1493)", async () => {
+      const forcePushCurrentBranch = vi.fn<RepoClient["forcePushCurrentBranch"]>().mockResolvedValue("push-1");
+      const foreign = { count: 1, commits: [{ id: "c9", summary: "their work", author: "Colleague" }] };
+      render(<App client={forcePushClient({ targets: [forcePushTarget(foreign)] }, forcePushCurrentBranch)} />);
+      await screen.findByText(/c1 one/);
+      await runPaletteCommand("Force push", "Force push current branch…");
+      const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
+
+      expect(await within(dialog).findByText(/origin\/main has 1 commit you never had locally, by Colleague/)).toBeInTheDocument();
+      expect(dialog).toHaveTextContent("their work");
+      expect(dialog).toHaveTextContent("loses the earlier version of your commit");
+      const confirm = within(dialog).getByRole("button", { name: "Force push", hidden: true });
+      expect(confirm).toBeDisabled();
+      fireEvent.click(confirm);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(forcePushCurrentBranch).not.toHaveBeenCalled();
+    });
+
+    it("Force push sends the leases its confirmation showed (#1493)", async () => {
+      const forcePushCurrentBranch = vi.fn<RepoClient["forcePushCurrentBranch"]>().mockResolvedValue("push-1");
+      render(<App client={forcePushClient({ targets: [forcePushTarget({ count: 0, commits: [] })] }, forcePushCurrentBranch)} />);
+      await screen.findByText(/c1 one/);
+      await runPaletteCommand("Force push", "Force push current branch…");
+      const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
+      const confirm = within(dialog).getByRole("button", { name: "Force push", hidden: true });
+      await waitFor(() => expect(confirm).toBeEnabled());
+
+      fireEvent.click(confirm);
+
+      await waitFor(() =>
+        expect(forcePushCurrentBranch).toHaveBeenCalledWith(expect.any(String), "origin", false, [{ destination: "refs/heads/main", tip: "c9" }]),
+      );
     });
 
     it("the force push confirmation is disabled once a terminal rebase starts (#514)", async () => {
@@ -2646,7 +2715,8 @@ describe("App", () => {
       await screen.findByText(/c1 one/);
       await runPaletteCommand("Force push", "Force push current branch…");
       const dialog = await screen.findByRole("dialog", { name: "Force push to origin/main", hidden: true });
-      expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toBeEnabled();
+      // Enabled once the preview the lease is pinned to has loaded (#1493).
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Force push", hidden: true })).toBeEnabled());
 
       terminalRebase = { kind: "Rebase", branch: "topic", onto: "c1", currentStep: 1, totalSteps: 2 };
       await runPaletteCommand("Refresh", "Refresh");
@@ -3892,6 +3962,14 @@ describe("App", () => {
       expect(await screen.findByText("Redid Stage a.txt")).toBeInTheDocument();
     });
 
+    // #1490: the toolbar button names a step; its Undo takes back that step or nothing.
+    it("the toolbar's Undo names the step it shows (#1490)", async () => {
+      const undo = vi.fn(async () => ({ kind: "Done" as const, label: "Stage a.txt" }));
+      render(<App client={undoClient({ getUndoState: async () => ({ undo: "Stage a.txt", redo: null, undoId: "s7" }), undo })} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Undo Stage a.txt" }));
+      await waitFor(() => expect(undo).toHaveBeenCalledWith("/repo", "s7"));
+    });
+
     it("redoes with Mod+Shift+Z and Ctrl+Y", async () => {
       const redo = vi.fn(async () => ({ kind: "Nothing" as const }));
       render(<App client={undoClient({ getUndoState: async () => ({ undo: null, redo: "Stage a.txt" }), redo })} />);
@@ -4030,6 +4108,78 @@ describe("App", () => {
       fireEvent.click(within(notifications).getByRole("button", { name: "Undo" }));
       expect(await within(notifications).findByText(STALE_UNDO_MESSAGE)).toBeInTheDocument();
       expect(undo).not.toHaveBeenCalled();
+    });
+
+    // #1490: the commit ran but recorded no undo step, so the newest step is still the one
+    // before it, under the same label. The toast's Undo must not take that one back.
+    it("a toast's Undo of a step that wasn't recorded undoes nothing older, and says so (#1490)", async () => {
+      const undo = vi.fn(async () => ({ kind: "Done" as const, label: "Stage b.txt" }));
+      const { client } = committingClient({
+        getUndoState: async () => ({ undo: "Stage b.txt", redo: null, undoId: "s1" }),
+        undo,
+      });
+      render(<App client={client} />);
+      const notifications = await commitFromTheBox();
+      await screen.findByRole("button", { name: "Undo Stage b.txt" });
+      fireEvent.click(within(notifications).getByRole("button", { name: "Undo" }));
+      expect(await within(notifications).findByText(NOT_RECORDED_UNDO_MESSAGE)).toBeInTheDocument();
+      expect(undo).not.toHaveBeenCalled();
+    });
+
+    it("a toast's Undo names its own step to the backend (#1490)", async () => {
+      let undoState: UndoState = { undo: "Stage b.txt", redo: null, undoId: "s1" };
+      const undo = vi.fn(async () => ({ kind: "Done" as const, label: "Commit “feat: x”" }));
+      const { client } = committingClient({
+        getUndoState: async () => undoState,
+        commit: async () => {
+          undoState = { undo: "Commit “feat: x”", redo: null, undoId: "c1" };
+          return { kind: "Committed", commitId: "c1" };
+        },
+        undo,
+      });
+      render(<App client={client} />);
+      const notifications = await commitFromTheBox();
+      await screen.findByRole("button", { name: "Undo Commit “feat: x”" });
+      fireEvent.click(within(notifications).getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(undo).toHaveBeenCalledWith("/repos/a", "c1"));
+      expect(await within(notifications).findByText("Undid Commit “feat: x”")).toBeInTheDocument();
+    });
+
+    it("a toast's Undo that the backend finds superseded undoes nothing, and says so (#1490)", async () => {
+      let undoState: UndoState = { undo: null, redo: null };
+      const undo = vi.fn(async () => ({ kind: "Superseded" as const, label: "Stage b.txt" }));
+      const { client } = committingClient({
+        getUndoState: async () => undoState,
+        commit: async () => {
+          undoState = { undo: "Commit “feat: x”", redo: null, undoId: "c1" };
+          return { kind: "Committed", commitId: "c1" };
+        },
+        undo,
+      });
+      render(<App client={client} />);
+      const notifications = await commitFromTheBox();
+      await screen.findByRole("button", { name: "Undo Commit “feat: x”" });
+      fireEvent.click(within(notifications).getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(undo).toHaveBeenCalledWith("/repos/a", "c1"));
+      expect(await within(notifications).findByText(STALE_UNDO_MESSAGE)).toBeInTheDocument();
+      expect(within(notifications).queryByText(/^Undid/)).toBeNull();
+    });
+
+    it("a step that couldn't be recorded for undo is reported once (#1490)", async () => {
+      const notRecorded = { id: "n1", label: "Commit “feat: x”", message: "disk full" };
+      render(
+        <App
+          client={undoClient({ getUndoState: async () => ({ undo: "Stage a.txt", redo: null, undoId: "s1", notRecorded }) })}
+        />,
+      );
+      const message = "Commit “feat: x” was done, but couldn't be saved for undo, so Undo can't take it back: disk full";
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      const notifications = screen.getByRole("status", { name: "Notifications" });
+      expect(within(notifications).getByText(message)).toBeInTheDocument();
+      window.dispatchEvent(new Event("focus"));
+      await screen.findByRole("button", { name: "Undo Stage a.txt" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(within(notifications).getAllByText(message)).toHaveLength(1);
     });
 
     it("ignoring several files is one call whose toast offers Undo (#528)", async () => {

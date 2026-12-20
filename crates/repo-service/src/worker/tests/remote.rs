@@ -513,7 +513,7 @@ fn push_and_force_push_refuse_up_front_when_push_default_needs_a_choice() {
     let pushed = handle.push_current_branch("origin".into(), false, event_tx);
     assert!(event_rx.iter().next().is_none());
     let (event_tx, event_rx) = mpsc::channel();
-    let forced = handle.force_push_current_branch("origin".into(), false, event_tx);
+    let forced = handle.force_push_current_branch("origin".into(), false, Vec::new(), event_tx);
     assert!(event_rx.iter().next().is_none());
 
     for result in [pushed, forced] {
@@ -752,6 +752,109 @@ fn a_pull_refused_by_merge_verify_signatures_says_why() {
     );
 }
 
+/// Points the current branch at the fetched `origin/<branch>` (a reflog entry), as a pull would.
+fn integrate_remote_tip(local: &Repository) {
+    // The branch may be unborn yet.
+    let name = local
+        .find_reference("HEAD")
+        .expect("HEAD")
+        .symbolic_target_bytes()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .expect("HEAD names a branch");
+    let branch = name.trim_start_matches("refs/heads/").to_string();
+    let tip = local
+        .find_reference(&format!("refs/remotes/origin/{branch}"))
+        .expect("tracking ref")
+        .target()
+        .expect("tip");
+    local
+        .reference(&name, tip, true, "pull: fast-forward")
+        .expect("move branch");
+    local
+        .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .expect("checkout");
+}
+
+/// The leases a force push confirmation shows for `origin` (#1493).
+fn shown_leases(handle: &crate::worker::WorkerHandle) -> Vec<git_core::force_push::ShownLease> {
+    handle
+        .force_push_preview("origin".into())
+        .expect("preview")
+        .targets
+        .into_iter()
+        .map(|target| git_core::force_push::ShownLease {
+            destination: target.destination,
+            tip: target.tip,
+        })
+        .collect()
+}
+
+/// #1493: a remote commit the local branch never had (fetched, not integrated) refuses the force
+/// push before a transfer starts, naming it, as `git push --force-if-includes` does; so does a
+/// fetch that moved the remote-tracking branch after the confirmation was shown.
+#[test]
+fn force_push_refuses_up_front_what_the_confirmation_did_not_show_or_was_never_integrated() {
+    let (source_dir, remote_dir, local_dir) = local_and_bare_remote();
+    let local = Repository::open(local_dir.path()).expect("open local repo");
+    let fetch = |local: &Repository| {
+        local
+            .find_remote("origin")
+            .expect("origin")
+            .fetch(&["refs/heads/*:refs/remotes/origin/*"], None, None)
+            .expect("fetch");
+    };
+    fetch(&local);
+    integrate_remote_tip(&local);
+    write_file(local_dir.path(), "local.txt", "mine\n");
+    commit_all(&local, "mine");
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let handle = worker.handle();
+    let shown = shown_leases(&handle);
+    // A colleague pushes; a background fetch brings it in while the confirmation is open.
+    let source = Repository::open(source_dir.path()).expect("open source");
+    write_file(source_dir.path(), "theirs.txt", "theirs\n");
+    commit_all(&source, "their work");
+    let branch = source.head().unwrap().name().unwrap().to_string();
+    source
+        .find_remote("origin")
+        .unwrap()
+        .push(&[format!("{branch}:{branch}")], None)
+        .expect("colleague pushes");
+    fetch(&local);
+    let bare_tip = || {
+        Repository::open_bare(remote_dir.path())
+            .unwrap()
+            .find_reference(&branch)
+            .unwrap()
+            .target()
+    };
+    let before = bare_tip();
+
+    let (event_tx, event_rx) = mpsc::channel();
+    let moved = handle.force_push_current_branch("origin".into(), false, shown, event_tx);
+    assert!(event_rx.iter().next().is_none(), "no transfer started");
+    let moved = moved.expect_err("the lease moved since it was shown");
+    assert!(
+        moved
+            .message
+            .contains("changed since the force push was shown"),
+        "{moved}"
+    );
+
+    let (event_tx, event_rx) = mpsc::channel();
+    let shown = shown_leases(&handle);
+    let foreign = handle.force_push_current_branch("origin".into(), false, shown, event_tx);
+    assert!(event_rx.iter().next().is_none(), "no transfer started");
+    let foreign = foreign.expect_err("their commit was never on the local branch");
+    assert!(
+        foreign
+            .message
+            .contains("has commits you never had locally (1 by Test User)"),
+        "{foreign}"
+    );
+    assert_eq!(bare_tip(), before, "the remote is untouched");
+}
+
 #[test]
 fn force_push_streams_a_completed_force_push_event() {
     let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();
@@ -762,15 +865,18 @@ fn force_push_streams_a_completed_force_push_event() {
         .expect("origin")
         .fetch(&["refs/heads/*:refs/remotes/origin/*"], None, None)
         .expect("fetch remote tip");
+    // The local branch had the remote's commit (git's --force-if-includes, #1493).
+    integrate_remote_tip(&local);
     write_file(local_dir.path(), "README.md", "rewritten local history\n");
     commit_all(&local, "local commit");
     drop(local);
     let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
     let (event_tx, event_rx) = mpsc::channel();
+    let leases = shown_leases(&worker.handle());
 
     let operation_id = worker
         .handle()
-        .force_push_current_branch("origin".into(), false, event_tx)
+        .force_push_current_branch("origin".into(), false, leases, event_tx)
         .expect("start force push");
     let events: Vec<_> = event_rx.iter().collect();
 
@@ -1741,7 +1847,7 @@ fn push_and_force_push_refuse_up_front_when_no_push_refspec_pushes_the_branch() 
     let pushed = handle.push_current_branch("origin".into(), false, event_tx);
     assert!(event_rx.iter().next().is_none());
     let (event_tx, event_rx) = mpsc::channel();
-    let forced = handle.force_push_current_branch("origin".into(), false, event_tx);
+    let forced = handle.force_push_current_branch("origin".into(), false, Vec::new(), event_tx);
     assert!(event_rx.iter().next().is_none());
 
     for result in [pushed, forced] {

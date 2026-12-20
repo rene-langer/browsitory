@@ -105,6 +105,7 @@ export const EMPTY_RESULTS: Partial<RepoClient> = {
     terminalRebase: null,
   }),
   getUndoState: async () => ({ undo: null, redo: null }),
+  getForcePushPreview: async () => ({ targets: [] }),
   undo: async () => ({ kind: "Nothing" as const }),
   redo: async () => ({ kind: "Nothing" as const }),
   detectForgeRepository: async () => [],
