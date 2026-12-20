@@ -643,10 +643,10 @@ mod tests {
         );
         assert_eq!(
             file("EC PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\n\n"),
-            key(None, true, OPENSSL)
+            key(None, true, true)
         );
-        assert_eq!(file("PRIVATE KEY", ""), key(None, false, OPENSSL));
-        assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, OPENSSL));
+        assert_eq!(file("PRIVATE KEY", ""), key(None, false, true));
+        assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, true));
         assert_eq!(file("CERTIFICATE", ""), None);
     }
 
