@@ -198,6 +198,12 @@ pub(crate) fn clone_repo_with(
     let remote_name = remote_name.as_str();
     let state = prepare_dest(&opts.dest)?;
 
+    let user_config = git2::Config::open_default().or_else(|_| git2::Config::new());
+    let mut helped = None;
+    let credentials = match &user_config {
+        Ok(config) => crate::remote::with_helpers(credentials, config, cancel, &mut helped),
+        Err(_) => credentials,
+    };
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     // The one branch a single-branch clone fetches.
@@ -282,6 +288,7 @@ pub(crate) fn clone_repo_with(
         });
 
     let repo = match result.and_then(|repo| {
+        credentials.borrow_mut().accepted();
         track_named_remote(&repo, remote_name)?;
         if let (Some(single), None) = (&single_branch, opts.depth) {
             drop_tags_outside(&repo, &format!("refs/remotes/{remote_name}/{single}"))?;
@@ -418,6 +425,7 @@ fn remote_default_branch(
         proxy,
         headers,
     )?;
+    credentials.borrow_mut().accepted();
     let Ok(head) = connection.default_branch() else {
         return Ok(None);
     };

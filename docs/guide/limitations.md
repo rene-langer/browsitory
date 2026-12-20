@@ -33,7 +33,8 @@ repository.
 
 | Git | Browsitory | Details |
 |---|---|---|
-| Asks credential helpers (Git Credential Manager, `osxkeychain`, `gh`) for HTTPS passwords | Doesn't use them: save a personal access token in Browsitory for each HTTPS remote. | [Branches and remotes](branches-and-remotes.md) |
+| Asks credential helpers (Git Credential Manager, `osxkeychain`, `gh`) for HTTPS passwords, also those the repository's own config names | Asks the helpers of your global, XDG or system config only, and doesn't pass them the server's sign-in challenge (`wwwauth[]`). When none answers, save a personal access token in Browsitory; there is no browser sign-in of Browsitory's own. | [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes) |
+| Asks for a user name and password in the terminal when no helper answers | Asks for nothing during a transfer: the error offers **Manage credentials…**. | [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes) |
 | Asks for SSH passphrases in the terminal | Asks in a dialog, for that one connection: the passphrase is never stored, so the next transfer asks again (your SSH agent keeps keys unlocked). The background fetch never asks. | [Built-in SSH](external-tools.md#built-in-ssh) |
 | `ssh` reads all of `~/.ssh/config` | The built-in SSH reads `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly` and `Include` only; `Match`, `ProxyJump`, `ProxyCommand` and the rest need `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |
 | `ssh` signs in with Ed25519 and ECDSA key files on every system | On Windows the built-in SSH reads only PEM RSA key files; other keys work through the SSH agent or with `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |

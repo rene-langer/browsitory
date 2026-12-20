@@ -151,6 +151,7 @@ export type DtoContract = [
   Expect<Equal<Hand.MergePreviewFile, Wire.MergePreviewFile>>,
   Expect<Equal<Hand.MergePreviewConflict, Wire.MergePreviewConflict>>,
   Expect<Equal<Hand.MergeToolOutcome, Tauri.MergeToolOutcome | "HandedOff">>,
+  Expect<Equal<Hand.SystemVersion, Tauri.SystemVersion>>,
   Expect<Equal<Hand.OpenRepoEntry, Wire.OpenRepoEntry>>,
   Expect<Equal<Hand.OperationKind, Wire.OperationKind>>,
   Expect<Equal<Hand.PatchContent, Wire.PatchContent>>,

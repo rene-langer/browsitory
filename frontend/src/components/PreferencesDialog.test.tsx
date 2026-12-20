@@ -1183,6 +1183,12 @@ describe("Updates preferences (#630)", () => {
     );
 
     fireEvent.click(button);
+    answer({ kind: "unsupported", version: "1.2.0", message: "Browsitory v1.2.0 needs macOS 13.0 or newer." });
+    // #1513: no error; the update notice with the notifications says the same.
+    await waitFor(() => expect(within(group).getByRole("status")).toHaveTextContent("Browsitory v1.2.0 needs macOS 13.0 or newer."));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(button);
     answer({ kind: "failed", message: "no endpoint answered" });
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't check for updates: no endpoint answered");
   });

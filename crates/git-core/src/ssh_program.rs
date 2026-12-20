@@ -133,8 +133,8 @@ impl Drop for NoPrompts {
     }
 }
 
-/// Whether SSH connections on this thread may leave something for the user to answer (not in
-/// the background fetch).
+/// Whether a program or SSH connection started on this thread may ask the user for anything
+/// or leave something for them to answer: not inside [`NoPrompts`] (the background fetch).
 pub(crate) fn prompts_allowed() -> bool {
     !NO_PROMPTS.with(Cell::get)
 }

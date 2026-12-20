@@ -20,6 +20,8 @@
 //!   `GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS`, `GIT_AUTHOR_*`, …), so nothing in the run acts
 //!   on the repository a hook or `git rebase -x` started it in,
 //! - sets `GNUPGHOME` to an empty directory (no gpg agent of the developer's) and `LC_ALL=C`,
+//! - removes every inherited `GCM_*` variable (Git Credential Manager's settings; GitHub's
+//!   Windows runners set `GCM_INTERACTIVE`), which a credential helper a test runs would read,
 //! - removes `SSH_AUTH_SOCK` and `SSH_AGENT_PID` (no SSH agent of the developer's, #805): the
 //!   `ssh-keygen -Y sign` that SSH signing starts would ask it for the key, and a keyring agent
 //!   made the signing tests fail at random. A test that needs an agent starts its own and passes
@@ -227,6 +229,9 @@ pub fn install() {
         for name in SSH_AGENT_ENV {
             std::env::remove_var(name);
         }
+        for name in inherited_gcm_env() {
+            std::env::remove_var(name);
+        }
         std::env::set_var("LC_ALL", "C");
         std::env::set_var("HOME", &paths.home);
         std::env::set_var("XDG_CONFIG_HOME", paths.home.join(".config"));
@@ -301,6 +306,15 @@ fn inherited_git_env() -> Vec<std::ffi::OsString> {
         .collect()
 }
 
+/// Git Credential Manager's settings (`GCM_INTERACTIVE`, …), which GitHub's Windows runners
+/// set: a credential helper a test starts would read them.
+fn inherited_gcm_env() -> Vec<std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| name.to_string_lossy().starts_with("GCM_"))
+        .collect()
+}
+
 /// A `git` CLI command ("twin") run in `dir`, isolated from the developer's setup whatever this
 /// process's environment says (#282): every inherited `GIT_*` variable is removed (so the twin
 /// works on `dir`, never a repository a hook's `GIT_DIR` names), `HOME`/`XDG_CONFIG_HOME` are the
@@ -316,6 +330,9 @@ pub fn git_command(dir: &Path) -> std::process::Command {
         command.env_remove(name);
     }
     for name in SSH_AGENT_ENV {
+        command.env_remove(name);
+    }
+    for name in inherited_gcm_env() {
         command.env_remove(name);
     }
     command

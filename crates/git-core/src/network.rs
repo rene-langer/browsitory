@@ -104,16 +104,21 @@ fn plain_http_proxy_with(
 }
 
 /// `config`'s user levels (see the module docs), highest priority first.
-struct UserLevels(Vec<git2::Config>);
+pub(crate) struct UserLevels(Vec<git2::Config>);
 
 impl UserLevels {
-    fn of(config: &git2::Config) -> Self {
+    pub(crate) fn of(config: &git2::Config) -> Self {
         Self(
             crate::tools::USER_LEVELS
                 .iter()
                 .filter_map(|level| config.open_level(*level).ok())
                 .collect(),
         )
+    }
+
+    /// The levels, lowest priority first: the order git reads multi-valued keys in.
+    pub(crate) fn lowest_first(&self) -> impl Iterator<Item = &git2::Config> {
+        self.0.iter().rev()
     }
 
     /// The highest user level that sets `key`, with or without a value.

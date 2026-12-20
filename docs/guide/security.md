@@ -8,9 +8,9 @@ which it ignores, and how that compares to git.
 
 The short version: Browsitory runs a repository's hooks, as git does, so **only open
 repositories you trust**, above all folders you didn't clone yourself. Apart from hooks and git's
-own maintenance (see below), it never runs a program that only the repository's own config names: tools, signing programs, SSH
-commands, filters and drivers come from your own git config (global, XDG or system) or from
-Browsitory's Preferences, or don't run at all. Your proxy and certificate settings come from
+own maintenance (see below), it never runs a program that only the repository's own config names: tools, signing programs,
+credential helpers, SSH commands, filters and drivers come from your own git config (global, XDG
+or system) or from Browsitory's Preferences, or don't run at all. Your proxy and certificate settings come from
 your own config too. A clone, in Browsitory as in git, copies neither
 the remote's config nor its hooks.
 
@@ -30,7 +30,7 @@ global, XDG and system git config.
 | Signing programs (`gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program`) and `gpg.ssh.allowedSignersFile` | Reads them from your config only. Selecting a signed commit runs your gpg or ssh-keygen to check it (see [Signing](signing.md)). | Reads the repository's config too. |
 | `core.sshCommand`, `GIT_SSH_COMMAND`, `GIT_SSH` | Never reads them: SSH remotes use the built-in SSH or the **SSH program** from Preferences (see [SSH program](external-tools.md#ssh-program)). | Runs them through a shell. |
 | SSH host keys | The built-in SSH connects only to a server whose host key your `known_hosts` files list. An unknown key is added only after you compare its fingerprint and choose **Trust host**; a key that differs from the recorded one is refused, with no way past it in Browsitory (see [Built-in SSH](external-tools.md#built-in-ssh)). Nothing in a repository changes which files are read. | `ssh` asks about an unknown key and refuses a changed one, the same way. |
-| Credential helpers (`credential.helper`) | Never runs them, from any config. HTTPS remotes use the token you saved in Browsitory, and a token goes only to the host it was saved for. | Runs them, also from the repository's config. |
+| Credential helpers (`credential.helper`, `credential.<url>.helper`) | Runs the helpers your config or git's `GIT_CONFIG_COUNT` variables name, never one only the repository's config sets, and only for a remote without a token saved in Browsitory. They run from your home folder, not the repository (see [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes)). | Runs them, also from the repository's config. |
 | `include.path`, `includeIf` | Reads them as git does, `includeIf "hasconfig:remote.*.url:…"` included. A file the repository's config includes counts as repository config for every rule on this page. | The same. |
 | Submodule URLs (`.gitmodules`) | Clones and fetches from them. A local folder or a `file://` URL only with `protocol.file.allow` set to `always` in your config (see [Worktrees and submodules](worktrees-and-submodules.md)). A submodule path that leaves the work tree is refused. | The same (git 2.38.1 and later). |
 | A submodule update command (`update = !⟨command⟩`) | Never runs it, from `.gitmodules` or from the repository's config. | Runs it from the repository's config. |

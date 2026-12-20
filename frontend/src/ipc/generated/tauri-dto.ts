@@ -19,3 +19,13 @@ singleBranch?: boolean, };
 export type HttpsInput = { username: string, token: string, };
 
 export type MergeToolOutcome = "Resolved" | "Unresolved";
+
+export type SystemVersion = { 
+/**
+ * `"macos"`, `"windows"` or `"linux"`: the keys of `minimumSystemVersions`.
+ */
+os: string, 
+/**
+ * `None` when it couldn't be read: the updater then offers every release, as before #1513.
+ */
+version: string | null, };

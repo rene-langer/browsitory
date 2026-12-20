@@ -3999,7 +3999,10 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   `tools::trusted_string`): diff and merge tools (see "External tools"), the signing programs and
   `gpg.ssh.allowedSignersFile` (see "Commit signing"), and the proxy and TLS settings
   (`remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo`,
-  `http.sslCAPath`; `network::UserLevels`), with git's environment variables still on top. A
+  `http.sslCAPath`; `network::UserLevels`), with git's environment variables still on top, and
+  the credential helpers (`credential.helper`, `credential.<url>.helper`,
+  `credential.useHttpPath`; `credential_helper`, #1464, owner decision on the issue), with
+  `GIT_CONFIG_COUNT`/`_KEY_<n>`/`_VALUE_<n>` on top. A
   difference from git, which reads them from the repository too: the CA file and folder go into
   libgit2's process-wide OpenSSL store and stay trusted for every later transfer of every
   repository in the process (the app or the VS Code sidecar), and libgit2 1.9 has no CA per
@@ -4008,8 +4011,7 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   file holding the include (`remote_url_includes`).
 - **Never run, from any level:** filter drivers (refused before a write, see "Worktree writes and
   symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
-  (libgit2 has neither), `core.fsmonitor` (libgit2 has no fsmonitor), credential helpers
-  (`repo-service::credentials` uses only Browsitory's own store, keyed by host and user name),
+  (libgit2 has neither), `core.fsmonitor` (libgit2 has no fsmonitor),
   `core.sshCommand`/`GIT_SSH_COMMAND`/`GIT_SSH` (see "SSH program"), a submodule's
   `update = !command` (`submodule`).
 - **Honoured from the repository's config, as in git:** remote URLs and `insteadOf`,
@@ -4044,8 +4046,7 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   extension host itself (see "User commands").
 
 Open decisions for the owner: whether `git maintenance` should run with the repository's own
-config at all (it reads it as git does); whether credential helpers, once supported (#1464), may
-come from the repository's config (the proposal there: user levels only).
+config at all (it reads it as git does).
 
 ## Syntax highlighting
 
@@ -4435,6 +4436,23 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   touching the store. A remote failing with
   `MissingCredential`, `CredentialStoreFailure` or `SshAgentFailure` is named once per session
   in a toast. Like every fetch it records no undo entry.
+- **git's credential helpers back the provider (#1464).** Every HTTP(S) transfer (fetch, push,
+  clone and its remote-HEAD connection, a submodule's fetch) wraps its provider in
+  `credential_helper::WithHelpers` (`remote::with_helpers`; not twice when a transfer runs inside
+  another, `CredentialProvider::asks_helpers`). It asks the provider first; only its
+  `MISSING_CREDENTIAL_ERROR` (no profile, or an `HttpsToken` profile without a saved token)
+  falls through to the helpers of the user's levels (see "Trust boundary"), run as git's
+  `credential_do` runs them (`sh -c`, from the home folder, `REPO_PINNING_ENV` removed) until one
+  completes user name and password. The transfer calls `CredentialProvider::accepted` once its
+  connection succeeded: the helpers' credential goes to every helper with `store` and serves a
+  later connection to the same URL (the single-branch clone's second one) without asking again.
+  libgit2 asking again for a URL whose credential wasn't accepted is the server's refusal:
+  `erase`, then `MISSING_CREDENTIAL_ERROR`. A transfer without the hook (a submodule's fetch)
+  stores on `Drop` what was never refused. Inside `ssh_program::NoPrompts` (the background
+  fetch) only helpers that ran for a user's transfer in this process are asked
+  (`ran_for_the_user`), with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` and a 30 s limit
+  (5 minutes otherwise, for a browser sign-in). Pinned against `git fetch`'s helper calls in
+  `tests/credential_helpers.rs`.
 - **Whether an HTTPS credential is saved follows the same rule (#1031).** The Credentials
   dialog asks `hasHttpsCredential` when it opens and again after a Forget, and shows "Forget
   HTTPS credential" from the answer. `remote::has_https` looks for exactly the key
@@ -5311,7 +5329,12 @@ VSCode the extension host answers `open_logs` with the output channel.
   has been read as on; a failed read leaves it off. "Check for updates" (palette and the
   Preferences "Updates" section, both shown only when `main.tsx` passes the `updateBanner`, so
   never in VSCode) runs the check the banner registers through `state/updateCheck.ts`, whatever
-  the setting. (Not Playwright:
+  the setting. Before downloading, the banner compares the release's `minimumSystemVersions`
+  (from `latest.json`'s raw JSON, which `release.yml` fills from
+  `crates/tauri-app/minimum-system-versions.json`) with `RepoClient.getSystemVersion` (desktop
+  only, the `get_system_version` command); a system below the floor gets the "last version"
+  notice and the `unsupported` outcome instead of a download (#1513, `lib/systemFloor.ts`;
+  docs/RELEASING.md's "Minimum system versions"). (Not Playwright:
   Playwright drives browser engines it manages itself and can't attach to a native
   Tauri/webkit2gtk window; `tauri-driver` is Tauri's own WebDriver bridge, the
   actually-supported E2E path.) All five pnpm projects (`frontend/`, `extension/`, `e2e/`,

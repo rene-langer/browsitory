@@ -1,8 +1,11 @@
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { minimumSystemVersions } from "../lib/systemFloor";
 
 export interface UpdateInfo {
   version: string;
+  /** The release's floors from `latest.json`, by system (#1513); absent or empty: none. */
+  minimumSystemVersions?: Record<string, string>;
   download: () => Promise<void>;
   installAndRelaunch: () => Promise<void>;
 }
@@ -17,6 +20,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   if (update === null) return null;
   return {
     version: update.version,
+    minimumSystemVersions: minimumSystemVersions(update.rawJson ?? {}),
     download: () => update.download(),
     installAndRelaunch: async () => {
       await update.install();

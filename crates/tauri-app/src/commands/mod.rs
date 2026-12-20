@@ -33,6 +33,7 @@ mod search;
 mod stash;
 mod status;
 mod submodule;
+mod system;
 mod tag;
 mod tools;
 mod tree;
@@ -102,6 +103,7 @@ pub use submodule::{
     add_submodule, init_all_submodules, init_submodule, list_submodules, sync_submodules,
     update_all_submodules, update_submodule,
 };
+pub use system::get_system_version;
 pub use tag::{create_tag, delete_tag, list_tags};
 pub use tools::{
     create_root_file, get_external_tool_settings, get_file_sides, get_git_tools, get_root_files,
@@ -770,6 +772,7 @@ mod tests;
 #[cfg(test)]
 mod ts_bindings {
     use super::clone::{CloneErrorDto, CloneOutcomeDto, CloneRequestDto, HttpsInputDto};
+    use super::system::SystemVersionDto;
     use super::*;
 
     #[test]
@@ -783,6 +786,7 @@ mod ts_bindings {
             CloneOutcomeDto,
             CloneErrorDto,
             MergeToolOutcomeDto,
+            SystemVersionDto,
         );
         test_support::assert_generated_file(
             &test_support::repo_root().join("frontend/src/ipc/generated/tauri-dto.ts"),

@@ -302,12 +302,39 @@ pub trait CredentialProvider {
     fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
         profile
     }
+
+    /// Told once the transfer's connection succeeded: the server took the credentials it got.
+    fn accepted(&mut self) {}
+
+    /// Whether this provider already asks git's credential helpers (`credential_helper`), so a
+    /// transfer within a transfer doesn't put them behind it twice.
+    fn asks_helpers(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteAuthMode {
     HttpsToken { username: String },
     SshAgent,
+}
+
+/// `credentials` with git's credential helpers from `config`'s user levels behind it, held in
+/// `slot`, unless it asks them already (a transfer within a transfer, #1464).
+pub(crate) fn with_helpers<'s, 'a: 's>(
+    credentials: &'a mut dyn CredentialProvider,
+    config: &git2::Config,
+    cancel: &'a dyn Fn() -> bool,
+    slot: &'s mut Option<crate::credential_helper::WithHelpers<'a>>,
+) -> &'s mut dyn CredentialProvider {
+    if credentials.asks_helpers() {
+        return credentials;
+    }
+    slot.insert(crate::credential_helper::WithHelpers::new(
+        credentials,
+        config,
+        cancel,
+    ))
 }
 
 fn sanitize_remote_message(_message: &[u8]) -> Option<String> {
@@ -1628,6 +1655,8 @@ fn fetch_with(
     if let Ok(url) = remote.url() {
         crate::network::refuse_plain_http_through_proxy(&settings, Some(remote_name), url)?;
     }
+    let mut helped = None;
+    let credentials = with_helpers(credentials, &settings, cancel, &mut helped);
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
     // Nobody asked for a background fetch: an SSH program must not ask anything either (#1264).
@@ -1657,6 +1686,7 @@ fn fetch_with(
         &headers,
     )
     .map_err(|error| connect_error(cancel, error, local))?;
+    credentials.borrow_mut().accepted();
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
@@ -3745,6 +3775,8 @@ fn push_refs(
     let run_pre_push =
         !request.no_verify && crate::hooks::will_run(repo, "pre-push").unwrap_or(false);
     let state = PushState::default();
+    let mut helped = None;
+    let credentials = with_helpers(credentials, &settings, cancel, &mut helped);
     let credentials = RefCell::new(credentials);
     let reporter = RefCell::new(reporter);
 
@@ -3768,6 +3800,7 @@ fn push_refs(
         &headers,
     )
     .map_err(|error| connect_error(cancel, error, is_local_url(&push_url)))?;
+    credentials.borrow_mut().accepted();
     if !reporter.borrow_mut().connected() || cancel() {
         return Err(RemoteError::Cancelled);
     }
