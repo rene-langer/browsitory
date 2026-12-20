@@ -43,6 +43,8 @@ export const NATIVE_METHODS: ReadonlySet<string> = new Set([
   "run_vscode_git_command",
   // Preferences > Keyboard (#900): VSCode's Keyboard Shortcuts, on Browsitory's shortcuts.
   "open_vscode_keybindings",
+  // Help > Show Browsitory output (#1491): the output channel, the extension's log.
+  "open_logs",
   // User commands (#896): why they can't run here (an untrusted workspace), or `null`.
   "user_commands_blocked",
   // The panel's open tabs, kept per window in its workspaceState (#1128, `openRepos.ts`).
@@ -147,6 +149,8 @@ export interface SidecarBridgeDependencies {
   readonly droppedUriPath: (uri: string) => string | undefined;
   readonly openExternal: (url: string) => PromiseLike<boolean>;
   readonly appendLine: (message: string) => void;
+  /** Shows the "Browsitory" output channel, where `appendLine` writes. */
+  readonly showOutput: () => void;
   /** Opens a work tree file in a VSCode editor, at the 1-based `line` when given. */
   readonly openFile: (path: string, line: number | null) => PromiseLike<unknown>;
   readonly revealInOS: (path: string) => PromiseLike<unknown>;
@@ -895,6 +899,10 @@ export class SidecarBridge {
           result = null;
           break;
         }
+        case "open_logs":
+          this.dependencies.showOutput();
+          result = null;
+          break;
         case "open_vscode_keybindings":
           // Filtered to the commands the shortcut keybindings run (#900).
           await this.dependencies.executeCommand("workbench.action.openGlobalKeybindings", "browsitory.shortcut.");

@@ -191,6 +191,8 @@ export function activate(context: vscode.ExtensionContext): void {
         spawn(sidecarPath, [], {
           stdio: ["pipe", "pipe", "pipe"],
           windowsHide: true,
+          // The sidecar names the release in its first line (#1491); its crate's version isn't it.
+          env: { ...process.env, BROWSITORY_VERSION: String(context.extension.packageJSON.version) },
         }),
       executablePath,
       context,
@@ -218,6 +220,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
       openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
       appendLine: (message) => output.appendLine(message),
+      showOutput: () => output.show(),
       openFile: (file, line) =>
         vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
           preview: false,

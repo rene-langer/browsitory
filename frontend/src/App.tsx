@@ -57,6 +57,7 @@ import {
   type UpdateCheckRegistry,
 } from "./state/updateCheck";
 import { DiffSettingsProvider } from "./state/DiffSettingsProvider";
+import { useWindowZoom } from "./state/useWindowZoom";
 import { useOpenRepos } from "./state/useOpenRepos";
 import { useMountedTabs } from "./state/useMountedTabs";
 import { useTabChangeMarkers } from "./state/useTabChangeMarkers";
@@ -169,6 +170,8 @@ function AppContent({
   // In VSCode the editor's theme decides (#676): no toggle, no setting, nothing applied.
   const themeControls = toolHost !== "vscode";
   const { preference: themePreference, theme, setPreference: setThemePreference } = useTheme(themeControls);
+  // VSCode zooms its own window, the panel included (#1459).
+  const zoom = useWindowZoom(client, toolHost !== "vscode");
   const { onBusyChange, busyPaths } = useBusyPaths();
   const { getCommitDraft, onCommitDraftChange } = useCommitDrafts();
 
@@ -311,6 +314,20 @@ function AppContent({
         setTabToolError(`Couldn't open the user guide: ${error instanceof Error ? error.message : String(error)}`),
       );
   }, [client]);
+  // The log a bug report needs (#1491): the desktop app's log folder, the extension's output
+  // channel. Failures show in the same banner as the user guide's.
+  const logsLabel = toolHost === "vscode" ? "Show Browsitory output" : "Open log folder";
+  const openLogs = useCallback(() => {
+    setTabToolError(null);
+    client
+      .openLogs()
+      .catch((error: unknown) =>
+        setTabToolError(
+          `Couldn't ${toolHost === "vscode" ? "show the output" : "open the log folder"}: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+  }, [client, toolHost]);
+  const logs = useMemo(() => ({ label: logsLabel, run: openLogs }), [logsLabel, openLogs]);
   // "Reopen closed tab" (#613): a closed repository that no longer opens is skipped and reported
   // in the open-error banner, like a failed restore.
   const { reopenClosedRepo, canReopenClosedRepo } = openRepos;
@@ -355,6 +372,8 @@ function AppContent({
       ...(canReopenClosedRepo ? { onReopenClosedTab: reopenClosedTab } : {}),
       onRenameTab: renameActiveTab,
       onCheckForUpdates: checkForUpdates,
+      logs,
+      ...(zoom !== undefined ? { zoom } : {}),
     }),
     [
       cloneAndInitCommands,
@@ -365,6 +384,8 @@ function AppContent({
       reopenClosedTab,
       renameActiveTab,
       checkForUpdates,
+      logs,
+      zoom,
     ],
   );
   // Which of `.gitignore`/`.gitattributes` each open tab's work tree has (#624), for the tab
@@ -558,6 +579,7 @@ function AppContent({
             onOpenUserGuide={openUserGuide}
             onShowReleaseNotes={() => setReleaseNotesView({ mode: "all", entries: allReleaseNotes })}
             onCheckForUpdates={checkForUpdates}
+            logs={logs}
           />
         </header>
         {openRepos.restoreError !== null && (
@@ -582,6 +604,7 @@ function AppContent({
                   <>
                     <AppearanceSection
                       theme={themeControls ? { preference: themePreference, onChange: setThemePreference } : undefined}
+                      zoom={zoom !== undefined ? { level: zoom.level, onChange: zoom.setLevel } : undefined}
                     />
                     <LayoutSection />
                   </>

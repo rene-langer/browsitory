@@ -360,6 +360,18 @@ describe("vscodeRepoClient", () => {
     await expect(opened).resolves.toBeNull();
   });
 
+  it("shows the Browsitory output channel through the host (#1491)", async () => {
+    const shown = vscodeRepoClient.openLogs();
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, method: "open_logs", params: {} });
+    respond(1, null);
+    await expect(shown).resolves.toBeNull();
+  });
+
+  it("leaves zooming to VSCode without calling the host (#1459)", async () => {
+    await expect(vscodeRepoClient.setZoom(1.25)).rejects.toThrow("Not supported in the VSCode extension");
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it("wires listOpenRepos", async () => {
     const promise = vscodeRepoClient.listOpenRepos();
     respond(1, { entries: [{ path: "/repos/a", workspaceId: null }], activePath: "/repos/a" });

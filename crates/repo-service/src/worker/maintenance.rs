@@ -72,8 +72,8 @@ pub(super) fn start(repo: &git2::Repository) {
         git_core::maintenance::AutoMaintenance::GitMissing => {
             static LOGGED: Once = Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
-                    "browsitory: git isn't installed, so no automatic maintenance \
+                log::warn!(
+                    "git isn't installed, so no automatic maintenance \
                      (git maintenance run --auto) repacks repositories"
                 );
             });

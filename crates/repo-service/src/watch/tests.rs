@@ -608,6 +608,23 @@ fn state_fed_by_the_test(path: &Path) -> super::State {
     state
 }
 
+/// Running out of the system's watches stops the watcher (it would miss changes from then on, and
+/// the tab falls back to checking every few seconds); any other error from the operating system
+/// only makes the batch count, to be safe.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_watch_limit_stops_the_watcher() {
+    let (dir, _repo) = repo_with_commit();
+    let root = dir.path().canonicalize().unwrap();
+    let mut state = state_fed_by_the_test(&root);
+
+    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+    assert!(state.handle(Err(limit)).is_err());
+    let other = notify::Error::generic("the queue overflowed");
+    let handled = state.handle(Err(other));
+    assert!(matches!(handled, Ok(super::Handled { relevant: true, .. })));
+}
+
 /// One editor save of a `.gitignore` brings several events, and a branch switch one per changed
 /// `.gitignore`: the tree is walked again once for the whole debounced batch, not once per event
 /// (#1068), and still before the batch's change is reported.

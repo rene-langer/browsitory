@@ -3,9 +3,14 @@
 //! `RepoClient` transport: the Tauri desktop app and the VSCode extension's JSON-RPC sidecar. See
 //! `docs/superpowers/specs/2026-08-30-vscode-extension-design.md`.
 
+// Warnings go through `log` (#1491), which the hosts write to their log; stderr reaches no log
+// file in the desktop app.
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
+
 pub mod base64;
 pub mod clone;
 pub mod credentials;
+pub mod diagnostics;
 pub mod fonts;
 pub mod oplog;
 pub mod pull_requests;

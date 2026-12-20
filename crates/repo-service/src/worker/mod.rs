@@ -1326,7 +1326,8 @@ impl Worker {
         tests::add_user_config(&repo);
         let workdir = repo.workdir().map(std::path::Path::to_path_buf);
         let git_dir = repo.path().to_path_buf();
-        let journal = crate::oplog::journal(&registry::key_of(&repo));
+        let key = registry::key_of(&repo);
+        let journal = crate::oplog::journal(&key);
         let worker_journal = Arc::clone(&journal);
         let (tx, rx) = mpsc::channel::<Command>();
         let cancelled = CancelRegistry::default();
@@ -1335,20 +1336,24 @@ impl Worker {
         let lifecycle = Arc::new(lifecycle::Lifecycle::default());
         let worker_lifecycle = Arc::clone(&lifecycle);
 
-        thread::spawn(move || {
-            worker_loop::WorkerLoop::new(
-                repo_path,
-                repo,
-                rx,
-                worker_search_generation,
-                credential_store,
-                forge_api,
-                pause,
-                worker_journal,
-                worker_lifecycle,
-            )
-            .run();
-        });
+        // Named after its repository, so a panic's log entry says whose worker died (#1491).
+        thread::Builder::new()
+            .name(crate::diagnostics::worker_thread_name(&key))
+            .spawn(move || {
+                worker_loop::WorkerLoop::new(
+                    repo_path,
+                    repo,
+                    rx,
+                    worker_search_generation,
+                    credential_store,
+                    forge_api,
+                    pause,
+                    worker_journal,
+                    worker_lifecycle,
+                )
+                .run();
+            })
+            .map_err(|error| format!("Couldn't start the repository's worker: {error}"))?;
 
         Ok(Worker {
             tx,

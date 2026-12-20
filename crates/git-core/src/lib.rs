@@ -1,3 +1,7 @@
+// Warnings go through `log` (#1491), which the hosts write to their log; stderr reaches no log
+// file in the desktop app.
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
+
 pub mod ahead_behind;
 pub mod archive;
 mod autostash;

@@ -2219,6 +2219,38 @@ describe("preferences and external tool commands", () => {
     expect(onCheckForUpdates).toHaveBeenCalled();
   });
 
+  it("adds the host's log command with the app commands (#1491)", () => {
+    const onOpenLogs = vi.fn();
+    expect(commandsFor(makeAppState(), { app: {} }).map((c) => c.id)).not.toContain("open-logs");
+    const folder = commandsFor(makeAppState(), { app: { logs: { label: "Open log folder", run: onOpenLogs } } });
+    const open = folder.find((c) => c.id === "open-logs");
+    expect(open?.label).toBe("Open log folder");
+    expect(open?.group).toBe("General");
+    expect(open?.keywords).toEqual(expect.arrayContaining(["log", "bug report", "diagnostics"]));
+    open!.run();
+    expect(onOpenLogs).toHaveBeenCalled();
+    const output = commandsFor(makeAppState(), { app: { logs: { label: "Show Browsitory output", run: onOpenLogs } } });
+    expect(output.find((c) => c.id === "open-logs")?.label).toBe("Show Browsitory output");
+  });
+
+  it("adds Zoom in, Zoom out and Reset zoom with their shortcuts, only where the host zooms (#1459)", () => {
+    const zoom = { level: 125, onZoomIn: vi.fn(), onZoomOut: vi.fn(), onResetZoom: vi.fn() };
+    const ids = ["zoom-in", "zoom-out", "reset-zoom"];
+    expect(commandsFor(makeAppState(), { app: {} }).filter((c) => ids.includes(c.id))).toEqual([]);
+    const commands = commandsFor(makeAppState(), { app: { zoom } }).filter((c) => ids.includes(c.id));
+    expect(commands.map((c) => [c.id, c.label, c.group, c.shortcut])).toEqual([
+      ["zoom-in", "Zoom in", "General", "zoom-in"],
+      ["zoom-out", "Zoom out", "General", "zoom-out"],
+      ["reset-zoom", "Reset zoom (now 125%)", "General", "zoom-reset"],
+    ]);
+    for (const command of commands) command.run();
+    expect(zoom.onZoomIn).toHaveBeenCalledOnce();
+    expect(zoom.onZoomOut).toHaveBeenCalledOnce();
+    expect(zoom.onResetZoom).toHaveBeenCalledOnce();
+    const atDefault = commandsFor(makeAppState(), { app: { zoom: { ...zoom, level: 100 } } });
+    expect(atDefault.find((c) => c.id === "reset-zoom")?.label).toBe("Reset zoom");
+  });
+
   it("adds Open user guide with the app commands (#320)", () => {
     const onOpenUserGuide = vi.fn();
     const commands = commandsFor(makeAppState(), { app: {
