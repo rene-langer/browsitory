@@ -423,7 +423,7 @@ impl State {
         let event = match event {
             Ok(event) => event,
             Err(error) if is_limit(&error) => {
-                eprintln!("browsitory: stopped watching for changes: {error}");
+                log::warn!("stopped watching for changes: {error}");
                 return Err(Stop);
             }
             // Something went wrong on the operating system's side: check, to be safe.
@@ -491,7 +491,7 @@ impl State {
             return Ok(());
         }
         self.sync().map_err(|error| {
-            eprintln!("browsitory: stopped watching for changes: {error}");
+            log::warn!("stopped watching for changes: {error}");
             Stop
         })
     }
@@ -505,7 +505,7 @@ impl State {
             EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)) => {
                 if path.is_dir() {
                     self.add_folder_tree(path).map_err(|error| {
-                        eprintln!("browsitory: stopped watching for changes: {error}");
+                        log::warn!("stopped watching for changes: {error}");
                         Stop
                     })?;
                 } else if !path.exists() {
@@ -589,8 +589,8 @@ impl RepoWatchers {
         let watcher = match started {
             Ok(watcher) => watcher,
             Err(error) => {
-                eprintln!(
-                    "browsitory: not watching {repo_path} for changes ({error}); \
+                log::warn!(
+                    "not watching {repo_path} for changes ({error}); \
                      checking every few seconds instead"
                 );
                 return false;

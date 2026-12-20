@@ -934,15 +934,13 @@ pub(crate) fn run_message_hook(
 /// stays visible (Abort clears it harmlessly) instead of inviting a second commit (#183).
 pub(crate) fn cleanup_after_commit(repo: &git2::Repository) {
     if let Err(error) = clear_commit_state(repo) {
-        eprintln!(
-            "browsitory: the commit was created, but git's merge/cherry-pick state could not be cleared: {error}"
+        log::warn!(
+            "the commit was created, but git's merge/cherry-pick state could not be cleared: {error}"
         );
     }
     // A merge's autostash comes back once its commit lands, as after `git commit` (#1332).
     if let Err(error) = crate::autostash::apply(repo, &crate::autostash::merge_file(repo)) {
-        eprintln!(
-            "browsitory: the commit was created, but the autostash couldn't be applied: {error}"
-        );
+        log::warn!("the commit was created, but the autostash couldn't be applied: {error}");
     }
 }
 
@@ -1421,15 +1419,11 @@ fn finish_commit(
     } else if let Err(error) = remove_if_present(&repo.path().join("MERGE_MSG")) {
         // The message a cherry-pick or revert without committing left (#1350) has been used, as
         // `git commit` removes it after any commit.
-        eprintln!(
-            "browsitory: the commit was created, but MERGE_MSG could not be removed: {error}"
-        );
+        log::warn!("the commit was created, but MERGE_MSG could not be removed: {error}");
     }
     // A squash merge's message has been used (or replaced) by this commit.
     if let Err(error) = crate::merge::clear_squash_message(repo) {
-        eprintln!(
-            "browsitory: the commit was created, but SQUASH_MSG could not be removed: {error}"
-        );
+        log::warn!("the commit was created, but SQUASH_MSG could not be removed: {error}");
     }
     // `git commit` records the resolutions of the conflicts rerere saw (#1404).
     crate::rerere::run(repo);

@@ -195,6 +195,7 @@ export function CommandPalette({
         type="text"
         className={styles.input}
         placeholder={picker?.placeholder ?? "Type a command…"}
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the palette just opened: its field owns the keyboard
         autoFocus
         value={query}
         onChange={(event) => {

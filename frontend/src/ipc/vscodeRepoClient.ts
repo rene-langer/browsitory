@@ -409,6 +409,10 @@ export const vscodeRepoClient: RepoClient = {
   subscribeFileDrops: (listener: (event: FileDropEvent) => void) => subscribeDrops(listener),
   // The extension updates through VSCode (#1194).
   recoverFromFailedUpdate: () => Promise.reject(new Error("Not supported in the VSCode extension")),
+  // The extension host shows its output channel (#1491).
+  openLogs: () => call<void>("open_logs"),
+  // VSCode's own window zoom scales the panel (#1459).
+  setZoom: () => Promise.reject(new Error("Not supported in the VSCode extension")),
   // Handled natively by the extension host (see `sidecarBridge.ts`'s `NATIVE_METHODS`), which
   // writes into the "Browsitory" output channel rather than forwarding to the sidecar process.
   // Redacted first, like the desktop log file (#1056).

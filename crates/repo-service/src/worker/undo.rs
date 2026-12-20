@@ -386,8 +386,8 @@ impl UndoRecorder {
                 Acquire::Busy => {
                     if !self.logged_busy {
                         self.logged_busy = true;
-                        eprintln!(
-                            "browsitory: undo history is locked by another window; not changing \
+                        log::warn!(
+                            "undo history is locked by another window; not changing \
                              it now"
                         );
                     }
@@ -396,7 +396,7 @@ impl UndoRecorder {
                 Acquire::Unavailable(error) => {
                     if !self.logged_unavailable {
                         self.logged_unavailable = true;
-                        eprintln!("browsitory: undo history lock unavailable: {error}");
+                        log::warn!("undo history lock unavailable: {error}");
                     }
                     None
                 }
@@ -624,7 +624,7 @@ impl UndoRecorder {
         let after = match after {
             Ok(after) => after,
             Err(error) => {
-                eprintln!("browsitory: not recording \"{label}\" for undo: {error}");
+                log::warn!("not recording \"{label}\" for undo: {error}");
                 self.report_not_recorded(label, error.to_string());
                 if ends_pending {
                     self.persist(repo);
@@ -797,7 +797,7 @@ impl UndoRecorder {
         if direction == Direction::Undo && label.ends_with(WITHOUT_COMMITTING) {
             if let Err(error) = std::fs::remove_file(repo.path().join("MERGE_MSG")) {
                 if error.kind() != std::io::ErrorKind::NotFound {
-                    eprintln!("browsitory: undone, but MERGE_MSG could not be removed: {error}");
+                    log::warn!("undone, but MERGE_MSG could not be removed: {error}");
                 }
             }
         }
@@ -833,7 +833,7 @@ impl UndoRecorder {
     /// other window's never are.
     fn persist(&mut self, repo: &Repository) {
         if let Err(error) = self.store.save(repo, &self.stacks) {
-            eprintln!("browsitory: could not save undo history: {error}");
+            log::warn!("could not save undo history: {error}");
         }
     }
 }
