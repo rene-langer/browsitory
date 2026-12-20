@@ -409,6 +409,7 @@ export const vscodeRepoClient: RepoClient = {
   subscribeFileDrops: (listener: (event: FileDropEvent) => void) => subscribeDrops(listener),
   // The extension updates through VSCode (#1194).
   recoverFromFailedUpdate: () => Promise.reject(new Error("Not supported in the VSCode extension")),
+  getSystemVersion: () => Promise.reject(new Error("Not supported in the VSCode extension")),
   // The extension host shows its output channel (#1491).
   openLogs: () => call<void>("open_logs"),
   // VSCode's own window zoom scales the panel (#1459).

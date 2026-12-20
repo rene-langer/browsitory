@@ -315,5 +315,137 @@ class MainTests(unittest.TestCase):
         self.assertEqual(status, 2)
 
 
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+FLOORS = {"macos": "13.0", "windows": "10.0.19041", "linux": "2.39"}
+
+
+class SystemFloorTests(unittest.TestCase):
+    """`minimumSystemVersions` (#1513): the app passes over a release its system is too old for."""
+
+    def test_a_manifest_with_floors_has_no_problems(self):
+        assets, signatures, manifest = release()
+        manifest["minimumSystemVersions"] = dict(FLOORS)
+        self.assertEqual(problems(manifest, assets, signatures), [])
+
+    def test_floors_that_are_not_an_object(self):
+        assets, signatures, manifest = release()
+        manifest["minimumSystemVersions"] = "13.0"
+        self.assertEqual(
+            problems(manifest, assets, signatures),
+            ["minimumSystemVersions is not an object"],
+        )
+
+    def test_an_unknown_system_and_a_version_the_app_cannot_compare(self):
+        assets, signatures, manifest = release()
+        manifest["minimumSystemVersions"] = {"macos": "13", "darwin": "13.0", "linux": "2.39-1"}
+        self.assertEqual(
+            problems(manifest, assets, signatures),
+            [
+                "minimumSystemVersions: 'darwin' is not one of linux, macos, windows",
+                "minimumSystemVersions.linux: '2.39-1' is not a dotted version such as 13.0",
+            ],
+        )
+
+    def run_main(self, argv):
+        return MainTests.run_main(self, argv)
+
+    def write_release(self, directory, manifest, assets, signatures):
+        return MainTests.write_release(self, directory, manifest, assets, signatures)
+
+    def test_set_system_floors_writes_them_into_latest_json_and_the_pages_copy(self):
+        assets, signatures, manifest = release()
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            assets_file = self.write_release(d, manifest, assets, signatures)
+            floors_file = d / "floors.json"
+            floors_file.write_text(json.dumps(FLOORS), encoding="utf-8")
+            pages = d / "pages.json"
+            status, _, err = self.run_main(
+                ["--version", VERSION, "--assets", str(assets_file),
+                 "--set-system-floors", str(floors_file), "--pages-copy", str(pages), str(d)]
+            )
+            self.assertEqual(status, 0, err)
+            written = json.loads((d / "latest.json").read_text(encoding="utf-8"))
+            copy = json.loads(pages.read_text(encoding="utf-8"))
+        self.assertEqual(written["minimumSystemVersions"], FLOORS)
+        self.assertEqual(written["platforms"], manifest["platforms"])
+        self.assertEqual(written["version"], VERSION)
+        self.assertEqual(copy["minimumSystemVersions"], FLOORS)
+
+    def test_set_system_floors_replaces_the_floors_already_there(self):
+        assets, signatures, manifest = release()
+        manifest["minimumSystemVersions"] = {"macos": "10.13", "windows": "10.0"}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            assets_file = self.write_release(d, manifest, assets, signatures)
+            floors_file = d / "floors.json"
+            floors_file.write_text(json.dumps({"macos": "13.0"}), encoding="utf-8")
+            status, _, err = self.run_main(
+                ["--version", VERSION, "--assets", str(assets_file),
+                 "--set-system-floors", str(floors_file), str(d)]
+            )
+            self.assertEqual(status, 0, err)
+            written = json.loads((d / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(written["minimumSystemVersions"], {"macos": "13.0"})
+
+    def test_bad_floors_leave_latest_json_alone(self):
+        assets, signatures, manifest = release()
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            assets_file = self.write_release(d, manifest, assets, signatures)
+            floors_file = d / "floors.json"
+            floors_file.write_text(json.dumps({"macos": "thirteen"}), encoding="utf-8")
+            status, _, err = self.run_main(
+                ["--version", VERSION, "--assets", str(assets_file),
+                 "--set-system-floors", str(floors_file), str(d)]
+            )
+            written = json.loads((d / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(status, 1)
+        self.assertIn("minimumSystemVersions.macos: 'thirteen' is not a dotted version", err)
+        self.assertEqual(written, manifest)
+
+    def test_a_bad_manifest_is_not_written_back(self):
+        assets, signatures, manifest = release()
+        del manifest["platforms"]["linux-x86_64-rpm"]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            assets_file = self.write_release(d, manifest, assets, signatures)
+            floors_file = d / "floors.json"
+            floors_file.write_text(json.dumps(FLOORS), encoding="utf-8")
+            status, _, _ = self.run_main(
+                ["--version", VERSION, "--assets", str(assets_file),
+                 "--set-system-floors", str(floors_file), str(d)]
+            )
+            written = json.loads((d / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(status, 1)
+        self.assertNotIn("minimumSystemVersions", written)
+
+
+class RepositoryFloorsTests(unittest.TestCase):
+    """The floors release.yml writes into latest.json (crates/tauri-app/minimum-system-versions.json)."""
+
+    def floors(self):
+        path = REPO_ROOT / "crates" / "tauri-app" / "minimum-system-versions.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_are_valid_and_cover_every_system_the_app_is_built_for(self):
+        floors = self.floors()
+        self.assertEqual(check.floors_problems(floors), [])
+        self.assertEqual(sorted(floors), ["linux", "macos", "windows"])
+
+    def test_are_at_least_the_macos_version_the_bundle_declares(self):
+        # A bundle whose minimumSystemVersion is above the manifest's floor would be offered to a
+        # Mac it can't start on: raise the floor in the same release, or earlier.
+        conf = json.loads(
+            (REPO_ROOT / "crates" / "tauri-app" / "tauri.conf.json").read_text(encoding="utf-8")
+        )
+        declared = conf.get("bundle", {}).get("macOS", {}).get("minimumSystemVersion")
+        # Tauri's default when the bundle declares none.
+        declared = declared or "10.13"
+        self.assertGreaterEqual(
+            check.version_key(self.floors()["macos"]), check.version_key(declared)
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

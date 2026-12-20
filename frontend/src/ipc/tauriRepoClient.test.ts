@@ -1256,6 +1256,12 @@ describe("tauriRepoClient after a failed update install", () => {
     expect(invoke).toHaveBeenLastCalledWith("recover_from_failed_update", undefined);
   });
 
+  it("reads the running system's version through get_system_version (#1513)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ os: "macos", version: "12.7.4" });
+    await expect(tauriRepoClient.getSystemVersion()).resolves.toEqual({ os: "macos", version: "12.7.4" });
+    expect(invoke).toHaveBeenLastCalledWith("get_system_version", undefined);
+  });
+
   it("opens the log folder through open_logs (#1491)", async () => {
     vi.mocked(invoke).mockResolvedValueOnce(null);
     await tauriRepoClient.openLogs();

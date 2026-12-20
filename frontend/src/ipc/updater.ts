@@ -3,6 +3,8 @@ import { relaunch } from "@tauri-apps/plugin-process";
 
 export interface UpdateInfo {
   version: string;
+  /** The release's floors from `latest.json`, by system (#1513); absent or empty: none. */
+  minimumSystemVersions?: Record<string, string>;
   download: () => Promise<void>;
   installAndRelaunch: () => Promise<void>;
 }

@@ -1,8 +1,13 @@
 import { createContext } from "react";
 
-/** What a "Check for updates" found (#630). `ready`: an update is downloaded and the banner offers the restart. */
+/**
+ * What a "Check for updates" found (#630). `ready`: an update is downloaded and the banner offers
+ * the restart. `unsupported`: the new version needs a newer system than this one (#1513), so the
+ * installed version is the last one for it; `message` says so.
+ */
 export type UpdateCheckOutcome =
   | { kind: "ready"; version: string }
+  | { kind: "unsupported"; version: string; message: string }
   | { kind: "none" }
   | { kind: "failed"; message: string };
 

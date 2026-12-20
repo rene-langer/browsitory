@@ -697,3 +697,128 @@ describe("UpdateBanner logging of failed checks and downloads (#1084)", () => {
     expect(logFrontendError).not.toHaveBeenCalled();
   });
 });
+
+describe("UpdateBanner and the release's minimum system (#1513)", () => {
+  const HOUR = 60 * 60 * 1000;
+  const LAST_VERSION_TEXT =
+    "Browsitory v1.2.0 needs macOS 13.0 or newer. This Mac has macOS 12.7.4, so v1.1.0 is the last version of Browsitory for it.";
+
+  beforeEach(() => {
+    vi.mocked(updater.checkForUpdate).mockReset();
+    vi.stubEnv("VITE_E2E_REPO_PATH", undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  function release(minimumSystemVersions: Record<string, string>) {
+    return {
+      version: "1.2.0",
+      minimumSystemVersions,
+      download: vi.fn().mockResolvedValue(undefined),
+      installAndRelaunch: vi.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  function onSystem(version: string | null, os = "macos") {
+    return fakeRepoClient({
+      recoverFromFailedUpdate: async () => false,
+      getSystemVersion: vi.fn(async () => ({ os, version })),
+      getAppVersion: async () => "1.1.0",
+    });
+  }
+
+  it("doesn't download a release that needs a newer macOS, and says this version is the last one", async () => {
+    const update = release({ macos: "13.0", linux: "2.39" });
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(update);
+
+    render(<UpdateBanner client={onSystem("12.7.4")} />);
+
+    expect(await screen.findByText(LAST_VERSION_TEXT)).toBeInTheDocument();
+    expect(update.download).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /restart/i })).toBeNull();
+  });
+
+  it("closes the notice with Dismiss", async () => {
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(release({ macos: "13.0" }));
+
+    render(<UpdateBanner client={onSystem("12.7.4")} />);
+
+    const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+    await act(async () => {
+      dismiss.click();
+    });
+    expect(screen.queryByText(LAST_VERSION_TEXT)).toBeNull();
+  });
+
+  it("checks again every 6 hours and doesn't show a dismissed notice for the same release again", async () => {
+    vi.useFakeTimers();
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(release({ macos: "13.0" }));
+    render(<UpdateBanner client={onSystem("12.7.4")} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "Dismiss" }).click();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6 * HOUR);
+    });
+
+    expect(updater.checkForUpdate).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(LAST_VERSION_TEXT)).toBeNull();
+  });
+
+  it("downloads a release whose minimum this system meets", async () => {
+    const update = release({ macos: "13.0" });
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(update);
+
+    render(<UpdateBanner client={onSystem("14.2.1")} />);
+
+    expect(await screen.findByText("Update v1.2.0 ready")).toBeInTheDocument();
+    expect(update.download).toHaveBeenCalledTimes(1);
+  });
+
+  it("downloads the release when the system's version can't be read", async () => {
+    const update = release({ macos: "13.0" });
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(update);
+
+    render(<UpdateBanner client={onSystem(null)} />);
+
+    expect(await screen.findByText("Update v1.2.0 ready")).toBeInTheDocument();
+    expect(update.download).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells Check for updates that the release isn't for this system", async () => {
+    let registered: UpdateCheck | null = null;
+    const registry: UpdateCheckRegistry = {
+      register(check) {
+        registered = check;
+        return () => {};
+      },
+    };
+    // No automatic check: only the one this test runs.
+    vi.stubEnv("VITE_E2E_REPO_PATH", "/tmp/browsitory-e2e-repo");
+    const update = release({ macos: "13.0" });
+    vi.mocked(updater.checkForUpdate).mockResolvedValue(update);
+
+    render(
+      <UpdateCheckContext.Provider value={registry}>
+        <UpdateBanner client={onSystem("12.7.4")} />
+      </UpdateCheckContext.Provider>,
+    );
+    const check = registered as UpdateCheck | null;
+    if (check === null) throw new Error("no check registered");
+    let outcome: Awaited<ReturnType<UpdateCheck>> | undefined;
+    await act(async () => {
+      outcome = await check();
+    });
+
+    expect(outcome).toEqual({ kind: "unsupported", version: "1.2.0", message: LAST_VERSION_TEXT });
+    expect(update.download).not.toHaveBeenCalled();
+    expect(screen.getByText(LAST_VERSION_TEXT)).toBeInTheDocument();
+  });
+});
