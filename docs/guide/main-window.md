@@ -197,7 +197,10 @@ Each change shows at once, without a restart:
   Browsitory panel too.
 - **Date format**: **ISO** (2026-11-11 14:05, the default) or **System**, your operating
   system's short date and time. Every date follows it: the history's date tooltips, search
-  results, file history, the Reflog, stashes and commit details. "3 days ago" labels stay in English.
+  results, file history, the Reflog, stashes, commit details and the operation log. Numbers
+  follow it too: with ISO they are written the English way (1,234 lines, 1.5 s), with System as
+  your operating system writes them (1.234 lines, 1,5 s on a German system). Browsitory itself
+  is in English only, so the words, "3 days ago" labels included, stay in English.
 - **Time**: **12-hour** (2:05 PM) or **24-hour** (14:05) for every time shown, with either date
   format. **System** (the default) uses your operating system's clock with the **System** date
   format, and 24 hours with **ISO** dates.

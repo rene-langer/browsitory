@@ -103,6 +103,7 @@ EXCEPTIONS: tuple[LicenseException, ...] = (
     LicenseException("lightningcss-*-*", "1", "MPL-2.0", "lightningcss's per-platform native binaries"),
     LicenseException("caniuse-lite", "1", "CC-BY-4.0", "browser support data for browserslist (eslint-plugin-react-hooks > @babel/core)"),
     LicenseException("spdx-license-ids", "3", "CC0-1.0", "SPDX id list for package metadata tools (@wdio/cli)"),
+    LicenseException("language-subtag-registry", "0.3", "CC0-1.0", "BCP 47 tag data for eslint-plugin-jsx-a11y > language-tags (frontend lint only, #1458)"),
     LicenseException("spdx-exceptions", "2", "CC-BY-3.0", "SPDX exception list for package metadata tools (@wdio/cli)"),
     LicenseException("stream-buffers", "3", "Unlicense", "@wdio/local-runner (e2e only)"),
     LicenseException("@promptbook/utils", "0", "CC-BY-4.0", "@wdio/utils > locate-app (e2e only)"),
@@ -114,6 +115,12 @@ EXCEPTIONS: tuple[LicenseException, ...] = (
     LicenseException("@vscode/vsce-sign", "2", UNKNOWN, VSCE_SIGN_REASON),
     LicenseException("@vscode/vsce-sign-*-*", "2", UNKNOWN, "@vscode/vsce-sign's per-platform binaries; " + VSCE_SIGN_REASON),
     LicenseException("ovsx", "1", "EPL-2.0", "Open VSX's publishing tool, run only by release.yml (extension/publish/, #1110)"),
+    LicenseException(
+        "axe-core",
+        "4",
+        "MPL-2.0",
+        "accessibility checks in Vitest and both E2E suites; never shipped (#1458)",
+    ),
 )
 
 # Packages whose declared licence is missing or wrong.

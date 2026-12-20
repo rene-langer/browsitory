@@ -170,6 +170,8 @@ export function ListRow({
   const keyShortcuts = onOpenMenu !== undefined && standalone ? "Shift+F10 ContextMenu" : undefined;
 
   return (
+    // A split row has no role of its own: its inner role="button" span is the keyboard's stop.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li
       id={id}
       data-commit-id={dataCommitId}

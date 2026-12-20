@@ -130,7 +130,7 @@ describe("tauriRepoClient failure logging", () => {
     expect(String(error)).toBe(message);
   });
 
-  it.each(["LockHeld", "NotFastForward"] as const)("reads a rejection of kind %s as that kind (#1033)", async (kind) => {
+  it.each(["LockHeld", "NotFastForward", "MissingObject"] as const)("reads a rejection of kind %s as that kind (#1033, #1472)", async (kind) => {
     vi.mocked(invoke).mockRejectedValueOnce({ kind, message: "raw" });
 
     const error: unknown = await tauriRepoClient.stageFile(TEST_REPO_PATH, "a.txt").catch((caught: unknown) => caught);

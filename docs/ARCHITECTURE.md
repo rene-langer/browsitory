@@ -767,6 +767,25 @@ registers its handlers there and shows the verdict on its rows like a branch dra
 multi-selection's for several commits, and only the current branch takes the drop. The drop
 menu's choice runs back through the session: the pick, the parent picker or a sequence.
 
+### Language, dates and numbers
+
+Browsitory 1.0 is English only (owner decision on #1461): every string is an English literal in
+its component, plurals are built in place, backend error text is shown as it comes with an
+English hint by its kind (`lib/errorMessages.ts`), the extension's contributions have no
+`package.nls.json`, `<html lang="en">` is fixed, and the layout isn't checked right to left.
+There is no i18n framework; what one would take is in #1508 (Backlog).
+
+What does follow the user's locale is formatting, and it follows one rule, Preferences →
+Appearance → **Date format**: with **ISO** (the default) dates are `YYYY-MM-DD HH:MM` and
+numbers English (`1,234`, `1.5 s`); with **System**, dates, times and numbers all use the
+operating system's or webview's locale, as `Intl` sees it. Dates go through `lib/formatDate.ts`
+(`formatAbsoluteDate`, `formatShortDate`, `formatTime`, each taking `useDateFormat()`, which
+carries **Time** too), numbers through `lib/formatNumber.ts` (`formatNumber`, and
+`formatBytes` in `lib/fileSize.ts` on top of it): counts, sizes, durations, the find bar's and
+the search's status. No component calls `toLocaleString` or `Intl` with a hard-coded or default
+locale of its own. Words stay English whatever the setting: "3 days ago"
+(`formatRelativeDate`), the history's compact ages ("5m", "2d") and the units ("lines", "KB").
+
 ## git2 API gotchas
 
 - `StatusEntry::path()`, `Signature::name()`/`email()`, and `Reference::shorthand()` return
@@ -4584,6 +4603,40 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   the loaded rows (their parents and marks would be stale). `RemoteInfo.single_branch`: the remote
   has fetch refspecs and none takes `refs/heads/*`.
 
+## Repository formats and partial clones (#1472)
+
+libgit2 1.9 opens only repositories with format version 0 or 1 and the extensions it knows
+(`noop`, `objectformat` with SHA-1 alone in our build, `worktreeconfig`, `preciousobjects`,
+`relativeworktrees`); anything else fails in `git_repository_open` with its own text
+("unsupported extension name extensions.refstorage"). Reftable and SHA-256 support aren't there,
+so `repo::open` doesn't try: when libgit2's open fails with an error of class `Repository`,
+`repo_format::diagnose` finds the git folder again (`Repository::discover_path`, which checks no
+extensions), reads the config of its common folder (`commondir`, for a linked worktree) and
+answers `RepoError::UnsupportedFormat`: a version above 1, then `objectformat = sha256`, then
+`refstorage = reftable` (with `git refs migrate --ref-format=files`), then the other extensions
+`git2::opts::get_extensions` doesn't list, by name. As in git and libgit2, extensions count only
+from version 1. Opening a repository in the hosts goes through `repo::open` (the worker, the
+registry's `repo_key`, the watcher), so the desktop app's open, recent list and clone result
+and the VSCode panel all show that message; `crates/git-core/tests/repository_format.rs` pins each case
+with repositories `git init` made, and that the conversion's result opens.
+
+A partial clone (`git clone --filter`) opens: git writes `remote.<name>.promisor = true` and no
+extension, and `configure_libgit2` adds `partialclone` to libgit2's extensions
+(`git2::opts::set_extensions`) for the `extensions.partialClone` older git wrote.
+`partial_clone::is_partial_clone` tells one as git does and fills `HeadInfo.partial_clone`, which
+the Changes pane shows as a notice. libgit2 has no promisor support: an object the clone left
+out reads as `ErrorCode::NotFound` of class `Odb`, which `ErrorKind::of_error` makes
+`ErrorKind::MissingObject` along any typed error's source chain. `ReadHandle::send`, which every
+request goes through, then asks whether the repository is a partial clone (only on such an
+error, so a clone made partial or full since the worker started counts as it is now) and puts
+`partial_clone::NOT_DOWNLOADED` before libgit2's text. A missing object elsewhere keeps
+libgit2's text: there it means a damaged repository. An error the worker turns into text before
+it becomes an `ErrorDto` keeps libgit2's text too. A failed checkout (a switch to files not
+downloaded) stops before it writes anything. libgit2's fetch sends no filter, so it downloads
+every object of the new commits; `git backfill` downloads the left-out blobs into promisor packs
+libgit2 then reads. The clone dialog offers no filter, since nothing could download the rest
+later.
+
 ## Commit details: Follows (#1323)
 
 `commit_details::describe_until` is git 2.56's `describe_commit` (`builtin/describe.c`) for
@@ -5035,6 +5088,17 @@ VSCode the extension host answers `open_logs` with the output channel.
   method needs no edit in the tests. `useAppState` tests use `transferClient` in
   `frontend/src/state/useAppStateTestClient.ts`, which adds an empty repository tracking
   `origin/main` on top.
+- Accessibility (#1458): axe-core runs over the rendered app. `frontend/src/Accessibility.test.tsx`
+  renders the workspace (graph, sidebar tree, changes, diff, commit box, a commit), every page
+  of Preferences, the command palette and a menu, a form dialog, a confirmation, the operation
+  log and both views of the merge editor; `frontend/src/test/axe.ts` fails on serious and
+  critical violations. jsdom has no layout, so colour contrast and visible-text rules are left
+  to the E2E suites: `e2e/specs/accessibility.spec.ts` checks the main window, a commit and
+  Preferences in the light and the dark palette, and `extension/e2e/src/specs/accessibility.spec.ts`
+  the extension's view and Preferences in VSCode's theme. A violation the checks accept is a
+  `KNOWN_VIOLATIONS` entry, the same in all three helpers: one rule, a selector for the
+  elements, and the reason or its issue. axe-core is MPL-2.0, an owner exception for dev and
+  test use (`docs/LICENSE_COMPLIANCE.md`).
 - Transport parity (#306): `frontend/src/ipc/transportParity.test.ts` calls every method of
   both `RepoClient` implementations with a mocked transport and records the backend name and
   params each sends; the params must match for every method both send (#504). It checks those names against four generated lists in `frontend/src/ipc/generated/`:

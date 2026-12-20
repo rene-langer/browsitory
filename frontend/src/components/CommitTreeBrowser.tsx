@@ -7,6 +7,7 @@ import { describeError, type DescribedError } from "../lib/errorMessages";
 import { HIGHLIGHT_LINE_LIMIT, highlightLines, logHighlightError, type Token } from "../lib/highlight";
 import { isAbortError } from "../lib/highlightWorkerProtocol";
 import { formatBytes } from "../lib/fileSize";
+import { useDateFormat } from "../state/useDateFormat";
 import { languageForPath } from "../lib/languageForPath";
 import { menuAnchor } from "../lib/menuKeys";
 import type { SelectedRow } from "../state/useAppState";
@@ -121,6 +122,7 @@ export function CommitTreeBrowser({
   const [matches, setMatches] = useState<Matches | null>(null);
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const [stopTracking, setStopTracking] = useState<StopTrackingTarget | null>(null);
+  const dateFormat = useDateFormat();
 
   /** A row's menu: the folder's history and archive, then the index actions. */
   const rowMenuItems = (entry: TreeEntry): ContextMenuItem[] => {
@@ -308,7 +310,7 @@ export function CommitTreeBrowser({
           <div data-tree-line className={styles.row} style={{ paddingInlineStart: `calc(${indent} + 14px)` }}>
             <Icon size={14} aria-hidden="true" />
             <span className={styles.name}>{label}</span>
-            {entry.size !== null && <span className={styles.size}>{formatBytes(entry.size)}</span>}
+            {entry.size !== null && <span className={styles.size}>{formatBytes(entry.size, dateFormat)}</span>}
           </div>
         </li>
       ),
@@ -493,6 +495,7 @@ export function CommitFileView({
   const contentRef = useRef<HTMLDivElement>(null);
   // The file at this commit on its forge (#1347).
   const forgeLinks = useForgeLinks();
+  const dateFormat = useDateFormat();
   const submodule = entry.kind === "Submodule";
   const [content, setContent] = useState<FileContent | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -588,9 +591,9 @@ export function CommitFileView({
       </div>
     );
   } else if (content.kind === "Binary") {
-    body = <p className={styles.note}>Binary file ({formatBytes(content.size)}), not shown. Use Save as… to open it elsewhere.</p>;
+    body = <p className={styles.note}>Binary file ({formatBytes(content.size, dateFormat)}), not shown. Use Save as… to open it elsewhere.</p>;
   } else {
-    body = <p className={styles.note}>This file is too large to show here ({formatBytes(content.size)}). Use Save as… to open it elsewhere.</p>;
+    body = <p className={styles.note}>This file is too large to show here ({formatBytes(content.size, dateFormat)}). Use Save as… to open it elsewhere.</p>;
   }
 
   return (

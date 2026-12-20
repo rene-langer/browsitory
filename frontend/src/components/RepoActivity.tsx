@@ -1,6 +1,9 @@
 import { useState } from "react";
 import type { TransferOperation, TransferProgress } from "../ipc/RepoClient";
+import type { DateStyle } from "../lib/formatDate";
 import { formatBytes } from "../lib/fileSize";
+import { formatNumber } from "../lib/formatNumber";
+import { useDateFormat } from "../state/useDateFormat";
 import { runningHookLabel } from "../lib/hookFailure";
 import { type TransferSubject, transferTitle } from "../lib/transferCopy";
 import { type Activity, ActivityIndicator } from "./ActivityIndicator";
@@ -32,7 +35,10 @@ const SENDS = new Set<TransferOperation>([
 ]);
 
 /** Where the transfer got to, and how far (0 to 1) when it says. */
-function transferDetail(progress: TransferProgress | null): { detail: string; progress: number | null } {
+function transferDetail(
+  progress: TransferProgress | null,
+  dateFormat: DateStyle,
+): { detail: string; progress: number | null } {
   if (progress === null || progress.phase === "Starting") return { detail: "Connecting…", progress: null };
   if (progress.phase === "RunningHook") {
     // A push's `pre-push` (nothing transferred yet), or a pull's `post-merge` after it
@@ -42,8 +48,9 @@ function transferDetail(progress: TransferProgress | null): { detail: string; pr
   if (progress.phase === "Updating") return { detail: "Updating references…", progress: 1 };
   if (progress.total > 0) {
     const verb = SENDS.has(progress.operation) ? "sent" : "received";
+    const count = (n: number) => formatNumber(n, dateFormat);
     return {
-      detail: `${progress.current} / ${progress.total} objects, ${formatBytes(progress.receivedBytes)} ${verb}`,
+      detail: `${count(progress.current)} / ${count(progress.total)} objects, ${formatBytes(progress.receivedBytes, dateFormat)} ${verb}`,
       progress: progress.current / progress.total,
     };
   }
@@ -93,10 +100,11 @@ export function RepoActivity({
   /** Cancels the transfer: the backend's `cancelTransfer`. */
   onCancel: (operationId: string) => void;
 }) {
+  const dateFormat = useDateFormat();
   let activity: Activity | null = null;
   if (subject !== null || progress !== null) {
     const label = subject !== null ? transferTitle(subject) : OPERATION_TITLE[progress!.operation];
-    const { detail, progress: done } = transferDetail(progress);
+    const { detail, progress: done } = transferDetail(progress, dateFormat);
     activity = {
       label,
       detail,

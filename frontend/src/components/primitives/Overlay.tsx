@@ -89,6 +89,7 @@ export function Overlay({
 
   return (
     // The dialog closes on Escape by itself; the mouse handlers only add the backdrop click.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
       className={styles.overlay}
