@@ -93,3 +93,49 @@ fn an_unreadable_undo_history_is_a_warning_from_the_repositorys_worker_thread() 
         warnings[0].message
     );
 }
+
+/// Undoing a pick without committing removes the MERGE_MSG it left; one already gone (the
+/// commit box was cleared) is nothing to warn about.
+#[test]
+fn undoing_a_pick_whose_message_is_gone_logs_no_warning() {
+    captured();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+    let commit = |file: &str, parents: &[&git2::Commit], update: Option<&str>| {
+        std::fs::write(dir.path().join(file), "text\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(file)).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        repo.commit(update, &signature, &signature, file, &tree, parents)
+            .unwrap()
+    };
+    let base = repo
+        .find_commit(commit("a.txt", &[], Some("HEAD")))
+        .unwrap();
+    let picked = commit("b.txt", &[&base], None);
+    let mut index = repo.index().unwrap();
+    index.remove_path(std::path::Path::new("b.txt")).unwrap();
+    index.write().unwrap();
+    std::fs::remove_file(dir.path().join("b.txt")).unwrap();
+
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle
+        .apply_without_commit(
+            git_core::pick::SequenceKind::CherryPick,
+            vec![picked.to_string()],
+            None,
+            false,
+        )
+        .unwrap();
+    std::fs::remove_file(repo.path().join("MERGE_MSG")).unwrap();
+    assert!(matches!(
+        handle.undo().unwrap(),
+        repo_service::worker::UndoOutcome::Done { .. }
+    ));
+
+    let warnings = records_with("MERGE_MSG");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
