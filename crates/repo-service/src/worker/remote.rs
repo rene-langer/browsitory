@@ -755,22 +755,44 @@ pub(super) fn push_current<S: CredentialStore + Send + Sync + 'static>(
     );
     complete(&events, op, TransferOperation::PushBranch, result);
 }
+/// What force pushing the current branch to `remote_name` would replace (#1493), read-only.
+pub(super) fn force_push_preview(
+    repo: &git2::Repository,
+    remote_name: String,
+    reply: Sender<Result<git_core::force_push::ForcePushPreview, ErrorDto>>,
+) {
+    let _ = reply.send(
+        git_core::force_push::force_push_preview(repo, &remote_name).map_err(ErrorDto::from_error),
+    );
+}
+
+// Mirrors its `Command` variant field for field.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn force_push_branch<S: CredentialStore + Send + Sync + 'static>(
     host: &mut dyn TransferHost,
     credentials: &Arc<CredentialService<S>>,
     remote_name: String,
     no_verify: bool,
+    leases: Vec<git_core::force_push::ShownLease>,
     op: TransferOp,
     events: Sender<TransferEvent>,
     reply: Sender<Result<String, ErrorDto>>,
 ) {
-    let refusal = unresolved_push_target(host.repo(), &remote_name).or_else(|| {
-        submodule_refusal(
-            host.repo(),
-            &remote_name,
-            git_core::push_submodules::SubmodulePush::CurrentBranch,
-        )
-    });
+    // A lease that moved since the confirmation, or a remote commit never integrated locally
+    // (git's --force-if-includes), refuses before any transfer starts (#1493).
+    let refusal = unresolved_push_target(host.repo(), &remote_name)
+        .or_else(|| {
+            git_core::force_push::check_shown(host.repo(), &remote_name, &leases)
+                .err()
+                .map(|error| error.to_string())
+        })
+        .or_else(|| {
+            submodule_refusal(
+                host.repo(),
+                &remote_name,
+                git_core::push_submodules::SubmodulePush::CurrentBranch,
+            )
+        });
     if let Some(message) = refusal {
         op.clear();
         let error = ErrorDto::from(message);
@@ -792,8 +814,8 @@ pub(super) fn force_push_branch<S: CredentialStore + Send + Sync + 'static>(
         &op,
         &events,
         move |repo, provider, reporter, cancel| {
-            git_core::remote::force_push_current_branch(
-                repo, &name, no_verify, provider, reporter, cancel,
+            git_core::force_push::force_push_as_shown(
+                repo, &name, no_verify, &leases, provider, reporter, cancel,
             )
         },
     );
@@ -1206,16 +1228,20 @@ impl WorkerHandle {
             reply,
         })
     }
+    /// `leases`: what the confirmation showed for each remote branch (see `force_push_preview`);
+    /// refused when one moved since, or when its commits were never on the local branch (#1493).
     pub fn force_push_current_branch(
         &self,
         remote_name: String,
         no_verify: bool,
+        leases: Vec<git_core::force_push::ShownLease>,
         events: Sender<TransferEvent>,
     ) -> Result<String, ErrorDto> {
         let operation_id = self.cancelled.allocate("force-push");
         self.request(|reply| Command::ForcePushCurrentBranch {
             remote_name,
             no_verify,
+            leases,
             operation_id,
             events,
             reply,
@@ -1364,6 +1390,13 @@ impl WorkerHandle {
 }
 
 impl ReadHandle {
+    /// What force pushing the current branch to `remote_name` would replace (#1493).
+    pub fn force_push_preview(
+        &self,
+        remote_name: String,
+    ) -> Result<git_core::force_push::ForcePushPreview, ErrorDto> {
+        self.read(|reply| Command::GetForcePushPreview { remote_name, reply })
+    }
     /// The pull strategy the current branch's git config sets, if any (#652).
     pub fn pull_defaults(&self) -> Result<Option<git_core::remote::PullStrategy>, ErrorDto> {
         self.read(|reply| Command::GetPullDefaults { reply })

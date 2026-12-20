@@ -10,7 +10,7 @@ pub async fn get_undo_state(
 ) -> Result<UndoStateDto, ErrorDto> {
     Ok(UndoStateDto::from(
         repo_worker(&state, &repo_path)?
-            .read(move |w| w.get_undo_state())
+            .read(move |w| w.get_undo_status())
             .await?,
     ))
 }
@@ -18,11 +18,15 @@ pub async fn get_undo_state(
 #[tauri::command]
 pub async fn undo_last(
     repo_path: String,
+    expected: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<UndoOutcomeDto, ErrorDto> {
     Ok(UndoOutcomeDto::from(
         repo_worker(&state, &repo_path)?
-            .call(move |w| w.undo())
+            .call(move |w| match expected {
+                Some(expected) => w.undo_expected(expected),
+                None => w.undo(),
+            })
             .await?,
     ))
 }
