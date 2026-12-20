@@ -4516,6 +4516,20 @@ describe("App external tools", () => {
     expect(await screen.findByText("Update v9.9.9 is ready: restart to update")).toBeInTheDocument();
   });
 
+  it("Check for updates shows no error for a release this system is too old for: the update notice says it (#1513)", async () => {
+    const message = "Browsitory v9.9.9 needs macOS 13.0 or newer.";
+    const check = vi.fn<UpdateCheck>().mockResolvedValueOnce({ kind: "unsupported", version: "9.9.9", message });
+    render(<App client={toolsClient()} updateBanner={<FakeUpdater check={check} />} />);
+    await screen.findByRole("tab", { name: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Check for updates" }));
+    expect(check).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await check.mock.results[0]?.value;
+    });
+    expect(screen.queryByText(/Couldn't check for updates/)).toBeNull();
+  });
+
   it("the untracked-file note opens Preferences on the Diff group (#784)", async () => {
     localStorage.removeItem("preferences-group");
     render(

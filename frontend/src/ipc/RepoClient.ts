@@ -217,6 +217,16 @@ export interface UpdateSettings {
   checkAutomatically: boolean;
 }
 
+/**
+ * The running system, for the updater's minimum-system check (#1513): `os` is `"macos"`,
+ * `"windows"` or `"linux"`; `version` the macOS version, the Windows `major.minor.build`, or the
+ * glibc version on Linux, `null` when it couldn't be read.
+ */
+export interface SystemVersion {
+  os: string;
+  version: string | null;
+}
+
 /** A `Key: value` line for a commit message's trailer block, e.g. `Co-authored-by`. */
 export interface Trailer {
   key: string;
@@ -2509,6 +2519,11 @@ export interface RepoClient {
    * downloaded update dropped. Desktop only: the VSCode extension rejects without calling anything.
    */
   recoverFromFailedUpdate(): Promise<boolean>;
+  /**
+   * The running system's version, so the updater can pass over a release that needs a newer one
+   * (#1513). Desktop only: the VSCode extension rejects without calling anything.
+   */
+  getSystemVersion(): Promise<SystemVersion>;
   /**
    * Shows the log a bug report needs (#1491): the desktop app opens the folder of
    * `browsitory.log` in the file manager, the VSCode extension shows its "Browsitory" output

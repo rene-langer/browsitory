@@ -90,6 +90,8 @@ use commands::{list_missing_recent_repos, remove_recent_repo};
 use commands::{list_pinned_repos, pin_recent_repo, unpin_recent_repo};
 // Show the window again after a failed Restart to update (#1194).
 use commands::recover_from_failed_update;
+// The running system's version, for the updater's minimum-system check (#1513).
+use commands::get_system_version;
 // The log folder for a bug report (#1491) and the page zoom (#1459).
 use commands::{open_logs, set_zoom};
 // Open or create .gitignore and .gitattributes (#624).
@@ -369,6 +371,7 @@ commands![
     get_update_settings,
     set_update_settings,
     recover_from_failed_update,
+    get_system_version,
     background_fetch,
     open_logs,
     set_zoom,
