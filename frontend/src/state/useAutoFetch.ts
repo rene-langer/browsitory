@@ -46,6 +46,8 @@ function noticeText(remoteName: string, errorKind: TransferErrorKind | null): st
   if (errorKind === "CredentialStoreFailure") return `${skipped}: the operating-system credential store is locked or unavailable.`;
   if (errorKind === "SshAgentFailure") return `${skipped}: the SSH agent has no key for it.`;
   if (errorKind === "ProxyUnsupported") return `${skipped}: its http:// address can't go through your proxy.`;
+  if (errorKind === "SshHostKey") return `${skipped}: its SSH host key isn't trusted yet. Fetch once yourself to check it.`;
+  if (errorKind === "SshKeyPassphrase") return `${skipped}: its SSH key needs a passphrase. Fetch once yourself to enter it.`;
   return null;
 }
 

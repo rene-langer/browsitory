@@ -221,6 +221,11 @@ pub enum TransferErrorKind {
     /// A plain `http:` remote while a proxy applies to it, which libgit2 would connect to
     /// around the proxy (#1312); nothing was sent.
     ProxyUnsupported,
+    /// The built-in SSH met a host key `known_hosts` doesn't list, or one other than it lists
+    /// (#1467); `ssh_keys::latest_prompt` says which.
+    SshHostKey,
+    /// The built-in SSH needs a key file's passphrase, or was given a wrong one (#1467).
+    SshKeyPassphrase,
 }
 
 /// Stable callback marker used internally to classify a missing keychain token without sending
@@ -232,6 +237,8 @@ pub const MISSING_CREDENTIAL_ERROR: &str = "missing credential for remote";
 pub const PLAIN_HTTP_PROXY_ERROR: &str = "plain http:// remotes can't go through the configured proxy (libgit2 would connect around it); nothing was sent";
 pub const CREDENTIAL_STORE_FAILURE_ERROR: &str = "credential keychain failure";
 pub const SSH_AGENT_FAILURE_ERROR: &str = "SSH agent failure";
+/// A key file the built-in SSH could sign in with needs its passphrase (#1467).
+pub const SSH_KEY_PASSPHRASE_ERROR: &str = "SSH key passphrase needed";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransferProgress {
@@ -1217,6 +1224,15 @@ impl RemoteError {
                 TransferErrorKind::SshAgentFailure
             }
             Self::Git(error) | Self::Unreachable(error)
+                if error.class() == git2::ErrorClass::Ssh
+                    && error.code() == ErrorCode::Certificate =>
+            {
+                TransferErrorKind::SshHostKey
+            }
+            Self::Git(error) if error.message() == SSH_KEY_PASSPHRASE_ERROR => {
+                TransferErrorKind::SshKeyPassphrase
+            }
+            Self::Git(error) | Self::Unreachable(error)
                 if error.message() == PLAIN_HTTP_PROXY_ERROR =>
             {
                 TransferErrorKind::ProxyUnsupported
@@ -1660,7 +1676,7 @@ fn fetch_with(
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
-    tls.check_certificates(&mut connect_callbacks);
+    tls.check_certificates(&remote_url, &mut connect_callbacks);
     let local = !remote.url().is_ok_and(|url| !is_local_url(url));
     let mut connection = crate::network::connect(
         &mut remote,
@@ -1732,7 +1748,7 @@ fn fetch_with(
         });
         true
     });
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(&remote_url, &mut callbacks);
     let mut options = FetchOptions::new();
     options
         .remote_callbacks(callbacks)
@@ -3775,7 +3791,7 @@ fn push_refs(
     connect_callbacks.credentials(|url, username, allowed| {
         credentials.borrow_mut().credential(url, username, allowed)
     });
-    tls.check_certificates(&mut connect_callbacks);
+    tls.check_certificates(&push_url, &mut connect_callbacks);
     let mut connection = crate::network::connect(
         &mut remote,
         Direction::Push,
@@ -3853,7 +3869,7 @@ fn push_refs(
         Ok(())
     });
 
-    tls.check_certificates(&mut callbacks);
+    tls.check_certificates(&push_url, &mut callbacks);
     let mut options = PushOptions::new();
     options
         .remote_callbacks(callbacks)
@@ -4085,6 +4101,9 @@ fn push_outcome(pushed: Result<(), git2::Error>, state: &PushState) -> Result<()
         Some(TransferErrorKind::LockHeld) => unreachable!(),
         // Refused before connecting, never a per-ref rejection.
         Some(TransferErrorKind::ProxyUnsupported) => unreachable!(),
+        // Fail the connection, never a per-ref rejection.
+        Some(TransferErrorKind::SshHostKey) => unreachable!(),
+        Some(TransferErrorKind::SshKeyPassphrase) => unreachable!(),
         None => Ok(()),
     }
 }

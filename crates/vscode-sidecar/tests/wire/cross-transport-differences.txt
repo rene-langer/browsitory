@@ -141,6 +141,9 @@ SequenceOutcome/Stopped key-order
 SequenceProgress/CherryPick key-order
 SequenceProgress/Revert key-order
 SignatureInput/plain key-order
+SshPrompt/changed-host-key key-order
+SshPrompt/passphrase key-order
+SshPrompt/unknown-host-key key-order
 StagedOutcome/Conflicted key-order
 StashApplyOutcome/Conflicted key-order
 StashEntry/no-branch key-order
@@ -183,6 +186,8 @@ TransferProgress/Completed-NonFastForward key-order
 TransferProgress/Completed-ProxyUnsupported key-order
 TransferProgress/Completed-RejectedRemoteRef key-order
 TransferProgress/Completed-SshAgentFailure key-order
+TransferProgress/Completed-SshHostKey key-order
+TransferProgress/Completed-SshKeyPassphrase key-order
 TransferProgress/Completed-StaleLease key-order
 TransferProgress/Completed-TransferFailed key-order
 TransferProgress/Completed-ok key-order
@@ -209,6 +214,8 @@ TransferProgress/RemoteFailed-NonFastForward key-order
 TransferProgress/RemoteFailed-ProxyUnsupported key-order
 TransferProgress/RemoteFailed-RejectedRemoteRef key-order
 TransferProgress/RemoteFailed-SshAgentFailure key-order
+TransferProgress/RemoteFailed-SshHostKey key-order
+TransferProgress/RemoteFailed-SshKeyPassphrase key-order
 TransferProgress/RemoteFailed-StaleLease key-order
 TransferProgress/RemoteFailed-TransferFailed key-order
 TransferProgress/Started-BackgroundFetch key-order

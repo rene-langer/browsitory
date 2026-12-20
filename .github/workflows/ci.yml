@@ -316,7 +316,7 @@ jobs:
         run: |
           scripts/ci-apt-install.sh libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev \
-            libjavascriptcoregtk-4.1-dev libxdo-dev build-essential
+            libjavascriptcoregtk-4.1-dev libxdo-dev build-essential openssh-server
       # The version rust-toolchain.toml pins (#220), with its components.
       - name: Install Rust
         if: env.RUN_STEPS == 'true'
@@ -418,12 +418,13 @@ jobs:
           fi
       - name: Install system dependencies
         if: steps.diff.outputs.relevant == 'true'
-        # libdbus-sys (keyring, in repo-service) builds against libdbus via pkg-config.
+        # libdbus-sys (keyring, in repo-service) builds against libdbus via pkg-config;
+        # git-core's built-in SSH tests start OpenSSH's sshd (#1467).
         # Bounded download retries that skip a slow mirror (#353). The script's download phases
         # take at most 3 x (45 + 10) + 3 x (150 + 10) s = about 11 min, plus the install from
         # the cache (under 1 min so far); see the script's "Time budget".
         timeout-minutes: 15
-        run: scripts/ci-apt-install.sh libdbus-1-dev pkg-config
+        run: scripts/ci-apt-install.sh libdbus-1-dev pkg-config openssh-server
       # The version rust-toolchain.toml pins (#220), with its components.
       - name: Install Rust
         if: steps.diff.outputs.relevant == 'true'

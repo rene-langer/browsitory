@@ -85,6 +85,9 @@ FetchSettings/off {"autoFetchMinutes":0}
 FetchSettings/every-10 {"autoFetchMinutes":10}
 SshSettings/built-in {"program":null}
 SshSettings/program {"program":"/usr/bin/ssh"}
+SshPrompt/unknown-host-key {"fingerprint":"SHA256:abc","host":"example.org","keyType":"ssh-ed25519","kind":"UnknownHostKey","port":22}
+SshPrompt/changed-host-key {"fingerprint":"SHA256:def","host":"example.org","keyType":"ssh-ed25519","kind":"ChangedHostKey","knownHosts":"/home/u/.ssh/known_hosts","line":3,"port":2222}
+SshPrompt/passphrase {"again":true,"key":"/home/u/.ssh/id_ed25519","kind":"Passphrase"}
 KeybindingSettings/none {"overrides":{}}
 KeybindingSettings/rebound {"overrides":{"push":[],"refresh":["F5","mod+alt+r"]}}
 AppearanceSettings/default {"codeFont":null,"codeFontSize":null,"dateFormat":"Iso","tabSize":4,"timeFormat":"System","uiSize":"Normal"}
@@ -193,6 +196,8 @@ TransferProgress/RemoteFailed-Cancelled {"current":0,"errorKind":"Cancelled","ho
 TransferProgress/RemoteFailed-HookFailed {"current":0,"errorKind":"HookFailed","hookOutput":null,"message":null,"operation":"FetchAll","operationId":"op-2","phase":"RemoteFailed","receivedBytes":0,"remoteName":"backup","total":0}
 TransferProgress/RemoteFailed-LockHeld {"current":0,"errorKind":"LockHeld","hookOutput":null,"message":null,"operation":"FetchAll","operationId":"op-2","phase":"RemoteFailed","receivedBytes":0,"remoteName":"backup","total":0}
 TransferProgress/RemoteFailed-ProxyUnsupported {"current":0,"errorKind":"ProxyUnsupported","hookOutput":null,"message":null,"operation":"FetchAll","operationId":"op-2","phase":"RemoteFailed","receivedBytes":0,"remoteName":"backup","total":0}
+TransferProgress/RemoteFailed-SshHostKey {"current":0,"errorKind":"SshHostKey","hookOutput":null,"message":null,"operation":"FetchAll","operationId":"op-2","phase":"RemoteFailed","receivedBytes":0,"remoteName":"backup","total":0}
+TransferProgress/RemoteFailed-SshKeyPassphrase {"current":0,"errorKind":"SshKeyPassphrase","hookOutput":null,"message":null,"operation":"FetchAll","operationId":"op-2","phase":"RemoteFailed","receivedBytes":0,"remoteName":"backup","total":0}
 TransferProgress/Completed-ok {"current":0,"errorKind":null,"hookOutput":null,"message":null,"operation":"Pull","operationId":"op-2","phase":"Completed","receivedBytes":0,"total":0}
 TransferProgress/Completed-NonFastForward {"current":0,"errorKind":"NonFastForward","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
 TransferProgress/Completed-RejectedRemoteRef {"current":0,"errorKind":"RejectedRemoteRef","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
@@ -205,6 +210,8 @@ TransferProgress/Completed-Cancelled {"current":0,"errorKind":"Cancelled","hookO
 TransferProgress/Completed-HookFailed {"current":0,"errorKind":"HookFailed","hookOutput":"rejected\n","message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
 TransferProgress/Completed-LockHeld {"current":0,"errorKind":"LockHeld","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
 TransferProgress/Completed-ProxyUnsupported {"current":0,"errorKind":"ProxyUnsupported","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
+TransferProgress/Completed-SshHostKey {"current":0,"errorKind":"SshHostKey","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
+TransferProgress/Completed-SshKeyPassphrase {"current":0,"errorKind":"SshKeyPassphrase","hookOutput":null,"message":null,"operation":"PushBranch","operationId":"op-2","phase":"Failed","receivedBytes":0,"total":0}
 SequenceProgress/CherryPick {"currentCommit":"cccccccccccccccccccccccccccccccccccccccc","currentStep":2,"kind":"CherryPick","totalSteps":3}
 SequenceProgress/Revert {"currentCommit":"cccccccccccccccccccccccccccccccccccccccc","currentStep":2,"kind":"Revert","totalSteps":3}
 RebaseInfo/Paused {"branch":"topic","currentStep":1,"editing":null,"health":{"kind":"Paused"},"onto":"dddddddddddddddddddddddddddddddddddddddd","splitParts":0,"totalSteps":4}

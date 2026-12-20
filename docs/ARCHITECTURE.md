@@ -4720,7 +4720,7 @@ names a program (#1264): OpenSSH's `ssh`, PuTTY's `plink`, or a wrapper, so the 
   `config.toml` afresh, so a change applies to the next transfer in every window and the
   sidecar):
   - no program: `git_transport_smart` with libgit2's public `git_smart_subtransport_ssh`,
-    exactly the transport libgit2 builds without the registration;
+    wrapped by `BuiltinSubtransport` (see "Built-in SSH");
   - a program: `ProgramSubtransport`, a raw `git_smart_subtransport` that starts the program on
     the first (`…_LS`) action and hands the same stream to the next, as libgit2's own SSH
     transports do;
@@ -4763,6 +4763,75 @@ names a program (#1264): OpenSSH's `ssh`, PuTTY's `plink`, or a wrapper, so the 
   `git upload-pack`/`receive-pack` locally (Unix), plus the real `ssh` against a closed port on
   every platform, and the sidecar's `a_saved_ssh_program_runs_for_the_next_ssh_fetch`, which
   pins that the binary installs the setting.
+
+## Built-in SSH
+
+Without an SSH program, libgit2's own SSH transport (libssh2) connects (#1467). Browsitory adds
+what libgit2 leaves out: key files without an agent, `~/.ssh/config` aliases, and a known-hosts
+check that tells an unknown host key from a changed one.
+
+- **The wrapper.** `ssh_program::BuiltinSubtransport` wraps the subtransport
+  `git_smart_subtransport_ssh` makes. On the listing (`…_LS`) action it resolves the URL's host
+  through `ssh_config::resolve` and hands libgit2 a URL with the config's `HostName`, `Port`
+  (a port in the URL wins) and `User` (when the URL has none); a URL that needs no change is
+  passed on as it is. It marks the connection for `ssh_keys` (`begin_connection`: the alias,
+  the resolved host, the port), and after a failed action turns libgit2's message into one that
+  says what happened (a refused host key; `SSH_KEY_PASSPHRASE_ERROR` after a key given with a
+  passphrase failed). The remote's saved URL never changes.
+- **`ssh_config`** reads the user's `~/.ssh/config` (never `/etc/ssh/ssh_config`) as `ssh -G`
+  resolves it, for `HostName` (`%h`), `User`, `Port`, `IdentityFile` (every one, in order) and
+  `IdentitiesOnly`: `Host` patterns with `*`, `?` and `!`, keywords in any case, `=` and quotes,
+  the first value winning, `Include` (relative to `~/.ssh`, globs in the last part, 16 levels).
+  `Match` blocks are skipped, other keywords ignored. `identity_paths` expands `~`, `%d`, `%h`,
+  `%r`, `%u` and `%%`; without `IdentityFile` it gives `id_rsa`, `id_ecdsa`, `id_ed25519`. The
+  home folder can be set per thread (`with_home`) for tests. Pinned against `ssh -G`
+  (`tests/ssh_config.rs`).
+- **Sign-in (`ssh_keys::SshKeys`)**, used by `RemoteCredentialProvider` for SSH remotes, hands
+  libgit2 one credential per call, as libgit2 asks again after each refused one: the agent when
+  one may be reached (`SSH_AUTH_SOCK`, or OpenSSH's named pipe on Windows; without one, libgit2
+  would only report a refused key, so none is asked) and
+  `IdentitiesOnly` is off, then each identity file that exists and that this build's libssh2 can
+  read (`inspect`: OpenSSH and PEM formats; Windows' CNG build reads PEM RSA and DSA only), with
+  its `.pub` beside it when there is one. The list restarts with each connection. An encrypted
+  key is used only with a passphrase `give_passphrase` left for it, taken once and never stored;
+  otherwise it is skipped, and when nothing else is left the connection fails with
+  `SSH_KEY_PASSPHRASE_ERROR` (`TransferErrorKind::SshKeyPassphrase`) and leaves an
+  `SshPrompt::Passphrase`. libssh2 reports a wrong passphrase as a refused key, so a connection
+  that runs out after a key given with a passphrase asks again (`again: true`). With nothing
+  usable the error stays `SSH_AGENT_FAILURE_ERROR`, as before. Outside a built-in connection
+  (an SSH program, the unit tests) only the agent is asked.
+- **Host keys.** `TlsSettings::check_certificates` installs a certificate callback for every
+  remote but HTTPS ones with verification on (with a callback there, libgit2 reports a refused
+  certificate as a generic error). For an SSH host key it calls `ssh_keys::check_host_key`:
+  `ssh_known_hosts::verdict` over `~/.ssh/known_hosts`, `known_hosts2` and the system's
+  `ssh_known_hosts(2)` (`/etc/ssh`, `%PROGRAMDATA%\ssh`), with plain and hashed (`|1|`, HMAC-SHA1)
+  names, `[host]:port`, patterns, negations and `@revoked`; `@cert-authority` lines are skipped
+  (libssh2 has no host certificates). A key of another type recorded for the host leaves this
+  one unknown, as in OpenSSH. Known: the connection goes on. Unknown or changed: the callback
+  fails with `ErrorClass::Ssh` and `ErrorCode::Certificate` (`TransferErrorKind::SshHostKey`) and
+  leaves an `SshPrompt::UnknownHostKey` or `ChangedHostKey` (the file and line). Only an
+  unknown key can be accepted: `accept_host_key` takes the host, port and the fingerprint shown
+  (OpenSSH's `SHA256:` form), checks the files still don't know the host, and appends the line
+  OpenSSH's `accept-new` writes (`host` or `[host]:port`, key type, base64, unhashed) to
+  `~/.ssh/known_hosts`, making `~/.ssh` (0700) and the file (0600) when missing. Pinned against
+  `ssh-keygen -F`, `-H` and `-l` (`tests/ssh_known_hosts.rs`).
+- **Prompts.** The prompts live in a process-wide list (one per host and port or key file,
+  newest last). The hosts' `ssh_prompt` returns the newest, `accept_ssh_host_key` and
+  `unlock_ssh_key` answer it; all three are process-level commands, like the settings ones.
+  The frontend's `SshPromptWatcher` asks for it after a transfer event (`Failed`,
+  `RemoteFailed`) with either kind, the clone dialog after a clone fails with one; the user
+  retries the transfer afterwards. The background fetch (`NoPrompts`) leaves no prompt: it is
+  skipped with a notice.
+- **Owner decisions** (closest to OpenSSH, most conservative): a passphrase serves one
+  connection and is never stored (the agent is the way to keep a key unlocked); a changed host
+  key can't be accepted in the app, the user edits `known_hosts`; a trusted key is written
+  unhashed, as `accept-new` does without `HashKnownHosts`; only the user's own config file is
+  read; `IdentitiesOnly` skips the agent rather than filtering its keys.
+- **Tests**: `crates/git-core/tests/ssh_builtin.rs` fetches from a real `sshd` started as the
+  user on loopback (`test_support::SshServer`, Unix; CI installs `openssh-server` on Linux),
+  with default key files, an alias, an unknown and a changed host key, a passphrase given once
+  and a wrong one, and the background fetch; `tests/ssh_keys.rs` checks which key files this
+  build reads on each platform.
 
 ## The settings file (`config.toml`)
 

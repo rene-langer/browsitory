@@ -49,12 +49,14 @@ mod git_server;
 mod http_git_server;
 mod release_wait;
 mod required_tool;
+mod ssh_server;
 mod stalled_server;
 pub use auth_server::AuthServer;
 pub use git_server::GitServer;
 pub use http_git_server::HttpGitServer;
 pub use release_wait::wait_for_release;
 pub use required_tool::{program_available, require, require_tool};
+pub use ssh_server::{keygen, keygen_with, SshServer};
 pub use stalled_server::{StalledServer, STALLED_BRANCH_TIP};
 
 #[doc(hidden)]

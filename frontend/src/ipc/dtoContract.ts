@@ -96,6 +96,7 @@ export type DtoContract = [
   Expect<Equal<Hand.ErrorKind, Wire.ErrorKind>>,
   Expect<Equal<Hand.ExternalToolSettings, Wire.ExternalToolSettings>>,
   Expect<Equal<Hand.SshSettings, Wire.SshSettings>>,
+  Expect<Equal<Hand.SshPrompt, Wire.SshPrompt>>,
   Expect<Equal<Hand.UserCommand, Wire.UserCommand>>,
   Expect<Equal<Hand.UserCommandCheck, Wire.UserCommandCheck>>,
   Expect<Equal<Hand.UserCommandContext, Wire.UserCommandContext>>,

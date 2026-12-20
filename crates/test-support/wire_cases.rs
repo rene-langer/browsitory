@@ -171,6 +171,7 @@ pub fn shared_wire_cases(s: &mut impl WireCases) {
         fixtures::ssh_settings(),
         SshSettingsDto::from,
     );
+    s.add("SshPrompt", fixtures::ssh_prompts(), SshPromptDto::from);
     s.add(
         "KeybindingSettings",
         fixtures::keybinding_settings(),

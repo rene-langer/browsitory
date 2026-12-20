@@ -53,6 +53,8 @@ const TRANSFER_ERROR: Record<TransferErrorKind, string> = {
   HookFailed: "The pre-push hook failed",
   LockHeld: "Another Git program held a lock file",
   ProxyUnsupported: "An http:// remote can't go through the proxy",
+  SshHostKey: "The SSH host key isn't trusted",
+  SshKeyPassphrase: "The SSH key needs its passphrase",
 };
 
 /** A cancel is the user's own doing, not a failure. */

@@ -10,8 +10,8 @@ use tauri_plugin_dialog::DialogExt;
 use repo_service::wire::{
     hook_progress_dto, transfer_progress_dto, AppearanceSettingsDto, CommitMessageSettingsDto,
     DiffSettingsDto, ErrorDto, FetchSettingsDto, FontFamilyDto, KeybindingSettingsDto,
-    OpenRepoEntryDto, OpenRepoEntryInput, SshSettingsDto, TransferProgressDto, UpdateSettingsDto,
-    WorkspaceDto,
+    OpenRepoEntryDto, OpenRepoEntryInput, SshPromptDto, SshSettingsDto, TransferProgressDto,
+    UpdateSettingsDto, WorkspaceDto,
 };
 use repo_service::worker::{HookEvent, ReadHandle, TransferEvent, WorkerHandle, WorkerRegistry};
 
@@ -510,6 +510,28 @@ pub fn get_ssh_settings() -> Result<SshSettingsDto, ErrorDto> {
 pub fn set_ssh_settings(settings: SshSettingsDto) -> Result<(), ErrorDto> {
     git_core::ssh_program::check_ssh_program(settings.program.as_deref())?;
     config::set_ssh_settings(&settings.into()).map_err(ErrorDto::from_error)
+}
+
+/// What the built-in SSH transport's last failed connection needs answered (#1467).
+#[tauri::command]
+pub fn ssh_prompt() -> Option<SshPromptDto> {
+    git_core::ssh_keys::latest_prompt().map(SshPromptDto::from)
+}
+
+/// Adds the unknown host key shown with `fingerprint` to `~/.ssh/known_hosts`.
+#[tauri::command]
+pub fn accept_ssh_host_key(host: String, port: u16, fingerprint: String) -> Result<(), ErrorDto> {
+    Ok(git_core::ssh_keys::accept_host_key(
+        &host,
+        port,
+        &fingerprint,
+    )?)
+}
+
+/// The passphrase of the key file `key`, for its next connection only: never stored.
+#[tauri::command]
+pub fn unlock_ssh_key(key: String, passphrase: String) {
+    git_core::ssh_keys::give_passphrase(std::path::Path::new(&key), &passphrase);
 }
 
 /// The `[keybindings]` table (#898): the user's keyboard shortcuts.
