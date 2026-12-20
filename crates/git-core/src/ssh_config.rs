@@ -381,4 +381,85 @@ mod tests {
         .unwrap();
         assert_eq!(resolve_in(&config, "alias").port, 2);
     }
+
+    #[test]
+    fn percent_u_is_the_local_user() {
+        let home = tempfile::TempDir::new().unwrap();
+        let local = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default();
+        let host = SshHost {
+            host_name: "h".into(),
+            port: 22,
+            identity_files: vec!["/keys/%u".into()],
+            ..SshHost::default()
+        };
+        let paths = with_home(home.path(), || identity_paths(&host, "h", "git"));
+        assert_eq!(paths, [PathBuf::from(format!("/keys/{local}"))]);
+    }
+
+    #[test]
+    fn with_home_restores_the_folder_it_replaced() {
+        let outer = tempfile::TempDir::new().unwrap();
+        let inner = tempfile::TempDir::new().unwrap();
+        with_home(outer.path(), || {
+            with_home(inner.path(), || assert_eq!(home().unwrap(), inner.path()));
+            assert_eq!(home().unwrap(), outer.path());
+        });
+        assert_eq!(home(), std::env::home_dir());
+    }
+
+    #[test]
+    fn a_tilde_alone_or_before_a_slash_is_the_home_folder() {
+        let home = tempfile::TempDir::new().unwrap();
+        with_home(home.path(), || {
+            assert_eq!(expand_tilde("~"), home.path());
+            assert_eq!(expand_tilde("~/a"), home.path().join("a"));
+            assert_eq!(expand_tilde("~a"), PathBuf::from("~a"));
+        });
+    }
+
+    #[test]
+    fn an_include_pattern_reads_the_matching_files_in_name_order() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("b.conf"), "Port 2\nUser b\n").unwrap();
+        std::fs::write(dir.path().join("a.conf"), "Port 1\n").unwrap();
+        std::fs::write(dir.path().join("c.txt"), "Port 3\nUser c\nHostName c\n").unwrap();
+        let config = dir.path().join("config");
+        std::fs::write(
+            &config,
+            format!("Include {}\n", dir.path().join("*.conf").display()),
+        )
+        .unwrap();
+
+        let host = resolve_in(&config, "alias");
+
+        assert_eq!(
+            (host.port, host.user.as_deref(), host.host_name.as_str()),
+            (1, Some("b"), "alias")
+        );
+    }
+
+    /// OpenSSH reads included files 16 levels deep (`READCONF_MAX_DEPTH`) and stops after: a
+    /// file that includes itself can't recurse forever.
+    #[test]
+    fn includes_nest_sixteen_levels_deep_and_no_further() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = |level: usize| dir.path().join(format!("level{level}"));
+        for level in 0..=17 {
+            std::fs::write(
+                file(level),
+                format!(
+                    "Include {}\nHostName level{level}\n",
+                    file(level + 1).display()
+                ),
+            )
+            .unwrap();
+        }
+        assert_eq!(resolve_in(&file(0), "alias").host_name, "level16");
+
+        let looped = dir.path().join("looped");
+        std::fs::write(&looped, format!("Include {}\nPort 2\n", looped.display())).unwrap();
+        assert_eq!(resolve_in(&looped, "alias").port, 2);
+    }
 }

@@ -508,6 +508,168 @@ mod tests {
     }
 
     #[test]
+    fn prompts_for_other_keys_and_hosts_stay() {
+        let key = PathBuf::from("/nowhere/stays-key");
+        let other_key = PathBuf::from("/nowhere/stays-other-key");
+        let host = |port: u16| SshPrompt::UnknownHostKey {
+            host: "stays.example".into(),
+            port,
+            key_type: "ssh-ed25519".into(),
+            fingerprint: "SHA256:x".into(),
+        };
+        leave(
+            SshPrompt::Passphrase {
+                key: key.clone(),
+                again: false,
+            },
+            Vec::new(),
+        );
+        leave(host(1), Vec::new());
+        leave(host(2), Vec::new());
+        leave(
+            SshPrompt::Passphrase {
+                key: other_key.clone(),
+                again: false,
+            },
+            Vec::new(),
+        );
+
+        // Other tests leave prompts too: the newest is one of theirs or this one.
+        assert!(latest_prompt().is_some());
+        assert!(passphrase_prompt(&key).is_some());
+        assert!(passphrase_prompt(&other_key).is_some());
+        assert_eq!(host_key_prompt("stays.example", 1), Some(host(1)));
+        assert_eq!(host_key_prompt("stays.example", 2), Some(host(2)));
+    }
+
+    #[test]
+    fn each_connection_tries_the_identity_files_afresh() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let key = dir.path().join("key");
+        std::fs::write(
+            &key,
+            "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        let host = SshHost {
+            host_name: "h".into(),
+            port: 22,
+            identity_files: vec![key.to_string_lossy().into_owned()],
+            identities_only: true,
+            ..SshHost::default()
+        };
+        let no_agent = |_: &str| Err(git2::Error::from_str("no agent"));
+        let mut keys = SshKeys::new();
+
+        begin_connection("h", host.clone(), 22);
+        assert!(keys.credential("ssh://h/r", "git", &no_agent).is_ok());
+        assert!(keys.credential("ssh://h/r", "git", &no_agent).is_err());
+        begin_connection("h", host, 22);
+        assert!(keys.credential("ssh://h/r", "git", &no_agent).is_ok());
+    }
+
+    #[test]
+    fn a_failure_naming_the_passphrase_or_private_key_after_one_was_given_asks_again() {
+        let key = PathBuf::from("/nowhere/failed-key");
+        let tried = || {
+            begin_connection("h", SshHost::default(), 22);
+            CONNECTION.with(|slot| {
+                slot.borrow_mut().as_mut().unwrap().passphrase_tried = Some(key.clone());
+            });
+        };
+
+        tried();
+        assert!(matches!(
+            connection_failed("Wrong passphrase"),
+            Failure::Passphrase
+        ));
+        tried();
+        assert!(matches!(
+            connection_failed("Unable to extract public key from private key file"),
+            Failure::Passphrase
+        ));
+        tried();
+        assert!(matches!(
+            connection_failed("Failed getting banner"),
+            Failure::Other
+        ));
+    }
+
+    #[test]
+    fn a_given_passphrase_answers_its_key_s_prompt_only_and_serves_once() {
+        let key = PathBuf::from("/nowhere/given-key");
+        let other_key = PathBuf::from("/nowhere/given-other-key");
+        for key in [&key, &other_key] {
+            leave(
+                SshPrompt::Passphrase {
+                    key: key.clone(),
+                    again: false,
+                },
+                Vec::new(),
+            );
+        }
+
+        give_passphrase(&key, "secret");
+
+        assert_eq!(passphrase_prompt(&key), None);
+        assert!(passphrase_prompt(&other_key).is_some());
+        assert_eq!(take_passphrase(&key).as_deref(), Some("secret"));
+        assert_eq!(take_passphrase(&key), None);
+    }
+
+    #[test]
+    fn pem_labels_name_the_key_and_whether_this_build_reads_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("key");
+        let file = |label: &str, header: &str| {
+            std::fs::write(
+                &path,
+                format!("-----BEGIN {label}-----\n{header}abc\n-----END {label}-----\n"),
+            )
+            .unwrap();
+            inspect(&path)
+        };
+        let key = |kind: Option<&str>, encrypted: bool, usable: bool| {
+            Some(KeyFile {
+                kind: kind.map(str::to_string),
+                encrypted,
+                usable,
+            })
+        };
+
+        assert_eq!(
+            file("DSA PRIVATE KEY", ""),
+            key(Some("ssh-dss"), false, true)
+        );
+        assert_eq!(
+            file("EC PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\n\n"),
+            key(None, true, OPENSSL)
+        );
+        assert_eq!(file("PRIVATE KEY", ""), key(None, false, OPENSSL));
+        assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, OPENSSL));
+        assert_eq!(file("CERTIFICATE", ""), None);
+    }
+
+    #[test]
+    fn a_key_file_over_a_mebibyte_is_not_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let key = "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n";
+        let padded = |size: usize| format!("{key}{}", "\n".repeat(size - key.len()));
+        let path = dir.path().join("key");
+
+        std::fs::write(&path, padded(1 << 20)).unwrap();
+        assert_eq!(
+            inspect(&path).and_then(|file| file.kind),
+            Some("ssh-rsa".into())
+        );
+
+        std::fs::write(&path, padded((1 << 20) + 1)).unwrap();
+        assert_eq!(inspect(&path), None);
+        std::fs::write(&path, padded(2 << 20)).unwrap();
+        assert_eq!(inspect(&path), None);
+    }
+
+    #[test]
     fn strings_read_with_their_length() {
         let mut reader: &[u8] = &[0, 0, 0, 2, b'a', b'b', 0, 0, 0, 5, b'c'];
         assert_eq!(read_string(&mut reader), Some(b"ab".as_slice()));
