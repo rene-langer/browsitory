@@ -435,6 +435,55 @@ fn a_wrong_passphrase_asks_again() {
     );
 }
 
+#[test]
+fn a_url_the_transport_can_t_read_fails_with_the_reason() {
+    if !available() {
+        return;
+    }
+    let home = Home::new();
+    let (_root, _up, _dir, repo) = repos();
+    repo.remote("origin", "git@[127.0.0.1:x").unwrap();
+
+    let error = fetch(&home, &repo).unwrap_err();
+
+    let RemoteError::Git(error) = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(error.message(), "The SSH remote's URL has an unclosed '['.");
+}
+
+/// Without the `.pub` file libssh2 reads the public key from the private one, and a wrong
+/// passphrase then fails the connection outright (not as a refused key): it asks again too.
+#[test]
+fn a_wrong_passphrase_for_a_key_without_its_pub_file_asks_again() {
+    if !available() {
+        return;
+    }
+    let home = Home::new();
+    let key = home.key("id_ed25519", "secret phrase");
+    std::fs::remove_file(home.ssh("id_ed25519.pub")).unwrap();
+    let server = SshServer::start(&[key]);
+    home.trust(&server);
+    let (_root, up, _dir, repo) = repos();
+    repo.remote("origin", &server.url(&up)).unwrap();
+    let path = home.ssh("id_ed25519");
+
+    give_passphrase(&path, "wrong");
+    let error = fetch(&home, &repo).unwrap_err();
+
+    assert_eq!(
+        error.transfer_error_kind(),
+        TransferErrorKind::SshKeyPassphrase
+    );
+    assert_eq!(
+        passphrase_prompt(&path),
+        Some(SshPrompt::Passphrase {
+            key: path.clone(),
+            again: true
+        })
+    );
+}
+
 fn background_fetch(home: &Home, repo: &git2::Repository) -> Vec<(String, TransferErrorKind)> {
     with_home(home.path(), || {
         fetch_all_as(
