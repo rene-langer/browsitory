@@ -5132,3 +5132,75 @@ fn bisect_round_trips_through_the_sidecar() {
     assert_eq!(head["result"]["bisect"], serde_json::Value::Null, "{head}");
     assert_eq!(head["result"]["headId"], ids[3], "{head}");
 }
+
+#[cfg(unix)]
+impl Sidecar {
+    /// The response to request `id`, skipping notifications (`hookProgress`) and other answers.
+    fn response_to(&mut self, id: u64) -> serde_json::Value {
+        loop {
+            let message = self.read_response();
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+}
+
+/// VSCode's Restricted Mode: `set_workspace_trust` (sent by the extension host before the
+/// webview's requests) reaches the open repository's worker before the next request runs, so a
+/// commit sent right after it is refused when a hook would run; trust granted later lets it run.
+#[cfg(unix)]
+#[test]
+fn an_untrusted_workspace_refuses_a_commit_a_hook_would_run_for() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "first");
+    let marker = repo.path().join("pre-commit-ran");
+    let hook = repo.path().join("hooks").join("pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_file(dir.path(), "a.txt", "changed\n");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn();
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    sidecar.send(
+        2,
+        "set_workspace_trust",
+        serde_json::json!({"trusted": false}),
+    );
+    sidecar.send(
+        3,
+        "commit",
+        serde_json::json!({"repoPath": repo_path, "message": "second", "all": true}),
+    );
+    let told = sidecar.response_to(2);
+    let refused = sidecar.response_to(3);
+
+    assert!(told.get("error").is_none(), "{told}");
+    assert_eq!(told["result"], serde_json::Value::Null, "{told}");
+    assert_eq!(
+        refused["error"]["message"],
+        "The repository's pre-commit hook doesn't run in an untrusted workspace. \
+         Trust this workspace to run it.",
+        "{refused}"
+    );
+    assert!(!marker.exists(), "the hook ran");
+
+    sidecar.send(
+        4,
+        "set_workspace_trust",
+        serde_json::json!({"trusted": true}),
+    );
+    sidecar.send(
+        5,
+        "commit",
+        serde_json::json!({"repoPath": repo_path, "message": "second", "all": true}),
+    );
+    let committed = sidecar.response_to(5);
+
+    assert_eq!(committed["result"]["kind"], "Committed", "{committed}");
+    assert!(marker.exists(), "the hook didn't run");
+}

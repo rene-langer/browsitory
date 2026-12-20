@@ -67,6 +67,8 @@ function createBridge(overrides: {
   savePath?: string | undefined;
   fileBytes?: Uint8Array;
   trusted?: boolean;
+  /** Read on each request instead of `trusted`: trust granted while the panel is open. */
+  trustedNow?: () => boolean;
   /** The repositories the window's state lists as open tabs (#1128). */
   openRepos?: readonly string[];
   /** The files `readFilePath` reads, by path (#818); others fail with ENOENT. */
@@ -127,7 +129,7 @@ function createBridge(overrides: {
     openDiff,
     openMergeEditor,
     executeCommand,
-    isWorkspaceTrusted: () => overrides.trusted ?? true,
+    isWorkspaceTrusted: () => overrides.trustedNow?.() ?? overrides.trusted ?? true,
   });
   return {
     bridge,
@@ -573,6 +575,116 @@ describe("SidecarBridge", () => {
     const request = { jsonrpc: "2.0", id: 7, method: "run_user_command", params: { repoPath: "/r", commandId: "c", runId: "r1", context: {} } };
     void bridge.handleWebviewMessage(request);
     await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledWith(`${JSON.stringify(request)}\n`));
+  });
+
+  // Restricted Mode: the sidecar refuses an operation that would run one of the repository's
+  // hooks, so it must know the workspace's trust before the first request it gets.
+  it("tells the sidecar an untrusted workspace's trust before the first request it forwards", async () => {
+    const { bridge, child } = createBridge({ trusted: false });
+    const request = { jsonrpc: "2.0" as const, id: 3, method: "commit", params: { repoPath: "/r", message: "m" } };
+
+    await bridge.handleWebviewMessage(request);
+
+    expect(child.stdin.write).toHaveBeenCalledTimes(2);
+    expect(writtenRequest(child, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(child, 1)).toEqual(request);
+  });
+
+  it("tells a sidecar in a trusted workspace nothing: it starts trusting", async () => {
+    const { bridge, child } = createBridge({ trusted: true });
+    const request = { jsonrpc: "2.0" as const, id: 3, method: "commit", params: { repoPath: "/r", message: "m" } };
+
+    await bridge.handleWebviewMessage(request);
+
+    expect(child.stdin.write).toHaveBeenCalledTimes(1);
+    expect(writtenRequest(child, 0)).toEqual(request);
+  });
+
+  it("tells the sidecar once when trust is granted while the panel is open", async () => {
+    let trusted = false;
+    const { bridge, child } = createBridge({ trustedNow: () => trusted });
+    const request = (id: number) => ({ jsonrpc: "2.0" as const, id, method: "get_status", params: { repoPath: "/r" } });
+
+    await bridge.handleWebviewMessage(request(1));
+    await bridge.handleWebviewMessage(request(2));
+    trusted = true;
+    await bridge.handleWebviewMessage(request(3));
+    await bridge.handleWebviewMessage(request(4));
+
+    const written = child.stdin.write.mock.calls.map((_, index) => writtenRequest(child, index));
+    expect(written.map(({ method, params }) => (method === "set_workspace_trust" ? params : method))).toEqual([
+      { trusted: false },
+      "get_status",
+      "get_status",
+      { trusted: true },
+      "get_status",
+      "get_status",
+    ]);
+  });
+
+  it("tells a restarted sidecar the workspace's trust again", async () => {
+    const first = new FakeSidecar();
+    const replacement = new FakeSidecar();
+    const { bridge } = createBridge({ trusted: false, spawnResults: [first, replacement] });
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "get_status", params: { repoPath: "/r" } });
+    first.emit("exit", 1, null);
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 2, method: "get_status", params: { repoPath: "/r" } });
+
+    expect(writtenRequest(replacement, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(replacement, 1)).toMatchObject({ id: 2, method: "get_status" });
+  });
+
+  // The sidecar starts trusting: no request of any kind may reach it in an untrusted window
+  // before it is told, or that request could run a hook.
+  it("tells the sidecar an untrusted workspace's trust before a host request it starts with", async () => {
+    const { bridge, child } = createBridge({ trusted: false });
+
+    void bridge.readFileVersion({ repoPath: "/r", path: "a.ts", version: { kind: "Head" } });
+
+    await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(2));
+    expect(writtenRequest(child, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(child, 1)).toMatchObject({ method: "read_file_version" });
+  });
+
+  it("tells a restarted sidecar an untrusted workspace's trust before it reopens the window's repositories", async () => {
+    const first = new FakeSidecar();
+    const replacement = new FakeSidecar();
+    const { bridge } = createBridge({ trusted: false, spawnResults: [first, replacement], openRepos: ["/repo"] });
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "get_status", params: { repoPath: "/repo" } });
+    first.emit("exit", 1, null);
+
+    void bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 2, method: "get_status", params: { repoPath: "/repo" } });
+
+    await vi.waitFor(() => expect(replacement.stdin.write).toHaveBeenCalledTimes(2));
+    expect(writtenRequest(replacement, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(replacement, 1)).toMatchObject({ method: "open_repo", params: { path: "/repo" } });
+  });
+
+  it("tells a host request the trust granted since the last request", async () => {
+    let trusted = false;
+    const { bridge, child } = createBridge({ trustedNow: () => trusted });
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "get_status", params: { repoPath: "/r" } });
+    trusted = true;
+
+    void bridge.readFileVersion({ repoPath: "/r", path: "a.ts", version: { kind: "Head" } });
+
+    await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(4));
+    expect(writtenRequest(child, 2)).toMatchObject({ method: "set_workspace_trust", params: { trusted: true } });
+    expect(writtenRequest(child, 3)).toMatchObject({ method: "read_file_version" });
+  });
+
+  it("never lets the webview set the workspace's trust", async () => {
+    const { bridge, child, postToWebview } = createBridge({ trusted: false });
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 5, method: "set_workspace_trust", params: { trusted: true } });
+
+    expect(postToWebview).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      id: 5,
+      error: { code: -32601, message: "set_workspace_trust is not available to the webview" },
+    });
+    expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
   it("opens VSCode's Keyboard Shortcuts on Browsitory's shortcut commands (#900)", async () => {
