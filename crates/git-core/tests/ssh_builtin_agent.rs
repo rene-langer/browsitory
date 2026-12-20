@@ -114,7 +114,9 @@ fn the_agent_signs_in_unless_identities_only_is_set() {
     let key = keys.path().join("agent_key");
     test_support::keygen(&key, "ed25519", "");
     let public = std::fs::read_to_string(keys.path().join("agent_key.pub")).unwrap();
-    let agent = Agent::start(keys.path(), &key);
+    // A socket path is limited to about 100 bytes: under /tmp, whatever TMPDIR is.
+    let socket_dir = tempfile::TempDir::new_in("/tmp").unwrap();
+    let agent = Agent::start(socket_dir.path(), &key);
     // This binary's only test: no other thread reads the environment meanwhile.
     std::env::set_var("SSH_AUTH_SOCK", &agent.socket);
 
