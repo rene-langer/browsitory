@@ -4,6 +4,7 @@ import type { RepoClient } from "../ipc/RepoClient";
 import { UpdateCheckContext, type UpdateCheckOutcome } from "../state/updateCheck";
 import { useUpdateSettingsContext } from "../state/useUpdateSettings";
 import { logFailure } from "../lib/logger";
+import { unmetSystemFloor, unsupportedSystemMessage } from "../lib/systemFloor";
 import styles from "./UpdateBanner.module.css";
 
 /** Time between checks while they succeed (no update found yet). */
@@ -32,13 +33,44 @@ interface InstallFailure {
  * check_automatically` is on (#630); "Check for updates" (registered with `UpdateCheckContext`)
  * checks whenever asked.
  */
-export function UpdateBanner({ client }: { client: Pick<RepoClient, "recoverFromFailedUpdate"> }) {
+export function UpdateBanner({
+  client,
+}: {
+  client: Pick<RepoClient, "recoverFromFailedUpdate" | "getSystemVersion" | "getAppVersion">;
+}) {
   const [readyUpdate, setReadyUpdate] = useState<UpdateInfo | null>(null);
+  // A newer version this system is too old for (#1513): the notice that this one is the last.
+  const [lastVersionNotice, setLastVersionNotice] = useState<{ version: string; message: string } | null>(null);
+  // The version whose notice was dismissed: automatic checks don't bring it back.
+  const dismissedVersion = useRef<string | null>(null);
   const [installError, setInstallError] = useState<InstallFailure | null>(null);
   const { settings, status } = useUpdateSettingsContext();
   const registry = useContext(UpdateCheckContext);
   const ready = useRef<UpdateInfo | null>(null);
   const inFlight = useRef<Promise<UpdateCheckOutcome> | null>(null);
+
+  // Why `update` can't run on this system (#1513), or null. A system version that can't be read
+  // is no reason: the update is offered, as before.
+  const unsupportedReason = useCallback(
+    async (update: UpdateInfo): Promise<string | null> => {
+      const floors = update.minimumSystemVersions ?? {};
+      if (Object.keys(floors).length === 0) return null;
+      let floor;
+      try {
+        floor = unmetSystemFloor(floors, await client.getSystemVersion());
+      } catch (error) {
+        logFailure("Reading the system version for the update check failed", error);
+        return null;
+      }
+      if (floor === null) return null;
+      const installed = await client.getAppVersion().catch((error: unknown) => {
+        logFailure("Reading the app version failed", error);
+        return null;
+      });
+      return unsupportedSystemMessage(update.version, installed, floor);
+    },
+    [client],
+  );
 
   // Checks and downloads a found update. A check already running is joined, not repeated, and
   // once an update is ready nothing is asked again.
@@ -54,6 +86,11 @@ export function UpdateBanner({ client }: { client: Pick<RepoClient, "recoverFrom
         return { kind: "failed", message: errorMessage(error) };
       }
       if (update === null) return { kind: "none" };
+      const unsupported = await unsupportedReason(update);
+      if (unsupported !== null) {
+        if (dismissedVersion.current !== update.version) setLastVersionNotice({ version: update.version, message: unsupported });
+        return { kind: "unsupported", version: update.version, message: unsupported };
+      }
       try {
         await update.download();
       } catch (error) {
@@ -68,9 +105,19 @@ export function UpdateBanner({ client }: { client: Pick<RepoClient, "recoverFrom
     });
     inFlight.current = run;
     return run;
-  }, []);
+  }, [unsupportedReason]);
 
-  useEffect(() => registry?.register(checkAndDownload), [registry, checkAndDownload]);
+  // "Check for updates" shows the notice again, also after it was dismissed.
+  const checkOnRequest = useCallback(async (): Promise<UpdateCheckOutcome> => {
+    const outcome = await checkAndDownload();
+    if (outcome.kind === "unsupported") {
+      dismissedVersion.current = null;
+      setLastVersionNotice({ version: outcome.version, message: outcome.message });
+    }
+    return outcome;
+  }, [checkAndDownload]);
+
+  useEffect(() => registry?.register(checkOnRequest), [registry, checkOnRequest]);
 
   // Skip in E2E builds (VITE_E2E_REPO_PATH is set at build time): the E2E suite and the guide
   // screenshots must not contact the update endpoints, download a release bundle, or show the
@@ -104,7 +151,21 @@ export function UpdateBanner({ client }: { client: Pick<RepoClient, "recoverFrom
     };
   }, [automatic, checkAndDownload]);
 
-  if (readyUpdate === null) return null;
+  if (readyUpdate === null) {
+    if (lastVersionNotice === null) return null;
+    const dismiss = () => {
+      dismissedVersion.current = lastVersionNotice.version;
+      setLastVersionNotice(null);
+    };
+    return (
+      <div className={styles.banner}>
+        <span>{lastVersionNotice.message}</span>
+        <button className={styles.dismissButton} onClick={dismiss}>
+          Dismiss
+        </button>
+      </div>
+    );
+  }
 
   // A failed install (rpm refusing the package, a cancelled password prompt, #1077) is shown and
   // logged; the button stays so the user can try again. Unless the updater got the app ready to

@@ -95,9 +95,9 @@ Editors that install from Open VSX (VSCodium, Cursor and others) are not tested.
       library.
     - **macOS:** macOS 13 is the oldest supported version. The app doesn't yet declare it, so
       macOS 10.13 to 12 may still install and start it, unsupported and untested. A later
-      release will refuse to install below macOS 13, once the app's updater checks the macOS
-      version before it offers an update, so that an update never leaves an app that won't
-      start. Only the runner's macOS version, on Apple silicon, is tested.
+      release will refuse to install below macOS 13; the updater already checks the macOS
+      version before it offers an update (see below), so that update never leaves an app that
+      won't start. Only the runner's macOS version, on Apple silicon, is tested.
     - **Windows:** the installers download WebView2 when it is missing, so installing on a
       computer without WebView2 needs an internet connection. Windows 11 and current Windows 10
       have it already.
@@ -105,6 +105,23 @@ Editors that install from Open VSX (VSCodium, Cursor and others) are not tested.
 A floor is raised only in a minor or major release, never in a patch, and the changelog says so
 under "Changes in behaviour". The VSCode floor follows the extension API the extension needs;
 the Linux floor moves when the build image is retired.
+
+### When a new version needs a newer system
+
+Each desktop release says which macOS version, Windows build and, on Linux, which glibc version
+it needs. From version 1.0.0 on, the app compares this with your system before it downloads an
+update. When your system is older, it doesn't download the update and
+shows a notice instead, for example: "Browsitory v1.2.0 needs macOS 13.0 or newer. This Mac has
+macOS 12.7.4, so v1.1.0 is the last version of Browsitory for it." **Dismiss** hides the notice
+until you check for updates yourself; the version you have keeps working. After you update your
+system, the next check offers the update again.
+
+??? note "Details"
+    - Versions before 1.0.0 don't check: they offer every new release, whatever your system.
+      Floors rise only after 1.0.0, but a version before 1.0.0 that updates straight to such a
+      release can still install a version that doesn't start on an older system.
+    - When the app can't read your system's version, it offers the update, as before.
+    - The VSCode extension is updated by your editor, which applies the VSCode floor itself.
 
 ## Git
 

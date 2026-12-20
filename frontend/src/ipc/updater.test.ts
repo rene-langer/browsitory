@@ -60,6 +60,19 @@ describe("checkForUpdate", () => {
     expect(relaunch).toHaveBeenCalledTimes(1);
   });
 
+  it("passes on the release's minimum system versions from latest.json (#1513)", async () => {
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.3",
+      rawJson: { version: "1.2.3", minimumSystemVersions: { macos: "13.0", linux: "2.39" }, platforms: {} },
+      download: vi.fn(),
+      install: vi.fn(),
+    } as never);
+
+    const result = await checkForUpdate();
+
+    expect(result?.minimumSystemVersions).toEqual({ macos: "13.0", linux: "2.39" });
+  });
+
   it("rejects when the check rejects, so a failed check is not taken for no update", async () => {
     vi.mocked(check).mockRejectedValue(new Error("network error"));
 

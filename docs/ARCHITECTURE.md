@@ -5226,7 +5226,12 @@ VSCode the extension host answers `open_logs` with the output channel.
   has been read as on; a failed read leaves it off. "Check for updates" (palette and the
   Preferences "Updates" section, both shown only when `main.tsx` passes the `updateBanner`, so
   never in VSCode) runs the check the banner registers through `state/updateCheck.ts`, whatever
-  the setting. (Not Playwright:
+  the setting. Before downloading, the banner compares the release's `minimumSystemVersions`
+  (from `latest.json`'s raw JSON, which `release.yml` fills from
+  `crates/tauri-app/minimum-system-versions.json`) with `RepoClient.getSystemVersion` (desktop
+  only, the `get_system_version` command); a system below the floor gets the "last version"
+  notice and the `unsupported` outcome instead of a download (#1513, `lib/systemFloor.ts`;
+  docs/RELEASING.md's "Minimum system versions"). (Not Playwright:
   Playwright drives browser engines it manages itself and can't attach to a native
   Tauri/webkit2gtk window; `tauri-driver` is Tauri's own WebDriver bridge, the
   actually-supported E2E path.) All five pnpm projects (`frontend/`, `extension/`, `e2e/`,

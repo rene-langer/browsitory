@@ -23,6 +23,87 @@ pub fn current() -> SystemVersionDto {
     }
 }
 
+/// `kern.osproductversion` (macOS 10.13.4 or newer): the real version, also for an app built
+/// against an SDK that the system answers with the 10.16 compatibility version elsewhere.
+#[cfg(target_os = "macos")]
+fn os_version() -> Option<String> {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let mut buffer = [0u8; 64];
+    let mut len = buffer.len();
+    // SAFETY: the name is NUL-terminated, and `len` is the size of `buffer`, which sysctlbyname
+    // writes at most `len` bytes into.
+    let status = unsafe {
+        sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let text = CStr::from_bytes_until_nul(&buffer[..len.min(buffer.len())]).ok()?;
+    Some(text.to_str().ok()?.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+/// `RtlGetVersion`: unlike `GetVersionEx`, it answers the real version whatever the app's
+/// manifest declares.
+#[cfg(windows)]
+fn os_version() -> Option<String> {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform_id: u32,
+        service_pack: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW {
+        size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform_id: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: `info` is an OSVERSIONINFOW with its size set, as RtlGetVersion requires.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    (status == 0).then(|| format!("{}.{}.{}", info.major, info.minor, info.build))
+}
+
+/// The glibc the process runs with, which is what the Linux bundles need a minimum of.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn os_version() -> Option<String> {
+    use std::ffi::{c_char, CStr};
+    extern "C" {
+        fn gnu_get_libc_version() -> *const c_char;
+    }
+    // SAFETY: glibc returns a pointer to a static NUL-terminated string.
+    let version = unsafe { CStr::from_ptr(gnu_get_libc_version()) };
+    Some(version.to_str().ok()?.to_owned())
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", target_env = "gnu")
+)))]
 fn os_version() -> Option<String> {
     None
 }

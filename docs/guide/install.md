@@ -62,6 +62,10 @@ is ready (see [The main window](main-window.md)). To check only when you ask, cl
 updates automatically** in **Preferences → Updates**. This works for every installer, including
 the Linux `.AppImage`, `.deb` and `.rpm`. A `.deb` or `.rpm` update installs the new package for
 the whole system, so Linux asks for your password when you restart to update.
+When a new version needs a newer system than yours (a newer macOS, Windows build or, on Linux,
+glibc), the app doesn't download it: the update notice says which system the new version needs
+and that the version you have is the last one for your system (see
+[Compatibility](compatibility.md#supported-systems)).
 
 **`.rpm` signing key.** The `.rpm` is signed, and Fedora 45 and newer refuse an update whose
 signing key isn't imported. Import Browsitory's key once, before installing or updating:
