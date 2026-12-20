@@ -1059,6 +1059,19 @@ mod tests {
         ssh_args(style, url, service, batch).unwrap_or_else(|error| panic!("{url}: {error}"))
     }
 
+    /// libgit2 decodes an `ssh://` URL's user but sends its path on as written.
+    #[test]
+    fn a_resolved_url_escapes_the_user_and_keeps_the_path() {
+        assert_eq!(
+            target_url(Some("a@b c:d%"), "h", 22, "/p q %41"),
+            "ssh://a%40b%20c%3Ad%25@h:22/p q %41"
+        );
+        assert_eq!(
+            target_url(None, "::1", 2222, "repo"),
+            "ssh://[::1]:2222/~/repo"
+        );
+    }
+
     #[test]
     fn an_ssh_url_names_the_user_host_and_quoted_path() {
         assert_eq!(

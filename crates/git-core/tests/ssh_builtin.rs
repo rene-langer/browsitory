@@ -213,6 +213,57 @@ fn an_alias_in_the_ssh_config_names_the_host_port_user_and_key() {
     );
 }
 
+/// The config's `Port` applies to the host the URL names itself, with the URL's own user.
+#[test]
+fn a_config_port_for_the_url_s_own_host_applies() {
+    if !available() {
+        return;
+    }
+    let home = Home::new();
+    let key = home.key("id_ed25519", "");
+    let server = SshServer::start(&[key]);
+    home.trust(&server);
+    std::fs::write(
+        home.ssh("config"),
+        format!("Host 127.0.0.1\n  Port {}\n", server.port),
+    )
+    .unwrap();
+    let (_root, up, _dir, repo) = repos();
+    let url = format!("ssh://{}@127.0.0.1{}", SshServer::user(), up.display());
+    repo.remote("origin", &url).unwrap();
+
+    fetch(&home, &repo).unwrap();
+
+    assert!(fetched(&repo));
+}
+
+/// The config's `User` applies to the host the URL names itself, and the path reaches the
+/// server as written: libgit2 sends an `ssh://` path on without decoding it.
+#[test]
+fn a_config_user_for_the_url_s_own_host_applies_with_any_path() {
+    if !available() {
+        return;
+    }
+    let home = Home::new();
+    let key = home.key("id_ed25519", "");
+    let server = SshServer::start(&[key]);
+    home.trust(&server);
+    std::fs::write(
+        home.ssh("config"),
+        format!("Host 127.0.0.1\n  User {}\n", SshServer::user()),
+    )
+    .unwrap();
+    let (root, up, _dir, repo) = repos();
+    let odd = root.path().join("up dir %41.git");
+    std::fs::rename(&up, &odd).unwrap();
+    let url = format!("ssh://127.0.0.1:{}{}", server.port, odd.display());
+    repo.remote("origin", &url).unwrap();
+
+    fetch(&home, &repo).unwrap();
+
+    assert!(fetched(&repo));
+}
+
 #[test]
 fn an_unknown_host_key_is_shown_and_once_accepted_written_as_openssh_writes_it() {
     if !available() {
