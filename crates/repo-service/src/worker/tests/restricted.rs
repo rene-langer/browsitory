@@ -295,3 +295,51 @@ fn a_push_that_would_run_pre_push_is_refused() {
     let remote = Repository::open_bare(remote_dir.path()).unwrap();
     assert!(remote.find_reference("refs/heads/topic").is_err());
 }
+
+/// A concluding merge commit runs `pre-merge-commit` (and `post-merge`), as `git commit` does
+/// while `MERGE_HEAD` exists.
+#[cfg(unix)]
+#[test]
+fn a_merge_commit_that_would_run_pre_merge_commit_is_refused() {
+    let (dir, repo) = staged_change();
+    let side = {
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let signature = git2::Signature::now("Side", "side@example.com").unwrap();
+        let tree = head.tree().unwrap();
+        repo.commit(None, &signature, &signature, "side", &tree, &[&head])
+            .unwrap()
+    };
+    std::fs::write(repo.path().join("MERGE_HEAD"), format!("{side}\n")).unwrap();
+    std::fs::write(repo.path().join("MERGE_MSG"), "Merge side\n").unwrap();
+    assert_eq!(repo.state(), git2::RepositoryState::Merge);
+    let marker = install_marking_hook(&repo, "pre-merge-commit");
+    let (worker, _trust) = restricted_worker(dir.path());
+
+    let result = worker
+        .handle()
+        .commit("Merge side".into(), false, Vec::new(), no_events());
+
+    assert_eq!(result.unwrap_err(), refusal("pre-merge-commit"));
+    assert!(!marker.exists(), "the hook ran");
+    assert_eq!(head_summary(&repo), "first");
+}
+
+/// Outside a merge `git commit` runs no `pre-merge-commit`, so that hook refuses nothing.
+#[cfg(unix)]
+#[test]
+fn a_pre_merge_commit_hook_refuses_no_ordinary_commit() {
+    let (dir, repo) = staged_change();
+    install_marking_hook(&repo, "pre-merge-commit");
+    let (worker, _trust) = restricted_worker(dir.path());
+
+    let outcome = worker
+        .handle()
+        .commit("second".into(), false, Vec::new(), no_events())
+        .unwrap();
+
+    assert!(
+        matches!(outcome, git_core::commit::CommitOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(head_summary(&repo), "second");
+}
