@@ -78,6 +78,8 @@ export const HOST_SIDECAR_METHODS = {
   writeFileVersion: "write_file_version",
   writeArchive: "write_archive",
   infoExcludeFile: "info_exclude_file",
+  // Restricted Mode: the sidecar refuses operations that would run a repository hook.
+  setWorkspaceTrust: "set_workspace_trust",
 } as const;
 const HOST_SIDECAR_METHOD_NAMES: ReadonlySet<string> = new Set(Object.values(HOST_SIDECAR_METHODS));
 
@@ -224,6 +226,8 @@ export class SidecarBridge {
   private disposed = false;
   // Why the sidecar couldn't start (#1465): later requests get this instead of another start.
   private startupFailure: string | undefined;
+  // The workspace trust last told to which sidecar (Restricted Mode).
+  private toldTrust: { sidecar: SidecarProcess; trusted: boolean } | undefined;
 
   constructor(private readonly dependencies: SidecarBridgeDependencies) {}
 
@@ -269,6 +273,7 @@ export class SidecarBridge {
 
     const sidecar = await this.ensureSidecar();
     if (!sidecar) return;
+    this.tellWorkspaceTrust(sidecar);
     try {
       sidecar.stdin.write(JSON.stringify(message) + "\n");
     } catch (error) {
@@ -327,6 +332,7 @@ export class SidecarBridge {
 
     this.sidecar = sidecar;
     this.attachSidecar(sidecar);
+    this.tellWorkspaceTrust(sidecar);
     if (this.restoreRepositoriesOnNextSpawn) {
       try {
         await this.restorePersistedRepositories(sidecar);
@@ -390,6 +396,26 @@ export class SidecarBridge {
         );
       }
     });
+  }
+
+  /**
+   * Tells `sidecar` the workspace's trust when it differs from what the sidecar goes by (a new
+   * sidecar trusts), before the request written next. The sidecar applies it before it reads
+   * that request. Every path that writes a request calls it first: on spawn (before the
+   * repositories are reopened), before a forwarded webview request and before a host request.
+   */
+  private tellWorkspaceTrust(sidecar: SidecarProcess): void {
+    const trusted = this.dependencies.isWorkspaceTrusted();
+    const told = this.toldTrust?.sidecar === sidecar ? this.toldTrust.trusted : true;
+    if (trusted === told) return;
+    this.toldTrust = { sidecar, trusted };
+    this.callSidecar(sidecar, HOST_SIDECAR_METHODS.setWorkspaceTrust, { trusted }).catch(
+      (error: unknown) => {
+        this.dependencies.appendLine(
+          "Browsitory: failed to tell the sidecar the workspace's trust: " + errorMessage(error),
+        );
+      },
+    );
   }
 
   private allocateInternalRequestId(): number {
@@ -645,6 +671,7 @@ export class SidecarBridge {
     if (this.disposed) throw new Error(DISPOSED_MESSAGE);
     const sidecar = await this.ensureSidecar();
     if (!sidecar) throw new Error("Browsitory sidecar is not running");
+    this.tellWorkspaceTrust(sidecar);
     return this.callSidecar(sidecar, method, params);
   }
 

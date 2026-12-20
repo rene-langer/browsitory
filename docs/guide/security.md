@@ -21,7 +21,7 @@ global, XDG and system git config.
 
 | What the repository sets | What Browsitory does | What git does |
 |---|---|---|
-| Hooks in `.git/hooks`, a `core.hooksPath`, a `hook.<name>.command` | Runs them on the actions listed in [Hooks](hooks.md), also when only the repository's config sets them. Opening the repository or looking at it runs none. | The same. |
+| Hooks in `.git/hooks`, a `core.hooksPath`, a `hook.<name>.command` | Runs them on the actions listed in [Hooks](hooks.md), also when only the repository's config sets them. Opening the repository or looking at it runs none. In VSCode's Restricted Mode it refuses those actions instead (see [In VSCode](#in-vscode)). | The same. |
 | `core.fsmonitor` | Never runs it: libgit2, the Git library Browsitory uses, has no file system monitor support. | Runs it on `git status` and most commands that read the work tree. |
 | Filter drivers (`filter.<name>.clean`, `.smudge`, `.process`: Git LFS, git-crypt) | Never runs them, from any config, and refuses to store or write the files they apply to (see [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)). | Runs them. |
 | `textconv`, `diff.<driver>.command`, `diff.external` | Never runs them: diffs show the stored content. | Runs them for diffs. |
@@ -41,7 +41,7 @@ After a commit, a fetch, a pull, a merge that fast-forwards and applying patches
 Browsitory runs `git maintenance run --auto`, as git does after these (see
 [Repacking](branches-and-remotes.md#fetching)). That is git itself, so it reads the repository's
 config as git always does, and its automatic gc can run the repository's `pre-auto-gc` hook.
-Without git installed nothing runs.
+Without git installed nothing runs, nor in VSCode's Restricted Mode.
 
 ??? note "Details"
     - **Files in the work tree.** A repository can hold a symbolic link where a tracked file or
@@ -81,7 +81,34 @@ The VSCode extension follows the same rules: it is the same Browsitory behind th
 in editor**, **Open in diff tool**, **Open in merge tool** and **Open terminal here** open in
 VSCode itself, so your editor, terminal and git diff and merge tool settings aren't used there.
 
-The extension doesn't declare support for VSCode's Restricted Mode, so VSCode keeps it disabled
-in a window whose folder you haven't trusted; trust the folder (**Manage Workspace Trust**) to
-use it. Should it run in Restricted Mode, your own commands still don't run there, and the menus
-and the command palette say why.
+In a window whose folder you haven't trusted (VSCode's Restricted Mode), the extension runs, but
+it doesn't run the repository's programs:
+
+- **Hooks.** An action that would run one of the repository's hooks is refused before it
+  changes anything, with "The repository's pre-commit hook doesn't run in an untrusted
+  workspace. Trust this workspace to run it." This counts only hooks that would really run: an
+  executable file in the hooks folder or a `hook.<name>.command` that is turned on, for the hooks
+  the action runs (for a commit `pre-commit`, `prepare-commit-msg`, `commit-msg` and
+  `post-commit`; for a push `pre-push`; for a switch `post-checkout`; see [Hooks](hooks.md)).
+  **Skip hooks** leaves out the hooks it skips, so committing past a `pre-commit` hook that way
+  still works. In a repository without hooks every action works.
+- **git's maintenance** (`git maintenance run --auto`) doesn't run after a commit or a fetch:
+  it reads the repository's config and can run its `pre-auto-gc` hook. Nothing tells you; the
+  repository is repacked the next time git or Browsitory runs it in a trusted window.
+- **Your own commands** don't run, and the menus and the command palette say why (see
+  [Your own commands](user-commands.md#safety)).
+
+Browsing, diffs, staging, stashes, branches, fetching and everything else that runs no hook
+work as usual. Trust the folder (**Manage Workspace Trust**) to lift all three at once, without
+closing the panel.
+
+??? note "Details"
+    - Hooks count from wherever git would take them: the hooks folder (`core.hooksPath` from
+      any config), and `hook.<name>.command` from any config, also your own global one.
+    - The hooks per action: a commit concluding a merge adds `pre-merge-commit` and
+      `post-merge`; an amend adds `post-rewrite`; a merge or pull that fast-forwards runs
+      `post-merge`; switching branches, checking out a commit, bisect and adding a worktree run
+      `post-checkout`; a rebase (and **Fold into**) `pre-rebase`, `post-checkout`, `post-commit`
+      and `post-rewrite`; cherry-pick and revert `prepare-commit-msg` and `post-commit`; applying
+      patches as commits `applypatch-msg`, `pre-applypatch` and `post-applypatch`.
+    - The desktop app has no Restricted Mode: it runs hooks as git does.

@@ -166,7 +166,9 @@ pub fn route(method: &str, params: &Value, repos: &Repos) -> Route {
 ///
 /// A method's lane is its desktop command's gate: `main` for `RepoWorker::call`, `read` for
 /// `RepoWorker::read`, `free` for one that never waits on the worker's queue (`signal()`, the
-/// log, settings) or, like `run_user_command`, runs most of its time outside it.
+/// log, settings) or, like `run_user_command`, runs most of its time outside it. `inline` is a
+/// `free` method `main.rs` answers before it reads the next request (`runs_inline`):
+/// `set_workspace_trust`, which the requests after it must see.
 macro_rules! methods {
     (|$params:ident, $repos:ident, $stdout:ident, $route:ident| {
         $($name:literal => $lane:ident $handler:ident($($args:tt)*)),* $(,)?
@@ -192,6 +194,15 @@ macro_rules! methods {
             }
         }
 
+        /// Whether `main.rs` answers `method` on the thread that reads stdin, before it reads
+        /// the next request.
+        pub fn runs_inline(method: &str) -> bool {
+            match method {
+                $($name => inline!($lane),)*
+                _ => false,
+            }
+        }
+
         #[cfg(test)]
         const METHODS: &[&str] = &[$($name),*];
     };
@@ -207,6 +218,20 @@ macro_rules! lane {
     };
     (free) => {
         None
+    };
+    (inline) => {
+        None
+    };
+}
+
+/// Whether a `methods!` arm's lane is `inline`: cheap, and answered before the next request is
+/// read, so that request sees what it changed.
+macro_rules! inline {
+    (inline) => {
+        true
+    };
+    ($lane:ident) => {
+        false
     };
 }
 
@@ -230,6 +255,7 @@ methods!(|params, repos, stdout, route| {
     "open_repo" => free open_repo(OpenRepoParams, repos),
     "canonical_repo_paths" => free canonical_repo_paths(CanonicalRepoPathsParams),
     "close_repo" => free close_repo(RepoPathParams, repos),
+    "set_workspace_trust" => inline set_workspace_trust(SetWorkspaceTrustParams, repos),
     "watch_repo" => free watch_repo(RepoPathParams, stdout),
     "unwatch_repo" => free unwatch_repo(RepoPathParams),
     "get_status" => read get_status(RepoPathParams, repos),

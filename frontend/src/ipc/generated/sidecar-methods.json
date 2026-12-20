@@ -208,6 +208,7 @@
   "set_ssh_settings",
   "set_update_settings",
   "set_user_commands",
+  "set_workspace_trust",
   "ssh_prompt",
   "stage_file",
   "stage_hunk",

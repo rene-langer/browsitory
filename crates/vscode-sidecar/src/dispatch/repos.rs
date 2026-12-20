@@ -63,6 +63,22 @@ pub(super) fn close_repo(params: RepoPathParams, repos: &Repos) -> Result<Value,
     Ok(Value::Null)
 }
 
+#[derive(Deserialize)]
+pub(super) struct SetWorkspaceTrustParams {
+    trusted: bool,
+}
+
+/// `vscode.workspace.isTrusted`, from the extension host only: in Restricted Mode a command that
+/// would run one of the repository's hooks is refused (`repo_service::worker::WorkspaceTrust`).
+/// Runs on the thread that reads stdin (`inline`), so every later request sees it.
+pub(super) fn set_workspace_trust(
+    params: SetWorkspaceTrustParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    repos.set_trusted(params.trusted);
+    Ok(Value::Null)
+}
+
 pub(super) fn list_recent_repos() -> Result<Value, ErrorDto> {
     let paths = config::list_recent_repos().map_err(ErrorDto::from_error)?;
     let paths: Vec<String> = paths
