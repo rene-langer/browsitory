@@ -73,6 +73,9 @@ pub(super) fn hooks_of(command: &Command, repo: &git2::Repository) -> Vec<&'stat
         | Command::BisectMark { .. }
         | Command::BisectReset { .. }
         | Command::CreateWorktree { .. } => (vec!["post-checkout"], false),
+        // Both switch to the new branch but run no `post-checkout` yet, unlike `git switch -c`
+        // and `git stash branch` (#1515): they gain it here once they run it.
+        Command::CreateBranch { .. } | Command::BranchFromStash { .. } => (Vec::new(), false),
         Command::StartMerge { .. } | Command::PullCurrentUpstream { .. } => {
             (vec!["post-merge"], false)
         }
@@ -144,7 +147,6 @@ pub(super) fn hooks_of(command: &Command, repo: &git2::Repository) -> Vec<&'stat
         | Command::InfoExcludeFile { .. }
         | Command::ForgetResolution { .. }
         | Command::ListBranches { .. }
-        | Command::CreateBranch { .. }
         | Command::GetSwitchConflicts { .. }
         | Command::CountCommitsOnlyOnBranch { .. }
         | Command::BranchCleanup { .. }
@@ -192,7 +194,6 @@ pub(super) fn hooks_of(command: &Command, repo: &git2::Repository) -> Vec<&'stat
         | Command::ApplyStash { .. }
         | Command::PopStash { .. }
         | Command::GetStashFiles { .. }
-        | Command::BranchFromStash { .. }
         | Command::DropStash { .. }
         | Command::GetMergeDefaults { .. }
         | Command::GetMergePreview { .. }
