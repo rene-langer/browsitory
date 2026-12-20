@@ -5204,3 +5204,60 @@ fn an_untrusted_workspace_refuses_a_commit_a_hook_would_run_for() {
     assert_eq!(committed["result"]["kind"], "Committed", "{committed}");
     assert!(marker.exists(), "the hook didn't run");
 }
+
+/// Restricted Mode (#1470): a filter driver runs a configured command, as a hook does, so none
+/// runs in an untrusted workspace, not even one from the user's own config; the file is refused
+/// as under a driver Browsitory doesn't run. Trust granted later lets it run.
+#[test]
+fn an_untrusted_workspace_runs_no_filter_driver() {
+    let (_guard, config_dir) = ConfigDirGuard::new();
+    let home = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        home.path().join(".gitconfig"),
+        "[filter \"rot\"]\n\tclean = tr A-Za-z N-ZA-Mn-za-m\n\tsmudge = tr A-Za-z N-ZA-Mn-za-m\n",
+    )
+    .unwrap();
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), ".gitattributes", "*.rot filter=rot\n");
+    commit_all(&repo, "first");
+    write_file(dir.path(), "a.rot", "Hello\n");
+    let repo_path = dir.path().to_str().unwrap().to_string();
+    let mut sidecar = Sidecar::spawn_with_home(&config_dir, home.path());
+    sidecar.call(1, "open_repo", serde_json::json!({"path": repo_path}));
+
+    sidecar.send(
+        2,
+        "set_workspace_trust",
+        serde_json::json!({"trusted": false}),
+    );
+    sidecar.send(
+        3,
+        "stage_file",
+        serde_json::json!({"repoPath": repo_path, "path": "a.rot"}),
+    );
+    let refused = sidecar.response_to(3);
+
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("'a.rot'") && message.contains("'rot'"),
+        "{refused}"
+    );
+
+    sidecar.send(
+        4,
+        "set_workspace_trust",
+        serde_json::json!({"trusted": true}),
+    );
+    sidecar.send(
+        5,
+        "stage_file",
+        serde_json::json!({"repoPath": repo_path, "path": "a.rot"}),
+    );
+    let staged = sidecar.response_to(5);
+
+    assert_eq!(staged["result"], serde_json::Value::Null, "{staged}");
+    let mut index = repo.index().unwrap();
+    index.read(true).unwrap();
+    let entry = index.get_path(std::path::Path::new("a.rot"), 0).unwrap();
+    assert_eq!(repo.find_blob(entry.id).unwrap().content(), b"Uryyb\n");
+}
