@@ -10,7 +10,7 @@ mod protocol;
 
 use protocol::{JsonRpcRequest, JsonRpcResponse};
 
-// musl's allocator is slow for libgit2's many small allocations (#1504).
+// musl's own allocator is slower (#1504).
 #[cfg(target_env = "musl")]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;

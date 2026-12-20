@@ -85,8 +85,9 @@ reopen the Browsitory panel to try again." and answers every later request with 
 instead of spawning again, until the panel (and its bridge) is closed. One that exits without a
 word on stderr, or after it answered, is restarted as before. The linux-x64 sidecar is a static
 musl build, so no glibc version is needed (see `docs/RELEASING.md`); it uses mimalloc as its
-global allocator (`cfg(target_env = "musl")` only), as musl's own made libgit2's many small
-allocations about 40% slower in blame (#1504). Panel closure and extension
+global allocator (`cfg(target_env = "musl")` only). It is still slower than the glibc build:
+blame of a large file takes about 60% longer, and mimalloc wins back only about 2% of it, so the
+allocator isn't the main cause (#1504). Panel closure and extension
 deactivation dispose the webview listener and bridge and drain pending ids. A live child's stdin
 is ended rather than the child killed (#961): the sidecar then lets its running request threads
 finish before it exits, since one cut off in a libgit2 write leaves `.git/index.lock` behind. The
