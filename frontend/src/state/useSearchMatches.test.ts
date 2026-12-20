@@ -64,6 +64,13 @@ describe("useSearchMatches", () => {
     expect(matchCountText(results(["b"], { nextCursor: "c", total: 1 }), -1)).toBe("1 match");
   });
 
+  it("writes the count as the dates are written (#1461)", () => {
+    const counted = results(["b", "d"], { nextCursor: "c", total: 1234 });
+    expect(matchCountText(counted, 0, "Iso", "de-DE")).toBe("1 of 1,234");
+    expect(matchCountText(counted, 0, "System", "de-DE")).toBe("1 of 1.234");
+    expect(matchCountText(counted, -1, { date: "System", time: "H24" }, "de-DE")).toBe("1.234 matches");
+  });
+
   it("dims nothing and offers nothing without a search", () => {
     const { result } = setup("uncommitted", null);
     expect(result.current.ids).toBeNull();
