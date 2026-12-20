@@ -46,6 +46,7 @@ it. Open several repositories as tabs, and save groups of them as workspaces.
 - [Rebase](rebase.md)
 - [Rewriting and moving commits](rewriting-commits.md)
 - [Reflog](reflog.md)
+- [Bisect](bisect.md)
 
 **More**
 
@@ -55,7 +56,10 @@ it. Open several repositories as tabs, and save groups of them as workspaces.
 - [External tools](external-tools.md)
 - [Your own commands](user-commands.md)
 - [Command palette and shortcuts](command-palette.md)
+- [Operation log](operation-log.md)
 - [Troubleshooting](troubleshooting.md)
+- [Known limitations](limitations.md)
+- [Opening repositories you don't trust](security.md)
 - [Privacy](privacy.md)
 
 Found a problem, or a page that's wrong? Report it on

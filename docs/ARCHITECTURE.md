@@ -77,7 +77,14 @@ code `-32001`, and emit one id-less `transportStatus` notification carrying the 
 Requests are never retained for replay, because repository methods include mutations whose
 completion is unknowable after transport loss. A later repository request makes one fresh spawn
 attempt; a synchronous spawn failure moves to `failed`, rejects that request, and waits for a
-later user retry rather than scheduling background restarts. Panel closure and extension
+later user retry rather than scheduling background restarts. A sidecar that exits before it
+wrote anything to stdout, with something on stderr, couldn't start on this machine (#1465: a C
+library too old for it, a broken install): the bridge moves to `failed` with "Browsitory sidecar
+couldn't start (exited with code N): <stderr, on one line, its first 1000 characters>. Close and
+reopen the Browsitory panel to try again." and answers every later request with that message
+instead of spawning again, until the panel (and its bridge) is closed. One that exits without a
+word on stderr, or after it answered, is restarted as before. The linux-x64 sidecar is a static
+musl build, so no glibc version is needed (see `docs/RELEASING.md`). Panel closure and extension
 deactivation dispose the webview listener and bridge and drain pending ids. A live child's stdin
 is ended rather than the child killed (#961): the sidecar then lets its running request threads
 finish before it exits, since one cut off in a libgit2 write leaves `.git/index.lock` behind. The
@@ -3925,6 +3932,52 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   overwritten. The write is one recorded worker command (`RefsAndIndex`), so Undo restores the
   previous entry.
 
+## Trust boundary
+
+What a repository can make Browsitory run or send. The user-facing statement is
+`docs/guide/security.md` ("Opening repositories you don't trust"); this section is the
+maintainers' side of it. A feature that reads a new repository-controlled input (a config key, an
+attribute, a file in `.git` or the work tree) that names a program, a host, a file outside the
+repository or a credential updates both, in the same PR.
+
+The rule: a repository's own config (`.git/config` and the files it includes, at
+`ConfigLevel::Local`/`Worktree`) arrives with the folder (an archive, a shared drive), so it never
+chooses a program Browsitory runs, with one exception that matches git: hooks.
+
+- **Runs, as in git:** hooks from `.git/hooks`, `core.hooksPath` and `hook.<name>.command`,
+  repository config included (see "Git hooks"). `git maintenance run --auto` (`git-core::maintenance`,
+  after commit, fetch, a fast-forward merge and `am`, #1438) is the git CLI, which reads the
+  repository's config itself and can run `pre-auto-gc`.
+- **Read from the user's levels only** (system, XDG, global; `tools::trusted_string`): diff and
+  merge tools (see "External tools"), the signing programs and `gpg.ssh.allowedSignersFile` (see
+  "Commit signing"). A file a `hasconfig:remote.*.url` include adds counts at the level of the
+  file holding the include (`remote_url_includes`).
+- **Never run, from any level:** filter drivers (refused before a write, see "Worktree writes and
+  symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
+  (libgit2 has neither), `core.fsmonitor` (libgit2 has no fsmonitor), credential helpers
+  (`repo-service::credentials` uses only Browsitory's own store, keyed by host and user name),
+  `core.sshCommand`/`GIT_SSH_COMMAND`/`GIT_SSH` (see "SSH program"), a submodule's
+  `update = !command` (`submodule`).
+- **Honoured from the repository's config, as in git:** remote URLs and `insteadOf`, proxy, TLS
+  and `http.extraHeader` settings (`network`), `include.path`/`includeIf`, and the
+  `browsitory.remote.<name>` sign-in choice.
+- **Transports:** a local or `file://` submodule URL follows `protocol.file.allow`
+  (`submodule_transport`, #364); libgit2 has no command-running transport (no `ext::`).
+- **Ownership:** libgit2's owner validation stays on (nothing calls
+  `git2::opts::set_verify_owner_validation`); `safe.directory` comes from the global and system
+  config only, as an exact path or `*`.
+- **Work tree:** forced checkouts and writes never follow a link that replaced a tracked path
+  (see "Worktree writes and symlinks"); the default app never opens a file the system would run
+  (`launch`).
+- **VS Code:** `extension/package.json` declares no `capabilities.untrustedWorkspaces`, so VS Code
+  keeps the extension disabled in Restricted Mode; user commands are also refused there (see
+  "User commands").
+
+Open decisions for the owner: whether `git maintenance` should run with the repository's own
+config at all (it reads it as git does); whether credential helpers, once supported (#1464), may
+come from the repository's config (the proposal there: user levels only); what the VS Code
+extension offers in Restricted Mode (#1469).
+
 ## Syntax highlighting
 
 Shiki tokenizes in a Web Worker, not on the page (#843): a 2,000-line TypeScript file took 1 to
@@ -4269,8 +4322,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   with the reason (`RepoClient.userCommandsBlocked`; the desktop app answers `null` without a
   call). The workspace then leaves the commands out of the menus (`UserCommandsContext` is
   `null`) and the palette lists them as unavailable with that reason. Editing them in
-  Preferences stays possible. (The extension doesn't declare `untrustedWorkspaces` support, so
-  VSCode keeps it disabled in Restricted Mode anyway; this check holds should that change.)
+  Preferences stays possible. `extension/package.json` declares
+  `capabilities.untrustedWorkspaces: { supported: "limited" }` (#1469), so VSCode runs the
+  extension in Restricted Mode, where this check is what withholds the commands; without the
+  declaration VSCode disabled the extension there. Its two settings run nothing, so no
+  `restrictedConfigurations`. Hooks still run in Restricted Mode, as git's do in VSCode's
+  terminal (owner decision pending in #1468). `virtualWorkspaces` is `false`: a virtual
+  workspace (`vscode-vfs:`) has no files on disk for libgit2. The VSIX smoke test
+  (`runVsixSmoke.ts`) runs the installed package in Restricted Mode, since VSCode never disables
+  a development extension for Workspace Trust; it starts VSCode itself (`runVSCodeTests`),
+  because test-electron's `runTests` always passes `--disable-workspace-trust`.
 
 ## Fetch all
 
