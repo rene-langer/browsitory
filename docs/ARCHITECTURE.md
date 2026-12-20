@@ -3947,7 +3947,8 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
 - **Runs, as in git:** hooks from `.git/hooks`, `core.hooksPath` and `hook.<name>.command`,
   repository config included (see "Git hooks"). `git maintenance run --auto` (`git-core::maintenance`,
   after commit, fetch, a fast-forward merge and `am`, #1438) is the git CLI, which reads the
-  repository's config itself and can run `pre-auto-gc`.
+  repository's config itself and can run `pre-auto-gc`. Neither runs in VS Code's Restricted
+  Mode (below).
 - **Read from the user's levels only** (system, XDG, global; `tools::trusted_string`): diff and
   merge tools (see "External tools"), the signing programs and `gpg.ssh.allowedSignersFile` (see
   "Commit signing"). A file a `hasconfig:remote.*.url` include adds counts at the level of the
@@ -3969,14 +3970,27 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
 - **Work tree:** forced checkouts and writes never follow a link that replaced a tracked path
   (see "Worktree writes and symlinks"); the default app never opens a file the system would run
   (`launch`).
-- **VS Code:** `extension/package.json` declares no `capabilities.untrustedWorkspaces`, so VS Code
-  keeps the extension disabled in Restricted Mode; user commands are also refused there (see
-  "User commands").
+- **VS Code Restricted Mode** (`capabilities.untrustedWorkspaces: "limited"`, #1469; owner
+  decision 2026-12-20): the extension runs, but none of the repository's programs do. The
+  extension host tells the sidecar `vscode.workspace.isTrusted` through the host-only
+  `set_workspace_trust` (`SidecarBridge::tellWorkspaceTrust`): before the first request it
+  forwards to a new sidecar when the workspace is untrusted (a sidecar starts trusting, as the
+  desktop app has no workspace trust), and again before the next request once trust changed.
+  The sidecar answers that method on the thread that reads stdin (lane `inline`,
+  `dispatch::runs_inline`), so the request after it sees it; the webview can't call it. The
+  `WorkerRegistry` shares one `WorkspaceTrust` with every worker. While it is untrusted, the
+  worker refuses a command before its state lock, undo entry or gate
+  (`worker::restricted::refusal`, run first in `WorkerLoop::run_step`, so the operation log notes
+  the refusal) when one of the hooks it may run (`restricted::hooks_of`, which names every
+  `Command` variant, leaving out `SKIPPABLE_HOOKS` under `no_verify`) would run
+  (`hooks::will_run`: an executable hooks-folder hook or an enabled configured one, also from
+  the user's own config). Without such a hook the command runs as usual. `git maintenance run
+  --auto` is skipped without a word (`WorkerLoop::step`). User commands are refused by the
+  extension host itself (see "User commands").
 
 Open decisions for the owner: whether `git maintenance` should run with the repository's own
 config at all (it reads it as git does); whether credential helpers, once supported (#1464), may
-come from the repository's config (the proposal there: user levels only); what the VS Code
-extension offers in Restricted Mode (#1469).
+come from the repository's config (the proposal there: user levels only).
 
 ## Syntax highlighting
 
@@ -4326,8 +4340,8 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   `capabilities.untrustedWorkspaces: { supported: "limited" }` (#1469), so VSCode runs the
   extension in Restricted Mode, where this check is what withholds the commands; without the
   declaration VSCode disabled the extension there. Its two settings run nothing, so no
-  `restrictedConfigurations`. Hooks still run in Restricted Mode, as git's do in VSCode's
-  terminal (owner decision pending in #1468). `virtualWorkspaces` is `false`: a virtual
+  `restrictedConfigurations`. Hooks don't run in Restricted Mode either: the worker refuses an
+  operation that would run one (see "Trust boundary"). `virtualWorkspaces` is `false`: a virtual
   workspace (`vscode-vfs:`) has no files on disk for libgit2. The VSIX smoke test
   (`runVsixSmoke.ts`) runs the installed package in Restricted Mode, since VSCode never disables
   a development extension for Workspace Trust; it starts VSCode itself (`runVSCodeTests`),

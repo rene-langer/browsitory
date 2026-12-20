@@ -15,8 +15,8 @@ use super::rebase_store::RebaseStore;
 use super::sequence_store::SequenceStore;
 use super::state_lock::{self, StateGuard};
 use super::{
-    background_fetch, gate, journal, maintenance, merge, rebase, undo, worktree, Command,
-    PauseHook, PausePoint, SearchGeneration,
+    background_fetch, gate, journal, maintenance, merge, rebase, restricted, undo, worktree,
+    Command, PauseHook, PausePoint, SearchGeneration,
 };
 
 mod dispatch;
@@ -243,7 +243,7 @@ where
             }
         };
         let fast_forwarded = std::mem::take(&mut self.fast_forwarded);
-        if maintenance::due(after, outcome, fast_forwarded) {
+        if maintenance::due(after, outcome, fast_forwarded) && self.trust.is_trusted() {
             maintenance::start(&self.repo);
         }
     }
@@ -251,6 +251,14 @@ where
     /// Runs one command: lock, undo bookkeeping and gate, the command itself, then the undo
     /// entry and the lock's release, then what the command does without the lock (#198).
     fn run_step(&mut self, mut command: Command) {
+        if !self.trust.is_trusted() {
+            if let Some(refusal) = restricted::refusal(&command, &self.repo) {
+                if let Some(reply) = policy::reply_of(&mut command) {
+                    reply.refuse(refusal);
+                }
+                return;
+            }
+        }
         let policy = policy::of(&command);
         // A command that can record an entry or end a paused operation holds the lock
         // from before `settle` until its `finish`, so no other holder ever sees "the

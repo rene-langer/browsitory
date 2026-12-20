@@ -51,6 +51,7 @@ mod rebase_store;
 mod reflog;
 mod registry;
 mod remote;
+mod restricted;
 mod search;
 mod sequence_store;
 mod stash;

@@ -70,6 +70,16 @@ fn main() {
             }
         };
 
+        if dispatch::runs_inline(&request.method) {
+            answer(
+                request,
+                &dispatch::Route::default(),
+                &repos,
+                &stdout,
+                &reader_gone,
+            );
+            continue;
+        }
         let route = dispatch::route(&request.method, &request.params, &repos);
         let lane = route.lane.clone();
         let repos = Arc::clone(&repos);

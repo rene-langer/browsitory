@@ -115,9 +115,11 @@ work there. To change the key, open VSCode's **Keyboard Shortcuts** and search f
 Enabled** setting (`browsitory.statusBar.enabled`).
 
 In a folder you haven't trusted (VSCode's Restricted Mode), Browsitory works as usual, except
-that your [user commands](user-commands.md#safety) don't run. The repository's git
-[hooks](hooks.md) still run when you commit, push or switch branches, as they do for git in
-VSCode's terminal, which Restricted Mode allows too.
+that it runs none of the repository's programs: an action that would run one of its git
+[hooks](hooks.md) (a commit with a `pre-commit` hook, a push with a `pre-push` hook) is refused,
+saying so, git's automatic maintenance doesn't run, and your
+[user commands](user-commands.md#safety) don't run. Trust the folder to lift this (see
+[Opening repositories you don't trust](security.md#in-vscode)).
 
 If Browsitory's helper program can't start on a machine, the panel says "Browsitory sidecar
 couldn't start" with the reason it gave (the **Browsitory** output channel has all of it).
