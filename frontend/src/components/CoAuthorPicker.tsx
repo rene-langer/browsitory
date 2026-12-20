@@ -220,6 +220,7 @@ export function CoAuthorPicker({
             aria-label="Filter authors"
             placeholder="Filter, or type Name <email>"
             spellCheck={false}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the popover just opened: its filter owns the keyboard
             autoFocus
             role="combobox"
             aria-expanded="true"
