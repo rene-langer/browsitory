@@ -187,6 +187,33 @@ fn ssl_verify_false_skips_the_certificate_check_as_git_does() {
     });
 }
 
+/// With `http.sslVerify` off the transfer gets past TLS altogether: it fails only because the
+/// server serves no repository, never on the certificate under any error code (with a
+/// certificate callback that passes libgit2's own verdict through, libgit2 reports the refusal
+/// as a generic SSL error, #1467).
+#[test]
+fn ssl_verify_false_gets_past_tls_whatever_libgit2_thinks_of_the_certificate() {
+    if !test_support::require_tool("openssl") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let server = TlsServer::start(dir.path(), "browsitory-ssl-verify-past");
+    let (_repo_dir, repo) = init_repo();
+    repo.remote("origin", &server.url()).unwrap();
+    common::user_config(&repo)
+        .set_bool("http.sslVerify", false)
+        .unwrap();
+
+    let past = fetch(&repo);
+
+    let error = match &past {
+        RemoteError::Git(error) | RemoteError::Unreachable(error) => error,
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(error.class(), git2::ErrorClass::Ssl, "{past:?}");
+    assert!(!error.message().contains("certificate"), "{past:?}");
+}
+
 #[test]
 fn ssl_ca_info_trusts_its_certificates_as_git_does() {
     if !test_support::require_tool("git") || !test_support::require_tool("openssl") {
