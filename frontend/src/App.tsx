@@ -19,6 +19,7 @@ import { OpenErrorBanner } from "./components/OpenErrorBanner";
 import { describeOpenFailure, type OpenFailure } from "./lib/openFailure";
 import { forgetRepoWebStorage } from "./lib/repoWebStorage";
 import { ConfirmDialog } from "./components/primitives/ConfirmDialog";
+import { SshPromptWatcher } from "./components/SshPromptDialog";
 import { CloneDialog } from "./components/CloneDialog";
 import { Overlay } from "./components/primitives/Overlay";
 import type { RepoClient, RootFileName } from "./ipc/RepoClient";
@@ -715,6 +716,7 @@ function AppContent({
             />
           </Overlay>
         )}
+        <SshPromptWatcher client={client} />
         {cloning && (
           // CloneDialog is its own modal dialog (FormDialog), which ignores Escape while a clone
           // runs; no Overlay around it, or there are two nested dialogs (#761).
