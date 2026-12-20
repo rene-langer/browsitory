@@ -184,6 +184,10 @@ where
     /// queue answers the rest `WorkerStopped`. The commands a transfer deferred come first.
     pub(super) fn run(mut self) {
         let lifecycle = Arc::clone(&self.lifecycle);
+        // A checkout on this thread downloads the Git LFS files it lacks (#1470).
+        git_core::lfs::set_thread_host(Some(Arc::new(crate::lfs::ServiceLfsHost::new(
+            Arc::clone(&self.credential_service),
+        ))));
         loop {
             let command = match self.deferred.pop_front() {
                 Some(command) => command,

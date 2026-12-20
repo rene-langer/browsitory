@@ -81,6 +81,14 @@ user name and password, and are told afterwards whether the server took them. Wh
 and keep is up to them (see
 [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes)).
 
+In a repository that uses Git LFS (set up in your own Git config, as `git lfs install` does),
+a checkout that needs an LFS file you don't have yet downloads it from the remote's Git LFS
+server, and a push uploads the LFS files of the commits it sends, as Git LFS does. That server is
+the one the remote's address, `remote.<name>.lfsurl`, `lfs.url` or the repository's
+`.lfsconfig` file names, usually the remote's own host; for an SSH remote Browsitory first asks
+the remote's SSH server for it (`git-lfs-authenticate`). The same token or credential helper
+signs in as for the remote, and your proxy and certificate settings apply.
+
 A remote's `https://` or `http://` address that holds a user name, token or password (written
 by Git or another program, since Browsitory refuses such addresses) is shown with `***` in their
 place. Browsitory sends them only to that remote, as Git does, and never shows or logs them.

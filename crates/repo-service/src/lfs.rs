@@ -1,27 +1,134 @@
 //! The host of Git LFS transfers (#1470): `git_core::lfs` asks it for HTTP requests (reqwest)
 //! and for a remote's credentials (the worker's `CredentialService`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use git_core::lfs::{HttpRequest, HttpResponse, LfsHost};
+use git_core::lfs::{HttpBody, HttpRequest, HttpResponse, HttpTls, LfsHost};
 use git_core::remote::{CredentialProvider, RemoteAuthMode};
 
 use crate::credentials::{CredentialService, CredentialStore, RemoteCredentialProvider};
 
+/// A proxy and TLS settings, and the client built with them.
+type ClientFor = ((Option<String>, HttpTls), reqwest::blocking::Client);
+
 /// Git LFS's HTTP client and credentials for the transfers of one worker's threads.
 pub struct ServiceLfsHost<S: CredentialStore> {
     service: Arc<CredentialService<S>>,
+    /// A client per proxy and TLS settings, built on first use.
+    clients: Mutex<Vec<ClientFor>>,
 }
 
 impl<S: CredentialStore> ServiceLfsHost<S> {
     pub fn new(service: Arc<CredentialService<S>>) -> Self {
-        Self { service }
+        Self {
+            service,
+            clients: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn client(
+        &self,
+        proxy: &Option<String>,
+        tls: &HttpTls,
+    ) -> Result<reqwest::blocking::Client, String> {
+        let mut clients = self
+            .clients
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((_, client)) = clients
+            .iter()
+            .find(|((known_proxy, known_tls), _)| known_proxy == proxy && known_tls == tls)
+        {
+            return Ok(client.clone());
+        }
+        let client = build_client(proxy.as_deref(), tls)?;
+        clients.push(((proxy.clone(), tls.clone()), client.clone()));
+        Ok(client)
     }
 }
 
+/// The certificates of a PEM file, as git reads `http.sslCAInfo`.
+fn certificates_in(path: &std::path::Path) -> Result<Vec<reqwest::Certificate>, String> {
+    let pem = std::fs::read(path)
+        .map_err(|error| format!("Couldn't read the CA file {}: {error}", path.display()))?;
+    reqwest::Certificate::from_pem_bundle(&pem)
+        .map_err(|error| format!("The CA file {} isn't valid: {error}", path.display()))
+}
+
+/// A client with `proxy` (none: no proxy, the environment's included) and git's TLS settings:
+/// with `http.sslCAInfo` or `http.sslCAPath` only those CAs are trusted, as git trusts them.
+fn build_client(proxy: Option<&str>, tls: &HttpTls) -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(None::<Duration>)
+        .danger_accept_invalid_certs(!tls.verify);
+    builder = match proxy {
+        Some(proxy) => builder.proxy(
+            reqwest::Proxy::all(proxy)
+                .map_err(|error| format!("The proxy '{proxy}' isn't valid: {error}"))?,
+        ),
+        None => builder.no_proxy(),
+    };
+    if tls.verify && (tls.ca_file.is_some() || tls.ca_path.is_some()) {
+        let mut certificates = Vec::new();
+        if let Some(file) = &tls.ca_file {
+            certificates.extend(certificates_in(file)?);
+        }
+        if let Some(folder) = &tls.ca_path {
+            let entries = std::fs::read_dir(folder).map_err(|error| {
+                format!("Couldn't read the CA folder {}: {error}", folder.display())
+            })?;
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    // A folder of hashed links holds other files too; they are skipped, as
+                    // OpenSSL skips them.
+                    if let Ok(found) = certificates_in(&path) {
+                        certificates.extend(found);
+                    }
+                }
+            }
+        }
+        builder = builder.tls_certs_only(certificates);
+    }
+    builder
+        .build()
+        .map_err(|error| format!("Couldn't set up the HTTP client: {error}"))
+}
+
 impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
-    fn send(&self, _request: HttpRequest) -> Result<HttpResponse, String> {
-        Err("not implemented".to_string())
+    fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let client = self.client(&request.proxy, &request.tls)?;
+        let method = reqwest::Method::from_bytes(request.method.as_bytes())
+            .map_err(|error| error.to_string())?;
+        let mut builder = client.request(method, &request.url);
+        for (name, value) in &request.headers {
+            builder = builder.header(name, value);
+        }
+        builder = match request.body {
+            HttpBody::Empty => builder,
+            HttpBody::Bytes(bytes) => builder.body(bytes),
+            HttpBody::File { path, size } => {
+                let file = std::fs::File::open(&path)
+                    .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+                builder.body(reqwest::blocking::Body::sized(file, size))
+            }
+        };
+        let response = builder.send().map_err(|error| {
+            let mut message = error.to_string();
+            let mut source = std::error::Error::source(&error);
+            while let Some(cause) = source {
+                message.push_str(": ");
+                message.push_str(&cause.to_string());
+                source = cause.source();
+            }
+            message
+        })?;
+        Ok(HttpResponse {
+            status: response.status().as_u16(),
+            body: Box::new(response),
+        })
     }
 
     fn credentials(&self, profile: Option<RemoteAuthMode>) -> Box<dyn CredentialProvider + '_> {

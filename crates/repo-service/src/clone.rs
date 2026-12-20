@@ -370,7 +370,11 @@ impl<S: CredentialStore> CloneService<S> {
                         messages: tx.clone(),
                         phase,
                     };
-                    let service = CredentialService::new(store);
+                    let service = Arc::new(CredentialService::new(store));
+                    // The clone's checkout downloads its Git LFS files (#1470).
+                    git_core::lfs::set_thread_host(Some(Arc::new(
+                        crate::lfs::ServiceLfsHost::new(Arc::clone(&service)),
+                    )));
                     let result =
                         clone_and_save(&service, &opts, https.as_ref(), &mut reporter, &cancel);
                     let _ = tx.send(HelperMessage::Done(result));

@@ -79,6 +79,7 @@ pub mod signing;
 #[doc(hidden)]
 pub mod sparse;
 pub mod ssh_config;
+mod ssh_exec;
 pub mod ssh_keys;
 pub mod ssh_known_hosts;
 pub mod ssh_program;

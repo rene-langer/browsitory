@@ -1196,6 +1196,9 @@ pub enum RemoteError {
     /// `push.recurseSubmodules` stopped a push (#1442); nothing of the superproject was sent.
     #[error(transparent)]
     Submodules(#[from] crate::push_submodules::SubmodulePushError),
+    /// Uploading the Git LFS objects of a push failed (#1470); nothing of it was sent.
+    #[error("{0}")]
+    Lfs(String),
 }
 
 impl RemoteError {
@@ -3744,6 +3747,8 @@ struct PushState {
     hook_failure: RefCell<Option<RemoteError>>,
     /// The submodules weren't pushed, or `check` found some to push (#1442).
     submodule_failure: RefCell<Option<RemoteError>>,
+    /// The Git LFS objects weren't uploaded (#1470).
+    lfs_failure: RefCell<Option<RemoteError>>,
     /// `push.recurseSubmodules=only`: the submodules were pushed, the superproject is left.
     superproject_left: Cell<bool>,
     /// The remote rejected a ref (a non-fast-forward wins over other rejections).
@@ -4028,6 +4033,20 @@ fn negotiate(
             }
         }
     }
+    // Where git runs git-lfs's `pre-push`: its objects go before the commits that name them.
+    let pairs: Vec<(git2::Oid, git2::Oid)> = updates
+        .iter()
+        .map(|update| (update.src(), update.dst()))
+        .collect();
+    let mut credentials = credentials.borrow_mut();
+    if let Err(error) =
+        crate::lfs::upload_for_push(repo, request.remote_name, &pairs, &mut **credentials)
+    {
+        *state.lfs_failure.borrow_mut() = Some(error);
+        return Err(git2::Error::from_str(
+            "the Git LFS objects weren't uploaded",
+        ));
+    }
     Ok(())
 }
 
@@ -4074,6 +4093,8 @@ fn push_outcome(pushed: Result<(), git2::Error>, state: &PushState) -> Result<()
         } else if let Some(failure) = state.hook_failure.borrow_mut().take() {
             Err(failure)
         } else if let Some(failure) = state.submodule_failure.borrow_mut().take() {
+            Err(failure)
+        } else if let Some(failure) = state.lfs_failure.borrow_mut().take() {
             Err(failure)
         } else if state.superproject_left.get() {
             Ok(())

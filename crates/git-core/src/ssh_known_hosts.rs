@@ -82,6 +82,33 @@ pub fn verdict(files: &[PathBuf], host: &str, port: u16, key: &[u8]) -> HostKeyV
     }
 }
 
+/// The key types `files` record for `host` on `port` (revoked and CA lines left out), in the
+/// order they appear.
+pub(crate) fn recorded_types(files: &[PathBuf], host: &str, port: u16) -> Vec<String> {
+    let name = host_field(&host.to_ascii_lowercase(), port);
+    let mut types: Vec<String> = Vec::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for line in text.lines() {
+            let Some(entry) = Entry::parse(line) else {
+                continue;
+            };
+            if entry.marker.is_some() || !entry.matches(&name) {
+                continue;
+            }
+            let Some(kind) = entry.key.as_deref().and_then(blob_type) else {
+                continue;
+            };
+            if !types.iter().any(|known| known == kind) {
+                types.push(kind.to_string());
+            }
+        }
+    }
+    types
+}
+
 /// One line of a `known_hosts` file.
 struct Entry<'a> {
     marker: Option<&'a str>,

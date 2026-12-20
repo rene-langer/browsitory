@@ -48,7 +48,7 @@ repository.
 | Git | Browsitory | Details |
 |---|---|---|
 | Runs filter drivers (Git LFS, git-crypt) from any config | Runs them only from your global or system config, and none in VSCode's Restricted Mode; refuses to store or write a file under any other. Staging or discarding hunks and lines, merge-editor resolutions and patches refuse a filtered file. | [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers) |
-| Git LFS downloads and uploads files (`git lfs pull`, `git push`) | Downloads nothing: checks LFS files out of `.git/lfs` and leaves a pointer file for the others. Uploads only through the `pre-push` hook `git lfs install` adds. | [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers) |
+| Git LFS downloads and uploads files (`git lfs pull`, `git push`) | Downloads the files a checkout needs and uploads those of a push, over the `basic` transfer only, one request per file; no file locking, no `lfs.storage`, no `git lfs fetch --all`. |
 | Converts files with a `working-tree-encoding` (UTF-16) | Can't convert them, and refuses to store or write them. | [Troubleshooting](troubleshooting.md#files-with-a-working-tree-encoding-utf-16-and-others) |
 | Runs merge drivers (`merge.<name>.driver`) | Leaves the file conflicted for you to resolve. | [Resolving conflicts](conflicts.md) |
 | Runs `textconv` and external diff commands | Shows the stored content. | [Security](security.md#what-a-repository-can-make-browsitory-run) |
