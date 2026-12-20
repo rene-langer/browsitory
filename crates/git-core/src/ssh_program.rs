@@ -720,14 +720,30 @@ fn resolve_alias(url: &str) -> Result<String, String> {
     let resolved = if unchanged {
         url.to_string()
     } else {
-        target_url(user.as_deref(), &host.host_name, port, &target.path)
+        let path = url_path_as_written(url).unwrap_or_else(|| target.path.clone());
+        target_url(user.as_deref(), &host.host_name, port, &path)
     };
     crate::ssh_keys::begin_connection(&target.host, host, port);
     Ok(resolved)
 }
 
-/// An `ssh://` URL libgit2 reads back as `user`, `host`, `port` and `path` (a relative path
-/// becomes `/~/path`, which libgit2 hands the server as `~/path`).
+/// The path of an `ssh://` URL as libgit2 reads it: not percent-decoded, ending at a `?` or `#`
+/// (with `/~` read as `~`). `None` for an scp-like URL, whose path `parse_target` keeps as is.
+fn url_path_as_written(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let path = rest.find('/').map_or("", |slash| &rest[slash..]);
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    Some(
+        path.strip_prefix('/')
+            .filter(|p| p.starts_with('~'))
+            .unwrap_or(path)
+            .to_string(),
+    )
+}
+
+/// An `ssh://` URL libgit2 reads back as `user`, `host`, `port` and `path`: libgit2 decodes the
+/// user but not the path, so only the user is escaped (a relative path becomes `/~/path`, which
+/// libgit2 hands the server as `~/path`).
 fn target_url(user: Option<&str>, host: &str, port: u16, path: &str) -> String {
     let encode = |text: &str| {
         let mut out = String::with_capacity(text.len());
@@ -755,7 +771,7 @@ fn target_url(user: Option<&str>, host: &str, port: u16, path: &str) -> String {
     } else {
         format!("/~/{path}")
     };
-    format!("ssh://{user}{host}:{port}{}", encode(&path))
+    format!("ssh://{user}{host}:{port}{path}")
 }
 
 fn last_error_message() -> String {
