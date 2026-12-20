@@ -3975,9 +3975,11 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
 - **VS Code Restricted Mode** (`capabilities.untrustedWorkspaces: "limited"`, #1469; owner
   decision 2026-12-20): the extension runs, but none of the repository's programs do. The
   extension host tells the sidecar `vscode.workspace.isTrusted` through the host-only
-  `set_workspace_trust` (`SidecarBridge::tellWorkspaceTrust`): before the first request it
-  forwards to a new sidecar when the workspace is untrusted (a sidecar starts trusting, as the
-  desktop app has no workspace trust), and again before the next request once trust changed.
+  `set_workspace_trust` (`SidecarBridge::tellWorkspaceTrust`): when the workspace is
+  untrusted, before anything else it writes to a new sidecar (right after spawning, before the
+  window's repositories are reopened, and before every forwarded or host request), as a sidecar
+  starts trusting (the desktop app has no workspace trust); and again before the next request
+  once trust changed.
   The sidecar answers that method on the thread that reads stdin (lane `inline`,
   `dispatch::runs_inline`), so the request after it sees it; the webview can't call it. The
   `WorkerRegistry` shares one `WorkspaceTrust` with every worker. While it is untrusted, the
