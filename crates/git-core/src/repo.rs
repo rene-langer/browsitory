@@ -145,6 +145,10 @@ pub struct HeadInfo {
     /// `status.showUntrackedFiles` is `no` (or false, #1357): the status lists no untracked
     /// files, as `git status` doesn't.
     pub untracked_files_hidden: bool,
+    /// The repository is a partial clone (#1472, `git clone --filter`): a remote is its promisor
+    /// (`remote.<name>.promisor`, or the older `extensions.partialClone`), so objects may be
+    /// missing that git would download when needed. libgit2 can't download them.
+    pub partial_clone: bool,
 }
 
 /// Which command a terminal rebase folder belongs to.
@@ -856,6 +860,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 working_tree_encodings: crate::external_filter::named_encodings(repo),
                 shallow: repo.is_shallow(),
                 untracked_files_hidden: !crate::status::shows_untracked_files(repo),
+                partial_clone: false,
             });
         }
         Err(error) => return Err(error.into()),
@@ -887,6 +892,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         working_tree_encodings: crate::external_filter::named_encodings(repo),
         shallow: repo.is_shallow(),
         untracked_files_hidden: !crate::status::shows_untracked_files(repo),
+        partial_clone: false,
     })
 }
 

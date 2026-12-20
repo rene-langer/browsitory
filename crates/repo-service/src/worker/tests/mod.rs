@@ -32,6 +32,7 @@ mod maintenance;
 mod merge;
 mod notes;
 mod oplog;
+mod partial_clone;
 mod patch;
 mod pull_request_checkout;
 mod push_commit_notes;

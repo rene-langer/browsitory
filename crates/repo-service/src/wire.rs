@@ -1589,6 +1589,11 @@ pub struct HeadInfoDto {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
     pub untracked_files_hidden: bool,
+    /// The repository is a partial clone (#1472): objects it hasn't downloaded can't be read.
+    /// Absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(as = "Option<bool>", optional))]
+    pub partial_clone: bool,
 }
 
 /// `{ "kind": "Rebase" | "Am", "branch", "onto", "currentStep", "totalSteps" }`: `branch` and
@@ -1766,6 +1771,7 @@ impl From<git_core::repo::HeadInfo> for HeadInfoDto {
             working_tree_encodings: info.working_tree_encodings,
             shallow: info.shallow,
             untracked_files_hidden: info.untracked_files_hidden,
+            partial_clone: info.partial_clone,
         }
     }
 }
@@ -4835,6 +4841,9 @@ pub enum ErrorKind {
     /// The `pre-rebase` hook refused a rebase (#1360); the message is the hook's output
     /// ([`ErrorDto::from_rebase_error`]), and the request can be sent again with `noVerify`.
     HookFailed,
+    /// An object the request needed isn't in the repository (#1472): in a partial clone, one it
+    /// hasn't downloaded, and the message says how to get it; elsewhere a damaged repository.
+    MissingObject,
 }
 
 impl ErrorKind {

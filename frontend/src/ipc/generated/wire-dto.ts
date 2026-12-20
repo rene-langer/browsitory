@@ -256,7 +256,7 @@ export type EditRest = "Commit" | "Discard";
 
 export type EditableNote = { notesRef: string, message: string | null, };
 
-export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed";
+export type ErrorKind = "Other" | "WorkerStopped" | "CredentialStoreFailure" | "DirtyWorktree" | "PullFailed" | "Cancelled" | "AddDeleteConflict" | "InvalidSearchQuery" | "PermissionDenied" | "LocalChanges" | "MissingIdentity" | "RestLeft" | "DiffTooLarge" | "BlameUnavailable" | "LockHeld" | "NotFastForward" | "MissingCredential" | "HookFailed" | "MissingObject";
 
 export type ExternalToolSettings = { editor: string | null, terminal: string | null, };
 
@@ -417,7 +417,12 @@ shallow?: boolean,
  * `status.showUntrackedFiles` is `no` (#1357): the status lists no untracked files. Absent
  * otherwise.
  */
-untrackedFilesHidden?: boolean, };
+untrackedFilesHidden?: boolean, 
+/**
+ * The repository is a partial clone (#1472): objects it hasn't downloaded can't be read.
+ * Absent otherwise.
+ */
+partialClone?: boolean, };
 
 export type HistoryEditKind = "Reword" | "Squash" | "Fixup" | "MoveUp" | "MoveDown" | "Drop" | "Edit" | "Split";
 
