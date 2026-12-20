@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { CloneOutcome, RepoClient } from "../ipc/RepoClient";
+import type { CloneOutcome, RepoClient, SshPrompt } from "../ipc/RepoClient";
 import { CloneError } from "../ipc/RepoClient";
 import { deriveRepoName, joinPath, looksLikeToken, splitHttpsUserName } from "../lib/cloneNames";
 import { describeError } from "../lib/errorMessages";
+import { SSH_HOST_KEY, SSH_KEY_PASSPHRASE } from "../lib/transferSession";
+import { SshPromptDialog } from "./SshPromptDialog";
 import { FormDialog } from "./primitives/FormDialog";
 import { InlineError } from "./primitives/InlineError";
 import { DialogActions } from "./primitives/DialogActions";
@@ -34,6 +36,10 @@ function messageFor(error: CloneError, dest: string, branch: string, https: bool
       return https ? "This repository needs a username and token." : "Use an https:// URL to sign in with a token.";
     case "SshAgentFailure":
       return "SSH agent unavailable or has no matching key.";
+    case "SshHostKey":
+      return SSH_HOST_KEY;
+    case "SshKeyPassphrase":
+      return SSH_KEY_PASSPHRASE;
     default:
       return error.message;
   }
@@ -66,6 +72,8 @@ export function CloneDialog({
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<Progress>(null);
   const [error, setError] = useState<string | null>(null);
+  // What the built-in SSH needs answered after a failed clone (#1467).
+  const [sshPrompt, setSshPrompt] = useState<SshPrompt | null>(null);
   const operationId = useRef<string | null>(null);
 
   const parentTrimmed = parent.trim();
@@ -142,6 +150,9 @@ export function CloneDialog({
       .catch((raw: unknown) => {
         const failure = raw instanceof CloneError ? raw : new CloneError("TransferFailed", String(raw));
         if (failure.kind === "MissingCredential" || failure.kind === "CredentialBearingUrl") setHttpsOpen(true);
+        if (failure.kind === "SshHostKey" || failure.kind === "SshKeyPassphrase") {
+          client.sshPrompt().then(setSshPrompt, () => {});
+        }
         setError(messageFor(failure, dest, trimmedBranch, showHttps));
       })
       .finally(() => {
@@ -299,6 +310,14 @@ export function CloneDialog({
           )}
         </DialogActions>
       </form>
+      {sshPrompt !== null && (
+        <SshPromptDialog
+          prompt={sshPrompt}
+          onAcceptHostKey={(host, port, fingerprint) => client.acceptSshHostKey(host, port, fingerprint)}
+          onUnlock={(key, passphrase) => client.unlockSshKey(key, passphrase)}
+          onClose={() => setSshPrompt(null)}
+        />
+      )}
     </FormDialog>
   );
 }

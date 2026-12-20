@@ -299,8 +299,8 @@ const PROXY_UNSUPPORTED =
   "This remote's address starts with http://, which Browsitory can't send through your proxy without going around it, so nothing was sent. Use the remote's https:// address, or run git in a terminal.";
 
 // The built-in SSH transport's prompts (#1467): `SshPromptWatcher` opens the dialog.
-const SSH_HOST_KEY = "The SSH server's host key isn't trusted. Check it in the dialog, then try again.";
-const SSH_KEY_PASSPHRASE = "Your SSH key needs its passphrase. Enter it in the dialog, then try again.";
+export const SSH_HOST_KEY = "The SSH server's host key isn't trusted. Check it in the dialog, then try again.";
+export const SSH_KEY_PASSPHRASE = "Your SSH key needs its passphrase. Enter it in the dialog, then try again.";
 
 /** Kinds that read the same whatever the operation. */
 const BY_KIND: Partial<Record<TransferErrorKind, (upstreamLabel: string) => string>> = {
