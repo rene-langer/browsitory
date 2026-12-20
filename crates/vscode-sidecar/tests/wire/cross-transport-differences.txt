@@ -225,6 +225,8 @@ TransferProgress/Started-PushTags key-order
 TreeListing/folder key-order
 UndoState/both key-order
 UndoState/none key-order
+UndoState/notRecorded key-order
+UndoState/undoId key-order
 UpstreamInfo/known key-order
 UpstreamInfo/unknown key-order
 UserCommand/everything key-order

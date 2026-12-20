@@ -397,6 +397,8 @@ pub(super) struct HunkParams {
     new_start: u32,
     context_lines: u32,
     algorithm: repo_service::wire::DiffAlgorithmDto,
+    /// Every line's `content` of the hunk as the webview displayed it (stale-view guard, #1494).
+    expected_lines: Vec<String>,
 }
 
 pub(super) fn stage_hunk(params: HunkParams, repos: &Repos) -> Result<Value, ErrorDto> {
@@ -405,6 +407,7 @@ pub(super) fn stage_hunk(params: HunkParams, repos: &Repos) -> Result<Value, Err
         params.old_start,
         params.new_start,
         repo_service::wire::hunk_options(params.context_lines, params.algorithm),
+        params.expected_lines,
     )?;
     Ok(Value::Null)
 }
@@ -415,6 +418,7 @@ pub(super) fn unstage_hunk(params: HunkParams, repos: &Repos) -> Result<Value, E
         params.old_start,
         params.new_start,
         repo_service::wire::hunk_options(params.context_lines, params.algorithm),
+        params.expected_lines,
     )?;
     Ok(Value::Null)
 }
@@ -425,6 +429,7 @@ pub(super) fn discard_hunk(params: HunkParams, repos: &Repos) -> Result<Value, E
         params.old_start,
         params.new_start,
         repo_service::wire::hunk_options(params.context_lines, params.algorithm),
+        params.expected_lines,
     )?;
     Ok(Value::Null)
 }

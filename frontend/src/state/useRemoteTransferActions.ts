@@ -6,7 +6,7 @@ import { writeFetchPrune } from "../lib/fetchPrune";
 import { upstreamPushBranch, upstreamPushRemote } from "../lib/pushTarget";
 import { upstreamName } from "../lib/upstream";
 import { failureError, type MutationRunner } from "./useMutationRunner";
-import type { HistoryFetch, PullRequestCheckout, PullRequestHead, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
+import type { ForcePushLease, ForcePushPreview, HistoryFetch, PullRequestCheckout, PullRequestHead, RemoteInfo, TagInfo, UpstreamInfo } from "../ipc/RepoClient";
 import { refNameClash, takenNameMessage } from "../lib/takenNames";
 import type { AppState } from "./useAppState";
 import { withoutDialog } from "./workspaceDialog";
@@ -112,7 +112,13 @@ export interface RemoteTransferActions {
   closeAddRemoteDraft(): void;
   // Closes the force-push confirmation (`dialog` kind "forcePush") and drops the offer.
   cancelForcePush(): void;
-  forcePushCurrentBranch(remoteName: string, noVerify?: boolean): Promise<void>;
+  /**
+   * `leases`: what the confirmation showed (`getForcePushPreview`, #1493); the push is refused
+   * when a remote-tracking branch moved since, or has commits the branch never had.
+   */
+  forcePushCurrentBranch(remoteName: string, noVerify?: boolean, leases?: ForcePushLease[]): Promise<void>;
+  /** What a force push to `remoteName` replaces, for its confirmation (#1493). */
+  getForcePushPreview(remoteName: string): Promise<ForcePushPreview>;
   fetchAllRemotes(): Promise<void>;
   // Persists the Prune choice for this repo; every later fetch passes it explicitly.
   setFetchPrune(prune: boolean): void;
@@ -515,12 +521,16 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     },
     [client, startTransfer, repoPath, setState],
   );
+  const getForcePushPreview = useCallback(
+    (remoteName: string) => client.getForcePushPreview(repoPath, remoteName),
+    [client, repoPath],
+  );
   const cancelForcePush = useCallback(
     () => setState((prev) => ({ ...prev, forcePushOffer: null, dialog: withoutDialog(prev.dialog, "forcePush") })),
     [setState],
   );
   const forcePushCurrentBranch = useCallback(
-    (remoteName: string, noVerify = false) => {
+    (remoteName: string, noVerify = false, leases: ForcePushLease[] = []) => {
       // The lease targets what `force_push_current_branch` resolves under push.default (see
       // `lib/pushTarget.ts`), else the current branch's own name.
       // A stale-lease failure names the leased branch, else the current one.
@@ -537,10 +547,10 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
           setUpstream: false,
           force: true,
         },
-        push: { operation: "ForcePushBranch", remoteName },
+        push: { operation: "ForcePushBranch", remoteName, leases },
         forcePushTarget,
       });
-      return startTransfer(request, () => client.forcePushCurrentBranch(repoPath, remoteName, noVerify));
+      return startTransfer(request, () => client.forcePushCurrentBranch(repoPath, remoteName, noVerify, leases));
     },
     [client, startTransfer, repoPath, setState],
   );
@@ -810,6 +820,7 @@ export function useRemoteTransferActions(context: RemoteTransferContext): Remote
     closeAddRemoteDraft,
     cancelForcePush,
     forcePushCurrentBranch,
+    getForcePushPreview,
     fetchAllRemotes,
     setFetchPrune,
     pushBranch,

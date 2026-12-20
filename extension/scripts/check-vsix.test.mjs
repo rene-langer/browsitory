@@ -57,6 +57,17 @@ function elfX64() {
   return header;
 }
 
+// An ELF x86-64 header followed by program headers of the given types (PT_INTERP is 3).
+function elfX64WithProgramHeaders(types) {
+  const header = elfX64();
+  header.writeBigUInt64LE(64n, 32);
+  header.writeUInt16LE(56, 54);
+  header.writeUInt16LE(types.length, 56);
+  const programHeaders = Buffer.alloc(56 * types.length);
+  types.forEach((type, index) => programHeaders.writeUInt32LE(type, 56 * index));
+  return Buffer.concat([header, programHeaders]);
+}
+
 function machO(cpuType) {
   const header = Buffer.alloc(32);
   header.writeUInt32LE(0xfeedfacf, 0);
@@ -293,4 +304,17 @@ test("the command line requires a target, a version and a package", () => {
   assert.throws(() => parseOptions(["--target", "linux-x64", "x.vsix"]), /--version/);
   assert.throws(() => parseOptions(["--target", "linux-x64", "--version", "1.2.3"]), /package path/);
   assert.throws(() => parseOptions(["--target", "linux-arm64", "--version", "1.2.3", "x.vsix"]), /unsupported/);
+});
+
+// #1465: the linux-x64 sidecar runs on remote hosts of any distribution, so it must not need a
+// dynamic loader and a C library of a given version.
+test("reports a linux-x64 sidecar that needs a dynamic loader", () => {
+  const withSidecar = (data) =>
+    packageFiles().map((file) => (file.name === "extension/bin/vscode-sidecar" ? { ...file, data } : file));
+  // A static-pie binary has a PT_DYNAMIC (2) but no PT_INTERP (3).
+  assert.deepEqual(check(withSidecar(elfX64WithProgramHeaders([6, 1, 2]))), []);
+  assert.match(
+    check(withSidecar(elfX64WithProgramHeaders([6, 3, 1, 2]))).join("\n"),
+    /sidecar is dynamically linked \(it names a program interpreter\); build it for x86_64-unknown-linux-musl/,
+  );
 });

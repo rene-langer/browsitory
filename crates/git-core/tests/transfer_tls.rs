@@ -1,5 +1,5 @@
-//! `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath` for HTTPS remotes (#1294), compared
-//! with `git fetch`. The server is `openssl s_server` with a self-signed certificate made for the
+//! `http.sslVerify`, `http.sslCAInfo` and `http.sslCAPath` for HTTPS remotes (#1294), set in the
+//! user's config and compared with `git fetch`. The server is `openssl s_server` with a self-signed certificate made for the
 //! test: it answers any request with an HTML page, so a fetch that got past the certificate
 //! check fails on the page instead. Linux only: libgit2 uses OpenSSL there, and the system's TLS
 //! elsewhere, where Browsitory leaves the CA settings to the system (see `network.rs`).
@@ -123,9 +123,15 @@ fn fetch(repo: &git2::Repository) -> RemoteError {
     .expect_err("the server serves no repository")
 }
 
-/// `git fetch origin`'s stderr; it never succeeds against the server.
-fn git_fetch(dir: &Path) -> String {
-    let output = test_support::git_command(dir)
+/// `git fetch origin`'s stderr in `repo`, with its user config (`common::user_config`) as the
+/// global one; it never succeeds against the server.
+fn git_fetch(repo: &git2::Repository) -> String {
+    let mut git = test_support::git_command(repo.workdir().unwrap());
+    let user = repo.path().join("user.gitconfig");
+    if user.exists() {
+        git.env("GIT_CONFIG_GLOBAL", user);
+    }
+    let output = git
         .args(["fetch", "origin"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -138,7 +144,8 @@ fn git_rejects_the_certificate(stderr: &str) -> bool {
     stderr.contains("certificate")
 }
 
-/// A server signed by no CA the system knows: refused, as git refuses it, until the setting.
+/// A server signed by no CA the system knows: refused, as git refuses it, until the setting in
+/// the user's config.
 /// `with_git`: git's TLS library takes the setting too (curl with GnuTLS, as on Ubuntu, has no
 /// CA folder).
 fn refused_until(
@@ -148,11 +155,11 @@ fn refused_until(
 ) {
     let dir = tempfile::TempDir::new().unwrap();
     let server = TlsServer::start(dir.path(), name);
-    let (repo_dir, repo) = init_repo();
+    let (_repo_dir, repo) = init_repo();
     repo.remote("origin", &server.url()).unwrap();
 
     let refused = fetch(&repo);
-    let git_refused = git_fetch(repo_dir.path());
+    let git_refused = git_fetch(&repo);
     assert!(certificate_failure(&refused), "ours: {refused:?}");
     assert!(
         git_rejects_the_certificate(&git_refused),
@@ -163,7 +170,7 @@ fn refused_until(
     let past = fetch(&repo);
     assert!(!certificate_failure(&past), "ours: {past:?}");
     if with_git {
-        let git_past = git_fetch(repo_dir.path());
+        let git_past = git_fetch(&repo);
         assert!(!git_rejects_the_certificate(&git_past), "git's: {git_past}");
     }
 }
@@ -174,8 +181,7 @@ fn ssl_verify_false_skips_the_certificate_check_as_git_does() {
         return;
     }
     refused_until("browsitory-ssl-verify", true, |repo, _, _| {
-        repo.config()
-            .unwrap()
+        common::user_config(repo)
             .set_bool("http.sslVerify", false)
             .unwrap();
     });
@@ -187,8 +193,7 @@ fn ssl_ca_info_trusts_its_certificates_as_git_does() {
         return;
     }
     refused_until("browsitory-ssl-ca-info", true, |repo, server, _| {
-        repo.config()
-            .unwrap()
+        common::user_config(repo)
             .set_str("http.sslCAInfo", server.cert.to_str().unwrap())
             .unwrap();
     });
@@ -209,9 +214,43 @@ fn ssl_ca_path_trusts_its_certificates_as_git_does() {
             .status()
             .expect("run openssl rehash");
         assert!(rehashed.success(), "openssl rehash failed");
-        repo.config()
-            .unwrap()
+        common::user_config(repo)
             .set_str("http.sslCAPath", cas.to_str().unwrap())
             .unwrap();
     });
+}
+
+/// The TLS settings in the repository's own config change nothing: the server is still refused.
+/// Its CAs would otherwise be trusted by the whole process, for every repository opened after
+/// it. (git uses them for that repository.)
+#[test]
+fn the_repository_s_own_tls_settings_are_ignored() {
+    if !test_support::require_tool("openssl") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let server = TlsServer::start(dir.path(), "browsitory-repository-tls");
+    let cas = dir.path().join("cas");
+    std::fs::create_dir(&cas).unwrap();
+    std::fs::copy(&server.cert, cas.join("server.pem")).unwrap();
+    let rehashed = Command::new("openssl")
+        .arg("rehash")
+        .arg(&cas)
+        .status()
+        .expect("run openssl rehash");
+    assert!(rehashed.success(), "openssl rehash failed");
+    let settings: [(&str, &str); 3] = [
+        ("http.sslVerify", "false"),
+        ("http.sslCAInfo", server.cert.to_str().unwrap()),
+        ("http.sslCAPath", cas.to_str().unwrap()),
+    ];
+    for (key, value) in settings {
+        let (_repo_dir, repo) = init_repo();
+        repo.remote("origin", &server.url()).unwrap();
+        repo.config().unwrap().set_str(key, value).unwrap();
+
+        let refused = fetch(&repo);
+
+        assert!(certificate_failure(&refused), "{key}: {refused:?}");
+    }
 }
