@@ -40,6 +40,7 @@ mod read_lane;
 mod rebase;
 mod remote;
 mod restart;
+mod restricted;
 mod search;
 mod sequence;
 mod shallow;

@@ -236,3 +236,31 @@ fn a_commit_a_hook_refused_runs_no_maintenance() {
     );
     assert!(!repacked_within(dir.path(), STAYS));
 }
+
+/// In an untrusted VSCode workspace git's maintenance, which reads the repository's config and
+/// can run its `pre-auto-gc` hook, is skipped without a word: the commit itself goes through.
+#[test]
+fn an_untrusted_workspace_s_commit_runs_no_maintenance() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, _repo) = packed_repo();
+    stage_a_change(dir.path());
+    let worker = Worker::spawn_with_trust(
+        dir.path().to_path_buf(),
+        crate::worker::WorkspaceTrust::restricted(),
+    )
+    .unwrap();
+    let (events, _rx) = mpsc::channel();
+
+    let outcome = worker
+        .handle()
+        .commit("change".into(), false, Vec::new(), events)
+        .unwrap();
+
+    assert!(
+        matches!(outcome, git_core::commit::CommitOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
+    assert!(!repacked_within(dir.path(), STAYS));
+}
