@@ -10,31 +10,59 @@ function dateStyleOf(format: DateFormat | DateStyle): DateStyle {
   return typeof format === "string" ? { date: format, time: "System" } : format;
 }
 
+/** Options for `formatAbsoluteDate` and `formatTime`: `seconds` adds them (the operation log, #1460). */
+export interface TimeOptions {
+  seconds?: boolean;
+}
+
 /**
  * One date formatter for the whole app (#675), following Preferences → Appearance → Date format
  * and Time: `Iso` is `YYYY-MM-DD HH:MM` in local time, `System` the locale's short date and time
  * (`Intl.DateTimeFormat` with the operating system's or webview's locale, or `locale`). Neither
- * shows seconds. The time is 12-hour (`2:05 PM`) or 24-hour when chosen (#1255); otherwise ISO
- * dates keep ISO 8601's 24 hours and the locale's date its own clock.
+ * shows seconds unless asked. The time is 12-hour (`2:05 PM`) or 24-hour when chosen (#1255);
+ * otherwise ISO dates keep ISO 8601's 24 hours and the locale's date its own clock.
  */
 export function formatAbsoluteDate(
   timestampSeconds: number,
   format: DateFormat | DateStyle = "Iso",
   locale?: string,
+  options: TimeOptions = {},
 ): string {
-  const { date: dateFormat, time } = dateStyleOf(format);
+  const style = dateStyleOf(format);
+  if (style.date === "System") {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: "short",
+      timeStyle: options.seconds ? "medium" : "short",
+      ...clockOf(style),
+    }).format(new Date(timestampSeconds * 1000));
+  }
+  return `${formatShortDate(timestampSeconds)} ${formatTime(timestampSeconds, style, locale, options)}`;
+}
+
+/** The time of day alone, written as `formatAbsoluteDate` writes it. */
+export function formatTime(
+  timestampSeconds: number,
+  format: DateFormat | DateStyle = "Iso",
+  locale?: string,
+  options: TimeOptions = {},
+): string {
+  const style = dateStyleOf(format);
   const date = new Date(timestampSeconds * 1000);
-  if (dateFormat === "System") {
-    const clock = time === "System" ? {} : { hour12: time === "H12" };
-    return new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", ...clock }).format(date);
+  if (style.date === "System") {
+    const timeStyle = options.seconds ? "medium" : "short";
+    return new Intl.DateTimeFormat(locale, { timeStyle, ...clockOf(style) }).format(date);
   }
   const pad = (n: number) => String(n).padStart(2, "0");
-  const day = formatShortDate(timestampSeconds);
-  if (time === "H12") {
+  const minutes = options.seconds ? `${pad(date.getMinutes())}:${pad(date.getSeconds())}` : pad(date.getMinutes());
+  if (style.time === "H12") {
     const hours = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
-    return `${day} ${hours}:${pad(date.getMinutes())} ${date.getHours() < 12 ? "AM" : "PM"}`;
+    return `${hours}:${minutes} ${date.getHours() < 12 ? "AM" : "PM"}`;
   }
-  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${pad(date.getHours())}:${minutes}`;
+}
+
+function clockOf(style: DateStyle): { hour12?: boolean } {
+  return style.time === "System" ? {} : { hour12: style.time === "H12" };
 }
 
 /** The date alone, for narrow columns: local `YYYY-MM-DD`, or the locale's short date. */
@@ -54,8 +82,9 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 ];
 
 /**
- * "3 days ago"-style label for a Unix-seconds timestamp, relative to `nowMs`. English unless a
- * `locale` is given, like the rest of the interface (#675).
+ * "3 days ago"-style label for a Unix-seconds timestamp, relative to `nowMs`. English whatever the
+ * Date format unless a `locale` is given: it is words, and the interface is English only (#675,
+ * #1461).
  */
 export function formatRelativeDate(timestampSeconds: number, nowMs: number = Date.now(), locale = "en"): string {
   const diffSeconds = Math.round(timestampSeconds - nowMs / 1000);

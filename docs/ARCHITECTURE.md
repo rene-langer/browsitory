@@ -757,6 +757,25 @@ registers its handlers there and shows the verdict on its rows like a branch dra
 multi-selection's for several commits, and only the current branch takes the drop. The drop
 menu's choice runs back through the session: the pick, the parent picker or a sequence.
 
+### Language, dates and numbers
+
+Browsitory 1.0 is English only (owner decision on #1461): every string is an English literal in
+its component, plurals are built in place, backend error text is shown as it comes with an
+English hint by its kind (`lib/errorMessages.ts`), the extension's contributions have no
+`package.nls.json`, `<html lang="en">` is fixed, and the layout isn't checked right to left.
+There is no i18n framework; what one would take is in #1508 (Backlog).
+
+What does follow the user's locale is formatting, and it follows one rule, Preferences →
+Appearance → **Date format**: with **ISO** (the default) dates are `YYYY-MM-DD HH:MM` and
+numbers English (`1,234`, `1.5 s`); with **System**, dates, times and numbers all use the
+operating system's or webview's locale, as `Intl` sees it. Dates go through `lib/formatDate.ts`
+(`formatAbsoluteDate`, `formatShortDate`, `formatTime`, each taking `useDateFormat()`, which
+carries **Time** too), numbers through `lib/formatNumber.ts` (`formatNumber`, and
+`formatBytes` in `lib/fileSize.ts` on top of it): counts, sizes, durations, the find bar's and
+the search's status. No component calls `toLocaleString` or `Intl` with a hard-coded or default
+locale of its own. Words stay English whatever the setting: "3 days ago"
+(`formatRelativeDate`), the history's compact ages ("5m", "2d") and the units ("lines", "KB").
+
 ## git2 API gotchas
 
 - `StatusEntry::path()`, `Signature::name()`/`email()`, and `Reference::shorthand()` return
@@ -5004,6 +5023,17 @@ keeps it set while any mutation runs, so a transfer that ends first doesn't clea
   method needs no edit in the tests. `useAppState` tests use `transferClient` in
   `frontend/src/state/useAppStateTestClient.ts`, which adds an empty repository tracking
   `origin/main` on top.
+- Accessibility (#1458): axe-core runs over the rendered app. `frontend/src/Accessibility.test.tsx`
+  renders the workspace (graph, sidebar tree, changes, diff, commit box, a commit), every page
+  of Preferences, the command palette and a menu, a form dialog, a confirmation, the operation
+  log and both views of the merge editor; `frontend/src/test/axe.ts` fails on serious and
+  critical violations. jsdom has no layout, so colour contrast and visible-text rules are left
+  to the E2E suites: `e2e/specs/accessibility.spec.ts` checks the main window, a commit and
+  Preferences in the light and the dark palette, and `extension/e2e/src/specs/accessibility.spec.ts`
+  the extension's view and Preferences in VSCode's theme. A violation the checks accept is a
+  `KNOWN_VIOLATIONS` entry, the same in all three helpers: one rule, a selector for the
+  elements, and the reason or its issue. axe-core is MPL-2.0, an owner exception for dev and
+  test use (`docs/LICENSE_COMPLIANCE.md`).
 - Transport parity (#306): `frontend/src/ipc/transportParity.test.ts` calls every method of
   both `RepoClient` implementations with a mocked transport and records the backend name and
   params each sends; the params must match for every method both send (#504). It checks those names against four generated lists in `frontend/src/ipc/generated/`:

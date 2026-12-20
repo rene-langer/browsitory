@@ -23,6 +23,8 @@ import { wrapLines } from "../lib/wordWrap";
 import { DiffLineContent } from "./DiffLineContent";
 import { DIFF_WINDOW_LINES, collapseReason, diffLineCount, windowHunks } from "../lib/largeDiff";
 import { hunkRange } from "../lib/hunkRange";
+import { formatNumber } from "../lib/formatNumber";
+import { useDateFormat } from "../state/useDateFormat";
 import { EMPTY_LINES, useFindDocument } from "./findDocument";
 import styles from "./DiffView.module.css";
 
@@ -141,8 +143,6 @@ export interface WholeFileToggle {
   onToggle: () => void;
   tooLongLines: number | null;
 }
-
-const lineCount = new Intl.NumberFormat("en-US");
 
 /**
  * `hunks === null` means "not loaded yet" (renders a loading placeholder); `[]` is a real,
@@ -281,6 +281,7 @@ export function DiffView({
     setShownLimit(DIFF_WINDOW_LINES);
   }
 
+  const dateFormat = useDateFormat();
   const totalLines = useMemo(() => (hunks === null ? 0 : diffLineCount(hunks)), [hunks]);
   const collapsed = opened ? null : collapseReason(path, totalLines);
   // Where each hunk starts, in lines from the top of the diff.
@@ -405,7 +406,7 @@ export function DiffView({
       {partialActionsDisabled && <p className={styles.hint}>Turn off Ignore whitespace to stage partially.</p>}
       {wholeFileOn && wholeFile?.tooLongLines != null && (
         <p className={styles.hint}>
-          This file is too long to show whole ({lineCount.format(wholeFile.tooLongLines)} lines); showing the
+          This file is too long to show whole ({formatNumber(wholeFile.tooLongLines, dateFormat)} lines); showing the
           changes with context instead.
         </p>
       )}
@@ -423,7 +424,7 @@ export function DiffView({
   }
 
   if (collapsed !== null || windowed === null) {
-    const count = lineCount.format(totalLines);
+    const count = formatNumber(totalLines, dateFormat);
     return (
       <>
         {hint}
@@ -839,10 +840,10 @@ export function DiffView({
       {notShown > 0 && (
         <div className={styles.more}>
           <span>
-            {lineCount.format(notShown)} more {notShown === 1 ? "line" : "lines"} not shown.
+            {formatNumber(notShown, dateFormat)} more {notShown === 1 ? "line" : "lines"} not shown.
           </span>
           <button type="button" onClick={() => setShownLimit(limit + DIFF_WINDOW_LINES)}>
-            Show {lineCount.format(Math.min(DIFF_WINDOW_LINES, notShown))} more
+            Show {formatNumber(Math.min(DIFF_WINDOW_LINES, notShown), dateFormat)} more
           </button>
           {notShown > DIFF_WINDOW_LINES && (
             <button type="button" onClick={() => setShownLimit(Number.POSITIVE_INFINITY)}>

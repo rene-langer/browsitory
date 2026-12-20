@@ -1,5 +1,12 @@
-/** "512 B", "12.3 KB", "24.1 MB" (base 1024, one decimal above bytes). */
-export function formatBytes(n: number): string {
+import type { DateFormat } from "../ipc/RepoClient";
+import type { DateStyle } from "./formatDate";
+import { formatNumber } from "./formatNumber";
+
+/**
+ * "512 B", "12.3 KB", "24.1 MB" (base 1024, one decimal above bytes), with the date format's
+ * digits (`formatNumber`).
+ */
+export function formatBytes(n: number, format: DateFormat | DateStyle = "Iso", locale?: string): string {
   if (n < 1024) return `${n} B`;
   const units = ["KB", "MB", "GB"];
   let value = n / 1024;
@@ -8,5 +15,6 @@ export function formatBytes(n: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toFixed(1)} ${units[unit]}`;
+  const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false };
+  return `${formatNumber(value, format, digits, locale)} ${units[unit]}`;
 }
