@@ -3747,7 +3747,11 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   pointer's size and SHA-256 (hashed while spooled), else the pointer itself; git-lfs would
   download a missing object with the repository's own server, proxy, TLS and credential
   settings, and `GIT_LFS_SKIP_SMUDGE` makes it write the pointer even of an object it has.
-  `lfs.storage` isn't read; transfers (fetching and pushing objects) aren't implemented. Pinned
+  `lfs.storage` isn't read; transfers (fetching and pushing objects) aren't implemented. A cost
+  libgit2 sets: hashing a stat-dirty work-tree file through a filter for status or a diff
+  (`git_odb__hashfd_filtered`) reads the whole file into memory first, where git streams it; a
+  large LFS file costs its size once per status that finds it stat-dirty (the index refresh
+  then records its stat). Pinned
   by `crates/git-core/tests/filter_drivers.rs` (one user config for the binary; twins run the
   git CLI with it; a Perl ROT13 `process` filter; the Git LFS clean tests `require_tool`
   `git-lfs`) and `filter_drivers_restricted.rs`, plus the sidecar's
