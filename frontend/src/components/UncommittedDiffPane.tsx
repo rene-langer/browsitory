@@ -166,6 +166,11 @@ const UNTRACKED_HIDDEN_NOTE =
   "Untracked files aren't listed: status.showUntrackedFiles is set to no, as for git status. " +
   "Stage all and Delete untracked… leave them alone.";
 
+const PARTIAL_CLONE_NOTE =
+  "This repository is a partial clone: git downloads some of its files only when they're needed, " +
+  "and Browsitory can't download them. A diff, blame or switch that needs one fails: run it with git in " +
+  "a terminal, or download the missing files with git backfill.";
+
 /** A working tree file to make current (#1353); each request is a new object. */
 export interface WorkingFileRequest {
   path: string;
@@ -350,6 +355,7 @@ export function UncommittedDiffPane({
   // Dismissed until the files it names change.
   const [dismissedUnlisted, setDismissedUnlisted] = useState<string | null>(null);
   const [untrackedNoteDismissed, setUntrackedNoteDismissed] = useState(false);
+  const [partialCloneNoteDismissed, setPartialCloneNoteDismissed] = useState(false);
   const layout = useFileListLayout();
   // The current file's diff only, or every shown file's diff stacked (#793).
   const stackedView = useDiffLayout() === "stacked";
@@ -1390,6 +1396,14 @@ export function UncommittedDiffPane({
           <GoToNotice
             notice={{ message: UNTRACKED_HIDDEN_NOTE, action: null }}
             onDismiss={() => setUntrackedNoteDismissed(true)}
+          />
+        </div>
+      )}
+      {headInfo.partialClone === true && !partialCloneNoteDismissed && (
+        <div className={styles.filterNotice}>
+          <GoToNotice
+            notice={{ message: PARTIAL_CLONE_NOTE, action: null }}
+            onDismiss={() => setPartialCloneNoteDismissed(true)}
           />
         </div>
       )}

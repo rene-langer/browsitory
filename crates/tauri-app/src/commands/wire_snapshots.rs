@@ -232,6 +232,10 @@ fn clone_errors() -> Vec<(String, CloneErrorDto)> {
             "Open".into(),
             RepoError::Open(git2::Error::from_str("could not open")),
         ),
+        (
+            "UnsupportedFormat".into(),
+            RepoError::UnsupportedFormat(git_core::repo_format::UnsupportedFormat::Reftable),
+        ),
         ("AlreadyRepository".into(), RepoError::AlreadyRepository),
         (
             "Init".into(),
@@ -245,6 +249,7 @@ fn clone_errors() -> Vec<(String, CloneErrorDto)> {
     assert_every_variant!(
         init_errors.iter().map(|(_, error)| error),
         RepoError::Open(_),
+        RepoError::UnsupportedFormat(_),
         RepoError::AlreadyRepository,
         RepoError::Init(_),
         RepoError::Io(_),

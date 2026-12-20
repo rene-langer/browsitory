@@ -26,7 +26,9 @@ moved, the log says why and the old folder is left as it was.
 
 Before you report a problem, check [Known limitations](limitations.md): it lists what Browsitory
 does differently from git, or not at all. Report problems on
-[GitHub](https://github.com/rene-langer/browsitory/issues).
+[GitHub](https://github.com/rene-langer/browsitory/issues). Report a security problem privately,
+as [the security policy](https://github.com/rene-langer/browsitory/blob/main/SECURITY.md) says,
+not in a public issue.
 
 ## A remote can't be reached behind a proxy or an internal CA
 
@@ -67,6 +69,20 @@ keep working. **Reload tab** reads the repository again (your commit message dra
 **Close tab** closes it, and **Copy details** copies the version and the error for a bug report.
 If the window itself can't be drawn, it shows "Browsitory couldn't show this window" with
 **Reload**, which opens your repositories again (your commit message drafts stay too). Either way the error also goes to the log.
+
+## A repository that doesn't open: reftable, SHA-256, an unknown extension
+
+A repository in a format libgit2 can't read is refused with a message that names it: reftable
+refs (convert them with `git refs migrate --ref-format=files`), SHA-256 object names, a newer
+repository format version, or an extension. See
+[Repository formats Browsitory can't open](opening-repositories.md#repository-formats-browsitory-cant-open).
+
+## "This partial clone hasn't downloaded an object this needs"
+
+The repository is a partial clone (`git clone --filter`), and the action needs a file or folder
+the clone hasn't downloaded, which Browsitory can't download. Run the action with git in a
+terminal, or download the missing files with `git backfill`. See
+[Partial clones](opening-repositories.md#partial-clones).
 
 ## An invalid `core.ignorecase`
 
