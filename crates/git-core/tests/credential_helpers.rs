@@ -538,8 +538,8 @@ fn a_push_signs_in_with_the_helper_and_stores_the_credential() {
     );
 }
 
-fn background_fetch(repo: &git2::Repository) {
-    let outcome = fetch_all_as(
+fn background_fetch(repo: &git2::Repository) -> Vec<(String, TransferErrorKind)> {
+    fetch_all_as(
         TransferOperation::BackgroundFetch,
         repo,
         None,
@@ -550,12 +550,34 @@ fn background_fetch(repo: &git2::Repository) {
         &mut Quiet,
         &|| false,
     )
-    .unwrap();
-    assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+    .unwrap()
+    .failed
+}
+
+/// As a saved token (`CredentialSession`), a helper may make the system ask to unlock its
+/// store (a keychain, a keyring): the background fetch asks only a helper that already answered
+/// a transfer the user started in this process.
+#[test]
+fn a_background_fetch_never_asks_a_helper_first() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let helper = Helper::new();
+    let command = helper.command("A", &["username=alice", "password=s3cret"]);
+    let (_root, server) = served();
+    let (_dir, repo) = repo_for(&server, &[("credential.helper", &command)]);
+
+    let failed = background_fetch(&repo);
+
+    assert_eq!(
+        failed,
+        [("origin".to_string(), TransferErrorKind::MissingCredential)]
+    );
+    assert_eq!(helper.log(), "");
 }
 
 #[test]
-fn a_background_fetch_asks_helpers_not_to_prompt() {
+fn a_background_fetch_asks_a_helper_that_answered_before_not_to_prompt() {
     if !test_support::require_tool("git") {
         return;
     }
@@ -563,9 +585,12 @@ fn a_background_fetch_asks_helpers_not_to_prompt() {
     let command = helper.command("A", &["env", "username=alice", "password=s3cret"]);
     let (_root, server) = served();
     let (_dir, repo) = repo_for(&server, &[("credential.helper", &command)]);
+    fetch(&repo, &mut NoSavedCredential).unwrap();
+    helper.clear();
 
-    background_fetch(&repo);
+    let failed = background_fetch(&repo);
 
+    assert_eq!(failed, []);
     let log = helper.log();
     assert!(
         log.starts_with("A get\n  env prompt=0 gcm=never in-repo=no\n"),
