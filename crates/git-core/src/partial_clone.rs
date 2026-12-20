@@ -61,8 +61,19 @@ pub fn missing_object_message(original: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::is_missing_object;
+    use super::{is_missing_object, missing_object_message};
     use git2::{ErrorClass, ErrorCode};
+
+    #[test]
+    fn the_message_says_what_happened_then_libgit2s_text() {
+        assert_eq!(
+            missing_object_message("object not found - no match for id (5626abf)"),
+            "This partial clone hasn't downloaded an object this needs, and Browsitory can't \
+             download it. Run the same action with git in a terminal, which downloads what it \
+             needs, or download the missing files with git backfill (Git 2.49 or newer). (object \
+             not found - no match for id (5626abf))"
+        );
+    }
 
     fn error(code: ErrorCode, class: ErrorClass) -> git2::Error {
         git2::Error::new(code, class, "message")
