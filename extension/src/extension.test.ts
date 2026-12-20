@@ -153,6 +153,8 @@ function createHarness() {
       executeCommand: vi.fn(async () => undefined),
     },
     workspace: {
+      /** A trusted workspace, VSCode's default; the bridge tells an untrusted one's sidecar. */
+      isTrusted: true,
       workspaceFolders: undefined as undefined | Array<{ uri: { scheme: string; fsPath: string } }>,
       /** The documents VSCode has open, diff editor sides included (#1132). */
       textDocuments: [] as Array<{ uri: unknown }>,
