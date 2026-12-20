@@ -108,6 +108,7 @@ pub fn list_branches_cached(
 ) -> Result<Vec<BranchInfo>, BranchError> {
     let config = crate::remote_url_includes::config(repo)?;
     cache.begin(repo);
+    let remotes = &mut crate::remote_cache::Remotes::new(repo);
     let mut pairs = Vec::new();
     let mut branches = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {
@@ -116,19 +117,19 @@ pub fn list_branches_cached(
             continue;
         };
         let configured = crate::remote::configured_upstream(&config, name)?;
-        let upstream_gone = configured
-            .as_ref()
-            .is_some_and(|(remote, remote_branch)| upstream_is_gone(repo, remote, remote_branch));
+        let upstream_gone = configured.as_ref().is_some_and(|(remote, remote_branch)| {
+            upstream_is_gone(remotes, remote, remote_branch)
+        });
         let (ahead, behind) = match &configured {
             Some((remote, remote_branch)) => {
-                let pair = crate::remote::tracking_pair(repo, name, remote, remote_branch);
+                let pair = crate::remote::tracking_pair(remotes, name, remote, remote_branch);
                 pairs.extend(pair);
                 crate::remote::pair_ahead_behind(repo, cache, pair)
             }
             None => (None, None),
         };
         let tracking_name = configured.as_ref().and_then(|(remote, remote_branch)| {
-            crate::remote::upstream_tracking_name(repo, remote, remote_branch)
+            crate::remote::upstream_tracking_name(remotes, remote, remote_branch)
         });
         branches.push(BranchInfo {
             name: name.to_string(),
@@ -644,8 +645,13 @@ pub struct BranchTipTime {
 /// Whether the tracking ref of an upstream is missing, as git's `[gone]`: the ref
 /// `remote::upstream_tracking_ref` finds (#1407). An upstream no fetch refspec maps has none,
 /// and git shows no `[gone]` for it.
-fn upstream_is_gone(repo: &Repository, remote: &str, remote_branch: &str) -> bool {
-    crate::remote::upstream_tracking_ref(repo, remote, remote_branch)
+fn upstream_is_gone(
+    remotes: &mut crate::remote_cache::Remotes<'_>,
+    remote: &str,
+    remote_branch: &str,
+) -> bool {
+    let repo = remotes.repo();
+    crate::remote::upstream_tracking_ref(remotes, remote, remote_branch)
         .is_some_and(|tracking| repo.find_reference(&tracking).is_err())
 }
 
@@ -768,6 +774,7 @@ pub fn branch_cleanup(
         None => None,
     };
     let config = crate::remote_url_includes::config(repo)?;
+    let remotes = &mut crate::remote_cache::Remotes::new(repo);
     let mut merged = Vec::new();
     let mut gone = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {
@@ -795,7 +802,7 @@ pub fn branch_cleanup(
         else {
             continue;
         };
-        if upstream_is_gone(repo, &remote, &remote_branch) {
+        if upstream_is_gone(remotes, &remote, &remote_branch) {
             gone.push(GoneBranch {
                 commits_only: commits_only_on_branch(repo, &name)?,
                 name,

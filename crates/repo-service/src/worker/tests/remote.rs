@@ -204,6 +204,88 @@ fn cancel_transfer_reaches_a_worker_that_is_not_reading_its_command_channel() {
     assert!(handle.cancelled.is_cancelled(operation.as_str()));
 }
 
+/// A bare remote whose one commit has `files` files of distinct content, and an empty local
+/// repository with it as `origin`.
+fn bare_remote_with_files(files: usize) -> (TempDir, TempDir) {
+    let remote_dir = TempDir::new().expect("create bare remote");
+    let remote = Repository::init_bare(remote_dir.path()).expect("init bare remote");
+    let mut tree = remote.treebuilder(None).expect("tree builder");
+    for index in 0..files {
+        let blob = remote
+            .blob(format!("file {index}\n").as_bytes())
+            .expect("blob");
+        tree.insert(format!("f{index}.txt"), blob, 0o100644)
+            .expect("tree entry");
+    }
+    let tree = remote
+        .find_tree(tree.write().expect("write tree"))
+        .expect("tree");
+    let signature = git2::Signature::now("Test User", "test@example.com").expect("signature");
+    remote
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "files",
+            &tree,
+            &[],
+        )
+        .expect("commit");
+    remote.set_head("refs/heads/main").expect("HEAD");
+
+    let (local_dir, local) = init_repo();
+    local
+        .remote("origin", remote_dir.path().to_str().expect("remote path"))
+        .expect("add local remote");
+    (remote_dir, local_dir)
+}
+
+/// The `Progress` events of `events` as `(phase, current, total)`.
+fn progress_counts(
+    events: &[TransferEvent],
+) -> Vec<(git_core::remote::TransferPhase, usize, usize)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            TransferEvent::Progress(progress) => {
+                Some((progress.phase, progress.current, progress.total))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_fetch_of_many_objects_sends_a_bounded_number_of_progress_events_ending_with_the_total() {
+    // libgit2 reports progress about once per object (#1496).
+    let (_remote_dir, local_dir) = bare_remote_with_files(3_000);
+    let worker = Worker::spawn(local_dir.path().to_path_buf()).expect("spawn worker");
+    let (event_tx, event_rx) = mpsc::channel();
+
+    worker
+        .handle()
+        .fetch_remote("origin".into(), None, event_tx)
+        .expect("start fetch");
+    let events: Vec<_> = event_rx.iter().collect();
+
+    assert_eq!(completed(&events), (TransferOperation::Fetch, None));
+    let progress = progress_counts(&events);
+    // At most one every 100 ms within a phase: far fewer than the objects, however slow the
+    // machine (a fetch taking 30 s would still send only about 300).
+    assert!(
+        progress.len() < 300,
+        "{} progress events for 3,001 objects",
+        progress.len()
+    );
+    let last_received = progress
+        .iter()
+        .rfind(|(phase, _, total)| {
+            *phase == git_core::remote::TransferPhase::Receiving && *total > 0
+        })
+        .expect("a Receiving progress event with counts");
+    assert_eq!(last_received.1, last_received.2, "{progress:?}");
+}
+
 #[test]
 fn lists_remote_tracking_branches_after_a_fetch() {
     let (_source_dir, _remote_dir, local_dir) = local_and_bare_remote();

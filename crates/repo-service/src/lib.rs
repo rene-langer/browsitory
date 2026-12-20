@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod diagnostics;
 pub mod fonts;
 pub mod oplog;
+mod progress_throttle;
 pub mod pull_requests;
 pub mod user_commands;
 pub mod watch;
