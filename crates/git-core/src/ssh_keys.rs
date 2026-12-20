@@ -485,8 +485,8 @@ fn attempts(host: &SshHost, alias: &str, username: &str) -> Vec<Attempt> {
     attempts
 }
 
-/// Whether an agent can be reached: libgit2 fails the whole connection when it can't connect to
-/// one.
+/// Whether an agent may be reached. Asking one that isn't there only costs a refused attempt
+/// (libgit2 reports a failed agent connection as a refused key).
 fn agent_running() -> bool {
     if std::env::var_os("SSH_AUTH_SOCK").is_some_and(|socket| !socket.is_empty()) {
         return true;

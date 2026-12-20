@@ -4677,8 +4677,8 @@ check that tells an unknown host key from a changed one.
   (`tests/ssh_config.rs`).
 - **Sign-in (`ssh_keys::SshKeys`)**, used by `RemoteCredentialProvider` for SSH remotes, hands
   libgit2 one credential per call, as libgit2 asks again after each refused one: the agent when
-  one can be reached (`SSH_AUTH_SOCK`, or OpenSSH's named pipe on Windows; libgit2 fails the
-  whole connection when it can't connect to an agent, so none is tried otherwise) and
+  one may be reached (`SSH_AUTH_SOCK`, or OpenSSH's named pipe on Windows; without one, libgit2
+  would only report a refused key, so none is asked) and
   `IdentitiesOnly` is off, then each identity file that exists and that this build's libssh2 can
   read (`inspect`: OpenSSH and PEM formats; Windows' CNG build reads PEM RSA and DSA only), with
   its `.pub` beside it when there is one. The list restarts with each connection. An encrypted
