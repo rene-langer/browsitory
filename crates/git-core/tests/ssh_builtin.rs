@@ -48,7 +48,11 @@ impl CredentialProvider for BuiltinSsh {
     }
 }
 
+/// Also registers Browsitory's SSH transport, as the hosts do at startup, before any test of
+/// this file connects.
 fn available() -> bool {
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(git_core::repo::configure_libgit2);
     test_support::require("OpenSSH's sshd", SshServer::available())
         && test_support::require_tool("git")
 }
