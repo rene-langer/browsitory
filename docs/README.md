@@ -6,6 +6,9 @@
   Also published at <https://rene-langer.github.io/browsitory/>.
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each version. The app shows the same notes
   under **Release notes**.
+- [Compatibility and support](guide/compatibility.md): what a version number promises,
+  supported systems and versions, deprecation.
+- [SECURITY.md](../SECURITY.md): how to report a vulnerability privately, and its scope.
 
 ## For contributors
 

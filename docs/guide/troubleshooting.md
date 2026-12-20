@@ -26,7 +26,9 @@ moved, the log says why and the old folder is left as it was.
 
 Before you report a problem, check [Known limitations](limitations.md): it lists what Browsitory
 does differently from git, or not at all. Report problems on
-[GitHub](https://github.com/rene-langer/browsitory/issues).
+[GitHub](https://github.com/rene-langer/browsitory/issues). Report a security problem privately,
+as [the security policy](https://github.com/rene-langer/browsitory/blob/main/SECURITY.md) says,
+not in a public issue.
 
 ## A remote can't be reached behind a proxy or an internal CA
 
