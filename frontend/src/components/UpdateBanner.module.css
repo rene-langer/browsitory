@@ -23,6 +23,15 @@
   cursor: pointer;
 }
 
+.dismissButton {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+
 .failed {
   background: var(--color-danger-bg);
   color: var(--color-danger-text);

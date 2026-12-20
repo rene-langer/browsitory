@@ -206,7 +206,12 @@ lists every problem it found. It checks:
   `darwin-universal` and `darwin-universal-app`; any extra platform is checked the same way);
 - each `url` is the API URL of an uploaded asset of this release, of the platform's kind (for
   example `.msi` for `windows-x86_64-msi`, `.app.tar.gz` for the `darwin-*` keys);
-- each `signature` is the content of that asset's `.sig`.
+- each `signature` is the content of that asset's `.sig`;
+- `minimumSystemVersions` (below) names only `macos`, `windows` and `linux`, each with a dotted
+  version.
+
+The same step writes the release's minimum system versions into `latest.json` and uploads it
+again (`--set-system-floors`, see [Minimum system versions](#minimum-system-versions-os-floors)).
 
 A missing platform means two jobs wrote `latest.json` at the same time: re-run that platform's
 `build-release` job (the draft is still a draft). GitHub re-runs the jobs that depend on it too,
@@ -235,6 +240,51 @@ python3 scripts/check-updater-manifest.py --version "${tag#release/}" --assets "
 5. VSCode remote window (#1134): in a WSL or Remote - SSH window on Linux x64, install the
    published extension and check that the Explorer's context menu on a folder shows **Open in
    Browsitory** and that it opens the repository. No CI job runs a remote window.
+6. `latest.json` (step 1) has `minimumSystemVersions` with the values of
+   `crates/tauri-app/minimum-system-versions.json`.
+
+#### Minimum system versions (OS floors)
+
+An installed app must never download a release that won't start on its system (#1513).
+`latest.json` therefore carries the release's floors, by system:
+
+```json
+"minimumSystemVersions": { "macos": "10.13", "windows": "10.0", "linux": "2.39" }
+```
+
+- `macos`: the macOS version (`bundle.macOS.minimumSystemVersion`, Tauri's default 10.13 while
+  `tauri.conf.json` sets none);
+- `windows`: `major.minor.build` (10.0 is any Windows 10 or 11);
+- `linux`: the glibc version of the Linux build image (see
+  [Linux build image](#linux-build-image-glibc-floor)).
+
+They come from `crates/tauri-app/minimum-system-versions.json`; `publish-vsix-release` writes
+them into the draft's `latest.json` after the build jobs are done (tauri-action has no input for
+extra fields) and uploads it with `gh release upload --clobber`. The app reads the running
+system's version (`get_system_version`: `kern.osproductversion` on macOS, `RtlGetVersion` on
+Windows, `gnu_get_libc_version` on Linux) and compares the parts as numbers
+(`frontend/src/lib/systemFloor.ts`). Below a floor it doesn't download the update and shows
+"Browsitory vX needs macOS 13.0 or newer. This Mac has macOS 12.7.4, so vY is the last version of
+Browsitory for it." A system version it can't read, an unknown system or a manifest without the
+field offers the update, as before. Versions before 1.0.0 don't check at all.
+
+**To raise a floor safely:**
+
+1. Ship the check first: a floor may only rise in a release after one that checks (1.0.0), and
+   only in a minor or major release (`docs/guide/compatibility.md`).
+2. In the release that raises it, change `crates/tauri-app/minimum-system-versions.json` in the
+   same pull request as the bundle or build change: `bundle.macOS.minimumSystemVersion` in
+   `tauri.conf.json`, the Linux build image's pin (its glibc, checked with `objdump -T`), or the
+   Windows requirement. The floor must never be below what the bundle needs:
+   `scripts/test_check_updater_manifest.py` fails when the macOS floor is lower than the bundle's
+   `minimumSystemVersion`; for Linux and Windows, check it by hand.
+3. Update `docs/guide/compatibility.md`'s table and add a "Changes in behaviour" changelog
+   entry.
+4. After publishing, check step 6 above. An app below the new floor then keeps its version and
+   shows the notice; the second endpoint copies the field with the manifest.
+
+Apps older than 1.0.0 that update straight to a release with a higher floor still install it;
+that can't be changed after the fact.
 
 #### Second endpoint: the user guide site
 

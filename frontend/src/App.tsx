@@ -294,7 +294,8 @@ function AppContent({
             void runUpdateCheck().then((outcome) => {
               if (outcome.kind === "none") pushAppToast("Browsitory is up to date", { tone: "info" });
               else if (outcome.kind === "ready") pushAppToast(`Update v${outcome.version} is ready: restart to update`, { tone: "info" });
-              else setTabToolError(`Couldn't check for updates: ${outcome.message}`);
+              // `unsupported` (#1513): the update notice says the installed version is the last one.
+              else if (outcome.kind === "failed") setTabToolError(`Couldn't check for updates: ${outcome.message}`);
             });
           }
         : undefined,

@@ -402,6 +402,9 @@ li.fileRow.current {
      amend's author) scrolls inside itself. */
   max-height: 50vh;
   overflow-y: auto;
+  /* In a short pane (200 % zoom, #1524) the working tree's column would otherwise squeeze the
+     box to a strip; the pane scrolls instead. */
+  flex-shrink: 0;
 }
 
 /* Above the working-tree changes (Preferences → Layout, #1263): pinned to the pane's top, flush

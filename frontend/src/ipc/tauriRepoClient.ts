@@ -13,6 +13,7 @@ import type {
   OperationLogChange,
   RepoClient,
   RepoWatch,
+  SystemVersion,
   TransferProgress,
 } from "./RepoClient";
 import { createRepoClient } from "./createRepoClient";
@@ -267,6 +268,7 @@ export const tauriRepoClient: RepoClient = {
     };
   },
   recoverFromFailedUpdate: () => call<boolean>("recover_from_failed_update"),
+  getSystemVersion: () => call<SystemVersion>("get_system_version"),
   openLogs: () => call<void>("open_logs"),
   setZoom: (factor: number) => call<void>("set_zoom", { factor }),
   logFrontendError: (context: string, error: unknown) => logFrontendError(context, error),
