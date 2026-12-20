@@ -5116,6 +5116,7 @@ fn bisect_round_trips_through_the_sidecar() {
     assert_eq!(head["result"]["headId"], ids[3], "{head}");
 }
 
+#[cfg(unix)]
 impl Sidecar {
     /// The response to request `id`, skipping notifications (`hookProgress`) and other answers.
     fn response_to(&mut self, id: u64) -> serde_json::Value {
