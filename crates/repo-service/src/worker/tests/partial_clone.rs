@@ -79,6 +79,28 @@ fn a_diff_needing_an_object_not_downloaded_says_so() {
 }
 
 #[test]
+fn another_error_in_a_partial_clone_keeps_its_text() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let root = TempDir::new().unwrap();
+    let (clone, _, _) = blobless_clone(root.path());
+    let worker = Worker::spawn(clone).unwrap();
+    let handle = worker.handle();
+
+    let error = handle
+        .get_blame("HEAD".into(), "nope.txt".into())
+        .unwrap_err();
+
+    assert_eq!(error.kind, ErrorKind::Other, "{}", error.message);
+    assert!(
+        !error.message.contains("partial clone"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn blame_needing_an_object_not_downloaded_says_so() {
     if !test_support::require_tool("git") {
         return;

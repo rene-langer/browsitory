@@ -255,6 +255,61 @@ fn a_ref_storage_other_than_reftable_is_named_as_an_extension() {
     );
 }
 
+/// Sets `pairs` in `repo`'s own config file, which git can't read once they make the format
+/// unsupported.
+fn set_config(repo: &Path, pairs: &[(&str, &str)]) {
+    for (key, value) in pairs {
+        run(repo, &["config", "--file", ".git/config", key, value]);
+    }
+}
+
+#[test]
+fn an_object_format_other_than_sha1_and_sha256_is_named_as_an_extension() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    run(dir.path(), &["init", "-q", "repo"]);
+    let repo = dir.path().join("repo");
+    set_config(
+        &repo,
+        &[
+            ("core.repositoryformatversion", "1"),
+            ("extensions.objectFormat", "sha512"),
+        ],
+    );
+
+    assert_eq!(
+        open_error(&repo),
+        "This repository uses the Git extension extensions.objectformat, which Browsitory \
+         can't read. Use git on the command line for this repository."
+    );
+}
+
+#[test]
+fn a_sha1_object_format_is_not_named_with_an_unknown_extension() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    run(dir.path(), &["init", "-q", "repo"]);
+    let repo = dir.path().join("repo");
+    set_config(
+        &repo,
+        &[
+            ("core.repositoryformatversion", "1"),
+            ("extensions.objectFormat", "sha1"),
+            ("extensions.someFutureThing", "true"),
+        ],
+    );
+
+    assert_eq!(
+        open_error(&repo),
+        "This repository uses the Git extension extensions.somefuturething, which Browsitory \
+         can't read. Use git on the command line for this repository."
+    );
+}
+
 #[test]
 fn extensions_count_only_from_format_version_1_as_in_git() {
     if !test_support::require_tool("git") {

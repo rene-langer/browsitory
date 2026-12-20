@@ -58,3 +58,36 @@ pub fn is_missing_object(error: &(dyn Error + 'static)) -> bool {
 pub fn missing_object_message(original: &str) -> String {
     format!("{NOT_DOWNLOADED} ({original})")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_missing_object;
+    use git2::{ErrorClass, ErrorCode};
+
+    fn error(code: ErrorCode, class: ErrorClass) -> git2::Error {
+        git2::Error::new(code, class, "message")
+    }
+
+    #[test]
+    fn only_an_object_database_not_found_is_a_missing_object() {
+        assert!(is_missing_object(&error(
+            ErrorCode::NotFound,
+            ErrorClass::Odb
+        )));
+        assert!(!is_missing_object(&error(
+            ErrorCode::NotFound,
+            ErrorClass::Reference
+        )));
+        assert!(!is_missing_object(&error(
+            ErrorCode::GenericError,
+            ErrorClass::Odb
+        )));
+    }
+
+    #[test]
+    fn a_missing_object_counts_along_the_source_chain() {
+        let wrapped = crate::diff::DiffError::Diff(error(ErrorCode::NotFound, ErrorClass::Odb));
+        assert!(is_missing_object(&wrapped));
+        assert!(!is_missing_object(&crate::diff::DiffError::UnbornHead));
+    }
+}
