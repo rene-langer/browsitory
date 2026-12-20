@@ -22,6 +22,16 @@
   "engines": {
     "vscode": "^1.134.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode your user commands don't run. The repository's git hooks still run when you commit, push or switch branches, as with git in a terminal."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Browsitory needs the repository on a file system."
+    }
+  },
   "categories": [
     "SCM Providers",
     "Visualization"
