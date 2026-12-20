@@ -38,9 +38,6 @@
         "desktopTemplate": "linux/browsitory.desktop"
       }
     },
-    "macOS": {
-      "minimumSystemVersion": "13.0"
-    },
     "windows": {
       "nsis": {
         "installerHooks": "windows/installer-hooks.nsh"

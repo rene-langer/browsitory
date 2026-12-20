@@ -17,7 +17,8 @@ Download the installer for your system from the
 
 On Linux, the app needs glibc 2.39 or newer (for example Ubuntu 24.04, Debian 13, Fedora 40 or
 newer) and WebKitGTK 4.1. [Compatibility and support](compatibility.md) lists every supported
-system and what is tested on it.
+system and what is tested on it. On macOS 12 and older the app may still start, but it isn't
+supported or tested there, and a later release will refuse to install on them.
 
 The installers are not signed with an Apple or Microsoft certificate yet, so your system may
 warn you the first time:

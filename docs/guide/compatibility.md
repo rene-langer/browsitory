@@ -77,20 +77,27 @@ Windows.
 | Linux x64 (desktop app) | glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer) and WebKitGTK 4.1 | Built on Ubuntu 24.04; tested (backend tests and the app's end-to-end tests) on GitHub's current Ubuntu runner |
 | macOS, Apple silicon | macOS 13 | Tested (backend tests) on GitHub's `macos-latest` runner |
 | macOS, Intel | macOS 13 | Built only (the app as part of the universal `.dmg`), not tested |
+| macOS 12 and older | not supported | The app may still start there, but nothing tests it |
 | Windows x64 | Windows 10 and 11, with Microsoft Edge WebView2 | Tested (backend tests) on GitHub's `windows-latest` runner (Windows Server) |
 | VSCode extension | VSCode 1.134 | End-to-end tests run on Linux in one pinned, recent VSCode release; 1.134 itself is not tested. The macOS and Windows packages are built and checked only |
+| VSCode extension on Linux x64 | any distribution VSCode runs on, Alpine Linux excepted | Its helper program starts in Ubuntu 22.04, Debian 12, Rocky Linux 9 and Amazon Linux 2023 containers on every change |
 
-The extension runs on the same systems as the desktop app; in a remote window (WSL,
-Remote - SSH, Dev Containers) the remote machine has to be Linux x64 with glibc 2.39 or newer.
+The extension runs on Linux x64, macOS and Windows x64 as the desktop app does, with the macOS
+floor above. In a remote window (WSL, Remote - SSH, Dev Containers, GitHub Codespaces) it runs on
+the remote machine, which has to be Linux x64; see [Install](install.md#vscode-extension).
 Editors that install from Open VSX (VSCodium, Cursor and others) are not tested.
 
 ??? note "Details"
     - **Linux:** the Linux packages need at least the glibc of the system they are built on,
       Ubuntu 24.04. That leaves out Ubuntu 22.04, Debian 12 and RHEL, Alma and Rocky Linux 9;
       this is deliberate, so the builds can keep using a supported build image. The extension's
-      program has the same floor.
-    - **macOS:** the app declares macOS 13 as its minimum, so older macOS versions refuse to
-      install or start it. Only the runner's macOS version, on Apple silicon, is tested.
+      helper program doesn't have this floor: it is built without a dependency on the system's C
+      library.
+    - **macOS:** macOS 13 is the oldest supported version. The app doesn't yet declare it, so
+      macOS 10.13 to 12 may still install and start it, unsupported and untested. A later
+      release will refuse to install below macOS 13, once the app's updater checks the macOS
+      version before it offers an update, so that an update never leaves an app that won't
+      start. Only the runner's macOS version, on Apple silicon, is tested.
     - **Windows:** the installers download WebView2 when it is missing, so installing on a
       computer without WebView2 needs an internet connection. Windows 11 and current Windows 10
       have it already.
