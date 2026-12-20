@@ -30,7 +30,7 @@ export function LineHistoryButton({
   return (
     <ReasonButton
       reason={selected === null ? NO_LINES : null}
-      aria-label={label === null ? `History of selected lines of ${path}` : `History of ${label} of ${path}`}
+      aria-label={label === null ? `Line history of ${path}` : `History of ${label} of ${path}`}
       // Keep the text selection: a click must not clear it before it is read.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {

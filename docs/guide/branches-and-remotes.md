@@ -302,7 +302,12 @@ its tooltip names the upstream ("origin/feature-x was deleted on the remote").
 
     **Proxy and certificates.** Fetch, pull, push, clone and submodule transfers use the proxy
     git uses: `remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, then the `https_proxy`
-    and `http_proxy` environment variables (unless `no_proxy` names the host). libgit2 tunnels
+    and `http_proxy` environment variables (unless `no_proxy` names the host). Unlike git,
+    Browsitory reads the proxy and certificate settings only from your global, XDG or system
+    git config, never from a repository's own `.git/config` (or a file it includes): set them
+    with `git config --global` (see
+    [Opening repositories you don't trust](security.md#what-a-repository-can-make-browsitory-run)).
+    The environment variables still count. libgit2 tunnels
     `https://` remotes through it. A plain `http://` remote can't go through a proxy (libgit2,
     the Git library Browsitory uses, would connect to it directly), so while a proxy applies to
     it, Browsitory refuses to fetch, pull, push or clone it instead of going around your proxy:

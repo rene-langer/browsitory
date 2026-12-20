@@ -124,12 +124,23 @@ function BranchChip({
             ? `${unbornBranch} (no commits yet)`
             : "no branch"));
   const tracking = current !== null && upstream !== null ? upstreamName(upstream) : null;
-  const label = `Current branch ${name}${tracking === null ? "" : `, tracking ${tracking}`}. Switch branch…`;
+  // Named by its text, the visible part included as shown (#1458): "Current branch main,
+  // tracking origin/main. Switch branch…".
   return (
-    <button type="button" className={styles.branchChip} aria-label={label} title="Switch branch, or create one" onClick={onOpenSwitcher}>
+    <button type="button" className={styles.branchChip} title="Switch branch, or create one" onClick={onOpenSwitcher}>
       <GitBranch size={14} aria-hidden="true" />
+      <span className={styles.srOnly}>Current branch</span>{" "}
       <span className={styles.branchName}>{name}</span>
-      {tracking !== null && <span className={styles.tracking}>→ {tracking}</span>}
+      {tracking !== null && (
+        <>
+          <span className={styles.srOnly}>, tracking</span>{" "}
+          <span className={styles.tracking}>
+            <span aria-hidden="true">→ </span>
+            {tracking}
+          </span>
+        </>
+      )}
+      <span className={styles.srOnly}>. Switch branch…</span>
     </button>
   );
 }

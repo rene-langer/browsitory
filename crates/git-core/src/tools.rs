@@ -226,15 +226,19 @@ pub fn is_terminal_tool(name: &str) -> bool {
     TERMINAL_TOOLS.contains(&name)
 }
 
-/// The levels whose files the user wrote: never a repository's own config.
+/// The levels whose files the user wrote, highest priority first: never a repository's own
+/// config (local, worktree, and the files those include).
+pub(crate) const USER_LEVELS: [ConfigLevel; 4] = [
+    ConfigLevel::Global,
+    ConfigLevel::XDG,
+    ConfigLevel::System,
+    ConfigLevel::ProgramData,
+];
+
+/// A user level's priority (higher wins); `None` for a repository's own level.
 fn trust_rank(level: ConfigLevel) -> Option<u8> {
-    match level {
-        ConfigLevel::ProgramData => Some(1),
-        ConfigLevel::System => Some(2),
-        ConfigLevel::XDG => Some(3),
-        ConfigLevel::Global => Some(4),
-        _ => None,
-    }
+    let position = USER_LEVELS.iter().position(|user| *user == level)?;
+    Some((USER_LEVELS.len() - position) as u8)
 }
 
 /// Matches a config entry name against `section[.subsection].variable`: section and variable

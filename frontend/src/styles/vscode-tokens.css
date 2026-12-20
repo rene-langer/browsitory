@@ -46,9 +46,20 @@ html:root[data-host="vscode"] {
 
   /* Diff lines */
   --color-diff-add-bg: var(--vscode-diffEditor-insertedLineBackground, var(--vscode-diffEditor-insertedTextBackground));
-  --color-diff-add-text: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground));
+  /* The git decoration colours are made for file names in the Explorer and fall just short of
+     4.5:1 as small text on some dark themes (#1458): a quarter of the foreground keeps the hue
+     and lifts the contrast. */
+  --color-diff-add-text: color-mix(
+    in srgb,
+    var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)) 75%,
+    var(--vscode-foreground)
+  );
   --color-diff-remove-bg: var(--vscode-diffEditor-removedLineBackground, var(--vscode-diffEditor-removedTextBackground));
-  --color-diff-remove-text: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-errorForeground));
+  --color-diff-remove-text: color-mix(
+    in srgb,
+    var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-errorForeground)) 75%,
+    var(--vscode-foreground)
+  );
   --color-diff-context-text: var(--vscode-editor-foreground, var(--vscode-foreground));
 
   /* Tones. The themes' warning and info foregrounds are made for icons and fail as text on

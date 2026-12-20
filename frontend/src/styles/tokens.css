@@ -197,7 +197,8 @@
     --color-accent: #f2a23c;
     --color-accent-hover: #f6b462;
     --color-accent-text: #1b1d22;
-    --color-accent-fg: #f2a23c;
+    /* Lighter than the fill: 4.5:1 even on the accent tint over a selected row (#1458). */
+    --color-accent-fg: #f7b764;
     --color-accent-tint: color-mix(in srgb, var(--color-accent) 16%, transparent);
     --color-focus-ring: #6cb0ff;
     --color-selected-bg: #353a45;
@@ -251,7 +252,8 @@
   --color-accent: #f2a23c;
   --color-accent-hover: #f6b462;
   --color-accent-text: #1b1d22;
-  --color-accent-fg: #f2a23c;
+  /* Lighter than the fill: 4.5:1 even on the accent tint over a selected row (#1458). */
+  --color-accent-fg: #f7b764;
   --color-accent-tint: color-mix(in srgb, var(--color-accent) 16%, transparent);
   --color-focus-ring: #6cb0ff;
   --color-selected-bg: #353a45;

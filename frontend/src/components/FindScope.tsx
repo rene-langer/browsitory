@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createFinder, FIND_MATCH_LIMIT, findStatusText, type FindRange } from "../lib/findText";
 import { chordsFor, matchesChord } from "../lib/keybindings";
+import { useDateFormat } from "../state/useDateFormat";
 import { FindBar } from "./FindBar";
 import styles from "./FindScope.module.css";
 import {
@@ -40,6 +41,7 @@ export function FindScope({ children }: { children: ReactNode }) {
   const [matchCase, setMatchCase] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [focusRequest, setFocusRequest] = useState(0);
+  const dateFormat = useDateFormat();
   const inputRef = useRef<HTMLInputElement>(null);
   // Where the focus goes back to when the bar closes: what had it when the bar opened, else the
   // element in the pane that had it last.
@@ -174,7 +176,7 @@ export function FindScope({ children }: { children: ReactNode }) {
     capped: search?.capped ?? false,
     notLoadedLines: search?.notLoadedLines ?? 0,
     notLoadedFiles: search?.notLoadedFiles ?? 0,
-  });
+  }, dateFormat);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) return;

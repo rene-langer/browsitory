@@ -118,7 +118,6 @@ export function AccordionSection({
             // A nested section's title is a name, kept as written (#1012).
             className={headingLevel === 3 ? `${styles.header} ${styles.subHeader}` : styles.header}
             aria-expanded={open}
-            aria-label={title}
             tabIndex={headerTabIndex}
             onFocus={() => group?.onHeaderFocus(headerRef)}
             onKeyDown={(event) => group?.onHeaderKeyDown(event, headerRef)}

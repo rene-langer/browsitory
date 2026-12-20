@@ -72,6 +72,12 @@ Browsitory collects no data: no telemetry, no analytics, no crash reports. The d
 for updates on GitHub; everything else it connects to is a server you chose. The
 [privacy notice](docs/guide/privacy.md) lists each connection and the data kept on your computer.
 
+## Security
+
+Found a security problem? Report it privately, not in a public issue: see
+[SECURITY.md](SECURITY.md). Which versions and systems are supported is in
+[Compatibility and support](docs/guide/compatibility.md).
+
 ## Licence
 
 Browsitory is MIT-licensed; see [LICENSE](LICENSE). It includes libgit2 (GPL-2.0 with a linking

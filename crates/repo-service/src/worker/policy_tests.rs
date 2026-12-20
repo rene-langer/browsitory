@@ -264,7 +264,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(RefsAndIndex, Stage hunk in a.txt) lock busy=Repository hold",
         ),
@@ -273,7 +274,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(RefsAndIndex, Unstage hunk in a.txt) lock busy=Repository hold",
         ),
@@ -290,7 +292,8 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             "undo(FullUncapped, Discard hunk in a.txt) lock busy=Discard hold",
         ),
@@ -796,6 +799,12 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             }),
             "read",
         ),
+        (
+            cmd!(GetForcePushPreview {
+                remote_name: s("origin")
+            }),
+            "read",
+        ),
         (cmd!(GetConflictHunks { path: s("a.txt") }), "read"),
         (
             cmd!(ResolveConflict {
@@ -1155,6 +1164,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             cmd!(ForcePushCurrentBranch {
                 remote_name: s("origin"),
                 no_verify: false,
+                leases: Vec::new(),
                 operation_id: op(),
                 events: channel().0
             }),
@@ -1277,7 +1287,7 @@ pub(super) fn table() -> Vec<((&'static str, Command), &'static str)> {
             "-",
         ),
         (cmd!(GetUndoState), "read"),
-        (cmd!(Undo), "lock busy=Undo"),
+        (cmd!(Undo { expected: None }), "lock busy=Undo"),
         (cmd!(Redo), "lock busy=Undo"),
         (cmd!(ClearUndoHistory), "lock busy=Undo"),
     ];
@@ -1417,7 +1427,10 @@ fn a_busy_refusal_replies_with_its_text() {
         DISCARD_BUSY,
     );
     let (reply, rx) = channel();
-    let mut command = Command::Undo { reply };
+    let mut command = Command::Undo {
+        expected: None,
+        reply,
+    };
     reply_busy(&mut command, BusyReply::Undo);
     assert_eq!(
         rx.try_recv().unwrap().map(|_| ()),
@@ -1552,7 +1565,8 @@ fn discards_that_change_only_the_work_tree() {
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             true,
         ),
@@ -1673,7 +1687,8 @@ diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
                 path: s("a.txt"),
                 old_start: 1,
                 new_start: 1,
-                hunk: HUNK
+                hunk: HUNK,
+                expected_lines: Vec::new()
             }),
             Some(Some(vec!["a.txt"])),
         ),

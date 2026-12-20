@@ -5,12 +5,25 @@ use serde_json::Value;
 use super::{worker_handle, RepoPathParams, Repos};
 
 pub(super) fn get_undo_state(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {
-    let result = worker_handle(repos, &params.repo_path)?.get_undo_state()?;
+    let result = worker_handle(repos, &params.repo_path)?.get_undo_status()?;
     serde_json::to_value(UndoStateDto::from(result)).map_err(ErrorDto::from_error)
 }
 
-pub(super) fn undo_last(params: RepoPathParams, repos: &Repos) -> Result<Value, ErrorDto> {
-    let result = worker_handle(repos, &params.repo_path)?.undo()?;
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UndoParams {
+    repo_path: String,
+    /// The id of the step meant (#1490); absent undoes the newest.
+    #[serde(default)]
+    expected: Option<String>,
+}
+
+pub(super) fn undo_last(params: UndoParams, repos: &Repos) -> Result<Value, ErrorDto> {
+    let handle = worker_handle(repos, &params.repo_path)?;
+    let result = match params.expected {
+        Some(expected) => handle.undo_expected(expected)?,
+        None => handle.undo()?,
+    };
     serde_json::to_value(UndoOutcomeDto::from(result)).map_err(ErrorDto::from_error)
 }
 

@@ -272,7 +272,7 @@ describe("ReadOnlyFileSection", () => {
       renderSection({ path: "src/a.txt", fetchDiff: vi.fn(async () => [hunk]), onOpenLineHistory });
       await screen.findByText("six");
       // #1023: a ReasonButton, focusable, with the reason as its description.
-      const button = screen.getByRole("button", { name: "History of selected lines of src/a.txt" });
+      const button = screen.getByRole("button", { name: "Line history of src/a.txt" });
       expect(button).toHaveAttribute("aria-disabled", "true");
       expect(button).toHaveAccessibleDescription("Select lines first.");
 
@@ -289,7 +289,7 @@ describe("ReadOnlyFileSection", () => {
 
       select(removed, removed);
 
-      expect(screen.getByRole("button", { name: "History of selected lines of a.txt" })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("button", { name: "Line history of a.txt" })).toHaveAttribute("aria-disabled", "true");
     });
 
     it("opens the history of lines selected in the blame view", async () => {
