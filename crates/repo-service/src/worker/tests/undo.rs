@@ -1236,3 +1236,69 @@ fn undo_of_a_pull_with_local_changes_keeps_them() {
     assert_eq!(read(local_dir.path(), "a.txt"), "a, edited\n");
     assert_eq!(read(local_dir.path(), "notes.txt"), "notes\n");
 }
+
+/// #1490: a command whose state can't be saved for undo (here an untracked file nobody may
+/// read) isn't run: run unrecorded, the next Undo would take back the step before it.
+#[test]
+#[cfg(unix)]
+fn a_command_whose_state_cannot_be_saved_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, repo) = init_repo();
+    let d = dir.path();
+    write_file(d, "a.txt", "one\n");
+    commit_all(&repo, "initial");
+    let secret = d.join("secret.txt");
+    write_file(d, "secret.txt", "s\n");
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&secret).is_ok() {
+        return; // root reads it anyway: no failure to provoke
+    }
+    let worker = Worker::spawn(d.to_path_buf()).unwrap();
+    let handle = worker.handle();
+
+    let error = handle.ignore_path("*.log".into()).unwrap_err();
+
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(
+        error
+            .message
+            .starts_with("Couldn't save the state for undo, so nothing was changed: "),
+        "{error:?}"
+    );
+    assert!(error.message.contains("secret.txt"), "{error:?}");
+    assert!(!d.join(".gitignore").exists());
+    assert_eq!(handle.get_undo_state().unwrap().undo, None);
+}
+
+/// #1490: the undo state names the newest step by id, and an Undo meant for an older one
+/// restores nothing and says which step is the newest.
+#[test]
+fn an_undo_meant_for_an_older_step_restores_nothing() {
+    let (dir, repo) = init_repo();
+    let d = dir.path();
+    write_file(d, "a.txt", "one\n");
+    commit_all(&repo, "initial");
+    let worker = Worker::spawn(d.to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.ignore_path("*.log".into()).unwrap();
+    let first = handle.get_undo_status().unwrap().undo_id.expect("an id");
+    handle.ignore_path("*.tmp".into()).unwrap();
+    let newest = handle.get_undo_status().unwrap();
+    let second = newest.undo_id.expect("an id");
+    assert_ne!(first, second);
+
+    assert_eq!(
+        handle.undo_expected(first),
+        Ok(UndoOutcome::Superseded {
+            label: "Ignore *.tmp".into()
+        })
+    );
+    assert_eq!(read(d, ".gitignore"), "*.log\n*.tmp\n");
+    assert_eq!(
+        handle.undo_expected(second),
+        Ok(UndoOutcome::Done {
+            label: "Ignore *.tmp".into()
+        })
+    );
+    assert_eq!(read(d, ".gitignore"), "*.log\n");
+}

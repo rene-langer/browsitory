@@ -197,6 +197,7 @@ pub(super) fn hooks_of(command: &Command, repo: &git2::Repository) -> Vec<&'stat
         | Command::DropStash { .. }
         | Command::GetMergeDefaults { .. }
         | Command::GetMergePreview { .. }
+        | Command::GetForcePushPreview { .. }
         | Command::GetConflictHunks { .. }
         | Command::ResolveConflict { .. }
         | Command::AbortMerge { .. }

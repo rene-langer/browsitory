@@ -423,8 +423,8 @@ describe("history actions", () => {
     act(() => result.current.openDialog({ kind: "forcePush", remoteName: "origin" }));
     expect(result.current.state.dialog).toEqual({ kind: "forcePush", remoteName: "origin" });
 
-    await act(() => result.current.forcePushCurrentBranch("origin"));
-    expect(forcePushCurrentBranch).toHaveBeenCalledWith(TEST_REPO_PATH, "origin", false);
+    await act(() => result.current.forcePushCurrentBranch("origin", false, [{ destination: "refs/heads/main", tip: "abc" }]));
+    expect(forcePushCurrentBranch).toHaveBeenCalledWith(TEST_REPO_PATH, "origin", false, [{ destination: "refs/heads/main", tip: "abc" }]);
     expect(result.current.state.forcePushOffer).toBeNull();
     expect(result.current.state.dialog).toBeNull();
   });

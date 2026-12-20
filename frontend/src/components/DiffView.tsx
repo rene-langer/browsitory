@@ -126,6 +126,8 @@ function buildSplitRows(lines: DiffLine[]): SplitRow[] {
 // `expectedLines` is every line's content of the hunk as displayed; the backend refuses the
 // action (and the diff refetches) if the hunk no longer reads exactly like that.
 type LineCallback = (oldStart: number, newStart: number, lineIndices: number[], expectedLines: string[]) => void;
+// A whole-hunk action, with the same `expectedLines` guard (#1494).
+type HunkCallback = (oldStart: number, newStart: number, expectedLines: string[]) => void;
 
 const shownLines = (hunk: DiffHunk) => hunk.lines.map((l) => l.content);
 
@@ -211,9 +213,9 @@ export function DiffView({
   focusKey,
 }: {
   hunks: DiffHunk[] | null;
-  onStageHunk?: (oldStart: number, newStart: number) => void;
-  onUnstageHunk?: (oldStart: number, newStart: number) => void;
-  onDiscardHunk?: (oldStart: number, newStart: number) => void;
+  onStageHunk?: HunkCallback;
+  onUnstageHunk?: HunkCallback;
+  onDiscardHunk?: HunkCallback;
   onStageLines?: LineCallback;
   onUnstageLines?: LineCallback;
   onDiscardLines?: LineCallback;
@@ -540,7 +542,7 @@ export function DiffView({
     const stageLines = onStageLines ?? onUnstageLines;
     const discard = byLines
       ? onDiscardLines && (() => onDiscardLines(hunk.oldStart, hunk.newStart, lines, shownLines(hunk)))
-      : onDiscardHunk && (() => onDiscardHunk(hunk.oldStart, hunk.newStart));
+      : onDiscardHunk && (() => onDiscardHunk(hunk.oldStart, hunk.newStart, shownLines(hunk)));
     const stash = stashAction(hunk, lines);
     let handled = true;
     if (event.key === "]") {
@@ -558,8 +560,8 @@ export function DiffView({
       if (stageLines !== undefined) stageLines(hunk.oldStart, hunk.newStart, lines, shownLines(hunk));
       else handled = false;
     } else if (event.key === "s") {
-      if (onStageHunk !== undefined) onStageHunk(hunk.oldStart, hunk.newStart);
-      else if (onUnstageHunk !== undefined) onUnstageHunk(hunk.oldStart, hunk.newStart);
+      if (onStageHunk !== undefined) onStageHunk(hunk.oldStart, hunk.newStart, shownLines(hunk));
+      else if (onUnstageHunk !== undefined) onUnstageHunk(hunk.oldStart, hunk.newStart, shownLines(hunk));
     } else if (event.key === "d" && discard !== undefined) {
       discard();
     } else if (event.key === "z" && stash !== undefined && !stash.disabled) {
@@ -626,13 +628,13 @@ export function DiffView({
           const { oldStart, newStart } = hunk;
           const stage = byLines
             ? onStageLines && { label: `Stage lines (${n})`, run: () => onStageLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onStageHunk && { label: "Stage hunk", run: () => onStageHunk(oldStart, newStart) };
+            : onStageHunk && { label: "Stage hunk", run: () => onStageHunk(oldStart, newStart, shownLines(hunk)) };
           const unstage = byLines
             ? onUnstageLines && { label: `Unstage lines (${n})`, run: () => onUnstageLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onUnstageHunk && { label: "Unstage hunk", run: () => onUnstageHunk(oldStart, newStart) };
+            : onUnstageHunk && { label: "Unstage hunk", run: () => onUnstageHunk(oldStart, newStart, shownLines(hunk)) };
           const discard = byLines
             ? onDiscardLines && { label: `Discard lines (${n})`, run: () => onDiscardLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onDiscardHunk && { label: "Discard hunk", run: () => onDiscardHunk(oldStart, newStart) };
+            : onDiscardHunk && { label: "Discard hunk", run: () => onDiscardHunk(oldStart, newStart, shownLines(hunk)) };
           const stash = stashAction(hunk, lines);
           // Split-view cells: the line's index in `hunk.lines` (the selection's coordinate space).
           const cell = (line: DiffLine) => indexOf!.get(line)!;
