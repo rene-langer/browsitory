@@ -2400,20 +2400,55 @@ pub fn statuses_with_stamps() -> Cases<git_core::change_stamp::StatusWithStamp> 
     )]
 }
 
-pub fn undo_states() -> Cases<repo_service::worker::UndoState> {
+pub fn undo_states() -> Cases<repo_service::worker::UndoStatus> {
+    use repo_service::worker::{NotRecorded, UndoState, UndoStatus};
     vec![
         case(
             "both",
-            repo_service::worker::UndoState {
-                undo: some("Commit"),
-                redo: some("Discard"),
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Commit"),
+                    redo: some("Discard"),
+                },
+                undo_id: None,
+                not_recorded: None,
+            },
+        ),
+        case(
+            "undoId",
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Commit"),
+                    redo: None,
+                },
+                undo_id: some("18c2f0a1b2c3d4e5"),
+                not_recorded: None,
             },
         ),
         case(
             "none",
-            repo_service::worker::UndoState {
-                undo: None,
-                redo: None,
+            UndoStatus {
+                state: UndoState {
+                    undo: None,
+                    redo: None,
+                },
+                undo_id: None,
+                not_recorded: None,
+            },
+        ),
+        case(
+            "notRecorded",
+            UndoStatus {
+                state: UndoState {
+                    undo: some("Stage a.txt"),
+                    redo: None,
+                },
+                undo_id: None,
+                not_recorded: Some(NotRecorded {
+                    id: "18c2f0a1b2c3d4e6".to_string(),
+                    label: "Commit “feat: x”".to_string(),
+                    message: "failed to write the snapshot: disk full".to_string(),
+                }),
             },
         ),
     ]
@@ -2496,6 +2531,12 @@ pub fn undo_outcomes() -> Cases<repo_service::worker::UndoOutcome> {
             },
         ),
         case("OperationInProgress", UndoOutcome::OperationInProgress),
+        case(
+            "Superseded",
+            UndoOutcome::Superseded {
+                label: "Stage b.txt".to_string(),
+            },
+        ),
     ];
     assert_every_variant!(
         cases.iter().map(|(_, outcome)| outcome),
@@ -2505,6 +2546,7 @@ pub fn undo_outcomes() -> Cases<repo_service::worker::UndoOutcome> {
         UndoOutcome::BranchHeld { .. },
         UndoOutcome::FileNotSaved { .. },
         UndoOutcome::OperationInProgress,
+        UndoOutcome::Superseded { .. },
     );
     cases
 }

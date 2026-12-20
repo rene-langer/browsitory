@@ -250,6 +250,7 @@ describe("transport parity", () => {
       oldStart: ARGS[2],
       newStart: ARGS[3],
       ...ARGS[4],
+      expectedLines: ARGS[5],
     });
   });
 

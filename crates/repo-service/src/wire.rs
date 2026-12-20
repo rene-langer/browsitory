@@ -2473,16 +2473,51 @@ impl From<git_core::change_stamp::ChangeStamp> for ChangeStampDto {
 #[derive(Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "UndoState"))]
+#[serde(rename_all = "camelCase")]
 pub struct UndoStateDto {
     pub undo: Option<String>,
     pub redo: Option<String>,
+    /// The id of the step Undo would take back (#1490), to pass to `undo_last` as `expected`;
+    /// absent with an empty stack, or for a step saved before ids existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub undo_id: Option<String>,
+    /// The latest command that ran but couldn't be recorded for undo (#1490).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub not_recorded: Option<NotRecordedDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "NotRecorded"))]
+pub struct NotRecordedDto {
+    pub id: String,
+    pub label: String,
+    pub message: String,
 }
 
 impl From<crate::worker::UndoState> for UndoStateDto {
     fn from(state: crate::worker::UndoState) -> Self {
+        Self::from(crate::worker::UndoStatus {
+            state,
+            undo_id: None,
+            not_recorded: None,
+        })
+    }
+}
+
+impl From<crate::worker::UndoStatus> for UndoStateDto {
+    fn from(status: crate::worker::UndoStatus) -> Self {
         Self {
-            undo: state.undo,
-            redo: state.redo,
+            undo: status.state.undo,
+            redo: status.state.redo,
+            undo_id: status.undo_id,
+            not_recorded: status.not_recorded.map(|n| NotRecordedDto {
+                id: n.id,
+                label: n.label,
+                message: n.message,
+            }),
         }
     }
 }
@@ -2560,6 +2595,7 @@ pub enum UndoOutcomeDto {
     BranchHeld { label: String, message: String },
     FileNotSaved { label: String, message: String },
     OperationInProgress,
+    Superseded { label: String },
 }
 
 impl From<crate::worker::UndoOutcome> for UndoOutcomeDto {
@@ -2572,6 +2608,7 @@ impl From<crate::worker::UndoOutcome> for UndoOutcomeDto {
             UndoOutcome::BranchHeld { label, message } => Self::BranchHeld { label, message },
             UndoOutcome::FileNotSaved { label, message } => Self::FileNotSaved { label, message },
             UndoOutcome::OperationInProgress => Self::OperationInProgress,
+            UndoOutcome::Superseded { label } => Self::Superseded { label },
         }
     }
 }
@@ -3314,6 +3351,101 @@ pub enum FastForwardDto {
     Allow,
     Never,
     Only,
+}
+
+/// `getForcePushPreview` (#1493): see `git_core::force_push::ForcePushPreview`.
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushPreview"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushPreviewDto {
+    pub targets: Vec<ForcePushTargetDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushTarget"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushTargetDto {
+    pub destination: String,
+    pub tracking: Option<String>,
+    pub tip: Option<String>,
+    pub rewritten: LostCommitsDto,
+    pub foreign: LostCommitsDto,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "LostCommits"))]
+#[serde(rename_all = "camelCase")]
+pub struct LostCommitsDto {
+    pub count: usize,
+    pub commits: Vec<LostCommitDto>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "LostCommit"))]
+#[serde(rename_all = "camelCase")]
+pub struct LostCommitDto {
+    pub id: String,
+    pub summary: String,
+    pub author: String,
+}
+
+impl From<git_core::force_push::LostCommits> for LostCommitsDto {
+    fn from(lost: git_core::force_push::LostCommits) -> Self {
+        LostCommitsDto {
+            count: lost.count,
+            commits: lost
+                .commits
+                .into_iter()
+                .map(|commit| LostCommitDto {
+                    id: commit.id,
+                    summary: commit.summary,
+                    author: commit.author,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<git_core::force_push::ForcePushPreview> for ForcePushPreviewDto {
+    fn from(preview: git_core::force_push::ForcePushPreview) -> Self {
+        ForcePushPreviewDto {
+            targets: preview
+                .targets
+                .into_iter()
+                .map(|target| ForcePushTargetDto {
+                    destination: target.destination,
+                    tracking: target.tracking,
+                    tip: target.tip,
+                    rewritten: target.rewritten.into(),
+                    foreign: target.foreign.into(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// One remote branch's lease as the force push confirmation showed it (#1493): the push is
+/// refused when the remote-tracking branch no longer points at `tip`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(rename = "ForcePushLease"))]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushLeaseDto {
+    pub destination: String,
+    pub tip: Option<String>,
+}
+
+impl From<ForcePushLeaseDto> for git_core::force_push::ShownLease {
+    fn from(lease: ForcePushLeaseDto) -> Self {
+        git_core::force_push::ShownLease {
+            destination: lease.destination,
+            tip: lease.tip,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -5217,6 +5349,7 @@ mod ts_bindings {
             SignatureFormatDto,
             CommitSignatureDto,
             UndoOutcomeDto,
+            NotRecordedDto,
             ResetModeDto,
             FileSideDto,
             FileSidesDto,
@@ -5247,6 +5380,11 @@ mod ts_bindings {
             MergePreviewDto,
             MergePreviewFileDto,
             MergePreviewConflictDto,
+            ForcePushPreviewDto,
+            ForcePushTargetDto,
+            LostCommitsDto,
+            LostCommitDto,
+            ForcePushLeaseDto,
             FastForwardDto,
             MergeOptionsDto,
             StashOptionsDto,

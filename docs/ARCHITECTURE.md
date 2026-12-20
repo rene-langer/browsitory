@@ -1779,6 +1779,19 @@ certificate.
   terminal rebase's own message), and one whose snapshot fails is refused too
   (`UndoRecorder::begin` returns the reply; the worker answers it and runs nothing). The stored
   operation's gate is checked first, so a gated command keeps the gate's reply.
+- **No unrecorded steps (#1490).** Every recordable command whose before-snapshot fails is
+  refused the same way ("Couldn't save the state for undo, so nothing was changed: …"), not only
+  the discards: run unrecorded, it would leave the step before it as the newest, and the next
+  Undo would take that one back. A command that ran but whose after-snapshot failed (or whose
+  entry couldn't be written while another holder kept the lock) is kept as
+  `UndoRecorder::not_recorded` and reported in `UndoState.notRecorded` (an id per occurrence; the
+  UI warns once). Each entry has an `id` (hex nanoseconds, unique in the history; absent in
+  entries saved before, then `UndoState.undoId` is absent too). `undo_last` takes the `expected`
+  id: another newest step answers `Superseded` and restores nothing. A success toast's Undo
+  records the newest id once its operation settled and compares it with the id from before the
+  operation's busy period (`useUndoRedoActions`): unchanged means no step was recorded, and the
+  Undo says so instead of undoing; otherwise it sends that id, as the toolbar's Undo sends the
+  id it shows.
 - **Size limit** (#1065): a `Full` snapshot stores no file over `SNAPSHOT_FILE_LIMIT` (50 MiB);
   it leaves the file out of the worktree tree and notes its stat data (size, mtime, inode, git
   mode) in `RepoSnapshot::skipped`, persisted in `undo.json` as an optional `skipped` map. Stored
@@ -4445,6 +4458,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   UI opens "Push to…" instead (`UpstreamInfo.push_branch` = null). The force-push lease reads the
   same target's tracking ref, and the UI only offers "Force push (with lease)" after a rejected
   push whose target equals that resolution.
+- **Force push as shown (#1493).** The confirmation reads `get_force_push_preview`
+  (`git_core::force_push::force_push_preview`): per destination, the tracking tip (the lease) and
+  the commits it loses, split into `rewritten` (reachable from the local branch's reflog: earlier
+  versions of your commits) and `foreign`. Confirming sends those tips as `leases`;
+  `force_push_current_branch` refuses before any transfer (`check_shown`) when a tracking tip
+  moved since (`LeaseMovedSinceShown`: a fetch landed while the dialog was open) or when the tip
+  was never on the local branch (`NotIntegrated`, git's `--force-if-includes`, always on: the
+  tip is reachable from a reflog entry newer than the tracking ref's last reflog entry, as git's
+  `is_reachable_in_reflog`, or from the branch). The UI keeps **Force push** off while there are
+  `foreign` commits. A pre-push hook retry reuses the same leases.
 - **The push remote (#1295).** `UpstreamInfo.push_remote` is git's `@{push}` remote:
   `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote, and
   `push_branch` is resolved against it (another remote than the upstream's: `simple` acts like

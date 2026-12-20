@@ -1081,6 +1081,22 @@ pub enum RemoteError {
     RejectedRemoteRef,
     #[error("the remote branch changed since the last fetch")]
     StaleLease,
+    /// A force push whose remote-tracking branch moved after its confirmation was shown (#1493):
+    /// nothing was sent.
+    #[error(
+        "{tracking} changed since the force push was shown to you (a fetch brought new commits). \
+         Review it and force push again."
+    )]
+    LeaseMovedSinceShown { tracking: String },
+    /// A force push over a remote-tracking tip the local branch never had (#1493), as git's
+    /// `--force-if-includes` refuses it: nothing was sent. `authors` names who wrote the commits
+    /// never had locally; `count` is 0 when all of them were, long ago.
+    #[error("{}", not_integrated_message(tracking, *count, authors))]
+    NotIntegrated {
+        tracking: String,
+        count: usize,
+        authors: String,
+    },
     #[error("the transfer was cancelled")]
     Cancelled,
     /// Connecting to the remote failed at the network level (the host name did not resolve, the
@@ -1155,7 +1171,9 @@ impl RemoteError {
             Self::Cancelled => TransferErrorKind::Cancelled,
             Self::NonFastForward => TransferErrorKind::NonFastForward,
             Self::RejectedRemoteRef => TransferErrorKind::RejectedRemoteRef,
-            Self::StaleLease => TransferErrorKind::StaleLease,
+            Self::StaleLease | Self::LeaseMovedSinceShown { .. } | Self::NotIntegrated { .. } => {
+                TransferErrorKind::StaleLease
+            }
             Self::HookFailed { .. } | Self::Hook(crate::hooks::HookError::Spawn { .. }) => {
                 TransferErrorKind::HookFailed
             }
@@ -2248,8 +2266,45 @@ pub fn force_push_current_branch(
     reporter: &mut dyn TransferReporter,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), RemoteError> {
+    let (local, destinations) = force_push_destinations(repo, remote_name)?;
+    let mut leases = Vec::new();
+    for dst in destinations {
+        // What our remote-tracking ref says the remote has; none means "must not exist".
+        let (_, expected) = tracking_tip(repo, remote_name, &dst)?;
+        leases.push((dst, expected.unwrap_or(git2::Oid::ZERO_SHA1)));
+    }
+    force_push_with_leases(
+        repo,
+        remote_name,
+        no_verify,
+        &local,
+        leases,
+        credentials,
+        reporter,
+        cancel,
+    )
+}
+
+/// The message of [`RemoteError::NotIntegrated`].
+fn not_integrated_message(tracking: &str, count: usize, authors: &str) -> String {
+    if count == 0 {
+        return format!(
+            "{tracking} moved to a commit your branch hasn't had since. Pull or review it first."
+        );
+    }
+    format!(
+        "{tracking} has commits you never had locally ({count} by {authors}). Pull or review \
+         them first."
+    )
+}
+
+/// The current branch and the remote branches (full refs) a force push of it to `remote_name`
+/// writes: what `push_current_branch` resolves.
+pub(crate) fn force_push_destinations(
+    repo: &Repository,
+    remote_name: &str,
+) -> Result<(String, Vec<String>), RemoteError> {
     let local = current_local_branch_name(repo)?;
-    let mode = crate::push_submodules::mode(repo, false)?;
     let destinations = match configured_push_target(repo, &local, remote_name)? {
         Some(PushTarget::Refs { destinations, .. }) => destinations
             .into_iter()
@@ -2267,21 +2322,47 @@ pub fn force_push_current_branch(
             vec![format!("refs/heads/{target}")]
         }
     };
+    Ok((local, destinations))
+}
+
+/// The remote-tracking ref of the remote branch `destination` (full refs both) and where it
+/// points; `None` for a branch no fetch refspec maps, or not fetched.
+pub(crate) fn tracking_tip(
+    repo: &Repository,
+    remote_name: &str,
+    destination: &str,
+) -> Result<(Option<String>, Option<git2::Oid>), RemoteError> {
+    let tracking = tracking_ref_of(repo, remote_name, destination)?;
+    let tip = tracking
+        .as_deref()
+        .and_then(|tracking| repo.find_reference(tracking).ok())
+        .and_then(|reference| reference.target());
+    Ok((tracking, tip))
+}
+
+/// Force-pushes `local` to each destination of `leases`, refused unless the remote's branch
+/// still points at its lease (`Oid::ZERO_SHA1`: must not exist). Runs the `pre-push` hook unless
+/// `no_verify`; the submodules are pushed or checked first as for `push_current_branch`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn force_push_with_leases(
+    repo: &Repository,
+    remote_name: &str,
+    no_verify: bool,
+    local: &str,
+    leases: Vec<(String, git2::Oid)>,
+    credentials: &mut dyn CredentialProvider,
+    reporter: &mut dyn TransferReporter,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), RemoteError> {
+    let mode = crate::push_submodules::mode(repo, false)?;
     let mut refspecs = Vec::new();
-    let mut leases = Vec::new();
     let mut branches = Vec::new();
-    for dst in destinations {
-        // What our remote-tracking ref says the remote has; none means "must not exist".
-        let expected = tracking_ref_of(repo, remote_name, &dst)?
-            .and_then(|tracking| repo.find_reference(&tracking).ok())
-            .and_then(|reference| reference.target())
-            .unwrap_or(git2::Oid::ZERO_SHA1);
+    for (dst, _) in &leases {
         refspecs.push(format!("+refs/heads/{local}:{dst}"));
         branches.push(crate::push_submodules::BranchPush {
-            local: local.clone(),
+            local: local.to_string(),
             destination: dst.clone(),
         });
-        leases.push((dst, expected));
     }
     push_refs(
         repo,

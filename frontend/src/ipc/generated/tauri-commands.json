@@ -90,6 +90,7 @@
   "get_file_at_commit",
   "get_file_history",
   "get_file_sides",
+  "get_force_push_preview",
   "get_git_tools",
   "get_graph_branch_selection",
   "get_graph_collapse_merges",

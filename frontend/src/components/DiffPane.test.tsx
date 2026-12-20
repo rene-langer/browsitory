@@ -199,7 +199,7 @@ describe("DiffPane", () => {
 
       fireEvent.click(await screen.findByText("Stage hunk"));
 
-      expect(onStageHunk).toHaveBeenCalledWith("a.txt", 3, 4, { contextLines: 3, algorithm: "Default" });
+      expect(onStageHunk).toHaveBeenCalledWith("a.txt", 3, 4, { contextLines: 3, algorithm: "Default" }, ["x"]);
     });
 
     it("refetches the shown file after its hunk was staged, not on a status that is merely new (PERF-001)", async () => {
@@ -258,7 +258,7 @@ describe("DiffPane", () => {
       getWorkingDiff.mockClear();
 
       fireEvent.click(await screen.findByText("Stage hunk"));
-      expect(onStageHunk).toHaveBeenCalledWith("a.txt", 3, 4, { contextLines: 3, algorithm: "Default" });
+      expect(onStageHunk).toHaveBeenCalledWith("a.txt", 3, 4, { contextLines: 3, algorithm: "Default" }, ["x"]);
       // Nothing refetches while the mutation is still in flight — a refetch now could read the
       // index before the backend applied the change, with nothing to correct it afterward.
       await act(async () => {});
@@ -2247,7 +2247,7 @@ describe("DiffPane diff options contract", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Stage hunk" }));
     expect(getWorkingDiff).toHaveBeenCalledWith(TEST_REPO_PATH, "f.txt", false, { ignoreWhitespace: false, contextLines: 7, algorithm: "Default" });
-    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 7, algorithm: "Default" }));
+    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 7, algorithm: "Default" }, shown));
     await settleRefetch(getWorkingDiff, 2);
 
     fireEvent.click(container.querySelector<HTMLElement>('[data-hunk-index="0"][data-line-index="2"]')!);
@@ -2272,7 +2272,7 @@ describe("DiffPane diff options contract", () => {
       }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Stage hunk" }));
-    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: WHOLE_FILE_CONTEXT_LINES, algorithm: "Default" }));
+    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: WHOLE_FILE_CONTEXT_LINES, algorithm: "Default" }, shown));
     await settleRefetch(getWorkingDiff, 3);
     fireEvent.click(container.querySelector<HTMLElement>('[data-hunk-index="0"][data-line-index="2"]')!);
     fireEvent.click(await screen.findByRole("button", { name: "Stage lines (1)" }));
@@ -2329,7 +2329,7 @@ describe("DiffPane diff options contract", () => {
 
     await act(async () => pending.resolve([lineHunk]));
     fireEvent.click(await screen.findByRole("button", { name: "Stage hunk" }));
-    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 7, algorithm: "Default" }));
+    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 7, algorithm: "Default" }, shown));
     expect(onStageHunk).toHaveBeenCalledTimes(1);
   });
 
@@ -2353,10 +2353,10 @@ describe("DiffPane diff options contract", () => {
       algorithm: "Patience",
     });
     const hunk = { contextLines: 5, algorithm: "Patience" };
-    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, hunk));
+    await waitFor(() => expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, hunk, shown));
     await settleRefetch(getWorkingDiff, 2);
     fireEvent.click(screen.getByText("Discard hunk"));
-    await waitFor(() => expect(onDiscardHunk).toHaveBeenCalledWith("f.txt", 1, 1, hunk));
+    await waitFor(() => expect(onDiscardHunk).toHaveBeenCalledWith("f.txt", 1, 1, hunk, shown));
     await settleRefetch(getWorkingDiff, 3);
 
     fireEvent.click(container.querySelector<HTMLElement>('[data-hunk-index="0"][data-line-index="2"]')!);
@@ -2388,7 +2388,7 @@ describe("DiffPane diff options contract", () => {
     await act(async () => pending.resolve([lineHunk]));
     fireEvent.click(await screen.findByRole("button", { name: "Stage hunk" }));
     await waitFor(() =>
-      expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 3, algorithm: "Minimal" }),
+      expect(onStageHunk).toHaveBeenCalledWith("f.txt", 1, 1, { contextLines: 3, algorithm: "Minimal" }, shown),
     );
   });
 

@@ -5,7 +5,7 @@
 /** A push the UI started, recorded so a `pre-push` failure can be retried as-is. */
 export type PushRequest =
   | { operation: "PushBranch"; remoteName: string }
-  | { operation: "ForcePushBranch"; remoteName: string }
+  | { operation: "ForcePushBranch"; remoteName: string; leases: ForcePushLease[] }
   | { operation: "PushTags"; remoteName: string; names: string[] }
   | { operation: "PushCommit"; remoteName: string; commitId: string; remoteBranch: string | null }
   | { operation: "PushNotes"; remoteName: string }
@@ -13,7 +13,7 @@ export type PushRequest =
   | { operation: "DeleteRemoteBranch"; remoteName: string; branchName: string }
   | { operation: "DeleteRemoteTag"; remoteName: string; tagName: string; deleteLocal: boolean };
 
-import type { AmendOptions, RebasePlanEntry, Trailer } from "../ipc/RepoClient";
+import type { AmendOptions, ForcePushLease, RebasePlanEntry, Trailer } from "../ipc/RepoClient";
 import type { HistoryEditRequest } from "./historyEdits";
 import type { CommitMode } from "./commitOptions";
 

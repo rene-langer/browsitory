@@ -1531,11 +1531,28 @@ fn stage_unstage_and_discard_hunk_round_trip_through_the_sidecar() {
     let hunk = &diff["result"][0];
     let old_start = hunk["oldStart"].as_u64().unwrap();
     let new_start = hunk["newStart"].as_u64().unwrap();
+    let shown: Vec<serde_json::Value> = hunk["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["content"].clone())
+        .collect();
+
+    // #1494: a hunk that no longer reads as shown is refused.
+    let stale = sidecar.call(
+        30,
+        "stage_hunk",
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default", "expectedLines": ["something else\n"]}),
+    );
+    assert!(
+        stale["error"].to_string().contains("hunk not found"),
+        "{stale}"
+    );
 
     let staged = sidecar.call(
         3,
         "stage_hunk",
-        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default"}),
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default", "expectedLines": shown}),
     );
     assert_eq!(staged["result"], serde_json::Value::Null);
 
@@ -1545,14 +1562,14 @@ fn stage_unstage_and_discard_hunk_round_trip_through_the_sidecar() {
     let unstaged = sidecar.call(
         5,
         "unstage_hunk",
-        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default"}),
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default", "expectedLines": shown}),
     );
     assert_eq!(unstaged["result"], serde_json::Value::Null);
 
     let discarded = sidecar.call(
         6,
         "discard_hunk",
-        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default"}),
+        serde_json::json!({"repoPath": repo_path, "path": "tracked.txt", "oldStart": old_start, "newStart": new_start, "contextLines": 3, "algorithm": "Default", "expectedLines": shown}),
     );
     assert_eq!(discarded["result"], serde_json::Value::Null);
     let on_disk = std::fs::read_to_string(dir.path().join("tracked.txt")).unwrap();

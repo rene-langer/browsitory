@@ -1058,7 +1058,7 @@ export function useAppState(client: RepoClient, repoPath: string): UseAppStateRe
       }
       const push = retry.push;
       if (push.operation === "PushBranch") await pushCurrentBranch(push.remoteName, true);
-      else if (push.operation === "ForcePushBranch") await forcePushCurrentBranch(push.remoteName, true);
+      else if (push.operation === "ForcePushBranch") await forcePushCurrentBranch(push.remoteName, true, push.leases);
       else if (push.operation === "PushTags") await pushTags(push.remoteName, push.names, true);
       else if (push.operation === "PushCommit") await pushCommit(push.remoteName, push.commitId, push.remoteBranch, true);
       else if (push.operation === "PushNotes") await pushNotes(push.remoteName, true);
