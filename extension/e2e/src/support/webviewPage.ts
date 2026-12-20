@@ -222,10 +222,10 @@ class CdpWebviewSession implements WebviewSession {
       (function () {
         var el = document.querySelector(${JSON.stringify(selector)});
         if (!el) throw new Error(${JSON.stringify(`not found: ${selector}`)});
-        var setter = Object.getOwnPropertyDescriptor(
-          window.HTMLTextAreaElement.prototype,
-          "value",
-        ).set;
+        var prototype = el instanceof window.HTMLInputElement
+          ? window.HTMLInputElement.prototype
+          : window.HTMLTextAreaElement.prototype;
+        var setter = Object.getOwnPropertyDescriptor(prototype, "value").set;
         setter.call(el, ${JSON.stringify(value)});
         el.dispatchEvent(new Event("input", { bubbles: true }));
       })()

@@ -357,7 +357,8 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
     sets a remote's URL itself. The other settings Browsitory reads come from such a file too
     (proxy and certificates, `http.extraHeader`, push, pull and fetch settings, the commit
-    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`. Settings
+    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`; proxy and
+    certificate settings only when your user or system config includes the file. Settings
     that libgit2, the Git library Browsitory uses, applies by itself, such as `core.autocrlf`
     and `core.excludesFile`, come from such a file when it is included from your user or system
     git config, not from the repository's own `.git/config`.

@@ -77,7 +77,14 @@ code `-32001`, and emit one id-less `transportStatus` notification carrying the 
 Requests are never retained for replay, because repository methods include mutations whose
 completion is unknowable after transport loss. A later repository request makes one fresh spawn
 attempt; a synchronous spawn failure moves to `failed`, rejects that request, and waits for a
-later user retry rather than scheduling background restarts. Panel closure and extension
+later user retry rather than scheduling background restarts. A sidecar that exits before it
+wrote anything to stdout, with something on stderr, couldn't start on this machine (#1465: a C
+library too old for it, a broken install): the bridge moves to `failed` with "Browsitory sidecar
+couldn't start (exited with code N): <stderr, on one line, its first 1000 characters>. Close and
+reopen the Browsitory panel to try again." and answers every later request with that message
+instead of spawning again, until the panel (and its bridge) is closed. One that exits without a
+word on stderr, or after it answered, is restarted as before. The linux-x64 sidecar is a static
+musl build, so no glibc version is needed (see `docs/RELEASING.md`). Panel closure and extension
 deactivation dispose the webview listener and bridge and drain pending ids. A live child's stdin
 is ended rather than the child killed (#961): the sidecar then lets its running request threads
 finish before it exits, since one cut off in a libgit2 write leaves `.git/index.lock` behind. The
@@ -384,8 +391,8 @@ pattern is `wildmatch`ed (`WM_PATHNAME`) against every `remote.*.url` value (git
 the whole config first). The level stays the including file's, so a signing program included
 from the user's config is trusted as theirs (#1121). A remote URL inside such a file is refused
 with git's message. Since #1373 the settings Browsitory reads itself go through it too: the
-network ones (proxy, TLS, `http.extraHeader`; the proxy is then passed to libgit2 explicitly,
-found as libgit2's automatic lookup finds it, `network::proxy_options`), push and pull
+network ones (proxy and TLS from the user's levels only, see "Trust boundary";
+`http.extraHeader`), push and pull
 (`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`/`remote`/`merge`/`rebase`/
 `mergeoptions`, `push.autoSetupRemote`, `push.followTags`, `pull.rebase`, `pull.ff`, `merge.ff`),
 fetch (`fetch.prune`, `remote.<name>.prune`/`pruneTags`, `skipFetchAll`, `followRemoteHEAD`,
@@ -3954,9 +3961,16 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   repository config included (see "Git hooks"). `git maintenance run --auto` (`git-core::maintenance`,
   after commit, fetch, a fast-forward merge and `am`, #1438) is the git CLI, which reads the
   repository's config itself and can run `pre-auto-gc`.
-- **Read from the user's levels only** (system, XDG, global; `tools::trusted_string`): diff and
-  merge tools (see "External tools"), the signing programs and `gpg.ssh.allowedSignersFile` (see
-  "Commit signing"). A file a `hasconfig:remote.*.url` include adds counts at the level of the
+- **Read from the user's levels only** (system, XDG, global; `tools::USER_LEVELS`,
+  `tools::trusted_string`): diff and merge tools (see "External tools"), the signing programs and
+  `gpg.ssh.allowedSignersFile` (see "Commit signing"), and the proxy and TLS settings
+  (`remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo`,
+  `http.sslCAPath`; `network::UserLevels`), with git's environment variables still on top. A
+  difference from git, which reads them from the repository too: the CA file and folder go into
+  libgit2's process-wide OpenSSL store and stay trusted for every later transfer of every
+  repository in the process (the app or the VS Code sidecar), and libgit2 1.9 has no CA per
+  transfer. With only the user's config naming them that store is acceptable: they are the
+  user's own CAs either way. A file a `hasconfig:remote.*.url` include adds counts at the level of the
   file holding the include (`remote_url_includes`).
 - **Never run, from any level:** filter drivers (refused before a write, see "Worktree writes and
   symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
@@ -3964,8 +3978,8 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   (`repo-service::credentials` uses only Browsitory's own store, keyed by host and user name),
   `core.sshCommand`/`GIT_SSH_COMMAND`/`GIT_SSH` (see "SSH program"), a submodule's
   `update = !command` (`submodule`).
-- **Honoured from the repository's config, as in git:** remote URLs and `insteadOf`, proxy, TLS
-  and `http.extraHeader` settings (`network`), `include.path`/`includeIf`, and the
+- **Honoured from the repository's config, as in git:** remote URLs and `insteadOf`,
+  `http.extraHeader` (`network`; it goes only to the URLs its entry matches), `include.path`/`includeIf`, and the
   `browsitory.remote.<name>` sign-in choice.
 - **Transports:** a local or `file://` submodule URL follows `protocol.file.allow`
   (`submodule_transport`, #364); libgit2 has no command-running transport (no `ext::`).
@@ -4328,8 +4342,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   with the reason (`RepoClient.userCommandsBlocked`; the desktop app answers `null` without a
   call). The workspace then leaves the commands out of the menus (`UserCommandsContext` is
   `null`) and the palette lists them as unavailable with that reason. Editing them in
-  Preferences stays possible. (The extension doesn't declare `untrustedWorkspaces` support, so
-  VSCode keeps it disabled in Restricted Mode anyway; this check holds should that change.)
+  Preferences stays possible. `extension/package.json` declares
+  `capabilities.untrustedWorkspaces: { supported: "limited" }` (#1469), so VSCode runs the
+  extension in Restricted Mode, where this check is what withholds the commands; without the
+  declaration VSCode disabled the extension there. Its two settings run nothing, so no
+  `restrictedConfigurations`. Hooks still run in Restricted Mode, as git's do in VSCode's
+  terminal (owner decision pending in #1468). `virtualWorkspaces` is `false`: a virtual
+  workspace (`vscode-vfs:`) has no files on disk for libgit2. The VSIX smoke test
+  (`runVsixSmoke.ts`) runs the installed package in Restricted Mode, since VSCode never disables
+  a development extension for Workspace Trust; it starts VSCode itself (`runVSCodeTests`),
+  because test-electron's `runTests` always passes `--disable-workspace-trust`.
 
 ## Fetch all
 
@@ -4486,10 +4508,12 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   refspec for each annotated local tag the remote lacks whose commit a pushed ref reaches
   (`followed_tags`), for branch pushes only.
 - **Proxy and TLS (#1294).** Every connect, fetch, push, clone and submodule fetch passes
-  `network::proxy_options()` (libgit2's automatic lookup: `remote.<name>.proxy`,
-  `http.<url>.proxy`, `http.proxy`, then the proxy environment variables) and
-  `network::TlsSettings` (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`, with git's
-  `GIT_SSL_*` overrides): `verify` off installs a certificate callback that accepts any X.509
+  `network::proxy_options()` (in libgit2's lookup order: `remote.<name>.proxy`,
+  `http.<url>.proxy`, `http.proxy`, then the proxy environment variables, found by
+  `network::proxy_with` and always given as an explicit URL, never `ProxyOptions::auto`, whose
+  lookup would read the repository's config) and `network::TlsSettings` (`http.sslVerify`,
+  `http.sslCAInfo`, `http.sslCAPath`, with git's `GIT_SSL_*` overrides). Both read the config's
+  user levels only (`network::UserLevels`, see "Trust boundary"): `verify` off installs a certificate callback that accepts any X.509
   certificate; the CA file and folder go into libgit2's OpenSSL store
   (`git2::opts::set_ssl_cert_file`/`_dir`), which is process-wide and only adds, so they are
   trusted besides the system's CAs until the app quits, and only where libgit2 uses OpenSSL

@@ -11,7 +11,7 @@ use git_core::remote::{
     fetch_remote, list_remotes, pull_defaults, CredentialProvider, PullStrategy, TransferProgress,
     TransferReporter,
 };
-use test_support::{AuthServer, HttpGitServer};
+use test_support::HttpGitServer;
 
 struct Quiet;
 
@@ -174,36 +174,6 @@ fn branch_auto_setup_merge_comes_from_a_hasconfig_include() {
         config.get_string("branch.topic.remote").ok().as_deref(),
         Some(".")
     );
-}
-
-/// The proxy for an `https://` remote: the fetch tunnels through it (`CONNECT`).
-#[test]
-fn http_proxy_comes_from_a_hasconfig_include() {
-    if !test_support::require_tool("git") {
-        return;
-    }
-    let proxy = AuthServer::start();
-    let host = "browsitory-test.invalid:8443";
-    let (dir, _files, repo) = repo_including(
-        &format!("https://{host}/work/x.git"),
-        &format!("https://{host}/work/**"),
-        &format!("[http]\n\tproxy = {}\n", proxy.base),
-    );
-
-    let _ = fetch_remote(
-        &repo,
-        "origin",
-        None,
-        String::new(),
-        &mut NoCredentials,
-        &mut Quiet,
-        &|| false,
-    );
-
-    assert_eq!(git_config(dir.path(), "http.proxy"), proxy.base, "git");
-    let expected = format!("CONNECT {host} HTTP/1.1");
-    let lines = proxy.request_lines();
-    assert_eq!(lines.first(), Some(&expected), "{lines:?}");
 }
 
 #[test]
