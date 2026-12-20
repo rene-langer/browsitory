@@ -80,7 +80,7 @@ impl TransferHost for Host<'_> {
 /// settings it had.
 pub(super) fn reload_core_settings(repo: &Repository) {
     if let Err(error) = git_core::repo::reload_core_settings(repo) {
-        eprintln!("browsitory: could not reload the core settings: {error}");
+        log::warn!("could not reload the core settings: {error}");
     }
 }
 

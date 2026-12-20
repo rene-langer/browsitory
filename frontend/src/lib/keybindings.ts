@@ -54,7 +54,10 @@ export type ShortcutId =
   | "tab-by-number"
   | "next-pane"
   | "previous-pane"
-  | "find";
+  | "find"
+  | "zoom-in"
+  | "zoom-out"
+  | "zoom-reset";
 
 export interface GlobalShortcut {
   id: ShortcutId;
@@ -80,6 +83,8 @@ export interface GlobalShortcut {
   vscodeKeybinding?: boolean;
   /** Shown as the first and last chord ("Ctrl+1 … Ctrl+9"), not every one of them. */
   range?: boolean;
+  /** The desktop app's alone: VSCode does it itself (its window zoom, #1459). */
+  desktopOnly?: boolean;
 }
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -168,6 +173,19 @@ export const GLOBAL_SHORTCUTS: readonly GlobalShortcut[] = [
     appleChords: [{ mod: true, key: "]" }],
     hostMayClaim: true,
   },
+  // The window's zoom (#1459), as in browsers: "+" is Shift+= on most layouts and the keypad's.
+  {
+    id: "zoom-in",
+    description: "Zoom in",
+    chords: [
+      { mod: true, key: "=" },
+      { mod: true, key: "+" },
+    ],
+    inTextFields: true,
+    desktopOnly: true,
+  },
+  { id: "zoom-out", description: "Zoom out", chords: [{ mod: true, key: "-" }], inTextFields: true, desktopOnly: true },
+  { id: "zoom-reset", description: "Reset zoom", chords: [{ mod: true, key: "0" }], inTextFields: true, desktopOnly: true },
 ];
 
 const BY_ID = new Map(GLOBAL_SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));

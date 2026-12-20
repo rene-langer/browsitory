@@ -174,6 +174,7 @@ export function CloneDialog({
       >
         <label>
           Repository URL
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog just opened: focus its first field */}
           <input value={url} disabled={running} onChange={(e) => changeUrl(e.target.value)} autoFocus />
         </label>
         <div className={styles.row}>

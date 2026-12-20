@@ -179,6 +179,7 @@ function KeymapEditor({ apple }: { apple: boolean }) {
             <input
               className={styles.recorder}
               readOnly
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- Record was just pressed: the recorder takes the next keys
               autoFocus
               aria-label={`New key for ${description}`}
               placeholder="Press the keys…"

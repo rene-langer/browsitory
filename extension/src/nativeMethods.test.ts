@@ -47,6 +47,7 @@ function bridgeWithoutSidecar() {
     writeFile: async () => {},
     openExternal: async () => true,
     appendLine: () => {},
+    showOutput: () => {},
     openFile: async () => undefined,
     revealInOS: async () => undefined,
     isWorkspaceTrusted: () => true,

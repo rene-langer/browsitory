@@ -552,6 +552,7 @@ describe("ContextMenu focus and keys", () => {
     // cleanup puts focus back where it was before the palette opened.
     function Palette() {
       useEffect(() => () => document.getElementById("origin")?.focus(), []);
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- stands in for the command palette's own
       return <input aria-label="palette" autoFocus />;
     }
     function Host({ menuOpen, paletteOpen }: { menuOpen: boolean; paletteOpen: boolean }) {

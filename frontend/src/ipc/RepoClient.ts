@@ -499,6 +499,11 @@ export interface HeadInfo {
    * `git status` doesn't. Absent otherwise.
    */
   untrackedFilesHidden?: boolean;
+  /**
+   * The repository is a partial clone (#1472): objects it hasn't downloaded can't be read.
+   * Absent otherwise.
+   */
+  partialClone?: boolean;
 }
 /**
  * A terminal rebase (`kind: "Rebase"`) or `git am` (`"Am"`). `branch` is the rebased branch's short
@@ -846,7 +851,12 @@ export type ErrorKind =
    * The `pre-rebase` hook refused a rebase (#1360): the message is the hook's output, and the
    * request can be sent again with `noVerify`.
    */
-  | "HookFailed";
+  | "HookFailed"
+  /**
+   * An object the request needed isn't in the repository (#1472). In a partial clone the
+   * message says the clone hasn't downloaded it and how to get it.
+   */
+  | "MissingObject";
 
 /** A rejected request as the backend sends it (`repo_service::wire::ErrorDto`). */
 export interface RepoErrorPayload {
@@ -900,6 +910,7 @@ const ERROR_KINDS: ReadonlySet<string> = new Set<ErrorKind>([
   "NotFastForward",
   "MissingCredential",
   "HookFailed",
+  "MissingObject",
 ]);
 
 /**
@@ -2519,6 +2530,17 @@ export interface RepoClient {
    * downloaded update dropped. Desktop only: the VSCode extension rejects without calling anything.
    */
   recoverFromFailedUpdate(): Promise<boolean>;
+  /**
+   * Shows the log a bug report needs (#1491): the desktop app opens the folder of
+   * `browsitory.log` in the file manager, the VSCode extension shows its "Browsitory" output
+   * channel.
+   */
+  openLogs(): Promise<void>;
+  /**
+   * Zooms the desktop window's page by `factor` (1 is the built-in size, #1459). The VSCode
+   * extension rejects without calling anything: VSCode's own zoom scales its window.
+   */
+  setZoom(factor: number): Promise<void>;
   /** Labels of the next undo/redo step for this repo; `null` when the stack is empty. */
   getUndoState(repoPath: string): Promise<UndoState>;
   /** Refusals (`Nothing`, `RepositoryChanged`, `BranchHeld`, `FileNotSaved`, `OperationInProgress`) resolve; only real failures reject. */

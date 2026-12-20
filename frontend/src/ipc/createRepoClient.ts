@@ -143,6 +143,9 @@ export type BackendCall = <T>(method: string, params?: Record<string, unknown>) 
  * - file drops (#649, #818): the desktop webview's drag and drop events; the page's own in VSCode,
  *   whose Explorer drops the extension host turns into paths.
  * - `recoverFromFailedUpdate` (#1194): only the desktop app updates itself.
+ * - `openLogs` (#1491): the desktop app's log folder, the extension's output channel. Both are
+ *   called `open_logs`, but the extension host answers it, not the sidecar.
+ * - `setZoom` (#1459): only the desktop app zooms its window; VSCode zooms its own.
  * - `logFrontendError`: the desktop app writes through its log plugin and has no command for it.
  * - `subscribeHostRequests` (#677): the VSCode extension host's notifications; none on the desktop.
  */
@@ -163,6 +166,8 @@ export type TransportSpecific =
   | "subscribeArchiveProgress"
   | "subscribeFileDrops"
   | "recoverFromFailedUpdate"
+  | "openLogs"
+  | "setZoom"
   | "subscribeHostRequests"
   | "logFrontendError";
 

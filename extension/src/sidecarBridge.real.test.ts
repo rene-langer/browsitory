@@ -120,6 +120,7 @@ describe.skipIf(sidecarMissing)("SidecarBridge with the real vscode-sidecar", ()
       writeFile: async () => {},
       openExternal: async () => true,
       appendLine: (message) => diagnostics.push(message),
+      showOutput: () => {},
       openFile: async () => undefined,
       revealInOS: async () => undefined,
       createTerminal: () => {},
