@@ -328,6 +328,7 @@ export class SidecarBridge {
 
     this.sidecar = sidecar;
     this.attachSidecar(sidecar);
+    this.tellWorkspaceTrust(sidecar);
     if (this.restoreRepositoriesOnNextSpawn) {
       try {
         await this.restorePersistedRepositories(sidecar);
@@ -396,7 +397,8 @@ export class SidecarBridge {
   /**
    * Tells `sidecar` the workspace's trust when it differs from what the sidecar goes by (a new
    * sidecar trusts), before the request written next. The sidecar applies it before it reads
-   * that request.
+   * that request. Every path that writes a request calls it first: on spawn (before the
+   * repositories are reopened), before a forwarded webview request and before a host request.
    */
   private tellWorkspaceTrust(sidecar: SidecarProcess): void {
     const trusted = this.dependencies.isWorkspaceTrusted();
@@ -665,6 +667,7 @@ export class SidecarBridge {
     if (this.disposed) throw new Error(DISPOSED_MESSAGE);
     const sidecar = await this.ensureSidecar();
     if (!sidecar) throw new Error("Browsitory sidecar is not running");
+    this.tellWorkspaceTrust(sidecar);
     return this.callSidecar(sidecar, method, params);
   }
 
