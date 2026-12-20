@@ -1269,6 +1269,105 @@ describe("SidecarBridge", () => {
 
 });
 
+// #1465: a sidecar the machine can't run (a C library too old for it, a missing file) dies
+// before it answers anything, writing why to stderr. The banner says why, and it isn't started
+// again for every later request.
+describe("SidecarBridge when the sidecar can't start", () => {
+  const LOADER_ERROR =
+    "/ext/bin/vscode-sidecar: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by /ext/bin/vscode-sidecar)\n" +
+    "/ext/bin/vscode-sidecar: /lib/x86_64-linux-gnu/libc.so.6: weak version `GLIBC_2.39' not found (required by /ext/bin/vscode-sidecar)\n";
+  const EXPECTED =
+    "Browsitory sidecar couldn't start (exited with code 1): " +
+    "/ext/bin/vscode-sidecar: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by /ext/bin/vscode-sidecar) " +
+    "/ext/bin/vscode-sidecar: /lib/x86_64-linux-gnu/libc.so.6: weak version `GLIBC_2.39' not found (required by /ext/bin/vscode-sidecar). " +
+    "Close and reopen the Browsitory panel to try again.";
+
+  it("shows the stderr of a sidecar that exits before answering, and doesn't start it again", async () => {
+    const first = new FakeSidecar();
+    const second = new FakeSidecar();
+    const { bridge, spawn, postToWebview, appendLine } = createBridge({ spawnResults: [first, second] });
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "list_recent_repos", params: {} });
+    first.stderr.push(LOADER_ERROR);
+    first.emit("exit", 1, null);
+
+    expect(postToWebview.mock.calls.map(([message]) => message)).toEqual([
+      { jsonrpc: "2.0", id: 1, error: { code: -32001, message: EXPECTED } },
+      { jsonrpc: "2.0", method: "transportStatus", params: { state: "failed", message: EXPECTED } },
+    ]);
+    expect(appendLine).toHaveBeenCalledWith(EXPECTED);
+    postToWebview.mockClear();
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 2, method: "list_recent_repos", params: {} });
+
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(second.stdin.write).not.toHaveBeenCalled();
+    expect(postToWebview.mock.calls.map(([message]) => message)).toEqual([
+      { jsonrpc: "2.0", id: 2, error: { code: -32001, message: EXPECTED } },
+      { jsonrpc: "2.0", method: "transportStatus", params: { state: "failed", message: EXPECTED } },
+    ]);
+  });
+
+  it("keeps only the start of a long stderr", async () => {
+    const { bridge, child, postToWebview } = createBridge();
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 3, method: "list_recent_repos", params: {} });
+    child.stderr.push("x".repeat(5000));
+    child.emit("exit", 1, null);
+
+    const status = postToWebview.mock.calls.map(([message]) => message).at(-1) as {
+      params: { state: string; message: string };
+    };
+    expect(status.params.state).toBe("failed");
+    expect(status.params.message).toBe(
+      `Browsitory sidecar couldn't start (exited with code 1): ${"x".repeat(1000)}…. Close and reopen the Browsitory panel to try again.`,
+    );
+  });
+
+  it("starts a sidecar again after it exits with stderr once it had answered", async () => {
+    const first = new FakeSidecar();
+    const replacement = new FakeSidecar();
+    const { bridge, spawn, postToWebview } = createBridge({ spawnResults: [first, replacement] });
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 4, method: "list_recent_repos", params: {} });
+    first.stdout.push(`${JSON.stringify({ jsonrpc: "2.0", id: 4, result: [] })}\n`);
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 5, method: "list_recent_repos", params: {} });
+    first.stderr.push("thread 'main' panicked\n");
+    first.emit("exit", 101, null);
+
+    expect(postToWebview).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      method: "transportStatus",
+      params: { state: "reconnecting", message: "Browsitory sidecar exited with code 101" },
+    });
+
+    const handling = bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 6, method: "list_recent_repos", params: {} });
+    await completePersistedRepositoryRestore(replacement);
+    await handling;
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a sidecar again after it exits before answering without a word on stderr", async () => {
+    const first = new FakeSidecar();
+    const replacement = new FakeSidecar();
+    const { bridge, spawn, postToWebview } = createBridge({ spawnResults: [first, replacement] });
+
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 7, method: "list_recent_repos", params: {} });
+    first.emit("exit", null, "SIGKILL");
+
+    expect(postToWebview).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      method: "transportStatus",
+      params: { state: "reconnecting", message: "Browsitory sidecar exited after signal SIGKILL" },
+    });
+
+    const handling = bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 8, method: "list_recent_repos", params: {} });
+    await completePersistedRepositoryRestore(replacement);
+    await handling;
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("LineAccumulator", () => {
   it("emits each complete line, joins a line split across chunks, and holds a trailing partial", () => {
     const lines: string[] = [];

@@ -9,6 +9,7 @@ import { DeleteRemoteBranchDialog } from "./components/DeleteRemoteBranchDialog"
 import { DeleteRemoteTagDialog } from "./components/DeleteRemoteTagDialog";
 import { EditRestDialog } from "./components/EditRestDialog";
 import { ExportArchiveDialog } from "./components/ExportArchiveDialog";
+import { ForcePushDialog } from "./components/ForcePushDialog";
 import { HookFailureDialog } from "./components/HookFailureDialog";
 import { MergeDialog } from "./components/MergeDialog";
 import { ParentPickerDialog } from "./components/ParentPickerDialog";
@@ -138,14 +139,6 @@ export function WorkspaceDialogs({
     (appState.state.upstream?.remoteName === remoteName ? upstreamPushBranch(appState.state.upstream) : null) ??
     currentBranchName;
   const forcePushConfirm = dialogOf(dialog, "forcePush");
-  // What a force push to `remoteName` removes there (#989): the upstream's commits the branch
-  // doesn't have, when the push goes to the upstream and the counts are known.
-  const forcePushLostCount = (remoteName: string): number | null => {
-    const upstream = appState.state.upstream;
-    if (upstream === null || upstream.remoteName !== remoteName) return null;
-    if (upstreamPushBranch(upstream) !== upstream.remoteBranch) return null;
-    return upstream.behind ?? null;
-  };
   // A diverged pull's commit counts (#1019), when the pull is the upstream's.
   const pendingPullUpstream = appState.state.upstream;
   const pendingPullCounts =
@@ -246,23 +239,15 @@ export function WorkspaceDialogs({
         />
       )}
       {active && forcePushConfirm !== null && (
-        <ConfirmDialog
-          title={`Force push to ${forcePushConfirm.remoteName}/${forcePushTargetBranch(forcePushConfirm.remoteName)}`}
-          message={
-            <ForcePushMessage
-              target={`${forcePushConfirm.remoteName}/${forcePushTargetBranch(forcePushConfirm.remoteName)}`}
-              branch={currentLocalBranch}
-              lost={forcePushLostCount(forcePushConfirm.remoteName)}
-            />
-          }
-          confirmLabel="Force push"
-          tone="danger"
-          confirmDisabled={repositoryOperationDisabled}
+        <ForcePushDialog
+          target={`${forcePushConfirm.remoteName}/${forcePushTargetBranch(forcePushConfirm.remoteName)}`}
+          branch={currentLocalBranch}
+          loadPreview={() => appState.getForcePushPreview(forcePushConfirm.remoteName)}
           // #514: the repository can become busy while the confirmation is open.
-          confirmReason={operationDisabledReason}
-          onConfirm={() => {
+          disabledReason={repositoryOperationDisabled ? (operationDisabledReason ?? "The repository is busy.") : null}
+          onConfirm={(leases) => {
             if (repositoryOperationDisabled) return;
-            void appState.forcePushCurrentBranch(forcePushConfirm.remoteName);
+            void appState.forcePushCurrentBranch(forcePushConfirm.remoteName, false, leases);
           }}
           onCancel={appState.cancelForcePush}
         />
@@ -737,32 +722,6 @@ export function WorkspaceDialogs({
           />
         </Overlay>
       )}
-    </>
-  );
-}
-
-/**
- * What a force push does (#989): what it replaces, that `--force-with-lease` refuses it when the
- * remote branch moved since the last fetch, which remote commits it removes, and that Undo can't
- * take a push back.
- */
-function ForcePushMessage({ target, branch, lost }: { target: string; branch: string | null; lost: number | null }) {
-  return (
-    <>
-      <p>
-        Replaces {target} with your local {branch ?? "branch"}. It uses <code>--force-with-lease</code>: if {target}{" "}
-        changed since your last fetch, the push is refused.
-      </p>
-      <p>
-        {lost === null
-          ? `Commits on ${target} that your branch doesn't have are removed from it.`
-          : lost === 0
-            ? `${target} has no commits your branch doesn't have.`
-            : lost === 1
-              ? `The 1 commit on ${target} that your branch doesn't have is removed from it.`
-              : `The ${lost} commits on ${target} that your branch doesn't have are removed from it.`}
-      </p>
-      <p>Undo can&apos;t take back a push.</p>
     </>
   );
 }

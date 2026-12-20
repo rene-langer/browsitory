@@ -184,6 +184,8 @@ const DISPOSED_MESSAGE = "Browsitory sidecar bridge disposed";
  * (#961): ample for a libgit2 write, which a kill would cut off with `.git/index.lock` left behind.
  */
 export const SIDECAR_EXIT_GRACE_MS = 5000;
+/** How much of its stderr a sidecar that couldn't start shows (#1465); the output channel has it all. */
+const STARTUP_STDERR_CHARS = 1000;
 
 /**
  * Splits a text stream into `\n`-terminated lines. Only each new chunk is scanned for a newline,
@@ -220,6 +222,8 @@ export class SidecarBridge {
   private sidecarStartup: Promise<SidecarProcess | undefined> | undefined;
   private restoreRepositoriesOnNextSpawn = false;
   private disposed = false;
+  // Why the sidecar couldn't start (#1465): later requests get this instead of another start.
+  private startupFailure: string | undefined;
 
   constructor(private readonly dependencies: SidecarBridgeDependencies) {}
 
@@ -293,6 +297,10 @@ export class SidecarBridge {
   }
 
   private async ensureSidecar(): Promise<SidecarProcess | undefined> {
+    if (this.startupFailure !== undefined) {
+      this.rejectPendingAndNotify("failed", this.startupFailure);
+      return undefined;
+    }
     if (this.state === "running" && this.sidecar) return this.sidecar;
     if (this.sidecarStartup) return this.sidecarStartup;
 
@@ -402,8 +410,18 @@ export class SidecarBridge {
         true,
       );
     };
+    // A sidecar that exits before writing anything to stdout, saying why on stderr, couldn't
+    // start on this machine (#1465: a C library too old for it, a broken install), and starting
+    // it again won't help.
+    let answered = false;
+    let stderr = "";
     const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-      this.handleProcessLoss(sidecar, sidecarExitMessage(code, signal), false);
+      const exit = sidecarExitMessage(code, signal);
+      if (answered || stderr.trim().length === 0) {
+        this.handleProcessLoss(sidecar, exit, false);
+      } else {
+        this.handleStartupFailure(sidecar, startupFailureMessage(exit, stderr));
+      }
     };
     const onStdinError = (error: Error) => {
       this.handleProcessLoss(
@@ -413,7 +431,9 @@ export class SidecarBridge {
       );
     };
     const onStderrData = (chunk: Buffer | string) => {
-      const text = chunkToBuffer(chunk).toString("utf8").trimEnd();
+      const raw = chunkToBuffer(chunk).toString("utf8");
+      if (!answered && stderr.length <= STARTUP_STDERR_CHARS) stderr += raw;
+      const text = raw.trimEnd();
       if (text.length > 0) this.dependencies.appendLine("vscode-sidecar stderr: " + text);
     };
     const decoder = new StringDecoder("utf8");
@@ -423,6 +443,7 @@ export class SidecarBridge {
       this.relaySidecarLine(line);
     });
     const onStdoutData = (chunk: Buffer | string) => {
+      answered = true;
       stdoutLines.push(decoder.write(chunkToBuffer(chunk)));
     };
 
@@ -455,6 +476,18 @@ export class SidecarBridge {
     this.dependencies.appendLine(message);
     this.rejectInternalRequests(message);
     this.rejectPendingAndNotify("reconnecting", message);
+  }
+
+  private handleStartupFailure(sidecar: SidecarProcess, message: string): void {
+    if (sidecar !== this.sidecar || this.disposed) return;
+    this.detachCurrentSidecar();
+    this.sidecar = undefined;
+    this.sidecarStartup = undefined;
+    this.state = "failed";
+    this.startupFailure = message;
+    this.dependencies.appendLine(message);
+    this.rejectInternalRequests(message);
+    this.rejectPendingAndNotify("failed", message);
   }
 
   private detachCurrentSidecar(): void {
@@ -1113,6 +1146,21 @@ function sidecarExitMessage(
   if (code !== null) return "Browsitory sidecar exited with code " + code;
   if (signal !== null) return "Browsitory sidecar exited after signal " + signal;
   return "Browsitory sidecar exited unexpectedly";
+}
+
+/** The banner's text for a sidecar that couldn't start: its stderr on one line, cut short. */
+function startupFailureMessage(exit: string, stderr: string): string {
+  const reason = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .join(" ");
+  const shown =
+    reason.length > STARTUP_STDERR_CHARS ? `${reason.slice(0, STARTUP_STDERR_CHARS)}…` : reason;
+  return (
+    `Browsitory sidecar couldn't start (${exit.replace(/^Browsitory sidecar /, "")}): ${shown}. ` +
+    "Close and reopen the Browsitory panel to try again."
+  );
 }
 
 function chunkToBuffer(chunk: Buffer | string): Buffer {

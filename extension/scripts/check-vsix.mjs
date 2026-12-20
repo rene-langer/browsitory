@@ -97,6 +97,22 @@ function isElfX64(bytes) {
   return bytes.length >= 20 && bytes.readUInt32BE(0) === 0x7f454c46 && bytes[4] === 2 && bytes.readUInt16LE(18) === 0x3e;
 }
 
+// Whether an ELF64 executable has a PT_INTERP program header: the dynamic loader it needs, and
+// with it the C library that loader belongs to. A static (or static-pie) binary has none.
+function hasProgramInterpreter(bytes) {
+  const PT_INTERP = 3;
+  if (bytes.length < 64) return false;
+  const offset = Number(bytes.readBigUInt64LE(32));
+  const entrySize = bytes.readUInt16LE(54);
+  const count = bytes.readUInt16LE(56);
+  for (let index = 0; index < count; index += 1) {
+    const at = offset + index * entrySize;
+    if (at + 4 > bytes.length) break;
+    if (bytes.readUInt32LE(at) === PT_INTERP) return true;
+  }
+  return false;
+}
+
 function isMachO(bytes, cpuType) {
   return bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf && bytes.readUInt32LE(4) === cpuType;
 }
@@ -143,6 +159,12 @@ export function checkVsix({ entries, target, version, preRelease }) {
   const sidecarEntry = byName.get(sidecarPath);
   if (sidecarEntry && sidecarEntry.read().length > 0) {
     if (!sidecar.matches(sidecarEntry.read())) problems.push(`sidecar is not ${sidecar.format}`);
+    else if (target === "linux-x64" && hasProgramInterpreter(sidecarEntry.read())) {
+      problems.push(
+        "sidecar is dynamically linked (it names a program interpreter); build it for x86_64-unknown-linux-musl " +
+          "so it runs on any distribution (#1465)",
+      );
+    }
     if (target !== "win32-x64" && (sidecarEntry.mode === null || (sidecarEntry.mode & 0o111) === 0)) {
       problems.push(`sidecar is not executable (mode ${sidecarEntry.mode?.toString(8) ?? "unknown"})`);
     }

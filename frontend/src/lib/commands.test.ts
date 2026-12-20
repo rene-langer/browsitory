@@ -225,6 +225,7 @@ function makeAppState(overrides: Partial<UseAppStateResult["state"]> = {}): UseA
     setAmendMode: vi.fn(),
     cancelForcePush: vi.fn(),
     forcePushCurrentBranch: vi.fn(),
+    getForcePushPreview: vi.fn(),
     fetchAllRemotes: vi.fn(),
     setFetchPrune: vi.fn(),
     pushBranch: vi.fn(),

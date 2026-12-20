@@ -29,6 +29,10 @@ Each connection below goes from your computer straight to the server named. Brow
 server of its own, so we never see this traffic. Like any server, the one you connect to sees
 your IP address and the time of the request; what else it learns is listed for each.
 
+The update check and the pull request connections are encrypted with TLS that offers the hybrid
+post-quantum key exchange X25519MLKEM768 first (falling back to X25519 and the NIST curves when
+the server doesn't support it).
+
 ### Update check (desktop app only)
 
 By default the desktop app checks for a new version when it starts, then every 6 hours while it

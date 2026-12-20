@@ -212,5 +212,7 @@ it, mark it resolved (or stage it again) and commit.
     cherry-pick or revert forgets the conflicts of that operation that weren't resolved yet;
     aborting a rebase also deletes what was recorded for them. A conflict whose resolution will
     be recorded is what `git rerere status` lists; the conflicts without "previous resolution"
-    are what `git rerere remaining` lists. Browsitory doesn't run `git rerere gc`: `git gc`
-    prunes old records (`gc.rerereResolved`, `gc.rerereUnresolved`).
+    are what `git rerere remaining` lists. Old records are pruned as `git rerere gc` prunes
+    them (`gc.rerereResolved`, `gc.rerereUnresolved`) whenever git's automatic gc runs: after
+    a commit, fetch or merge Browsitory runs `git maintenance run --auto`, as git does (see
+    [Repacking](branches-and-remotes.md#fetching)), and a `git gc` in a terminal does it too.

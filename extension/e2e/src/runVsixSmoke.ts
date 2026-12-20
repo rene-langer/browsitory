@@ -2,7 +2,10 @@
 // with `code --install-extension`, using a throwaway extensions dir and user data dir, then
 // starts that VSCode on a temp repository and runs `vsix-smoke/index.ts` inside it. That check
 // proves the installed copy (not this checkout) activates, loads its own webview bundle, and
-// starts its bundled sidecar, which opens the repository and lists its history.
+// starts its bundled sidecar, which opens the repository and lists its history. It does so in
+// Restricted Mode (#1469): Workspace Trust is on and the repository untrusted, so VSCode would
+// disable an extension that doesn't declare support for untrusted workspaces. (A development
+// extension, as in the E2E suite, is never disabled for that, so only an installed one shows it.)
 //
 //   pnpm --ignore-workspace smoke:vsix <path/to/browsitory-...-linux-x64.vsix>
 //
@@ -12,14 +15,16 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveCliArgsFromVSCodeExecutablePath, runTests } from "@vscode/test-electron";
+import { resolveCliArgsFromVSCodeExecutablePath } from "@vscode/test-electron";
 import {
   getFreePort,
   killStaleDconfWatchers,
   PLATFORM_LAUNCH_ARGS,
   prepareLaunchEnvironment,
+  runVSCodeTests,
 } from "./support/launch";
 import { isolateHome } from "./support/isolatedHome";
+import { prepareRestrictedUserDataDir, writeUserCommandConfig } from "./support/restrictedMode";
 import { downloadVSCode } from "./support/vscodeDownload";
 
 const EXTENSION_ID = "browsitory.browsitory";
@@ -101,8 +106,10 @@ async function smokeTest({
   // VSCode opens the repository as the window's folder: "Browsitory: Open" opens it as a tab
   // (a new window has no tabs of its own yet, #1128).
   fs.mkdirSync(configDir);
+  writeUserCommandConfig(configDir);
+  prepareRestrictedUserDataDir(userDataDir);
 
-  // `runTests` needs a development extension to host the test runner. This empty one keeps the
+  // The test runner needs a development extension to host it. This empty one keeps the
   // real extension out of development mode, so VSCode loads the installed package.
   fs.mkdirSync(hostDir);
   fs.writeFileSync(
@@ -138,7 +145,7 @@ async function smokeTest({
   prepareLaunchEnvironment();
   const cdpPort = await getFreePort();
 
-  await runTests({
+  await runVSCodeTests({
     vscodeExecutablePath,
     extensionDevelopmentPath: hostDir,
     extensionTestsPath: path.resolve(__dirname, "vsix-smoke", "index.js"),
@@ -146,7 +153,6 @@ async function smokeTest({
       repoPath,
       ...profileArgs,
       `--remote-debugging-port=${cdpPort}`,
-      "--disable-workspace-trust",
       ...PLATFORM_LAUNCH_ARGS,
     ],
     extensionTestsEnv: {

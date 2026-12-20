@@ -22,9 +22,10 @@ work during it, and they don't end it.
 The notification of an operation Undo covers has an **Undo** button: a commit, a discard,
 staging lines, a reset, a checkout, a fast-forward pull or merge, a cherry-pick or revert, a
 history edit, a restored file and so on. It undoes that operation only: if another operation
-was recorded since, it changes nothing and says "Not undone: newer changes came after this
-one", and the toolbar's Undo steps back through them one by one. Operations Undo can't reverse,
-such as a fetch, push or stash, offer no Undo.
+was recorded since (also in another window), it changes nothing and says "Not undone: newer
+changes came after this one", and the toolbar's Undo steps back through them one by one. The
+toolbar's **Undo ⟨operation⟩** likewise undoes the operation it names, or nothing. Operations
+Undo can't reverse, such as a fetch, push or stash, offer no Undo.
 
 Confirmations follow the same rule. Discarding a file's changes, **Discard all…**, **Delete
 untracked…**, **Reset hard** and force-deleting a branch still ask first, because they drop work
@@ -62,8 +63,13 @@ pull and push settings and its description. In a sparse checkout, and with files
 skip-worktree or added with intent to add (`git add -N`), Undo and Redo keep those marks; a
 file they put back outside the sparse checkout is marked as such, as with Reset.
 
-If the files a discard would replace can't be saved for Undo (a file that can't be read, for
-example), the discard isn't made, and the message names the file.
+If what an operation would change can't be saved for Undo (a file that can't be read, for
+example), the operation isn't run, and the message names the file: "Couldn't save the state for
+undo, so nothing was changed: …" (for a discard, "Couldn't save the files for undo…"). If an
+operation ran but its result couldn't be saved, a warning says so ("⟨operation⟩ was done, but
+couldn't be saved for undo, so Undo can't take it back: …"); its notification's Undo then
+changes nothing and says "Not undone: this change wasn't recorded for undo", rather than taking
+back the operation before it.
 
 **More than 10,000 untracked files.** The same goes for a folder of many small files that isn't
 ignored (build output, a downloaded dataset): when there are more than 10,000 untracked files,

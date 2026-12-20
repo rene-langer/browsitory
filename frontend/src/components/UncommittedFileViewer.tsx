@@ -22,7 +22,7 @@ import { useNearView } from "./useNearView";
 import { EMPTY_LINES, useFindDocument } from "./findDocument";
 import { withFindMarks } from "./findMarks";
 
-type HunkCallback = (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void;
+type HunkCallback = (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) => void;
 type LineCallback = (
   path: string,
   oldStart: number,
@@ -409,9 +409,9 @@ export function UncommittedFileViewer({
             <DiffView
               hunks={hunks}
               path={entry.path}
-              onStageHunk={unstagedActions ? (oldStart, newStart) => onStageHunk(entry.path, oldStart, newStart, fetchedHunk) : undefined}
-              onUnstageHunk={stagedActions ? (oldStart, newStart) => onUnstageHunk(entry.path, oldStart, newStart, fetchedHunk) : undefined}
-              onDiscardHunk={unstagedActions ? (oldStart, newStart) => onDiscardHunk(entry.path, oldStart, newStart, fetchedHunk) : undefined}
+              onStageHunk={unstagedActions ? (oldStart, newStart, lines) => onStageHunk(entry.path, oldStart, newStart, fetchedHunk, lines) : undefined}
+              onUnstageHunk={stagedActions ? (oldStart, newStart, lines) => onUnstageHunk(entry.path, oldStart, newStart, fetchedHunk, lines) : undefined}
+              onDiscardHunk={unstagedActions ? (oldStart, newStart, lines) => onDiscardHunk(entry.path, oldStart, newStart, fetchedHunk, lines) : undefined}
               onStageLines={unstagedActions ? (o, n, idx, shown) => onStageLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}
               onUnstageLines={stagedActions ? (o, n, idx, shown) => onUnstageLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}
               onDiscardLines={unstagedActions ? (o, n, idx, shown) => onDiscardLines(entry.path, o, n, fetchedHunk, idx, shown) : undefined}

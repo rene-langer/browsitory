@@ -34,7 +34,9 @@ Up to version 0.3.x these folders were named `com.browsitory.app`. The first sta
 later renames them, and the log file then names each folder it moved. If a folder could not be
 moved, the log says why and the old folder is left as it was.
 
-Report problems on [GitHub](https://github.com/rene-langer/browsitory/issues).
+Before you report a problem, check [Known limitations](limitations.md): it lists what Browsitory
+does differently from git, or not at all. Report problems on
+[GitHub](https://github.com/rene-langer/browsitory/issues).
 
 ## A remote can't be reached behind a proxy or an internal CA
 
@@ -43,7 +45,17 @@ the proxy and certificate settings git uses: Browsitory reads `http.proxy`,
 `remote.<name>.proxy`, the `https_proxy` environment variable, `http.sslVerify`,
 `http.sslCAInfo` and `http.sslCAPath` the same way (see
 [Branches and remotes](branches-and-remotes.md#pushing-and-upstreams), under Details, for
-the limits). Browsitory started from a desktop menu doesn't see variables set only in your shell's
+the limits), but only from your global, XDG or system git config: a setting in the
+repository's own `.git/config` is ignored. Move it to your global config, for example:
+
+```sh
+git config --unset http.proxy
+git config --global http.proxy http://proxy.example.com:8080
+```
+
+For a proxy that only some hosts need, use the `http.<url>.proxy` form (for example
+`git config --global http.https://git.example.com/.proxy …`) or `remote.<name>.proxy`.
+Browsitory started from a desktop menu doesn't see variables set only in your shell's
 startup files; set `http.proxy` in your global git config instead.
 
 ## Another Git program is using the repository

@@ -158,11 +158,11 @@ describe("vscodeRepoClient", () => {
       [() => vscodeRepoClient.getWorkingDiff("/repo", "f.txt", false, { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }), "get_working_diff", { repoPath: "/repo", path: "f.txt", staged: false, opts: { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }, oldPath: null }, []],
       [() => vscodeRepoClient.getWorkingDiff("/repo", "new.txt", true, { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }, "old.txt"), "get_working_diff", { repoPath: "/repo", path: "new.txt", staged: true, opts: { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }, oldPath: "old.txt" }, []],
       [() => vscodeRepoClient.getCommitDiff("/repo", "abc", "f.txt", { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" }), "get_commit_diff", { repoPath: "/repo", commitId: "abc", path: "f.txt", opts: { ignoreWhitespace: true, contextLines: 5, algorithm: "Patience" } }, []],
-      [() => vscodeRepoClient.stageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
-      [() => vscodeRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
+      [() => vscodeRepoClient.stageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]), "stage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] }, null],
+      [() => vscodeRepoClient.unstageHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]), "unstage_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] }, null],
       [() => vscodeRepoClient.readStagedText("/repo", "f.txt"), "read_staged_text", { repoPath: "/repo", path: "f.txt" }, "staged\n"],
       [() => vscodeRepoClient.writeStagedText("/repo", "f.txt", "old\n", "new\n"), "write_staged_text", { repoPath: "/repo", path: "f.txt", expected: "old\n", text: "new\n" }, null],
-      [() => vscodeRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }), "discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience" }, null],
+      [() => vscodeRepoClient.discardHunk("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, ["x\n"]), "discard_hunk", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", expectedLines: ["x\n"] }, null],
       [() => vscodeRepoClient.stageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]), "stage_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3], expectedLines: ["x\n"] }, null],
       [() => vscodeRepoClient.unstageLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]), "unstage_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3], expectedLines: ["x\n"] }, null],
       [() => vscodeRepoClient.discardLines("/repo", "f.txt", 1, 2, { contextLines: 5, algorithm: "Patience" }, [3], ["x\n"]), "discard_lines", { repoPath: "/repo", path: "f.txt", oldStart: 1, newStart: 2, contextLines: 5, algorithm: "Patience", lineIndices: [3], expectedLines: ["x\n"] }, null],
@@ -716,21 +716,21 @@ describe("vscodeRepoClient", () => {
   });
 
   it("wires stageHunk, unstageHunk, and discardHunk", async () => {
-    const stagePromise = vscodeRepoClient.stageHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" });
+    const stagePromise = vscodeRepoClient.stageHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" }, ["a\n"]);
     expect(postMessage).toHaveBeenCalledWith({
       jsonrpc: "2.0",
       id: 1,
       method: "stage_hunk",
-      params: { repoPath: "/repo", path: "a.txt", oldStart: 1, newStart: 1, contextLines: 3, algorithm: "Patience" },
+      params: { repoPath: "/repo", path: "a.txt", oldStart: 1, newStart: 1, contextLines: 3, algorithm: "Patience", expectedLines: ["a\n"] },
     });
     respond(1, null);
     await expect(stagePromise).resolves.toBeNull();
 
-    const unstagePromise = vscodeRepoClient.unstageHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" });
+    const unstagePromise = vscodeRepoClient.unstageHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" }, ["a\n"]);
     respond(2, null);
     await expect(unstagePromise).resolves.toBeNull();
 
-    const discardPromise = vscodeRepoClient.discardHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" });
+    const discardPromise = vscodeRepoClient.discardHunk("/repo", "a.txt", 1, 1, { contextLines: 3, algorithm: "Patience" }, ["a\n"]);
     respond(3, null);
     await expect(discardPromise).resolves.toBeNull();
   });
@@ -1631,8 +1631,8 @@ describe("vscodeRepoClient", () => {
     expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 6, method: "checkout_commit", params: { repoPath: "/repo", commitId: "abc" } });
     respond(6, null);
     await p6;
-    const p7 = vscodeRepoClient.forcePushCurrentBranch("/repo", "origin", true);
-    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 7, method: "force_push_current_branch", params: { repoPath: "/repo", remoteName: "origin", noVerify: true } });
+    const p7 = vscodeRepoClient.forcePushCurrentBranch("/repo", "origin", true, [{ destination: "refs/heads/main", tip: "abc" }]);
+    expect(postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 7, method: "force_push_current_branch", params: { repoPath: "/repo", remoteName: "origin", noVerify: true, leases: [{ destination: "refs/heads/main", tip: "abc" }] } });
     respond(7, null);
     await p7;
   });

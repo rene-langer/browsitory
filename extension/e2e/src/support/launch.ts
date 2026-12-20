@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -58,6 +58,51 @@ export function getFreePort(): Promise<number> {
       }
       const { port } = address;
       server.close(() => resolve(port));
+    });
+  });
+}
+
+// @vscode/test-electron's `runTests` flags (its runTest.js), less `--disable-workspace-trust`,
+// which it always adds: a run that needs Workspace Trust on starts VSCode with these itself
+// (`runVSCodeTests`, #1469).
+const TEST_ELECTRON_ARGS = [
+  "--no-sandbox",
+  "--disable-gpu-sandbox",
+  "--disable-updates",
+  "--skip-welcome",
+  "--skip-release-notes",
+  "--no-cached-data",
+];
+
+/**
+ * Starts VSCode on an extension test runner as `runTests` does, but leaves Workspace Trust to the
+ * profile's settings. `launchArgs` must name the user data and extensions dirs.
+ */
+export function runVSCodeTests(options: {
+  vscodeExecutablePath: string;
+  extensionDevelopmentPath: string;
+  extensionTestsPath: string;
+  launchArgs: string[];
+  extensionTestsEnv?: NodeJS.ProcessEnv;
+}): Promise<void> {
+  const args = [
+    ...options.launchArgs,
+    ...TEST_ELECTRON_ARGS,
+    `--extensionTestsPath=${options.extensionTestsPath}`,
+    `--extensionDevelopmentPath=${options.extensionDevelopmentPath}`,
+  ];
+  for (const required of ["--user-data-dir=", "--extensions-dir="]) {
+    if (!args.some((arg) => arg.startsWith(required))) throw new Error(`runVSCodeTests needs ${required}`);
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(options.vscodeExecutablePath, args, {
+      env: { ...process.env, ...options.extensionTestsEnv },
+      stdio: "inherit",
+    });
+    child.on("error", reject);
+    child.on("exit", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`the tests failed: VSCode exited with ${code ?? signal}`));
     });
   });
 }

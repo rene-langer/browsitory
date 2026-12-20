@@ -27,8 +27,11 @@ changes aside; see [Stashes](stashes.md).
 
 ??? note "Details"
     Without a message **Commit** is disabled, and "Write a commit message to commit." says why.
-    With nothing staged it says "Stage changes to commit.", or "Nothing to commit." when the
-    working tree is clean. The arrow's menu works without a message.
+    With nothing staged and changes to tracked files it reads **Commit all** (see
+    [Writing the commit message](#writing-the-commit-message)). Otherwise, with nothing staged, it is disabled and says
+    "Stage changes to commit." (only untracked files changed, or **Commit all when nothing is
+    staged** is off), or "Nothing to commit." when the working tree is clean. The arrow's menu
+    works without a message.
     The notification's **Push** only pushes the branch it names: if you have checked out another
     branch since, it says "Not pushed: main is no longer the current branch." instead. **Undo**
     only acts while that commit is still the latest. **Commit and push** needs a branch and a
@@ -127,7 +130,10 @@ becomes current.
 
 Each hunk header has the buttons **Stage hunk** (or **Unstage hunk**) and **Discard hunk**,
 which is red; their keys are `s` and `d`. Discard doesn't ask: the hunk goes at once, and the
-notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too).
+notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too). These
+buttons act on the hunk as you see it: if the file changed since its diff was shown (an editor
+saved it again, for example), nothing is staged or discarded and the diff refreshes, so you can
+review the new version first.
 
 The options above the viewer (**Unified view** / **Split view** / **Auto view**, the context lines, and in the
 **View** menu **Wrap lines**, **Show whole file**, **Ignore whitespace**, **Show whitespace** and
@@ -351,7 +357,8 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
     sets a remote's URL itself. The other settings Browsitory reads come from such a file too
     (proxy and certificates, `http.extraHeader`, push, pull and fetch settings, the commit
-    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`. Settings
+    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`; proxy and
+    certificate settings only when your user or system config includes the file. Settings
     that libgit2, the Git library Browsitory uses, applies by itself, such as `core.autocrlf`
     and `core.excludesFile`, come from such a file when it is included from your user or system
     git config, not from the repository's own `.git/config`.
@@ -362,7 +369,7 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of author and committer only, or an empty `GIT_AUTHOR_EMAIL`), Browsitory asks too, since it
     can't write an empty email. Spaces and the characters `,:;"'\` at the start and end of a name
     or email are left out, as git leaves them out; a name or email with `<` or `>` in it is
-    refused. `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are not read: commits are dated now.
+    refused.
 
 ## Staging individual lines
 
@@ -383,7 +390,7 @@ and **Copy hunk** copies the hunk as a patch (see [Copy as patch](patches.md#cop
     [Diff options](history.md#diff-options)).
 
     If the file changed since its diff was shown (for example you edited it in another editor),
-    line actions don't run; the diff refreshes so you can select again. Discarding a whole hunk
+    hunk and line actions don't run; the diff refreshes so you can select again. Discarding a whole hunk
     of an untracked file empties the file rather than deleting it. Staging, unstaging or
     discarding a hunk or lines keeps the file's mode (such as the executable bit), as `git add
     -p` does, and doesn't stage or undo a mode change; stage or discard the whole file for that.
