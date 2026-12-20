@@ -209,6 +209,9 @@ importers:
       '@wdio/types':
         specifier: ^10
         version: 10.2.0
+      axe-core:
+        specifier: ^4.14.1
+        version: 4.14.1
       tsx:
         specifier: ^4
         version: 4.23.15
@@ -773,6 +776,10 @@ packages:
 
   async@3.2.6:
     resolution: {integrity: sha512-htCUDlxyyCLMgaM3xXg0C0LW2xqfuQ6p05pCEIsXuyQ+a1koYKTuBMzRNwmybfLgvJDMd0r1LTn4+E0Ti6C2AA==}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   b4a@1.9.1:
     resolution: {integrity: sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg==}
@@ -2320,6 +2327,8 @@ snapshots:
   async-exit-hook@2.0.1: {}
 
   async@3.2.6: {}
+
+  axe-core@4.14.1: {}
 
   b4a@1.9.1: {}
 

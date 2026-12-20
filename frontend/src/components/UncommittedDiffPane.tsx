@@ -318,12 +318,12 @@ export function UncommittedDiffPane({
     });
   };
   const wrapHunkAction =
-    (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => void | Promise<void>) =>
-    (path: string, oldStart: number, newStart: number, hunk: HunkOptions) => {
+    (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) => void | Promise<void>) =>
+    (path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]) => {
       // `useAppState`'s hunk actions never reject (`runMutation` records failures in
       // `state.error`), but `finally` keeps a rejecting caller from skipping the bump too — a
       // failed mutation may still have partially applied.
-      void Promise.resolve(action(path, oldStart, newStart, hunk)).finally(() => bumpPathVersions(path));
+      void Promise.resolve(action(path, oldStart, newStart, hunk, expectedLines)).finally(() => bumpPathVersions(path));
     };
   const wrapLineAction =
     (action: (path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]) => void | Promise<void>) =>

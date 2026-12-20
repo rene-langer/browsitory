@@ -285,13 +285,13 @@ pub(super) fn unstage_paths(
 pub(super) fn stage_hunk(
     repo: &git2::Repository,
     path: String,
-    old_start: u32,
-    new_start: u32,
+    (old_start, new_start): (u32, u32),
     hunk: git_core::diff::HunkOptions,
+    expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
     let _ = reply.send(
-        git_core::stage::stage_hunk(repo, &path, old_start, new_start, hunk)
+        git_core::stage::stage_shown_hunk(repo, &path, old_start, new_start, hunk, &expected_lines)
             .map_err(ErrorDto::from_error),
     );
 }
@@ -299,14 +299,21 @@ pub(super) fn stage_hunk(
 pub(super) fn unstage_hunk(
     repo: &git2::Repository,
     path: String,
-    old_start: u32,
-    new_start: u32,
+    (old_start, new_start): (u32, u32),
     hunk: git_core::diff::HunkOptions,
+    expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
     let _ = reply.send(
-        git_core::stage::unstage_hunk(repo, &path, old_start, new_start, hunk)
-            .map_err(ErrorDto::from_error),
+        git_core::stage::unstage_shown_hunk(
+            repo,
+            &path,
+            old_start,
+            new_start,
+            hunk,
+            &expected_lines,
+        )
+        .map_err(ErrorDto::from_error),
     );
 }
 
@@ -335,14 +342,21 @@ pub(super) fn write_staged_text(
 pub(super) fn discard_hunk(
     repo: &git2::Repository,
     path: String,
-    old_start: u32,
-    new_start: u32,
+    (old_start, new_start): (u32, u32),
     hunk: git_core::diff::HunkOptions,
+    expected_lines: Vec<String>,
     reply: Sender<Result<(), ErrorDto>>,
 ) {
     let _ = reply.send(
-        git_core::stage::discard_hunk(repo, &path, old_start, new_start, hunk)
-            .map_err(ErrorDto::from_error),
+        git_core::stage::discard_shown_hunk(
+            repo,
+            &path,
+            old_start,
+            new_start,
+            hunk,
+            &expected_lines,
+        )
+        .map_err(ErrorDto::from_error),
     );
 }
 
@@ -647,34 +661,42 @@ impl WorkerHandle {
         self.request(|tx| Command::UnstagePaths { paths, reply: tx })
     }
 
+    /// `expected_lines`: the hunk's lines as displayed; refused, changing nothing, when the
+    /// hunk no longer reads like that (#1494).
     pub fn stage_hunk(
         &self,
         path: String,
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        expected_lines: Vec<String>,
     ) -> Result<(), ErrorDto> {
         self.request(|tx| Command::StageHunk {
             path,
             old_start,
             new_start,
             hunk,
+            expected_lines,
             reply: tx,
         })
     }
 
+    /// `expected_lines`: the hunk's lines as displayed; refused, changing nothing, when the
+    /// hunk no longer reads like that (#1494).
     pub fn unstage_hunk(
         &self,
         path: String,
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        expected_lines: Vec<String>,
     ) -> Result<(), ErrorDto> {
         self.request(|tx| Command::UnstageHunk {
             path,
             old_start,
             new_start,
             hunk,
+            expected_lines,
             reply: tx,
         })
     }
@@ -700,18 +722,22 @@ impl WorkerHandle {
         })
     }
 
+    /// `expected_lines`: the hunk's lines as displayed; refused, changing nothing, when the
+    /// hunk no longer reads like that (#1494).
     pub fn discard_hunk(
         &self,
         path: String,
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        expected_lines: Vec<String>,
     ) -> Result<(), ErrorDto> {
         self.request(|tx| Command::DiscardHunk {
             path,
             old_start,
             new_start,
             hunk,
+            expected_lines,
             reply: tx,
         })
     }

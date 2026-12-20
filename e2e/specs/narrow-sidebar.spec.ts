@@ -57,7 +57,7 @@ describe("Browsitory in a narrow window", () => {
 
   it("opens the branch switcher from the toolbar's current branch", async () => {
     await waitForAppReady();
-    await (await $("div[aria-label='Repository'] button[aria-label^='Current branch']")).click();
+    await (await $("div[aria-label='Repository'] button[title='Switch branch, or create one']")).click();
     const input = await $('input[aria-label="Switch branch"]');
     await input.waitForDisplayed();
     await browser.keys(["Escape"]);

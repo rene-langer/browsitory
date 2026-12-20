@@ -1388,7 +1388,7 @@ pub fn stage_hunk(
         path,
         (old_start, new_start),
         hunk,
-        Selection::WholeHunk,
+        Selection::WholeHunk { expected: None },
         Target::Stage,
     )
 }
@@ -1406,7 +1406,7 @@ pub fn discard_hunk(
         path,
         (old_start, new_start),
         hunk,
-        Selection::WholeHunk,
+        Selection::WholeHunk { expected: None },
         Target::Discard,
     )
 }
@@ -1424,8 +1424,74 @@ pub fn unstage_hunk(
         path,
         (old_start, new_start),
         hunk,
-        Selection::WholeHunk,
+        Selection::WholeHunk { expected: None },
         Target::Unstage,
+    )
+}
+
+/// `stage_hunk` for the hunk as the user saw it: `expected_lines` is every line's `content` of
+/// the hunk as displayed; if the hunk no longer reads like that, nothing happens and
+/// `HunkNotFound` is returned (#1494). The same holds for `unstage_shown_hunk` and
+/// `discard_shown_hunk`.
+pub fn stage_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    apply_selection(
+        repo,
+        path,
+        (old_start, new_start),
+        hunk,
+        Selection::WholeHunk {
+            expected: Some(expected_lines),
+        },
+        Target::Stage,
+    )
+}
+
+/// `unstage_hunk` for the HEAD→index hunk as displayed (see `stage_shown_hunk`).
+pub fn unstage_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    apply_selection(
+        repo,
+        path,
+        (old_start, new_start),
+        hunk,
+        Selection::WholeHunk {
+            expected: Some(expected_lines),
+        },
+        Target::Unstage,
+    )
+}
+
+/// `discard_hunk` for the index→workdir hunk as displayed (see `stage_shown_hunk`).
+pub fn discard_shown_hunk(
+    repo: &git2::Repository,
+    path: &str,
+    old_start: u32,
+    new_start: u32,
+    hunk: HunkOptions,
+    expected_lines: &[String],
+) -> Result<(), StageError> {
+    apply_selection(
+        repo,
+        path,
+        (old_start, new_start),
+        hunk,
+        Selection::WholeHunk {
+            expected: Some(expected_lines),
+        },
+        Target::Discard,
     )
 }
 
@@ -1489,8 +1555,9 @@ pub(crate) fn find_hunk(
 
 /// Which lines of the target hunk to apply.
 enum Selection<'a> {
-    /// Every `+`/`-` line (the whole-hunk operations).
-    WholeHunk,
+    /// Every `+`/`-` line (the whole-hunk operations); with `expected`, only while the hunk still
+    /// reads exactly like that (#1494).
+    WholeHunk { expected: Option<&'a [String]> },
     /// Indices into the hunk's lines as `diff::hunks_from_diff` emits them, plus every line's
     /// content as the caller displayed it; the hunk must still read exactly like that.
     Lines {
@@ -1561,24 +1628,28 @@ fn apply_selection(
             });
         }
     }
+    // `(old_start, new_start)` survives edits elsewhere in the hunk, so the selection only means
+    // what the user saw if the content is unchanged.
+    let expected = match selection {
+        Selection::Lines { expected, .. } => Some(expected),
+        Selection::WholeHunk { expected } => expected,
+    };
+    if let Some(expected) = expected {
+        let current = hunk
+            .lines
+            .iter()
+            .map(|l| String::from_utf8_lossy(&l.content));
+        if !current.eq(expected
+            .iter()
+            .map(|e| std::borrow::Cow::Borrowed(e.as_str())))
+        {
+            return Err(StageError::HunkNotFound);
+        }
+    }
     let all_changed: Vec<u32>;
     let line_indices = match selection {
-        Selection::Lines { indices, expected } => {
-            // `(old_start, new_start)` survives edits elsewhere in the hunk, so the indices
-            // only mean what the user selected if the content is unchanged.
-            let current = hunk
-                .lines
-                .iter()
-                .map(|l| String::from_utf8_lossy(&l.content));
-            if !current.eq(expected
-                .iter()
-                .map(|e| std::borrow::Cow::Borrowed(e.as_str())))
-            {
-                return Err(StageError::HunkNotFound);
-            }
-            indices
-        }
-        Selection::WholeHunk => {
+        Selection::Lines { indices, .. } => indices,
+        Selection::WholeHunk { .. } => {
             all_changed = (0..hunk.lines.len() as u32)
                 .filter(|&i| matches!(hunk.lines[i as usize].origin, '+' | '-'))
                 .collect();

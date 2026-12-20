@@ -640,6 +640,16 @@ export interface StatusWithStamp {
 export interface UndoState {
   undo: string | null;
   redo: string | null;
+  /** The id of the step Undo would take back (#1490), to pass to `undo` as `expected`. */
+  undoId?: string;
+  /** The latest command that ran but couldn't be recorded for undo (#1490). */
+  notRecorded?: NotRecorded;
+}
+/** A command that ran but couldn't be recorded for undo (#1490); `id` is unique per occurrence. */
+export interface NotRecorded {
+  id: string;
+  label: string;
+  message: string;
 }
 export type UndoOutcome =
   | { kind: "Done"; label: string }
@@ -649,7 +659,9 @@ export type UndoOutcome =
   | { kind: "BranchHeld"; label: string; message: string }
   /** A file the entry didn't store for its size (over 50 MB) changed since (#1065); `message` names it. */
   | { kind: "FileNotSaved"; label: string; message: string }
-  | { kind: "OperationInProgress" };
+  | { kind: "OperationInProgress" }
+  /** The newest step isn't the one this Undo was meant for (#1490); `label` names the newest. */
+  | { kind: "Superseded"; label: string };
 /**
  * A single cherry-pick/revert. `HookFailed`: its `prepare-commit-msg` failed (#183); nothing was
  * committed and the pick stays staged and in progress, for the commit box or Abort.
@@ -1426,6 +1438,45 @@ export interface MergePreviewConflict {
   mergeDriver: string | null;
 }
 
+/**
+ * What force pushing the current branch to a remote replaces (#1493), per remote branch it pushes
+ * to.
+ */
+export interface ForcePushPreview {
+  targets: ForcePushTarget[];
+}
+
+export interface ForcePushTarget {
+  /** The remote branch as a full ref (`refs/heads/<name>`). */
+  destination: string;
+  /** Its remote-tracking branch (`origin/main`). */
+  tracking: string | null;
+  /** The lease: what the remote-tracking branch says the remote has; `null`: no such branch. */
+  tip: string | null;
+  /** Lost commits that were on the local branch once (its reflog): your earlier versions. */
+  rewritten: LostCommits;
+  /** Lost commits the local branch never had: someone else's, a force push refuses them. */
+  foreign: LostCommits;
+}
+
+export interface LostCommits {
+  count: number;
+  /** The newest of them, at most 20. */
+  commits: LostCommit[];
+}
+
+export interface LostCommit {
+  id: string;
+  summary: string;
+  author: string;
+}
+
+/** One remote branch's lease as the force push confirmation showed it (#1493). */
+export interface ForcePushLease {
+  destination: string;
+  tip: string | null;
+}
+
 export interface StashOptions {
   /** `null` or blank → git's default "WIP on …" message. */
   message: string | null;
@@ -2105,11 +2156,11 @@ export interface RepoClient {
   stagePaths(repoPath: string, paths: string[]): Promise<void>;
   /** Unstages `paths` as one undo step; rejects, unstaging none of them, when one fails (#528). */
   unstagePaths(repoPath: string, paths: string[]): Promise<void>;
-  stageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  stageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   stageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
-  unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  unstageHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   unstageLines(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, lineIndices: number[], expectedLines: string[]): Promise<void>;
-  discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions): Promise<void>;
+  discardHunk(repoPath: string, path: string, oldStart: number, newStart: number, hunk: HunkOptions, expectedLines: string[]): Promise<void>;
   /**
    * `path`'s staged (index) text for "Edit staged version…" (#1261), line endings as `\n`.
    * Rejects for a conflicted, intent-to-add or skip-worktree path, a symbolic link or submodule,
@@ -2461,7 +2512,11 @@ export interface RepoClient {
   /** Labels of the next undo/redo step for this repo; `null` when the stack is empty. */
   getUndoState(repoPath: string): Promise<UndoState>;
   /** Refusals (`Nothing`, `RepositoryChanged`, `BranchHeld`, `FileNotSaved`, `OperationInProgress`) resolve; only real failures reject. */
-  undo(repoPath: string): Promise<UndoOutcome>;
+  /**
+   * Undoes the newest step; with `expected` (its `UndoState.undoId`, #1490) only when it is that
+   * step, else resolves `Superseded` and restores nothing.
+   */
+  undo(repoPath: string, expected?: string): Promise<UndoOutcome>;
   redo(repoPath: string): Promise<UndoOutcome>;
   /**
    * Forgets the undo and redo history of the repository (its open worktree) and removes the refs
@@ -2517,7 +2572,9 @@ export interface RepoClient {
   /** Ends the bisect where it started. */
   bisectReset(repoPath: string): Promise<void>;
   /** Resolves with the transfer operation id; progress arrives via `subscribeTransferProgress`. */
-  forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean): Promise<string>;
+  forcePushCurrentBranch(repoPath: string, remoteName: string, noVerify: boolean, leases: ForcePushLease[]): Promise<string>;
+  /** What a force push of the current branch to `remoteName` replaces, for its confirmation (#1493). */
+  getForcePushPreview(repoPath: string, remoteName: string): Promise<ForcePushPreview>;
   resolveAddDeleteConflict(repoPath: string, path: string, choice: FileConflictChoice): Promise<void>;
   /** Takes one side's whole file for any conflict shape (`git checkout --ours/--theirs` + add). */
   resolveWholeFile(repoPath: string, path: string, side: ConflictSide): Promise<void>;

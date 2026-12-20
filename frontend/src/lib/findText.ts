@@ -1,3 +1,7 @@
+import type { DateFormat } from "../ipc/RepoClient";
+import type { DateStyle } from "./formatDate";
+import { formatNumber } from "./formatNumber";
+
 /** A match in one line of text: `[start, end)` in UTF-16 code units, as the line's string. */
 export interface FindRange {
   start: number;
@@ -44,14 +48,20 @@ export interface FindStatus {
   notLoadedFiles: number;
 }
 
-const number = new Intl.NumberFormat("en-US");
-const plural = (n: number, one: string, many: string) => `${number.format(n)} ${n === 1 ? one : many}`;
-
-/** The find bar's status, which a screen reader announces: "3 of 17", and what wasn't searched. */
-export function findStatusText({ query, count, current, capped, notLoadedLines, notLoadedFiles }: FindStatus): string {
+/**
+ * The find bar's status, which a screen reader announces: "3 of 17", and what wasn't searched.
+ * Its numbers follow the date format (`formatNumber`).
+ */
+export function findStatusText(
+  { query, count, current, capped, notLoadedLines, notLoadedFiles }: FindStatus,
+  format: DateFormat | DateStyle = "Iso",
+  locale?: string,
+): string {
   if (query === "") return "";
-  const total = capped ? `more than ${number.format(count)}` : number.format(count);
-  const found = count === 0 || current === null ? "No matches" : `${number.format(current + 1)} of ${total}`;
+  const number = (n: number) => formatNumber(n, format, undefined, locale);
+  const plural = (n: number, one: string, many: string) => `${number(n)} ${n === 1 ? one : many}`;
+  const total = capped ? `more than ${number(count)}` : number(count);
+  const found = count === 0 || current === null ? "No matches" : `${number(current + 1)} of ${total}`;
   const missing = [
     ...(notLoadedFiles > 0 ? [plural(notLoadedFiles, "file", "files")] : []),
     ...(notLoadedLines > 0 ? [plural(notLoadedLines, "line", "lines")] : []),

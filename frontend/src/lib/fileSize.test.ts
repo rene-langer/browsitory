@@ -17,4 +17,11 @@ describe("formatBytes", () => {
   it("stays in GB above a terabyte", () => {
     expect(formatBytes(5 * 1024 ** 4)).toBe("5120.0 GB");
   });
+
+  it("writes the number as the dates are written (#1461)", () => {
+    expect(formatBytes(12_595, "Iso", "de-DE")).toBe("12.3 KB");
+    expect(formatBytes(12_595, "System", "de-DE")).toBe("12,3 KB");
+    expect(formatBytes(5 * 1024 ** 4, "System", "de-DE")).toBe("5120,0 GB");
+    expect(formatBytes(1023, "System", "de-DE")).toBe("1023 B");
+  });
 });

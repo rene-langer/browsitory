@@ -480,8 +480,37 @@ pub(super) fn push_current_branch(
     Ok(Value::String(operation_id))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ForcePushPreviewParams {
+    repo_path: String,
+    remote_name: String,
+}
+
+/// What force pushing the current branch would replace (#1493).
+pub(super) fn get_force_push_preview(
+    params: ForcePushPreviewParams,
+    repos: &Repos,
+) -> Result<Value, ErrorDto> {
+    let preview =
+        worker_handle(repos, &params.repo_path)?.force_push_preview(params.remote_name)?;
+    serde_json::to_value(repo_service::wire::ForcePushPreviewDto::from(preview))
+        .map_err(ErrorDto::from_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ForcePushParams {
+    repo_path: String,
+    remote_name: String,
+    #[serde(default)]
+    no_verify: bool,
+    /// What the confirmation showed (#1493).
+    leases: Vec<repo_service::wire::ForcePushLeaseDto>,
+}
+
 pub(super) fn force_push_current_branch(
-    params: PushParams,
+    params: ForcePushParams,
     repos: &Repos,
     stdout: &Arc<Mutex<std::io::Stdout>>,
 ) -> Result<Value, ErrorDto> {
@@ -490,6 +519,7 @@ pub(super) fn force_push_current_branch(
     let operation_id = worker_handle(repos, &params.repo_path)?.force_push_current_branch(
         params.remote_name,
         params.no_verify,
+        params.leases.into_iter().map(Into::into).collect(),
         event_tx,
     )?;
     Ok(Value::String(operation_id))

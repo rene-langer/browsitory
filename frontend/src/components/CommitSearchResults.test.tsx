@@ -58,6 +58,12 @@ it.each([
   expect(searchStatusText({ ...base, ...partial })).toBe(text);
 });
 
+it("writes the status's numbers as the dates are written (#1461)", () => {
+  const partial = { commits: [c("a"), c("b")], nextCursor: "40000:fp", scanned: 40_000 };
+  expect(searchStatusText({ ...base, ...partial }, "Iso", "de-DE")).toBe("2 matches in the first 40,000 commits");
+  expect(searchStatusText({ ...base, ...partial }, "System", "de-DE")).toBe("2 matches in the first 40.000 commits");
+});
+
 it("renders rows, selects on click, and loads more", () => {
   const props = renderResults({ ...base, commits: [c("a"), c("b")], nextCursor: "2:fp", scanned: 2 });
   const list = screen.getByRole("listbox", { name: "Search results" });

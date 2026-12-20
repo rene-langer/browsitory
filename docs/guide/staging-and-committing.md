@@ -130,7 +130,10 @@ becomes current.
 
 Each hunk header has the buttons **Stage hunk** (or **Unstage hunk**) and **Discard hunk**,
 which is red; their keys are `s` and `d`. Discard doesn't ask: the hunk goes at once, and the
-notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too).
+notification that says so has an **Undo** button (Ctrl+Z, ⌘Z on macOS, works too). These
+buttons act on the hunk as you see it: if the file changed since its diff was shown (an editor
+saved it again, for example), nothing is staged or discarded and the diff refreshes, so you can
+review the new version first.
 
 The options above the viewer (**Unified view** / **Split view** / **Auto view**, the context lines, and in the
 **View** menu **Wrap lines**, **Show whole file**, **Ignore whitespace**, **Show whitespace** and
@@ -354,7 +357,8 @@ commits what you were committing. After an amend, the dialog only saves; amend a
     of its `path` line, as git reads it. Like git, Browsitory refuses to commit when such a file
     sets a remote's URL itself. The other settings Browsitory reads come from such a file too
     (proxy and certificates, `http.extraHeader`, push, pull and fetch settings, the commit
-    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`. Settings
+    template, hooks folder …), and so do `url.<base>.insteadOf` and `pushInsteadOf`; proxy and
+    certificate settings only when your user or system config includes the file. Settings
     that libgit2, the Git library Browsitory uses, applies by itself, such as `core.autocrlf`
     and `core.excludesFile`, come from such a file when it is included from your user or system
     git config, not from the repository's own `.git/config`.
@@ -386,7 +390,7 @@ and **Copy hunk** copies the hunk as a patch (see [Copy as patch](patches.md#cop
     [Diff options](history.md#diff-options)).
 
     If the file changed since its diff was shown (for example you edited it in another editor),
-    line actions don't run; the diff refreshes so you can select again. Discarding a whole hunk
+    hunk and line actions don't run; the diff refreshes so you can select again. Discarding a whole hunk
     of an untracked file empties the file rather than deleting it. Staging, unstaging or
     discarding a hunk or lines keeps the file's mode (such as the executable bit), as `git add
     -p` does, and doesn't stage or undo a mode change; stage or discard the whole file for that.
