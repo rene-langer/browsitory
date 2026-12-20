@@ -632,6 +632,45 @@ describe("SidecarBridge", () => {
     expect(writtenRequest(replacement, 1)).toMatchObject({ id: 2, method: "get_status" });
   });
 
+  // The sidecar starts trusting: no request of any kind may reach it in an untrusted window
+  // before it is told, or that request could run a hook.
+  it("tells the sidecar an untrusted workspace's trust before a host request it starts with", async () => {
+    const { bridge, child } = createBridge({ trusted: false });
+
+    void bridge.readFileVersion({ repoPath: "/r", path: "a.ts", version: { kind: "Head" } });
+
+    await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(2));
+    expect(writtenRequest(child, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(child, 1)).toMatchObject({ method: "read_file_version" });
+  });
+
+  it("tells a restarted sidecar an untrusted workspace's trust before it reopens the window's repositories", async () => {
+    const first = new FakeSidecar();
+    const replacement = new FakeSidecar();
+    const { bridge } = createBridge({ trusted: false, spawnResults: [first, replacement], openRepos: ["/repo"] });
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "get_status", params: { repoPath: "/repo" } });
+    first.emit("exit", 1, null);
+
+    void bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 2, method: "get_status", params: { repoPath: "/repo" } });
+
+    await vi.waitFor(() => expect(replacement.stdin.write).toHaveBeenCalledTimes(2));
+    expect(writtenRequest(replacement, 0)).toMatchObject({ method: "set_workspace_trust", params: { trusted: false } });
+    expect(writtenRequest(replacement, 1)).toMatchObject({ method: "open_repo", params: { path: "/repo" } });
+  });
+
+  it("tells a host request the trust granted since the last request", async () => {
+    let trusted = false;
+    const { bridge, child } = createBridge({ trustedNow: () => trusted });
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "get_status", params: { repoPath: "/r" } });
+    trusted = true;
+
+    void bridge.readFileVersion({ repoPath: "/r", path: "a.ts", version: { kind: "Head" } });
+
+    await vi.waitFor(() => expect(child.stdin.write).toHaveBeenCalledTimes(4));
+    expect(writtenRequest(child, 2)).toMatchObject({ method: "set_workspace_trust", params: { trusted: true } });
+    expect(writtenRequest(child, 3)).toMatchObject({ method: "read_file_version" });
+  });
+
   it("never lets the webview set the workspace's trust", async () => {
     const { bridge, child, postToWebview } = createBridge({ trusted: false });
 
