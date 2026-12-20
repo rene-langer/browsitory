@@ -79,5 +79,5 @@ repository.
 | Where | Browsitory | Details |
 |---|---|---|
 | Pull requests | Only for remotes on `github.com` and `bitbucket.org`: not GitHub Enterprise, GitLab or Bitbucket Server. | [Pull requests](pull-requests.md) |
-| Linux | The desktop app and the VSCode extension need glibc 2.39 or newer, also on the remote machine of a VSCode remote window. | [Install](install.md) |
-| VSCode Restricted Mode | The extension doesn't run in a window whose folder you haven't trusted. | [Security](security.md#in-vscode) |
+| Linux | The desktop app needs glibc 2.39 or newer. The VSCode extension runs on any Linux x64 that VSCode runs on, also on the remote machine of a VSCode remote window. | [Install](install.md) |
+| VSCode Restricted Mode | In a window whose folder you haven't trusted, an action that would run one of the repository's hooks is refused, git's automatic maintenance doesn't run, and your own commands don't run. | [Security](security.md#in-vscode) |

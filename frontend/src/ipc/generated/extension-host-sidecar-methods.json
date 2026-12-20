@@ -3,6 +3,7 @@
   "info_exclude_file",
   "read_file_version",
   "repo_workdir",
+  "set_workspace_trust",
   "write_archive",
   "write_file_version"
 ]

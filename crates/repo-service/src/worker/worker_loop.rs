@@ -15,8 +15,8 @@ use super::rebase_store::RebaseStore;
 use super::sequence_store::SequenceStore;
 use super::state_lock::{self, StateGuard};
 use super::{
-    background_fetch, gate, journal, maintenance, merge, rebase, undo, worktree, Command,
-    PauseHook, PausePoint, SearchGeneration,
+    background_fetch, gate, journal, maintenance, merge, rebase, restricted, undo, worktree,
+    Command, PauseHook, PausePoint, SearchGeneration,
 };
 
 mod dispatch;
@@ -67,6 +67,8 @@ pub(super) struct WorkerLoop<S: CredentialStore, A: ForgeApi> {
     lifecycle: Arc<super::lifecycle::Lifecycle>,
     // What the running command still does once its state lock is released (#198).
     unlocked: Option<worktree::Checkout>,
+    // Whether the repository's hooks and git's maintenance may run (VSCode's workspace trust).
+    trust: super::WorkspaceTrust,
 }
 
 /// The paused operations a command may run under.
@@ -136,6 +138,7 @@ where
         pause: Option<PauseHook>,
         journal: Arc<crate::oplog::Journal>,
         lifecycle: Arc<super::lifecycle::Lifecycle>,
+        trust: super::WorkspaceTrust,
     ) -> Self {
         let credential_service = Arc::new(CredentialService::new(credential_store));
         let background_memory = background_fetch::Memory::default();
@@ -172,6 +175,7 @@ where
             journal,
             lifecycle,
             unlocked: None,
+            trust,
         }
     }
 
@@ -239,7 +243,7 @@ where
             }
         };
         let fast_forwarded = std::mem::take(&mut self.fast_forwarded);
-        if maintenance::due(after, outcome, fast_forwarded) {
+        if maintenance::due(after, outcome, fast_forwarded) && self.trust.is_trusted() {
             maintenance::start(&self.repo);
         }
     }
@@ -247,6 +251,14 @@ where
     /// Runs one command: lock, undo bookkeeping and gate, the command itself, then the undo
     /// entry and the lock's release, then what the command does without the lock (#198).
     fn run_step(&mut self, mut command: Command) {
+        if !self.trust.is_trusted() {
+            if let Some(refusal) = restricted::refusal(&command, &self.repo) {
+                if let Some(reply) = policy::reply_of(&mut command) {
+                    reply.refuse(refusal);
+                }
+                return;
+            }
+        }
         let policy = policy::of(&command);
         // A command that can record an entry or end a paused operation holds the lock
         // from before `settle` until its `finish`, so no other holder ever sees "the

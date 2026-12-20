@@ -86,4 +86,6 @@ Commands are kept in Browsitory's own settings, never in a file inside a reposit
 a repository can't add a command or change one. A command runs only when you pick it.
 
 In VS Code, your commands run only in a trusted workspace. In Restricted Mode they are left out
-of the menus, and the palette lists them as unavailable, saying why.
+of the menus, and the palette lists them as unavailable, saying why. The repository's hooks don't
+run there either: an action that would run one is refused (see
+[Opening repositories you don't trust](security.md#in-vscode)).

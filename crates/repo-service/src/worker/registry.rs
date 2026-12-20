@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{Worker, WorkerHandle};
+use super::{Worker, WorkerHandle, WorkspaceTrust};
 
 /// The canonical identity of the repository at (or above) `path`: its work tree root, or its
 /// git folder for a bare repository, canonicalized (symbolic links resolved, `..` removed, and
@@ -197,11 +197,19 @@ impl Inner {
 #[derive(Default)]
 pub struct WorkerRegistry {
     inner: Mutex<Inner>,
+    /// Shared with every worker this registry spawns.
+    trust: WorkspaceTrust,
 }
 
 impl WorkerRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The workspace's trust, which every open repository's worker follows from its next
+    /// command on.
+    pub fn set_trusted(&self, trusted: bool) {
+        self.trust.set_trusted(trusted);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -266,7 +274,9 @@ impl WorkerRegistry {
             }
         }
 
-        let worker = match Worker::spawn(spawn_path(found, Path::new(path))) {
+        let spawned =
+            Worker::spawn_with_trust(spawn_path(found, Path::new(path)), self.trust.clone());
+        let worker = match spawned {
             Ok(worker) => worker,
             Err(error) => {
                 let inner = self.lock();

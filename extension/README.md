@@ -66,7 +66,9 @@ Browsitory, run **Open user guide** from its command palette.
   shortcut keys, even for keys you changed in VSCode (they still work).
 - Browsitory does not run in vscode.dev, or in virtual workspaces such as GitHub Repositories,
   whose files aren't on a disk.
-- In Restricted Mode (a folder you haven't trusted) it works, but your user commands don't run.
+- In Restricted Mode (a folder you haven't trusted) it works, but runs none of the repository's
+  programs: an action that would run one of its git hooks is refused, saying so, and your user
+  commands don't run.
 
 ## Install from a VSIX file
 
