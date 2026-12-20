@@ -10,6 +10,11 @@ mod protocol;
 
 use protocol::{JsonRpcRequest, JsonRpcResponse};
 
+// musl's allocator is slow for libgit2's many small allocations (#1504).
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// `exit_grace`'s default, the extension's `SIDECAR_EXIT_GRACE_MS`.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 

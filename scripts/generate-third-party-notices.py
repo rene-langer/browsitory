@@ -48,7 +48,14 @@ HEADER = ROOT / "scripts" / "notices" / "native-libraries.md"
 REGENERATE = "python3 scripts/generate-third-party-notices.py"
 
 # The `-sys` crates whose vendored C library the hand-maintained header describes.
-NATIVE_SYS_CRATES = ("libgit2-sys", "libssh2-sys", "openssl-src", "libz-sys", "aws-lc-sys")
+NATIVE_SYS_CRATES = (
+    "libgit2-sys",
+    "libssh2-sys",
+    "openssl-src",
+    "libz-sys",
+    "aws-lc-sys",
+    "libmimalloc-sys",
+)
 
 # The binaries we ship. Their dependency trees cover every other workspace crate.
 SHIPPED_PACKAGES = ("tauri-app", "vscode-sidecar")
