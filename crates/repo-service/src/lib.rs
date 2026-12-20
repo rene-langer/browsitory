@@ -12,6 +12,7 @@ pub mod clone;
 pub mod credentials;
 pub mod diagnostics;
 pub mod fonts;
+pub mod lfs;
 pub mod oplog;
 mod progress_throttle;
 pub mod pull_requests;

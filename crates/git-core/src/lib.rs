@@ -36,6 +36,7 @@ pub mod index_actions;
 mod index_marks;
 mod index_refresh;
 pub mod launch;
+pub mod lfs;
 pub mod line_history;
 mod line_patch;
 pub mod locate;
