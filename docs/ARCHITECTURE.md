@@ -608,7 +608,11 @@ remote folders' branch lists and a branch compare's range). When the
 history reads do run, the worker keeps each branch's ahead/behind count by its pair of tips
 (`git_core::ahead_behind::AheadBehindCache`, #112): only a branch or upstream that moved is
 counted again, the upstream reads after the branch list count nothing, the branch list drops the
-pairs it no longer lists, and a changed shallow or graft file forgets every count. The stash
+pairs it no longer lists, and a changed shallow or graft file forgets every count. These reads
+look up each remote once per call, not per branch (`git_core::remote_cache::Remotes`, #1495):
+libgit2's remote lookup reads the whole configuration, which grows with the tracking branches,
+so a lookup per branch made them quadratic (1,000 tracking branches: 38 s before, under 0.1 s
+after). The stash
 list, which every refresh reads, keeps each stash's file count and "has staged changes" by its
 commit id (`git_core::stash::StashCountCache`, #1070): a stash commit never changes, so its
 trees (an untracked folder saved with it included) are walked once per worker, and the list
@@ -4480,6 +4484,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   removed too: git-core asks `TransferReporter::clone_complete` before handing it over, and the
   phase (`Running` → `Complete`, or `Abandoned`) changes under one lock. The token typed in the
   dialog is saved on the helper, only for a clone handed over.
+- **Transfer progress is passed on at a bounded rate (#1496).** libgit2 reports progress about
+  once per object received or indexed and once per file checked out (1.4 million callbacks for
+  a 1-million-object clone). The worker's and the clone's wait loops pass their helper's reports
+  through `repo_service::progress_throttle::ProgressThrottle`: within one phase at most one per
+  100 ms, the latest; the first report of a phase, every report carrying the remote's own
+  message, and the last one before the operation ends always go out, so both transports (the
+  Tauri `transfer-progress` event, the sidecar's progress notifications) see a bounded stream
+  that ends with the final counts. The frontend does the same per render
+  (`lib/progressThrottle.ts`, used by `useRemoteTransferActions` and `CloneDialog`): each IPC
+  event is its own task, so React would otherwise render once per event.
 - Push and force push of the current branch go where `git-core::remote::push_target` resolves
   from `push.default` (unset = `simple`): `upstream`/`tracking` push to the upstream's branch,
   `current` to the local name, `simple`/`matching` only when the names match, `nothing` never.

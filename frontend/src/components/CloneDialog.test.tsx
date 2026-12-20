@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { CloneError, type CloneOutcome, type RepoClient, type TransferProgress } from "../ipc/RepoClient";
 import { CloneDialog } from "./CloneDialog";
@@ -254,6 +255,33 @@ describe("CloneDialog", () => {
     expect(screen.getByText("Checking out…")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel clone" }));
     expect(client.cancelClone).toHaveBeenCalledWith(opId);
+    await act(async () => finish({ path: "/x", submoduleFailures: [], credentialSaveFailed: false }));
+  });
+
+  it("renders a burst of progress events a bounded number of times, ending with the latest (#1496)", async () => {
+    let finish: (o: CloneOutcome) => void = () => {};
+    const { client, emit } = fakeClient({
+      cloneRepo: vi.fn(() => new Promise<CloneOutcome>((resolve) => (finish = resolve))),
+    });
+    let renders = 0;
+    render(
+      <Profiler id="clone" onRender={() => renders++}>
+        <CloneDialog client={client} onCloned={vi.fn()} onCancel={vi.fn()} />
+      </Profiler>,
+    );
+    fill("https://github.com/org/repo.git");
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    const opId = vi.mocked(client.cloneRepo).mock.calls[0][0];
+    const base = { operation: "Clone", errorKind: null, receivedBytes: 0, message: null, hookOutput: null } as const;
+    const before = renders;
+
+    // Each IPC event arrives as its own task, so each is its own `act`.
+    for (let current = 1; current <= 1000; current++) {
+      act(() => emit({ ...base, operationId: opId, phase: "Receiving", current, total: 1000 }));
+    }
+
+    expect(renders - before).toBeLessThan(200);
+    expect(await screen.findByText("Receiving objects 1000/1000")).toBeInTheDocument();
     await act(async () => finish({ path: "/x", submoduleFailures: [], credentialSaveFailed: false }));
   });
 

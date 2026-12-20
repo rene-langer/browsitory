@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { CloneOutcome, RepoClient, SshPrompt } from "../ipc/RepoClient";
+import type { CloneOutcome, RepoClient, SshPrompt, TransferProgress } from "../ipc/RepoClient";
 import { CloneError } from "../ipc/RepoClient";
 import { deriveRepoName, joinPath, looksLikeToken, splitHttpsUserName } from "../lib/cloneNames";
 import { describeError } from "../lib/errorMessages";
+import { progressThrottle, type ProgressThrottle } from "../lib/progressThrottle";
 import { SSH_HOST_KEY, SSH_KEY_PASSPHRASE } from "../lib/transferSession";
 import { SshPromptDialog } from "./SshPromptDialog";
 import { FormDialog } from "./primitives/FormDialog";
@@ -75,6 +76,8 @@ export function CloneDialog({
   // What the built-in SSH needs answered after a failed clone (#1467).
   const [sshPrompt, setSshPrompt] = useState<SshPrompt | null>(null);
   const operationId = useRef<string | null>(null);
+  // The progress shown at a bounded rate (#1496).
+  const shownProgress = useRef<ProgressThrottle<TransferProgress> | null>(null);
 
   const parentTrimmed = parent.trim();
   const parentRelative = parentTrimmed !== "" && !isAbsolutePath(parentTrimmed);
@@ -83,15 +86,24 @@ export function CloneDialog({
   const depthCount = depth === null ? null : Number(depth);
   const depthValid = depthCount === null || (Number.isInteger(depthCount) && depthCount >= 1);
 
-  useEffect(
-    () =>
-      client.subscribeTransferProgress((event) => {
-        if (event.operationId !== operationId.current) return;
+  useEffect(() => {
+    const shown = progressThrottle<TransferProgress>(
+      (event) => {
         if (event.phase === "Receiving") setProgress({ phase: "Receiving", current: event.current, total: event.total });
-        else if (event.phase === "Updating") setProgress({ phase: "Updating" });
-      }),
-    [client],
-  );
+        else setProgress({ phase: "Updating" });
+      },
+      (event) => event.phase,
+    );
+    shownProgress.current = shown;
+    const unsubscribe = client.subscribeTransferProgress((event) => {
+      if (event.operationId !== operationId.current) return;
+      if (event.phase === "Receiving" || event.phase === "Updating") shown.offer(event);
+    });
+    return () => {
+      unsubscribe();
+      shown.cancel();
+    };
+  }, [client]);
 
   const changeUrl = (value: string) => {
     setUrl(value);
@@ -124,6 +136,7 @@ export function CloneDialog({
     operationId.current = id;
     setRunning(true);
     onRunningChange?.(true);
+    shownProgress.current?.cancel();
     setProgress(null);
     setError(null);
     const trimmedBranch = branch.trim();
@@ -159,6 +172,7 @@ export function CloneDialog({
         operationId.current = null;
         setRunning(false);
         onRunningChange?.(false);
+        shownProgress.current?.cancel();
         setProgress(null);
       });
   };
