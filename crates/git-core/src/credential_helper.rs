@@ -20,8 +20,9 @@
 //! Each helper runs as git runs it (`!command` and absolute paths as written, a bare name as
 //! `git credential-<name>`), through `sh -c` (Git for Windows' `sh.exe` on Windows), from the
 //! user's home folder rather than the repository, so a repository's config can't reach a `git`
-//! the helper starts. A background fetch (`ssh_program::NoPrompts`) sets `GIT_TERMINAL_PROMPT=0`
-//! and `GCM_INTERACTIVE=never` and gives a helper less time.
+//! the helper starts. A background fetch (`ssh_program::NoPrompts`) asks only helpers that ran
+//! for a transfer the user started in this process, sets `GIT_TERMINAL_PROMPT=0` and
+//! `GCM_INTERACTIVE=never`, and gives a helper less time.
 
 use std::ffi::OsString;
 use std::process::Command;
@@ -333,6 +334,15 @@ fn run(
     Some(String::from_utf8_lossy(&captured.stdout).into_owned())
 }
 
+/// The helpers that ran for a transfer the user started, in this process. A helper may make the
+/// system ask to unlock its store (a keychain, a keyring), so the background fetch asks only
+/// these, as it reads Browsitory's own store only after the user's transfer did
+/// (`repo-service`'s `CredentialSession`).
+fn ran_for_the_user() -> std::sync::MutexGuard<'static, Vec<String>> {
+    static RAN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    RAN.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 /// A credential a helper gave for one URL, and what became of it.
 struct Given {
     url: String,
@@ -368,14 +378,25 @@ impl<'a> WithHelpers<'a> {
     /// Asks the helpers for `url`; `None` when none completes the credential.
     fn fill(&mut self, url: &Url, username: Option<&str>) -> Option<Given> {
         let mut request = Credential::for_url(url, username);
-        let (helpers, use_http_path) = helpers_for(&self.entries, &request);
+        let (mut helpers, use_http_path) = helpers_for(&self.entries, &request);
         if !use_http_path {
             request.path = None;
+        }
+        let prompts = crate::ssh_program::prompts_allowed();
+        if !prompts {
+            let ran = ran_for_the_user();
+            helpers.retain(|helper| ran.contains(helper));
         }
         for helper in &helpers {
             let Some(answer) = run(helper, "get", &request, self.cancel) else {
                 continue;
             };
+            if prompts {
+                let mut ran = ran_for_the_user();
+                if !ran.contains(helper) {
+                    ran.push(helper.clone());
+                }
+            }
             if request.read_answer(&answer) {
                 return None;
             }
