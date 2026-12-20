@@ -3711,14 +3711,60 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   the image preview, staging, which libgit2 does by path) read the file through either name. A
   hardlink is indistinguishable from a regular file by path; it needs the user (or a local
   process) to have created it on the same filesystem.
-- External filter drivers (#1063, `external_filter`): libgit2 runs only its built-in filters
-  (CRLF/eol, `ident`), so a path whose `filter` attribute names a driver git would run
-  (git-crypt, Git LFS) is refused with `ExternalFilter::Driver { path, driver }` by every operation
-  that would pass it through a filter, before it writes anything: git-crypt's plaintext would
-  be committed, LFS pointers written over the real files. A driver counts when its
-  `filter.<name>.clean`, `.smudge` or `.process` is non-empty (the last value, all config
+- Running filter drivers (#1470, `filter_driver`): libgit2 runs only its built-in filters
+  (CRLF/eol, `ident`), but it has a filter registry. `filter_driver::register` (from
+  `repo::configure_libgit2`, `Drivers::load` and the checkout guards, once per process) puts one
+  filter there, through libgit2's raw `git_filter_register` (git2 doesn't wrap it; the struct is
+  `git2/sys/filter.h`'s, built without `GIT_DEPRECATE_HARD`), with the attributes `filter=*` at
+  `GIT_FILTER_DRIVER_PRIORITY` (200): after CRLF and `ident` into the work tree, before them
+  into the repository, git's order. Every libgit2 write then goes through it: checkouts (switch,
+  reset, discard, merge, pick, rebase, stash apply, clone, worktree add, side files for external
+  tools via `git_blob_filter`), `Index::add_path` and blobs written with a path hint
+  (`blob_writer`, so `undo::filtered_blob` and Mark resolved too), the work-tree side of status
+  and diffs, and `stash_save2`. Its `check` looks the driver up per file
+  (`external_filter::runnable`) and passes the file through (`GIT_PASSTHROUGH`) unless the
+  driver runs: drivers allowed (`set_filter_drivers_allowed`, false in VS Code's Restricted
+  Mode: the sidecar's `set_workspace_trust` sets it, process-wide), no level of the
+  repository's own config (`ConfigLevel::Local`/`Worktree`/`App`, or a file they include) sets
+  the driver's `clean`, `smudge` or `process` at all, the user's levels (`tools::USER_LEVELS`,
+  highest wins, last within a level) give one of them a non-empty command, and, for a Git LFS
+  driver, the repository's own config sets no `lfs.extension.*` (git-lfs would run it). Its
+  `stream` spools the content (`tempfile::SpooledTempFile`, 8 MiB in memory) and runs the driver
+  at `close`, forwarding the output to libgit2's next stream: `process` wins (git's
+  long-running protocol, version 2, `clean` and `smudge` capabilities, no `delay`; one process
+  per command and work tree, kept in a pool and stopped after 1 s idle by a reaper thread that
+  ends with the pool), else `clean`/`smudge` through `sh -c` (Git for Windows' `sh.exe`) with
+  `%f` shell-quoted and `%%` as git expands them, both in the work tree's top folder without
+  `REPO_PINNING_ENV` and with `GIT_LFS_SKIP_SMUDGE=1`. A failure (exit status, `status=error`,
+  `abort`, which also drops that capability for the process, a broken protocol, which stops it)
+  passes the input through with a `log::warn!`, as git does, unless `filter.<name>.required`:
+  then `close` sets a libgit2 error (`GIT_ERROR_FILTER`) naming the path, direction, driver and
+  the last lines of its stderr, and the operation fails. A required driver without a command for
+  the direction fails the same way; a process without the capability passes the file through.
+  Git LFS's smudge (a driver whose `process`, else `smudge`, is `git-lfs`) isn't run:
+  `lfs_smudge` reads a canonical pointer (at most 1 KiB, the same parser as `annotate`) and
+  writes the object from `<commondir>/lfs/objects/<oid[0:2]>/<oid[2:4]>/<oid>` when it has the
+  pointer's size and SHA-256 (hashed while spooled), else the pointer itself; git-lfs would
+  download a missing object with the repository's own server, proxy, TLS and credential
+  settings, and `GIT_LFS_SKIP_SMUDGE` makes it write the pointer even of an object it has.
+  `lfs.storage` isn't read; transfers (fetching and pushing objects) aren't implemented. Pinned
+  by `crates/git-core/tests/filter_drivers.rs` (one user config for the binary; twins run the
+  git CLI with it; a Perl ROT13 `process` filter; the Git LFS clean tests `require_tool`
+  `git-lfs`) and `filter_drivers_restricted.rs`, plus the sidecar's
+  `an_untrusted_workspace_runs_no_filter_driver`.
+- External filter drivers Browsitory doesn't run (#1063, `external_filter`): a path whose
+  `filter` attribute names a driver git would run (git-crypt, Git LFS) that isn't one of the
+  running drivers above is refused with `ExternalFilter::Driver { path, driver }` by every
+  operation that would pass it through a filter, before it writes anything: git-crypt's
+  plaintext would be committed, LFS pointers written over the real files. A driver counts when
+  its `filter.<name>.clean`, `.smudge` or `.process` is non-empty (the last value, all config
   levels, so a global `git lfs install` too) or `.required` is true (git fails without a
-  command; an unreadable boolean counts as true). The attribute comes from the work tree's
+  command; an unreadable boolean counts as true), and `runnable` says no (`Drivers::load`).
+  Writers that bypass libgit2's filters refuse a running driver too (`Drivers::load_all`,
+  `refuse_paths_raw`): hunk and line staging and discarding, a stash of chosen paths or one
+  leaving files out (the path-limited stash stores raw bytes and resets unfiltered), stash
+  hunks and lines, saving a hunk resolution (`resolve_conflict`), resolving an add/delete
+  conflict, a merge abort's reset of the touched paths, and patch apply and preview. The attribute comes from the work tree's
   `.gitattributes`, then the index's (`FILE_THEN_INDEX`); a link is never filtered, and a
   `filter=<name>` without driver config is ignored, as git ignores it. Without any driver
   configured (one config read) nothing else is looked up. Where:
@@ -3748,8 +3794,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   isn't refused for the files that become covered (new files, nothing overwritten).
 
   What the app shows (#1087): git decides whether a filtered file changed by running the clean
-  filter on it, which Browsitory doesn't do (a refresh would run arbitrary programs on every
-  stat-dirty file). `external_filter::annotate`, in the app's status reads
+  filter on it. For a running driver libgit2 does the same through `filter_driver`; for any
+  other Browsitory can't. `external_filter::annotate`, in the app's status reads
   (`status_refreshing_index`, `status_with_stamp`, `untracked_folder_files`; not
   `status::status`, which the write commands read), sets `StatusEntry.external_filter` (wire
   `externalFilter`) to the driver's name on an unstaged entry other than a deletion whose
@@ -3996,7 +4042,10 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   repository's config itself and can run `pre-auto-gc`. Neither runs in VS Code's Restricted
   Mode (below).
 - **Read from the user's levels only** (system, XDG, global; `tools::USER_LEVELS`,
-  `tools::trusted_string`): diff and merge tools (see "External tools"), the signing programs and
+  `tools::trusted_string`): filter drivers' `clean`, `smudge` and `process` (`filter_driver`,
+  #1470; a driver the repository's own config sets any of them for doesn't run at all, and its
+  files are refused, see "Worktree writes and symlinks"; none runs in VS Code's Restricted
+  Mode), diff and merge tools (see "External tools"), the signing programs and
   `gpg.ssh.allowedSignersFile` (see "Commit signing"), and the proxy and TLS settings
   (`remote.<name>.proxy`, `http.<url>.proxy`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo`,
   `http.sslCAPath`; `network::UserLevels`), with git's environment variables still on top, and
@@ -4009,8 +4058,8 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   transfer. With only the user's config naming them that store is acceptable: they are the
   user's own CAs either way. A file a `hasconfig:remote.*.url` include adds counts at the level of the
   file holding the include (`remote_url_includes`).
-- **Never run, from any level:** filter drivers (refused before a write, see "Worktree writes and
-  symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
+- **Never run, from any level:** Git LFS's smudge (Browsitory reads the local LFS store itself and
+  downloads nothing, see "Worktree writes and symlinks"), merge drivers (`merge_driver`, #1165), `textconv`/`diff.<driver>.command`
   (libgit2 has neither), `core.fsmonitor` (libgit2 has no fsmonitor),
   `core.sshCommand`/`GIT_SSH_COMMAND`/`GIT_SSH` (see "SSH program"), a submodule's
   `update = !command` (`submodule`).
@@ -4041,7 +4090,10 @@ chooses a program Browsitory runs, with one exception that matches git: hooks.
   the refusal) when one of the hooks it may run (`restricted::hooks_of`, which names every
   `Command` variant, leaving out `SKIPPABLE_HOOKS` under `no_verify`) would run
   (`hooks::will_run`: an executable hooks-folder hook or an enabled configured one, also from
-  the user's own config). Without such a hook the command runs as usual. `git maintenance run
+  the user's own config). Without such a hook the command runs as usual. No filter driver runs
+  either (`git_core::set_filter_drivers_allowed(false)`, process-wide, from
+  `set_workspace_trust`): a file under one is refused as under a driver the repository's config
+  sets. `git maintenance run
   --auto` is skipped without a word (`WorkerLoop::step`). User commands are refused by the
   extension host itself (see "User commands").
 

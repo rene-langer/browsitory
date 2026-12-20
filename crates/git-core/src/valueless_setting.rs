@@ -80,6 +80,7 @@ pub(crate) fn refuse_for_checkout<E>(repo: &Repository) -> Result<(), E>
 where
     E: From<git2::Error> + From<ValuelessSetting>,
 {
+    crate::filter_driver::register();
     refuse_valueless(repo, CONFLICT_STYLE)
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn refuse_for_new_checkout<E>() -> Result<(), E>
 where
     E: From<git2::Error> + From<ValuelessSetting>,
 {
+    crate::filter_driver::register();
     let config = git2::Config::open_default()?;
     let mut entries = config.multivar(CONFLICT_STYLE, None)?;
     refuse_missing(&mut entries)

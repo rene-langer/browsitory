@@ -20,6 +20,7 @@ mod credential_helper;
 pub mod diff;
 mod external_filter;
 mod file_folder;
+mod filter_driver;
 pub mod fold;
 pub mod force_push;
 pub mod forge;
