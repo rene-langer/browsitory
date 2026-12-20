@@ -45,15 +45,22 @@ updates from, the signing key, the Marketplace sign-in and `OVSX_PAT`. So (#1109
 
 ### Linux build image (glibc floor)
 
-The Linux bundles (AppImage, `.deb`, `.rpm`) and the linux-x64 VSIX's `vscode-sidecar` need at
-least the glibc of the image they are built on. So `build-release` and `build-vsix-release` run
-their Linux builds on a pinned `ubuntu-24.04`, not `ubuntu-latest`, which moves to Ubuntu 26.04
-(glibc 2.43) from October 2026 (#386). Built on 24.04, both need glibc 2.39 (0.3.1, checked with
-`objdump -T`): Ubuntu 24.04, Debian 13, Fedora 40 or newer, the floor `docs/guide/install.md`
-states. CI's `build-dist` and `build-vsix` pin the same image, so main builds what a release
-ships. The other Linux jobs stay on `ubuntu-latest`; CI ran them on `ubuntu-26.04` before the
-switch (#386). To raise the floor, move all four pins together and update
+The Linux bundles (AppImage, `.deb`, `.rpm`) need at least the glibc of the image they are
+built on. So `build-release` runs its Linux build on a pinned `ubuntu-24.04`, not
+`ubuntu-latest`, which moves to Ubuntu 26.04 (glibc 2.43) from October 2026 (#386). Built on
+24.04, they need glibc 2.39 (0.3.1, checked with `objdump -T`): Ubuntu 24.04, Debian 13, Fedora
+40 or newer, the floor `docs/guide/install.md` states. CI's `build-dist` pins the same image, so
+main builds what a release ships. The other Linux jobs stay on `ubuntu-latest`; CI ran them on
+`ubuntu-26.04` before the switch (#386). To raise the floor, move both pins together and update
 `docs/guide/install.md`; do it before GitHub retires the `ubuntu-24.04` image.
+
+The linux-x64 VSIX's `vscode-sidecar` has no such floor (#1465): `build-vsix-release` and CI's
+`build-vsix` and `vsix-smoke` build it for `x86_64-unknown-linux-musl`, statically linked (with
+`musl-tools` for the C it links: libgit2, OpenSSL, libssh2, AWS-LC, zlib), because in a remote
+window it runs on the remote machine, whatever its distribution. `check-vsix.mjs` refuses a
+linux-x64 sidecar that names a program interpreter (a dynamically linked one), and
+`vsix-smoke` starts it in Ubuntu 22.04, Debian 12, Rocky Linux 9 and Amazon Linux 2023
+containers (`scripts/check-sidecar-portability.py`).
 
 ### Bundler tools
 

@@ -79,10 +79,16 @@ sudo rpm --import https://github.com/rene-langer/browsitory/releases/latest/down
 
 ## VSCode extension
 
-The extension needs VSCode 1.134 or newer on Linux x64 (with glibc 2.39 or newer, as the app),
-macOS (Intel or Apple silicon) or Windows x64. It doesn't run in vscode.dev or in Codespaces in the browser.
-It also works in remote windows (WSL, Remote - SSH, Dev Containers), where it runs on the remote
-machine, which then has to be Linux x64 with glibc 2.39 or newer.
+The extension needs VSCode 1.134 or newer on Linux x64, macOS (Intel or Apple silicon) or
+Windows x64. On Linux its helper program is built without a dependency on the system's C
+library, so it runs on any distribution VSCode does (Alpine Linux excepted, which VSCode
+counts as a platform of its own).
+
+It also works in remote windows (WSL, Remote - SSH, Dev Containers, and GitHub Codespaces in
+desktop VSCode or in the browser): it runs on the remote machine, which then has to be Linux
+x64, such as Ubuntu 22.04, Debian 12 or RHEL 9 and newer. It doesn't run in vscode.dev, which
+has no machine to run it on, or in a virtual workspace such as GitHub Repositories (Remote
+Repositories), whose files aren't on a disk.
 
 - **Visual Studio Marketplace** (VSCode): open the Extensions view and search for
   "Browsitory" and choose **Install**, or run
@@ -108,6 +114,15 @@ On macOS, Cmd+K clears the terminal while the terminal has the focus, so Cmd+K C
 work there. To change the key, open VSCode's **Keyboard Shortcuts** and search for
 "Browsitory: Open". To hide the status bar button, turn off the **Browsitory › Status Bar:
 Enabled** setting (`browsitory.statusBar.enabled`).
+
+In a folder you haven't trusted (VSCode's Restricted Mode), Browsitory works as usual, except
+that your [user commands](user-commands.md#safety) don't run. The repository's git
+[hooks](hooks.md) still run when you commit, push or switch branches, as they do for git in
+VSCode's terminal, which Restricted Mode allows too.
+
+If Browsitory's helper program can't start on a machine, the panel says "Browsitory sidecar
+couldn't start" with the reason it gave (the **Browsitory** output channel has all of it).
+Close and reopen the panel to try again.
 
 ### Browsitory in the VSCode menus
 

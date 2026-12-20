@@ -58,10 +58,15 @@ Browsitory, run **Open user guide** from its command palette.
 - One of these platforms: Linux x64, macOS (Intel or Apple silicon), Windows x64. Each
   platform gets its own package with a matching native helper program, so you don't need Git
   or any other tool installed.
-- Browsitory does not run in vscode.dev or GitHub Codespaces in the browser.
-- Remote windows (WSL, Remote - SSH, Dev Containers) work: Browsitory runs on the remote
-  machine, which needs to be Linux x64 with glibc 2.39 or newer. There Browsitory shows its
-  built-in shortcut keys, even for keys you changed in VSCode (they still work).
+- On Linux, any distribution VSCode runs on: the helper program doesn't depend on the system's
+  C library (Alpine Linux, a platform of its own for VSCode, isn't supported).
+- Remote windows (WSL, Remote - SSH, Dev Containers, GitHub Codespaces in desktop VSCode or in
+  the browser) work: Browsitory runs on the remote machine, which needs to be Linux x64 (for
+  example Ubuntu 22.04, Debian 12 or RHEL 9 and newer). There Browsitory shows its built-in
+  shortcut keys, even for keys you changed in VSCode (they still work).
+- Browsitory does not run in vscode.dev, or in virtual workspaces such as GitHub Repositories,
+  whose files aren't on a disk.
+- In Restricted Mode (a folder you haven't trusted) it works, but your user commands don't run.
 
 ## Install from a VSIX file
 
