@@ -14,6 +14,8 @@
 //! - `flaky`: commands that fail; not `required`, so git passes the content through.
 //! - `strict`: commands that fail, `required`.
 //! - `lfs`: Git LFS's `git-lfs filter-process`, `required`, as `git lfs install` writes it.
+//!   Browsitory runs it to clean; it checks a pointer's object out of the repository's LFS
+//!   store itself, and leaves the pointer of an object that isn't there.
 //!
 //! The twins run the git CLI with the same user config.
 mod common;
@@ -681,4 +683,63 @@ fn git_lfs_leaves_the_pointer_of_an_object_it_has_not_downloaded() {
     assert_eq!(read(dir.path(), "a.bin"), read(twin_dir.path(), "a.bin"));
     let status = git_core::status::status_refreshing_index(&repo).unwrap();
     assert!(status.is_empty(), "{status:?}");
+}
+
+/// Puts `content` into the repository's LFS store as the object `oid`.
+fn store_lfs_object(repo: &Repository, oid: &str, content: &[u8]) {
+    let folder = repo
+        .path()
+        .join("lfs/objects")
+        .join(&oid[..2])
+        .join(&oid[2..4]);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(oid), content).unwrap();
+}
+
+/// The id on a pointer's `oid` line.
+fn pointer_oid(pointer: &[u8]) -> String {
+    let text = String::from_utf8(pointer.to_vec()).unwrap();
+    let start = text.find("sha256:").unwrap() + "sha256:".len();
+    text[start..start + 64].to_string()
+}
+
+#[test]
+fn an_lfs_object_in_the_local_store_is_checked_out_without_running_git_lfs() {
+    // No `require_tool`: Browsitory reads the store itself, so this runs without git-lfs.
+    let (dir, repo) = fixture();
+    let pointer = lfs_pointer(b"stored content\n");
+    store_lfs_object(&repo, &pointer_oid(&pointer), b"stored content\n");
+    commit_on(&repo, "other", head_commit(&repo), &[("a.bin", &pointer)]);
+
+    git_core::branch::switch_branch(&repo, "other").unwrap();
+
+    assert_eq!(read(dir.path(), "a.bin"), b"stored content\n");
+}
+
+#[test]
+fn an_lfs_object_that_does_not_match_its_id_is_not_checked_out() {
+    let (dir, repo) = fixture();
+    let pointer = lfs_pointer(b"stored content\n");
+    // Same size, other bytes.
+    store_lfs_object(&repo, &pointer_oid(&pointer), b"STORED CONTENT\n");
+    commit_on(&repo, "other", head_commit(&repo), &[("a.bin", &pointer)]);
+
+    git_core::branch::switch_branch(&repo, "other").unwrap();
+
+    assert_eq!(read(dir.path(), "a.bin"), pointer);
+}
+
+#[test]
+fn a_file_under_lfs_that_is_not_a_pointer_is_checked_out_as_it_is() {
+    let (dir, repo) = fixture();
+    commit_on(
+        &repo,
+        "other",
+        head_commit(&repo),
+        &[("a.bin", b"not a pointer\n")],
+    );
+
+    git_core::branch::switch_branch(&repo, "other").unwrap();
+
+    assert_eq!(read(dir.path(), "a.bin"), b"not a pointer\n");
 }
