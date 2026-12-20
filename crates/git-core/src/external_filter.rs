@@ -762,6 +762,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_driver_command_comes_from_the_highest_user_level_and_its_last_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let global = dir.path().join("global");
+        std::fs::write(&system, "[filter \"x\"]\n\tclean = from-system\n").unwrap();
+        std::fs::write(
+            &global,
+            "[filter \"x\"]\n\tclean = first-global\n\tclean = last-global\n",
+        )
+        .unwrap();
+        let mut config = git2::Config::new().unwrap();
+        config
+            .add_file(&system, git2::ConfigLevel::System, false)
+            .unwrap();
+        config
+            .add_file(&global, git2::ConfigLevel::Global, false)
+            .unwrap();
+
+        let driver = runnable(&config, b"x").unwrap();
+
+        assert_eq!(driver.clean.as_deref(), Some("last-global"));
+    }
+
+    #[test]
     fn only_an_encoding_other_than_utf8_is_converted_to() {
         for value in ["UTF-16LE-BOM", "ISO-8859-1", "UTF-16", "utf-32"] {
             assert!(converts_to(value.as_bytes()), "{value}");
