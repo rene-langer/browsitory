@@ -67,6 +67,8 @@ pub(super) struct WorkerLoop<S: CredentialStore, A: ForgeApi> {
     lifecycle: Arc<super::lifecycle::Lifecycle>,
     // What the running command still does once its state lock is released (#198).
     unlocked: Option<worktree::Checkout>,
+    // Whether the repository's hooks and git's maintenance may run (VSCode's workspace trust).
+    trust: super::WorkspaceTrust,
 }
 
 /// The paused operations a command may run under.
@@ -136,6 +138,7 @@ where
         pause: Option<PauseHook>,
         journal: Arc<crate::oplog::Journal>,
         lifecycle: Arc<super::lifecycle::Lifecycle>,
+        trust: super::WorkspaceTrust,
     ) -> Self {
         let credential_service = Arc::new(CredentialService::new(credential_store));
         let background_memory = background_fetch::Memory::default();
@@ -172,6 +175,7 @@ where
             journal,
             lifecycle,
             unlocked: None,
+            trust,
         }
     }
 
