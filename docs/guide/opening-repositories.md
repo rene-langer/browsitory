@@ -81,8 +81,11 @@ folder and offers to open the result. The rest of this section is about the desk
   clone; the toast says how many failed and the Submodules panel shows them. A submodule whose
   URL is a folder on your computer is fetched only when your git config allows it, as in git
   (see [Worktrees and submodules](worktrees-and-submodules.md)).
-- **HTTPS credentials** — for private repositories with an HTTPS (`https://`) URL, enter a
-  username and access token. The token is saved to your system keychain, and the remote set to
+- **HTTPS credentials** — for private repositories with an HTTPS (`https://`) URL, leave them
+  empty when git's credential helper (Git Credential Manager, `osxkeychain`, `gh`) signs you in
+  there already: the clone asks it (see
+  [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes)). Otherwise
+  enter a username and access token. The token is saved to your system keychain, and the remote set to
   use it, **only after the clone succeeds**. SSH URLs use your SSH agent, or the
   [SSH program](external-tools.md#ssh-program) you set. Don't put the token in
   the URL — Browsitory refuses URLs that contain a password. A user name in an `https://` URL

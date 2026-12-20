@@ -72,6 +72,13 @@ automatically** turned on (off by default), Browsitory fetches the open reposito
 in the background at the interval you chose. No other server is involved. The server's owner
 (for example GitHub, GitLab, Bitbucket or your company) handles that data under its own terms.
 
+For an HTTPS remote without a token saved in Browsitory, the credential helpers your git config
+names (Git Credential Manager, `osxkeychain`, `gh` …) run on your computer, as for `git fetch`:
+they get the remote's protocol and host (and path, with `credential.useHttpPath`), answer with a
+user name and password, and are told afterwards whether the server took them. What they contact
+and keep is up to them (see
+[Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes)).
+
 A remote's `https://` or `http://` address that holds a user name, token or password (written
 by Git or another program, since Browsitory refuses such addresses) is shown with `***` in their
 place. Browsitory sends them only to that remote, as Git does, and never shows or logs them.
