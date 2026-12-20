@@ -67,6 +67,32 @@ fn a_recorded_key_is_known_and_another_key_for_the_host_is_a_change() {
     );
 }
 
+/// A commented-out line names no host, even when its first field would match one.
+#[test]
+fn a_commented_out_entry_is_not_read() {
+    if !test_support::require_tool("ssh-keygen") {
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let key = public_key(dir.path(), "a", "ed25519");
+    let blob = key_from_public_line(&key).unwrap();
+    let file = known_hosts(
+        dir.path(),
+        &format!("#old,example.org {}\n", type_and_key(&key)),
+    );
+
+    let found = std::process::Command::new("ssh-keygen")
+        .args(["-F", "example.org", "-f"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(!found.status.success(), "ssh-keygen -F example.org");
+    assert_eq!(
+        verdict(std::slice::from_ref(&file), "example.org", 22, &blob),
+        HostKeyVerdict::Unknown
+    );
+}
+
 #[test]
 fn a_port_other_than_22_is_its_own_host() {
     if !test_support::require_tool("ssh-keygen") {
