@@ -359,6 +359,11 @@ mod tests {
             )),
             "aa4ae5e15272d00e95705637ce8a3b55ed402112"
         );
+        // A key of exactly one block is used as is (Python's hmac).
+        assert_eq!(
+            hex(&hmac_sha1(&[b'k'; 64], b"message")),
+            "0a0b7a314b101739c3557f6b5e1dd6ab55658970"
+        );
     }
 
     #[test]
