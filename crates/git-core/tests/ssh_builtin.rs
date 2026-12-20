@@ -347,6 +347,13 @@ fn a_changed_host_key_is_refused_and_can_t_be_accepted() {
     let error = fetch(&home, &repo).unwrap_err();
 
     assert_eq!(error.transfer_error_kind(), TransferErrorKind::SshHostKey);
+    let (RemoteError::Git(git_error) | RemoteError::Unreachable(git_error)) = &error else {
+        panic!("{error:?}");
+    };
+    assert!(
+        git_error.message().contains("this could be an attack"),
+        "{error:?}"
+    );
     assert_eq!(
         host_key_prompt("127.0.0.1", server.port),
         Some(SshPrompt::ChangedHostKey {
