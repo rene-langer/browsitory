@@ -23,6 +23,8 @@ import { wrapLines } from "../lib/wordWrap";
 import { DiffLineContent } from "./DiffLineContent";
 import { DIFF_WINDOW_LINES, collapseReason, diffLineCount, windowHunks } from "../lib/largeDiff";
 import { hunkRange } from "../lib/hunkRange";
+import { formatNumber } from "../lib/formatNumber";
+import { useDateFormat } from "../state/useDateFormat";
 import { EMPTY_LINES, useFindDocument } from "./findDocument";
 import styles from "./DiffView.module.css";
 
@@ -126,6 +128,8 @@ function buildSplitRows(lines: DiffLine[]): SplitRow[] {
 // `expectedLines` is every line's content of the hunk as displayed; the backend refuses the
 // action (and the diff refetches) if the hunk no longer reads exactly like that.
 type LineCallback = (oldStart: number, newStart: number, lineIndices: number[], expectedLines: string[]) => void;
+// A whole-hunk action, with the same `expectedLines` guard (#1494).
+type HunkCallback = (oldStart: number, newStart: number, expectedLines: string[]) => void;
 
 const shownLines = (hunk: DiffHunk) => hunk.lines.map((l) => l.content);
 
@@ -139,8 +143,6 @@ export interface WholeFileToggle {
   onToggle: () => void;
   tooLongLines: number | null;
 }
-
-const lineCount = new Intl.NumberFormat("en-US");
 
 /**
  * `hunks === null` means "not loaded yet" (renders a loading placeholder); `[]` is a real,
@@ -211,9 +213,9 @@ export function DiffView({
   focusKey,
 }: {
   hunks: DiffHunk[] | null;
-  onStageHunk?: (oldStart: number, newStart: number) => void;
-  onUnstageHunk?: (oldStart: number, newStart: number) => void;
-  onDiscardHunk?: (oldStart: number, newStart: number) => void;
+  onStageHunk?: HunkCallback;
+  onUnstageHunk?: HunkCallback;
+  onDiscardHunk?: HunkCallback;
   onStageLines?: LineCallback;
   onUnstageLines?: LineCallback;
   onDiscardLines?: LineCallback;
@@ -279,6 +281,7 @@ export function DiffView({
     setShownLimit(DIFF_WINDOW_LINES);
   }
 
+  const dateFormat = useDateFormat();
   const totalLines = useMemo(() => (hunks === null ? 0 : diffLineCount(hunks)), [hunks]);
   const collapsed = opened ? null : collapseReason(path, totalLines);
   // Where each hunk starts, in lines from the top of the diff.
@@ -403,7 +406,7 @@ export function DiffView({
       {partialActionsDisabled && <p className={styles.hint}>Turn off Ignore whitespace to stage partially.</p>}
       {wholeFileOn && wholeFile?.tooLongLines != null && (
         <p className={styles.hint}>
-          This file is too long to show whole ({lineCount.format(wholeFile.tooLongLines)} lines); showing the
+          This file is too long to show whole ({formatNumber(wholeFile.tooLongLines, dateFormat)} lines); showing the
           changes with context instead.
         </p>
       )}
@@ -421,7 +424,7 @@ export function DiffView({
   }
 
   if (collapsed !== null || windowed === null) {
-    const count = lineCount.format(totalLines);
+    const count = formatNumber(totalLines, dateFormat);
     return (
       <>
         {hint}
@@ -540,7 +543,7 @@ export function DiffView({
     const stageLines = onStageLines ?? onUnstageLines;
     const discard = byLines
       ? onDiscardLines && (() => onDiscardLines(hunk.oldStart, hunk.newStart, lines, shownLines(hunk)))
-      : onDiscardHunk && (() => onDiscardHunk(hunk.oldStart, hunk.newStart));
+      : onDiscardHunk && (() => onDiscardHunk(hunk.oldStart, hunk.newStart, shownLines(hunk)));
     const stash = stashAction(hunk, lines);
     let handled = true;
     if (event.key === "]") {
@@ -558,8 +561,8 @@ export function DiffView({
       if (stageLines !== undefined) stageLines(hunk.oldStart, hunk.newStart, lines, shownLines(hunk));
       else handled = false;
     } else if (event.key === "s") {
-      if (onStageHunk !== undefined) onStageHunk(hunk.oldStart, hunk.newStart);
-      else if (onUnstageHunk !== undefined) onUnstageHunk(hunk.oldStart, hunk.newStart);
+      if (onStageHunk !== undefined) onStageHunk(hunk.oldStart, hunk.newStart, shownLines(hunk));
+      else if (onUnstageHunk !== undefined) onUnstageHunk(hunk.oldStart, hunk.newStart, shownLines(hunk));
     } else if (event.key === "d" && discard !== undefined) {
       discard();
     } else if (event.key === "z" && stash !== undefined && !stash.disabled) {
@@ -626,13 +629,13 @@ export function DiffView({
           const { oldStart, newStart } = hunk;
           const stage = byLines
             ? onStageLines && { label: `Stage lines (${n})`, run: () => onStageLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onStageHunk && { label: "Stage hunk", run: () => onStageHunk(oldStart, newStart) };
+            : onStageHunk && { label: "Stage hunk", run: () => onStageHunk(oldStart, newStart, shownLines(hunk)) };
           const unstage = byLines
             ? onUnstageLines && { label: `Unstage lines (${n})`, run: () => onUnstageLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onUnstageHunk && { label: "Unstage hunk", run: () => onUnstageHunk(oldStart, newStart) };
+            : onUnstageHunk && { label: "Unstage hunk", run: () => onUnstageHunk(oldStart, newStart, shownLines(hunk)) };
           const discard = byLines
             ? onDiscardLines && { label: `Discard lines (${n})`, run: () => onDiscardLines(oldStart, newStart, lines, shownLines(hunk)) }
-            : onDiscardHunk && { label: "Discard hunk", run: () => onDiscardHunk(oldStart, newStart) };
+            : onDiscardHunk && { label: "Discard hunk", run: () => onDiscardHunk(oldStart, newStart, shownLines(hunk)) };
           const stash = stashAction(hunk, lines);
           // Split-view cells: the line's index in `hunk.lines` (the selection's coordinate space).
           const cell = (line: DiffLine) => indexOf!.get(line)!;
@@ -837,10 +840,10 @@ export function DiffView({
       {notShown > 0 && (
         <div className={styles.more}>
           <span>
-            {lineCount.format(notShown)} more {notShown === 1 ? "line" : "lines"} not shown.
+            {formatNumber(notShown, dateFormat)} more {notShown === 1 ? "line" : "lines"} not shown.
           </span>
           <button type="button" onClick={() => setShownLimit(limit + DIFF_WINDOW_LINES)}>
-            Show {lineCount.format(Math.min(DIFF_WINDOW_LINES, notShown))} more
+            Show {formatNumber(Math.min(DIFF_WINDOW_LINES, notShown), dateFormat)} more
           </button>
           {notShown > DIFF_WINDOW_LINES && (
             <button type="button" onClick={() => setShownLimit(Number.POSITIVE_INFINITY)}>

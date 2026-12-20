@@ -65,4 +65,12 @@ describe("findStatusText (#1345)", () => {
       findStatusText({ query: "x", count: 0, current: null, capped: false, notLoadedLines: 0, notLoadedFiles: 1 }),
     ).toBe("No matches. Not searched: 1 file not loaded");
   });
+
+  it("writes the numbers as the dates are written (#1461)", () => {
+    const status = { query: "x", count: 10000, current: 1233, capped: true, notLoadedLines: 2500, notLoadedFiles: 0 };
+    expect(findStatusText(status, "Iso", "de-DE")).toBe("1,234 of more than 10,000. Not searched: 2,500 lines not loaded");
+    expect(findStatusText(status, "System", "de-DE")).toBe(
+      "1.234 of more than 10.000. Not searched: 2.500 lines not loaded",
+    );
+  });
 });

@@ -114,6 +114,12 @@ EXCEPTIONS: tuple[LicenseException, ...] = (
     LicenseException("@vscode/vsce-sign", "2", UNKNOWN, VSCE_SIGN_REASON),
     LicenseException("@vscode/vsce-sign-*-*", "2", UNKNOWN, "@vscode/vsce-sign's per-platform binaries; " + VSCE_SIGN_REASON),
     LicenseException("ovsx", "1", "EPL-2.0", "Open VSX's publishing tool, run only by release.yml (extension/publish/, #1110)"),
+    LicenseException(
+        "axe-core",
+        "4",
+        "MPL-2.0",
+        "accessibility checks in Vitest and both E2E suites; never shipped (#1458)",
+    ),
 )
 
 # Packages whose declared licence is missing or wrong.

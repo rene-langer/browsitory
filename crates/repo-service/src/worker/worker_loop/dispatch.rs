@@ -83,6 +83,7 @@ where
             | Command::GetStashFiles { .. }
             | Command::GetMergeDefaults { .. }
             | Command::GetMergePreview { .. }
+            | Command::GetForcePushPreview { .. }
             | Command::GetConflictHunks { .. }
             | Command::GetHeadInfo { .. }
             | Command::GetMergeMessage { .. }
@@ -121,15 +122,31 @@ where
                 old_start,
                 new_start,
                 hunk,
+                expected_lines,
                 reply,
-            } => status::stage_hunk(&self.repo, path, old_start, new_start, hunk, reply),
+            } => status::stage_hunk(
+                &self.repo,
+                path,
+                (old_start, new_start),
+                hunk,
+                expected_lines,
+                reply,
+            ),
             Command::UnstageHunk {
                 path,
                 old_start,
                 new_start,
                 hunk,
+                expected_lines,
                 reply,
-            } => status::unstage_hunk(&self.repo, path, old_start, new_start, hunk, reply),
+            } => status::unstage_hunk(
+                &self.repo,
+                path,
+                (old_start, new_start),
+                hunk,
+                expected_lines,
+                reply,
+            ),
             Command::WriteStagedText {
                 path,
                 expected,
@@ -141,8 +158,16 @@ where
                 old_start,
                 new_start,
                 hunk,
+                expected_lines,
                 reply,
-            } => status::discard_hunk(&self.repo, path, old_start, new_start, hunk, reply),
+            } => status::discard_hunk(
+                &self.repo,
+                path,
+                (old_start, new_start),
+                hunk,
+                expected_lines,
+                reply,
+            ),
             Command::StageLines {
                 path,
                 old_start,
@@ -733,6 +758,7 @@ where
             Command::ForcePushCurrentBranch {
                 remote_name,
                 no_verify,
+                leases,
                 operation_id,
                 events,
                 reply,
@@ -743,6 +769,7 @@ where
                     credentials,
                     remote_name,
                     no_verify,
+                    leases,
                     remote::TransferOp::new(operation_id),
                     events,
                     reply,
@@ -1179,11 +1206,13 @@ where
                     reply,
                 );
             }
-            Command::Undo { reply } => {
-                let _ = reply.send(
-                    self.undo_recorder
-                        .undo(&self.repo, guard, || self.operations.marker(&self.repo)),
-                );
+            Command::Undo { expected, reply } => {
+                let _ = reply.send(self.undo_recorder.undo(
+                    &self.repo,
+                    guard,
+                    || self.operations.marker(&self.repo),
+                    expected.as_deref(),
+                ));
             }
             Command::Redo { reply } => {
                 let _ = reply.send(

@@ -72,7 +72,7 @@ pub use patch::{CommitChange, PatchSource};
 pub use rebase::{HistoryEdit, HistoryEditKind};
 pub use registry::{display_path, repo_key, OpenedRepository, WorkerRegistry};
 pub(crate) use transfer_thread::STALLED_CANCEL_GRACE;
-pub use undo::{UndoOutcome, UndoState};
+pub use undo::{NotRecorded, UndoOutcome, UndoState, UndoStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferEvent {
@@ -298,6 +298,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     UnstageHunk {
@@ -305,6 +307,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     /// #1261: the staged text of `path`, for "Edit staged version…".
@@ -324,6 +328,8 @@ pub(crate) enum Command {
         old_start: u32,
         new_start: u32,
         hunk: git_core::diff::HunkOptions,
+        /// The hunk's lines as displayed: refused when it no longer reads like that (#1494).
+        expected_lines: Vec<String>,
         reply: Sender<Result<(), ErrorDto>>,
     },
     StageLines {
@@ -728,6 +734,11 @@ pub(crate) enum Command {
         branch_name: String,
         reply: Sender<Result<git_core::merge::MergePreview, ErrorDto>>,
     },
+    /// What force pushing the current branch to `remote_name` would replace (#1493).
+    GetForcePushPreview {
+        remote_name: String,
+        reply: Sender<Result<git_core::force_push::ForcePushPreview, ErrorDto>>,
+    },
     #[allow(dead_code)]
     GetConflictHunks {
         path: String,
@@ -1050,6 +1061,9 @@ pub(crate) enum Command {
     ForcePushCurrentBranch {
         remote_name: String,
         no_verify: bool,
+        /// The leases the confirmation showed (#1493): refused when a remote-tracking branch
+        /// moved since.
+        leases: Vec<git_core::force_push::ShownLease>,
         operation_id: cancel::OperationId,
         events: Sender<TransferEvent>,
         reply: Sender<Result<String, ErrorDto>>,
@@ -1148,9 +1162,11 @@ pub(crate) enum Command {
         reply: Sender<Result<PullRequest, ErrorDto>>,
     },
     GetUndoState {
-        reply: Sender<Result<UndoState, ErrorDto>>,
+        reply: Sender<Result<UndoStatus, ErrorDto>>,
     },
     Undo {
+        /// The id of the step meant (#1490); `None` undoes the newest, whichever it is.
+        expected: Option<String>,
         reply: Sender<Result<UndoOutcome, ErrorDto>>,
     },
     Redo {
