@@ -6,6 +6,9 @@ use thiserror::Error;
 pub enum RepoError {
     #[error("failed to open repository: {0}")]
     Open(#[from] git2::Error),
+    /// A format libgit2 can't read (#1472): the message names it and what to do.
+    #[error("{0}")]
+    UnsupportedFormat(crate::repo_format::UnsupportedFormat),
     #[error("This folder is already a Git repository.")]
     AlreadyRepository,
     #[error("failed to create repository: {0}")]
@@ -31,12 +34,18 @@ pub enum RepoError {
 ///
 /// Registers the SSH transport that runs the SSH program set in Preferences (`ssh_program`,
 /// #1264); without one, SSH remotes keep libgit2's built-in transport.
+///
+/// Lets libgit2 open a partial clone that older git marked with `extensions.partialClone`
+/// (#1472); objects it left out read as missing, as in one marked by `remote.<name>.promisor`.
 pub fn configure_libgit2() {
     git2::opts::strict_hash_verification(false);
     let timeout = i32::try_from(SERVER_TIMEOUT.as_millis()).unwrap_or(i32::MAX);
     // SAFETY: called once at startup, before any other thread uses libgit2. It fails only for a
     // negative timeout.
     let _ = unsafe { git2::opts::set_server_timeout_in_milliseconds(timeout) };
+    // SAFETY: as above; it fails only when libgit2 can't allocate, and the extension then stays
+    // refused.
+    let _ = unsafe { git2::opts::set_extensions(&["partialclone"]) };
     crate::merge_driver::register();
     crate::ssh_program::register();
 }
@@ -46,8 +55,15 @@ pub fn configure_libgit2() {
 /// hooks, so a working transfer never goes this long without a byte.
 pub const SERVER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// Opens the repository at or above `path`. A repository in a format libgit2 can't read is
+/// `RepoError::UnsupportedFormat` (#1472), naming the format instead of libgit2's text.
 pub fn open(path: &Path) -> Result<git2::Repository, RepoError> {
-    Ok(git2::Repository::discover(path)?)
+    git2::Repository::discover(path).map_err(|error| {
+        match (error.class(), crate::repo_format::diagnose(path)) {
+            (git2::ErrorClass::Repository, Some(format)) => RepoError::UnsupportedFormat(format),
+            _ => RepoError::Open(error),
+        }
+    })
 }
 
 /// Makes `repo` read `core.autocrlf`, `core.eol`, `core.safecrlf`, `core.filemode` and libgit2's
@@ -860,7 +876,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
                 working_tree_encodings: crate::external_filter::named_encodings(repo),
                 shallow: repo.is_shallow(),
                 untracked_files_hidden: !crate::status::shows_untracked_files(repo),
-                partial_clone: false,
+                partial_clone: crate::partial_clone::is_partial_clone(repo),
             });
         }
         Err(error) => return Err(error.into()),
@@ -892,7 +908,7 @@ pub fn head_info(repo: &git2::Repository) -> Result<HeadInfo, RepoError> {
         working_tree_encodings: crate::external_filter::named_encodings(repo),
         shallow: repo.is_shallow(),
         untracked_files_hidden: !crate::status::shows_untracked_files(repo),
-        partial_clone: false,
+        partial_clone: crate::partial_clone::is_partial_clone(repo),
     })
 }
 

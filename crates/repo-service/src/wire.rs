@@ -4849,7 +4849,7 @@ pub enum ErrorKind {
 impl ErrorKind {
     /// The kind of a typed error: from its type, or from the first error along its `source()`
     /// chain that has one; else a held lock or a permission error that libgit2 or the system
-    /// reported along it. Never from its text.
+    /// reported along it, or an object libgit2 didn't find. Never from its text.
     pub fn of_error(error: &(dyn std::error::Error + 'static)) -> Self {
         let mut current = Some(error);
         while let Some(error) = current {
@@ -4862,6 +4862,8 @@ impl ErrorKind {
             Self::LockHeld
         } else if git_core::os_error::is_permission_denied(error) {
             Self::PermissionDenied
+        } else if git_core::partial_clone::is_missing_object(error) {
+            Self::MissingObject
         } else {
             Self::Other
         }

@@ -1,4 +1,4 @@
-use crate::wire::ErrorDto;
+use crate::wire::{ErrorDto, ErrorKind};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Sender};
@@ -1210,6 +1210,9 @@ pub struct WorkerHandle {
 #[derive(Clone)]
 pub struct ReadHandle {
     tx: Sender<Command>,
+    /// The repository's git folder, to tell whether a missing object is one a partial clone
+    /// hasn't downloaded (#1472).
+    git_dir: Arc<PathBuf>,
 }
 
 impl std::ops::Deref for WorkerHandle {
@@ -1355,6 +1358,7 @@ impl Worker {
         WorkerHandle {
             reads: ReadHandle {
                 tx: self.tx.clone(),
+                git_dir: Arc::new(self.git_dir.clone()),
             },
             cancelled: self.cancelled.clone(),
             search_generation: Arc::clone(&self.search_generation),
@@ -1487,6 +1491,24 @@ impl ReadHandle {
             .map_err(|_| ErrorDto::worker_stopped())?;
         rx.recv()
             .map_err(|_| ErrorDto::worker_stopped_before_replying())?
+            .map_err(|error| self.explained(error))
+    }
+
+    /// `error`, except that an object missing from a partial clone says that the clone hasn't
+    /// downloaded it and how to get it (#1472). Asked only on such an error, so a clone that
+    /// became partial or full since the worker started counts as it is now.
+    fn explained(&self, error: ErrorDto) -> ErrorDto {
+        if error.kind == ErrorKind::MissingObject
+            && git2::Repository::open(self.git_dir.as_path())
+                .is_ok_and(|repo| git_core::partial_clone::is_partial_clone(&repo))
+        {
+            ErrorDto::new(
+                ErrorKind::MissingObject,
+                git_core::partial_clone::missing_object_message(&error.message),
+            )
+        } else {
+            error
+        }
     }
 
     /// A read lane request: `send` for the methods of `ReadHandle`, whose commands must all be

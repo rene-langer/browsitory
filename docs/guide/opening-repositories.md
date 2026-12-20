@@ -29,16 +29,55 @@ away; with nothing to filter it starts on **Open repository…**.
 **A folder that isn't a repository.** Opening a folder that holds no repository itself (no
 `.git` folder or file in it) says "This folder isn't a Git repository" and lists the repositories
 in its direct subfolders, each with **Open**. Hidden folders and `node_modules` are left out.
-When Git refuses a folder that does have a `.git` (one owned by another user, a format it doesn't
-support, a broken HEAD), the banner shows Git's message with **Retry**. For a folder owned by
-another user, see [Folders owned by another user](security.md#folders-owned-by-another-user). **Copy details** copies
-Git's message in either case.
+When Git refuses a folder that does have a `.git` (one owned by another user, a broken HEAD),
+the banner shows Git's message with **Retry**. For a folder owned by another user, see
+[Folders owned by another user](security.md#folders-owned-by-another-user); for a repository in a
+format Browsitory can't read, the banner names the format, see
+[below](#repository-formats-browsitory-cant-open). **Copy details** copies the message in either
+case.
 
 Browsitory reopens the tabs you had open last time. To open another repository next to them,
 click **+** at the end of the tab bar: the picker opens as the **Open repository** dialog (**×**
 or Escape closes it). A repository that is already open in a tab is marked **Open in a tab**,
 and clicking it switches to that tab. You can also drag a repository's folder from your file
 manager onto the window; in VSCode, drag it from VSCode's Explorer with Shift held instead.
+
+## Repository formats Browsitory can't open
+
+Browsitory reads repositories through libgit2, which reads git's usual format: SHA-1 object names
+and refs stored as files. Newer formats git can create are refused when you open the repository,
+in the desktop app and in VSCode, with a message that names the format:
+
+- **Reftable refs** (`git init --ref-format=reftable`; planned as the default in Git 3.0):
+  convert the repository to the files format with `git refs migrate --ref-format=files` (Git 2.46
+  or newer), run in the repository, then open it again. git can't convert a repository that has
+  linked worktrees: remove them first (`git worktree remove`), and add them again afterwards.
+- **SHA-256 object names** (`git init --object-format=sha256`): no conversion helps; use git on
+  the command line for such a repository.
+- **A repository format version above 1**, or **another extension** (`extensions.<name>` in the
+  repository's config) that libgit2 doesn't know: the message names it. Use git on the command
+  line for the repository.
+
+## Partial clones
+
+A partial clone (`git clone --filter=blob:none`, `--filter=tree:0`, or a Scalar clone) leaves
+files or folders of older commits out and downloads them when a git command needs one. Browsitory
+opens such a repository, and the Changes pane says that it is a partial clone. It can't download
+what the clone left out, though: a diff of an older commit, blame, or a switch to a
+branch whose files aren't downloaded fails with "This partial clone hasn't downloaded an object
+this needs". Run that action with git in a terminal, which downloads what it needs, or download the
+missing files of the history once with `git backfill` (Git 2.49 or newer); Browsitory then reads
+them. Everything that needs only downloaded objects (the working tree, staging, committing,
+fetch, pull, push) works as usual.
+
+**Clone…** has no option to make a partial clone, since Browsitory couldn't download the missing
+objects later.
+
+??? note "Details"
+
+    A partial clone is a repository with a promisor remote: `remote.<name>.promisor` set to true
+    (what git writes), or `extensions.partialClone` naming a remote (what older git wrote), as git
+    tells one. Browsitory's own fetch asks for every object of the new commits, without a filter.
 
 ## From the command line or the file manager
 

@@ -400,6 +400,7 @@ CloneErrorPayload/clone-Transfer-HookFailed {"kind":"HookFailed","message":"The 
 CloneErrorPayload/clone-Transfer-LockHeld {"kind":"LockHeld","message":"The transfer failed."}
 CloneErrorPayload/clone-Transfer-ProxyUnsupported {"kind":"ProxyUnsupported","message":"The transfer failed."}
 CloneErrorPayload/init-Open {"kind":"InitFailed","message":"failed to open repository: could not open"}
+CloneErrorPayload/init-UnsupportedFormat {"kind":"InitFailed","message":"This repository stores its branches and tags in the reftable format, which Browsitory can't read yet. Convert it to the files format with git refs migrate --ref-format=files (Git 2.46 or newer; it can't convert a repository that has linked worktrees), then open it again."}
 CloneErrorPayload/init-AlreadyRepository {"kind":"AlreadyRepository","message":"This folder is already a Git repository."}
 CloneErrorPayload/init-Init {"kind":"InitFailed","message":"failed to create repository: could not create"}
 CloneErrorPayload/init-Io {"kind":"InitFailed","message":"read-only"}
