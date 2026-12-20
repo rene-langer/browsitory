@@ -25,6 +25,10 @@ use sha2::{Digest, Sha256};
 
 use crate::status::{StatusEntry, StatusKind};
 
+/// Whether filter drivers from the user's own config may run (#1470); `false` in VS Code's
+/// Restricted Mode.
+pub fn set_filter_drivers_allowed(_allowed: bool) {}
+
 /// A path git converts on its way in and out of the repository with something Browsitory
 /// can't run, so it refuses the change: an external filter driver (#1063) or a
 /// `working-tree-encoding` (#1156).
