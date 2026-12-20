@@ -291,8 +291,9 @@ jobs:
     # Runs even when `changes` failed (then everything runs); see there.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
-    # Windows took about 30 minutes before it built OpenSSL too (#1520).
-    timeout-minutes: 55
+    # Windows: about 30 minutes; 51 when a change to libssh2's build (#1520) left main's cache
+    # cold for everything above it.
+    timeout-minutes: 75
     # "true" unless the `changes` job said "false"; each step checks it.
     env:
       RUN_STEPS: ${{ needs.changes.outputs.rust != 'false' }}
