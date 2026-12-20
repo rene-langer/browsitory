@@ -185,6 +185,8 @@ export function TabList({
               const files = `${changedFiles} ${changedFiles === 1 ? "file" : "files"}`;
               const current = repo.path === activePath;
               return (
+                // The filter field owns the keyboard (aria-activedescendant): an option takes no focus.
+                // eslint-disable-next-line jsx-a11y/interactive-supports-focus
                 <div
                   key={repo.path}
                   id={optionId(repo.path)}

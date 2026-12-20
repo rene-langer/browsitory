@@ -1,4 +1,4 @@
-use crate::wire::ErrorDto;
+use crate::wire::{ErrorDto, ErrorKind};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Sender};
@@ -1229,6 +1229,9 @@ pub struct WorkerHandle {
 #[derive(Clone)]
 pub struct ReadHandle {
     tx: Sender<Command>,
+    /// The repository's git folder, to tell whether a missing object is one a partial clone
+    /// hasn't downloaded (#1472).
+    git_dir: Arc<PathBuf>,
 }
 
 impl std::ops::Deref for WorkerHandle {
@@ -1354,7 +1357,8 @@ impl Worker {
         tests::add_user_config(&repo);
         let workdir = repo.workdir().map(std::path::Path::to_path_buf);
         let git_dir = repo.path().to_path_buf();
-        let journal = crate::oplog::journal(&registry::key_of(&repo));
+        let key = registry::key_of(&repo);
+        let journal = crate::oplog::journal(&key);
         let worker_journal = Arc::clone(&journal);
         let (tx, rx) = mpsc::channel::<Command>();
         let cancelled = CancelRegistry::default();
@@ -1363,21 +1367,25 @@ impl Worker {
         let lifecycle = Arc::new(lifecycle::Lifecycle::default());
         let worker_lifecycle = Arc::clone(&lifecycle);
 
-        thread::spawn(move || {
-            worker_loop::WorkerLoop::new(
-                repo_path,
-                repo,
-                rx,
-                worker_search_generation,
-                credential_store,
-                forge_api,
-                pause,
-                worker_journal,
-                worker_lifecycle,
-                trust,
-            )
-            .run();
-        });
+        // Named after its repository, so a panic's log entry says whose worker died (#1491).
+        thread::Builder::new()
+            .name(crate::diagnostics::worker_thread_name(&key))
+            .spawn(move || {
+                worker_loop::WorkerLoop::new(
+                    repo_path,
+                    repo,
+                    rx,
+                    worker_search_generation,
+                    credential_store,
+                    forge_api,
+                    pause,
+                    worker_journal,
+                    worker_lifecycle,
+                    trust,
+                )
+                .run();
+            })
+            .map_err(|error| format!("Couldn't start the repository's worker: {error}"))?;
 
         Ok(Worker {
             tx,
@@ -1403,6 +1411,7 @@ impl Worker {
         WorkerHandle {
             reads: ReadHandle {
                 tx: self.tx.clone(),
+                git_dir: Arc::new(self.git_dir.clone()),
             },
             cancelled: self.cancelled.clone(),
             search_generation: Arc::clone(&self.search_generation),
@@ -1535,6 +1544,24 @@ impl ReadHandle {
             .map_err(|_| ErrorDto::worker_stopped())?;
         rx.recv()
             .map_err(|_| ErrorDto::worker_stopped_before_replying())?
+            .map_err(|error| self.explained(error))
+    }
+
+    /// `error`, except that an object missing from a partial clone says that the clone hasn't
+    /// downloaded it and how to get it (#1472). Asked only on such an error, so a clone that
+    /// became partial or full since the worker started counts as it is now.
+    fn explained(&self, error: ErrorDto) -> ErrorDto {
+        if error.kind == ErrorKind::MissingObject
+            && git2::Repository::open(self.git_dir.as_path())
+                .is_ok_and(|repo| git_core::partial_clone::is_partial_clone(&repo))
+        {
+            ErrorDto::new(
+                ErrorKind::MissingObject,
+                git_core::partial_clone::missing_object_message(&error.message),
+            )
+        } else {
+            error
+        }
     }
 
     /// A read lane request: `send` for the methods of `ReadHandle`, whose commands must all be

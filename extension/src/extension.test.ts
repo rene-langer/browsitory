@@ -26,6 +26,7 @@ function createHarness() {
   const spawn = vi.fn(() => child);
   const postMessage = vi.fn(async (_message: unknown) => true);
   const appendLine = vi.fn();
+  const showOutput = vi.fn();
   const messageListeners = new Set<(message: unknown) => void>();
   const panelDisposeListeners = new Set<() => void>();
   const viewStateListeners = new Set<(event: { webviewPanel: { visible: boolean } }) => void>();
@@ -124,7 +125,7 @@ function createHarness() {
   };
   const vscode = {
     window: {
-      createOutputChannel: vi.fn(() => ({ appendLine, dispose: vi.fn() })),
+      createOutputChannel: vi.fn(() => ({ appendLine, show: showOutput, dispose: vi.fn() })),
       createWebviewPanel: vi.fn(() => panel),
       showOpenDialog: vi.fn(async () => undefined),
       showInformationMessage: vi.fn(async () => undefined),
@@ -251,6 +252,7 @@ function createHarness() {
     spawn,
     postMessage,
     appendLine,
+    showOutput,
     messageListeners,
     panelDisposeListeners,
     viewStateListeners,
@@ -398,6 +400,26 @@ describe("extension lifecycle", () => {
     );
     await expect(content).resolves.toBe("hi");
     await expect(harness.provideContent({ path: "/a.ts", query: "bogus" })).rejects.toThrow();
+  });
+
+  // #1491: the sidecar logs the release's version at start; its crate version isn't it.
+  it("passes the extension's version to the sidecar", async () => {
+    activate(harness.context);
+    await harness.openPanel();
+    await harness.dispatch({ jsonrpc: "2.0", id: 95, method: "get_status", params: { repoPath: "/repo" } });
+    await vi.waitFor(() => expect(harness.spawn).toHaveBeenCalledOnce());
+    const options = (harness.spawn.mock.calls[0] as unknown[])[2] as { env?: Record<string, string | undefined> };
+    expect(options.env?.["BROWSITORY_VERSION"]).toBe("1.2.3");
+    expect(options.env?.["PATH"]).toBe(process.env["PATH"]);
+  });
+
+  // #1491: Help → Show Browsitory output.
+  it("shows the Browsitory output channel when the panel asks", async () => {
+    activate(harness.context);
+    await harness.openPanel();
+    await harness.dispatch({ jsonrpc: "2.0", id: 96, method: "open_logs", params: {} });
+    expect(harness.showOutput).toHaveBeenCalledOnce();
+    expect(harness.postMessage).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 96, result: null });
   });
 
   // #1132: VSCode keeps a virtual document until the provider says it changed.

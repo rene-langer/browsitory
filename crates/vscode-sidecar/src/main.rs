@@ -39,6 +39,13 @@ const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// through the shared `stdout` mutex, which is what keeps concurrent writers from interleaving a
 /// line; see that function's doc comment in `dispatch/remote.rs`.
 fn main() {
+    // The backend's warnings to stderr, which the extension's output channel shows (#1491). The
+    // panic hook writes there too, so Rust's default one would repeat the panic.
+    repo_service::diagnostics::init_stderr_logger();
+    repo_service::diagnostics::install_panic_hook(false);
+    // The crate's version isn't the release's: the extension passes its own.
+    let version = std::env::var("BROWSITORY_VERSION").unwrap_or_else(|_| "(unknown)".into());
+    repo_service::diagnostics::log_startup("VSCode extension", &version);
     // Before any repository is opened: process-wide libgit2 settings (#840).
     git_core::repo::configure_libgit2();
     // SSH remotes use the SSH program from Preferences, if any (#1264).

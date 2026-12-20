@@ -47,6 +47,21 @@ export interface AppCommands {
   onRenameTab?: () => void;
   /** Checks for a new version now ("Check for updates", #630); desktop app only. */
   onCheckForUpdates?: () => void;
+  /**
+   * The log a bug report needs (#1491): "Open log folder" in the desktop app, "Show Browsitory
+   * output" (the output channel) in VSCode.
+   */
+  logs?: { label: string; run: () => void };
+  /** The window's zoom (#1459); desktop app only, VSCode zooms its own window. */
+  zoom?: ZoomCommands;
+}
+
+export interface ZoomCommands {
+  /** In percent. */
+  level: number;
+  onZoomIn(): void;
+  onZoomOut(): void;
+  onResetZoom(): void;
 }
 
 /**
@@ -503,6 +518,9 @@ function withShortcuts(state: AppState, commands: Command[]): Command[] {
     ["reopen-closed-tab", "reopen-closed-tab"],
     ["go-back", "go-back"],
     ["go-forward", "go-forward"],
+    ["zoom-in", "zoom-in"],
+    ["zoom-out", "zoom-out"],
+    ["reset-zoom", "zoom-reset"],
   ]);
   if (fetchRemote !== undefined) ids.set(`fetch-remote:${fetchRemote}`, "fetch");
   return commands.map((command) => {
@@ -578,6 +596,26 @@ function appCommands({
       label: "Check for updates",
       keywords: ["update", "upgrade", "new version", "release", "download"],
       run: app.onCheckForUpdates,
+    });
+  }
+  if (app?.logs !== undefined) {
+    add({
+      id: "open-logs",
+      label: app.logs.label,
+      keywords: ["log", "logs", "bug report", "diagnostics", "output", "problem"],
+      run: app.logs.run,
+    });
+  }
+  // Only the view changes, so offered while an operation runs.
+  if (app?.zoom !== undefined) {
+    const zoom = app.zoom;
+    add({ id: "zoom-in", label: "Zoom in", keywords: ["zoom", "bigger", "larger", "magnify", "text size"], run: zoom.onZoomIn });
+    add({ id: "zoom-out", label: "Zoom out", keywords: ["zoom", "smaller", "text size"], run: zoom.onZoomOut });
+    add({
+      id: "reset-zoom",
+      label: zoom.level === 100 ? "Reset zoom" : `Reset zoom (now ${zoom.level}%)`,
+      keywords: ["zoom", "reset", "100%", "actual size", "text size"],
+      run: zoom.onResetZoom,
     });
   }
   if (app?.onOpenThirdPartyLicences !== undefined) {

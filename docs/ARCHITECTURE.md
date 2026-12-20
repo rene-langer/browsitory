@@ -181,6 +181,16 @@ a character, and Backspace, Delete, Home, End, PageUp or PageDown with any modif
 No window shortcut runs while the focus is in a dialog, a menu or the palette
 (`useWorkspaceShortcuts`, #1117), except the palette's own key, which closes it.
 
+**Window zoom (#1459).** The desktop app zooms its webview as a browser does
+(`Webview::set_zoom` through the `set_zoom` command; Tauri's own zoom keys stay off), so icons,
+row heights and the graph scale with the text. `lib/zoom.ts` keeps the level (50 to 300 %) in
+web storage, and `state/useWindowZoom.ts` applies it at start and on each change and binds the
+`zoom-in`/`zoom-out`/`zoom-reset` shortcuts on the window itself, with or without a repository,
+in text fields and dialogs too. They are ordinary rebindable shortcuts marked `desktopOnly`:
+the VSCode webview never zooms (`setZoom` rejects there) and its shortcut sheet leaves them
+out, as VSCode's own zoom scales the panel. Interface size (`data-ui-size`) still sets only
+the text size, on top of the zoom.
+
 **VSCode's keys (#900).** In VSCode the keys are rebound in VSCode's own Keyboard Shortcuts
 (owner decision); Preferences → Keyboard links there (`open_vscode_keybindings` runs
 `workbench.action.openGlobalKeybindings` filtered to `browsitory.shortcut.`). VSCode has no API
@@ -598,7 +608,11 @@ remote folders' branch lists and a branch compare's range). When the
 history reads do run, the worker keeps each branch's ahead/behind count by its pair of tips
 (`git_core::ahead_behind::AheadBehindCache`, #112): only a branch or upstream that moved is
 counted again, the upstream reads after the branch list count nothing, the branch list drops the
-pairs it no longer lists, and a changed shallow or graft file forgets every count. The stash
+pairs it no longer lists, and a changed shallow or graft file forgets every count. These reads
+look up each remote once per call, not per branch (`git_core::remote_cache::Remotes`, #1495):
+libgit2's remote lookup reads the whole configuration, which grows with the tracking branches,
+so a lookup per branch made them quadratic (1,000 tracking branches: 38 s before, under 0.1 s
+after). The stash
 list, which every refresh reads, keeps each stash's file count and "has staged changes" by its
 commit id (`git_core::stash::StashCountCache`, #1070): a stash commit never changes, so its
 trees (an untracked folder saved with it included) are walked once per worker, and the list
@@ -4486,6 +4500,16 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   removed too: git-core asks `TransferReporter::clone_complete` before handing it over, and the
   phase (`Running` → `Complete`, or `Abandoned`) changes under one lock. The token typed in the
   dialog is saved on the helper, only for a clone handed over.
+- **Transfer progress is passed on at a bounded rate (#1496).** libgit2 reports progress about
+  once per object received or indexed and once per file checked out (1.4 million callbacks for
+  a 1-million-object clone). The worker's and the clone's wait loops pass their helper's reports
+  through `repo_service::progress_throttle::ProgressThrottle`: within one phase at most one per
+  100 ms, the latest; the first report of a phase, every report carrying the remote's own
+  message, and the last one before the operation ends always go out, so both transports (the
+  Tauri `transfer-progress` event, the sidecar's progress notifications) see a bounded stream
+  that ends with the final counts. The frontend does the same per render
+  (`lib/progressThrottle.ts`, used by `useRemoteTransferActions` and `CloneDialog`): each IPC
+  event is its own task, so React would otherwise render once per event.
 - Push and force push of the current branch go where `git-core::remote::push_target` resolves
   from `push.default` (unset = `simple`): `upstream`/`tracking` push to the upstream's branch,
   `current` to the local name, `simple`/`matching` only when the names match, `nothing` never.
@@ -4608,6 +4632,40 @@ User-defined commands (epic #897) are programs the user adds to menus and the pa
   and `graph_refresh_cached` sends a whole first page when the shallow or graft file changed since
   the loaded rows (their parents and marks would be stale). `RemoteInfo.single_branch`: the remote
   has fetch refspecs and none takes `refs/heads/*`.
+
+## Repository formats and partial clones (#1472)
+
+libgit2 1.9 opens only repositories with format version 0 or 1 and the extensions it knows
+(`noop`, `objectformat` with SHA-1 alone in our build, `worktreeconfig`, `preciousobjects`,
+`relativeworktrees`); anything else fails in `git_repository_open` with its own text
+("unsupported extension name extensions.refstorage"). Reftable and SHA-256 support aren't there,
+so `repo::open` doesn't try: when libgit2's open fails with an error of class `Repository`,
+`repo_format::diagnose` finds the git folder again (`Repository::discover_path`, which checks no
+extensions), reads the config of its common folder (`commondir`, for a linked worktree) and
+answers `RepoError::UnsupportedFormat`: a version above 1, then `objectformat = sha256`, then
+`refstorage = reftable` (with `git refs migrate --ref-format=files`), then the other extensions
+`git2::opts::get_extensions` doesn't list, by name. As in git and libgit2, extensions count only
+from version 1. Opening a repository in the hosts goes through `repo::open` (the worker, the
+registry's `repo_key`, the watcher), so the desktop app's open, recent list and clone result
+and the VSCode panel all show that message; `crates/git-core/tests/repository_format.rs` pins each case
+with repositories `git init` made, and that the conversion's result opens.
+
+A partial clone (`git clone --filter`) opens: git writes `remote.<name>.promisor = true` and no
+extension, and `configure_libgit2` adds `partialclone` to libgit2's extensions
+(`git2::opts::set_extensions`) for the `extensions.partialClone` older git wrote.
+`partial_clone::is_partial_clone` tells one as git does and fills `HeadInfo.partial_clone`, which
+the Changes pane shows as a notice. libgit2 has no promisor support: an object the clone left
+out reads as `ErrorCode::NotFound` of class `Odb`, which `ErrorKind::of_error` makes
+`ErrorKind::MissingObject` along any typed error's source chain. `ReadHandle::send`, which every
+request goes through, then asks whether the repository is a partial clone (only on such an
+error, so a clone made partial or full since the worker started counts as it is now) and puts
+`partial_clone::NOT_DOWNLOADED` before libgit2's text. A missing object elsewhere keeps
+libgit2's text: there it means a damaged repository. An error the worker turns into text before
+it becomes an `ErrorDto` keeps libgit2's text too. A failed checkout (a switch to files not
+downloaded) stops before it writes anything. libgit2's fetch sends no filter, so it downloads
+every object of the new commits; `git backfill` downloads the left-out blobs into promisor packs
+libgit2 then reads. The clone dialog offers no filter, since nothing could download the rest
+later.
 
 ## Commit details: Follows (#1323)
 
@@ -4986,6 +5044,27 @@ while it runs) and while a transfer runs (#411). The runner counts the mutations
 (`InFlightCount`, shared with `useAppState`): a mutation that ends leaves `pending` set while
 another one or a transfer (`transferSubject`) still runs, and `useAppState`'s update wrapper
 keeps it set while any mutation runs, so a transfer that ends first doesn't clear it either.
+
+### The diagnostics log (#1491)
+
+What the backend can't answer a request with (an undo history it dropped or couldn't save, a
+state file it couldn't write, the state lock, the watcher, a skipped hook) goes through the `log`
+crate as `log::warn!`, never `eprintln!`: `clippy::print_stderr` is denied in `git-core`'s and
+`repo-service`'s non-test code. The desktop app's log plugin writes the records to
+`browsitory.log` (rotated at 2 MB, `LOG_FILE_SIZE`, 5 old files kept); the sidecar installs
+`repo_service::diagnostics::init_stderr_logger`, which writes them to stderr as `browsitory: …`
+lines, and the extension forwards stderr to its "Browsitory" output channel. A message never
+carries hook output, file contents or a credential (the operation log keeps hook output in
+memory only).
+
+Both hosts log `diagnostics::startup_report` first (version, host, OS, architecture, libgit2
+version; the extension passes its version to the sidecar in `BROWSITORY_VERSION`, as the
+crate's version isn't the release's) and install `diagnostics::install_panic_hook`: a panic is
+logged as an error with its thread's name and a captured backtrace. Each repository's worker
+thread is named `repo worker <repository key>`, so the entry says whose worker stopped. The
+desktop app chains the hook to Rust's default (stderr); the sidecar doesn't, as its logger
+already writes to stderr. Help → **Open log folder** (`open_logs`) opens the log folder; in
+VSCode the extension host answers `open_logs` with the output channel.
 
 ## Testing strategy
 

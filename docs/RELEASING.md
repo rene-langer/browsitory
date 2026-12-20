@@ -5,7 +5,9 @@ instructions stay short; `AGENTS.md` keeps the rules an agent must not break.
 
 ## Versioning & releases
 
-Semantic versioning. Pushing a `release/MAJOR.MINOR.PATCH` tag (no `v` prefix) triggers
+Semantic versioning; what it covers (the public surface, deprecation, the support window and the
+platform floors) is in the user guide's [Compatibility and
+support](guide/compatibility.md) page, the rule to check a change against. Pushing a `release/MAJOR.MINOR.PATCH` tag (no `v` prefix) triggers
 `.github/workflows/release.yml`: builds standalone distributables for Linux/macOS/Windows
 (`tauri-apps/tauri-action`, same build as `scripts/build-dist.*`) and publishes a draft GitHub
 Release. `tauri-action` runs the Tauri CLI that `frontend/pnpm-lock.yaml` locks

@@ -98,6 +98,7 @@ function createBridge(overrides: {
   );
   const openExternal = vi.fn(async () => overrides.externalResult ?? true);
   const appendLine = vi.fn();
+  const showOutput = vi.fn();
   const openFile = vi.fn(async (_path: string, _line: number | null) => undefined);
   const revealInOS = vi.fn(async (_path: string) => undefined);
   const createTerminal = vi.fn((_cwd: string, _name: string) => {});
@@ -121,6 +122,7 @@ function createBridge(overrides: {
     writeFile,
     openExternal,
     appendLine,
+    showOutput,
     openFile,
     revealInOS,
     createTerminal,
@@ -142,6 +144,7 @@ function createBridge(overrides: {
     writeFile,
     openExternal,
     appendLine,
+    showOutput,
     openFile,
     revealInOS,
     createTerminal,
@@ -688,6 +691,14 @@ describe("SidecarBridge", () => {
     const { bridge, child, postToWebview, executeCommand } = createBridge();
     await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "open_vscode_keybindings", params: {} });
     expect(executeCommand.mock.calls).toEqual([["workbench.action.openGlobalKeybindings", "browsitory.shortcut."]]);
+    expect(postToWebview).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, result: null });
+    expect(child.stdin.write).not.toHaveBeenCalled();
+  });
+
+  it("shows the Browsitory output channel for the panel's log command (#1491)", async () => {
+    const { bridge, child, postToWebview, showOutput } = createBridge();
+    await bridge.handleWebviewMessage({ jsonrpc: "2.0", id: 1, method: "open_logs", params: {} });
+    expect(showOutput).toHaveBeenCalledOnce();
     expect(postToWebview).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, result: null });
     expect(child.stdin.write).not.toHaveBeenCalled();
   });

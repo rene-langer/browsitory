@@ -786,6 +786,33 @@ describe("AppearanceSection (#615)", () => {
     await waitFor(() => expect(root.dataset.uiSize).toBeUndefined());
   });
 
+  // #1459: the desktop window's zoom, next to the interface size; absent where the host zooms
+  // (VSCode).
+  it("offers the window zoom from 50 % to 300 % where the host passes it", async () => {
+    const onChange = vi.fn();
+    render(
+      <AppearanceSettingsProvider client={fakeRepoClient({ getAppearanceSettings: async () => defaults })}>
+        <PreferencesDialog
+          onClose={() => {}}
+          groups={[{ id: "appearance", label: "Appearance", content: <AppearanceSection zoom={{ level: 125, onChange }} /> }]}
+        />
+      </AppearanceSettingsProvider>,
+    );
+    const group = screen.getByRole("group", { name: "Appearance" });
+    const zoom = within(group).getByRole("combobox", { name: "Zoom" });
+    expect(zoom).toHaveValue("125");
+    expect(within(zoom).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "50%", "67%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%", "250%", "300%",
+    ]);
+    fireEvent.change(zoom, { target: { value: "200" } });
+    expect(onChange).toHaveBeenCalledWith(200);
+  });
+
+  it("has no zoom where the host doesn't pass it", () => {
+    const group = renderAppearance({ getAppearanceSettings: async () => defaults });
+    expect(within(group).queryByRole("combobox", { name: "Zoom" })).toBeNull();
+  });
+
   // #675: ISO by default; System uses the operating system's (or webview's) locale.
   it("saves the date format, with an example of each", async () => {
     const setAppearanceSettings = vi.fn(async () => {});

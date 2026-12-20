@@ -6,8 +6,8 @@ import { ContextMenu, type ContextMenuItem } from "./primitives/ContextMenu";
 
 /**
  * The header's Help menu (#647): the user guide, the keyboard shortcut sheet and the operation log
- * (#889; both while a repository is open: the active workspace owns them), what's new and, in the
- * desktop app, Check for updates (#852).
+ * (#889; both while a repository is open: the active workspace owns them), what's new, the log a
+ * bug report needs (#1491) and, in the desktop app, Check for updates (#852).
  */
 export function HelpMenuButton({
   className,
@@ -15,6 +15,7 @@ export function HelpMenuButton({
   onOpenUserGuide,
   onShowReleaseNotes,
   onCheckForUpdates,
+  logs,
 }: {
   className: string;
   /** Whether a repository workspace is open to show the shortcut sheet. */
@@ -23,6 +24,8 @@ export function HelpMenuButton({
   onShowReleaseNotes: () => void;
   /** The palette's update check; absent where there is no updater (VSCode). */
   onCheckForUpdates?: () => void;
+  /** "Open log folder" in the desktop app, "Show Browsitory output" in VSCode. */
+  logs?: { label: string; run: () => void };
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number; returnFocusTo: HTMLElement | undefined } | null>(null);
   const items: ContextMenuItem[] = [
@@ -34,6 +37,7 @@ export function HelpMenuButton({
         ]
       : []),
     { label: "What’s new", onSelect: onShowReleaseNotes },
+    ...(logs !== undefined ? [{ label: logs.label, onSelect: logs.run }] : []),
     ...(onCheckForUpdates !== undefined ? [{ label: "Check for updates", onSelect: onCheckForUpdates }] : []),
   ];
   return (

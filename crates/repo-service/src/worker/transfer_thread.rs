@@ -33,6 +33,7 @@ use git_core::remote::{CredentialProvider, RemoteError, TransferProgress, Transf
 use super::remote::TransferOp;
 use super::TransferEvent;
 use crate::credentials::{CredentialService, CredentialStore, RemoteCredentialProvider};
+use crate::progress_throttle::ProgressThrottle;
 
 /// How often the worker looks at a connecting helper.
 const POLL: Duration = Duration::from_millis(25);
@@ -137,39 +138,47 @@ where
     }
     // When the worker first saw the user's cancel.
     let mut cancelled_at = None;
-    loop {
+    let mut throttle = ProgressThrottle::default();
+    let mut send = |progress: TransferProgress| {
+        let _ = wait.events.send(TransferEvent::Progress(TransferProgress {
+            operation_id: wait.op.id.clone(),
+            ..progress
+        }));
+    };
+    let result = loop {
         // After a read, look at the helper without waiting: more reads may be queued.
         let message = if host.serve_read() {
             match rx.try_recv() {
                 Ok(message) => Some(message),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return Err(helper_lost()),
+                Err(TryRecvError::Disconnected) => break Err(helper_lost()),
             }
         } else {
             match rx.recv_timeout(POLL) {
                 Ok(message) => Some(message),
                 Err(RecvTimeoutError::Timeout) => None,
                 // The helper panicked.
-                Err(RecvTimeoutError::Disconnected) => return Err(helper_lost()),
+                Err(RecvTimeoutError::Disconnected) => break Err(helper_lost()),
             }
         };
         match message {
             Some(HelperMessage::Progress(progress)) => {
-                let _ = wait.events.send(TransferEvent::Progress(TransferProgress {
-                    operation_id: wait.op.id.clone(),
-                    ..progress
-                }));
+                throttle.offer(progress, Instant::now(), &mut send);
             }
-            Some(HelperMessage::Done(result)) => return result,
+            Some(HelperMessage::Done(result)) => break result,
             None => {}
         }
+        throttle.tick(Instant::now(), &mut send);
         if cancelled_at.is_none() && user_cancel() {
             cancelled_at = Some(Instant::now());
         }
         if let Some(error) = give_up(&phase, cancelled_at, wait.connect_limit) {
-            return Err(error);
+            break Err(error);
         }
-    }
+    };
+    // The last progress before the caller's `Completed`.
+    throttle.finish(&mut send);
+    result
 }
 
 /// Whether the worker gives up on a helper now, given when it first saw the user's cancel:

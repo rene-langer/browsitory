@@ -130,7 +130,7 @@ describe("tauriRepoClient failure logging", () => {
     expect(String(error)).toBe(message);
   });
 
-  it.each(["LockHeld", "NotFastForward"] as const)("reads a rejection of kind %s as that kind (#1033)", async (kind) => {
+  it.each(["LockHeld", "NotFastForward", "MissingObject"] as const)("reads a rejection of kind %s as that kind (#1033, #1472)", async (kind) => {
     vi.mocked(invoke).mockRejectedValueOnce({ kind, message: "raw" });
 
     const error: unknown = await tauriRepoClient.stageFile(TEST_REPO_PATH, "a.txt").catch((caught: unknown) => caught);
@@ -1254,5 +1254,17 @@ describe("tauriRepoClient after a failed update install", () => {
     vi.mocked(invoke).mockResolvedValueOnce(true);
     await expect(tauriRepoClient.recoverFromFailedUpdate()).resolves.toBe(true);
     expect(invoke).toHaveBeenLastCalledWith("recover_from_failed_update", undefined);
+  });
+
+  it("opens the log folder through open_logs (#1491)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.openLogs();
+    expect(invoke).toHaveBeenLastCalledWith("open_logs", undefined);
+  });
+
+  it("zooms the window through set_zoom (#1459)", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await tauriRepoClient.setZoom(1.25);
+    expect(invoke).toHaveBeenLastCalledWith("set_zoom", { factor: 1.25 });
   });
 });
