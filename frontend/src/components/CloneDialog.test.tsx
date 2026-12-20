@@ -262,6 +262,8 @@ describe("CloneDialog", () => {
     ["BranchNotFound", "Branch dev not found on the remote."],
     ["InvalidUrl", "Unsupported URL. Use https://, ssh://, git@host:path or a local path."],
     ["SshAgentFailure", "SSH agent unavailable or has no matching key."],
+    ["SshHostKey", "The SSH server's host key isn't trusted. Check it in the dialog, then try again."],
+    ["SshKeyPassphrase", "Your SSH key needs its passphrase. Enter it in the dialog, then try again."],
     ["TransferFailed", "backend said no"],
   ] as const)("shows %s inline and stays open", async (kind, text) => {
     const { client } = fakeClient({
@@ -274,6 +276,32 @@ describe("CloneDialog", () => {
     fireEvent.change(screen.getByLabelText("Branch (optional)"), { target: { value: "dev" } });
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByLabelText("Repository URL")).toBeEnabled();
+  });
+
+  it("opens the SSH prompt a clone that failed on the host key left (#1467)", async () => {
+    const sshPrompt = vi.fn(async () => ({
+      kind: "UnknownHostKey" as const,
+      host: "git.example.org",
+      port: 22,
+      keyType: "ssh-ed25519",
+      fingerprint: "SHA256:abcdef",
+    }));
+    const { client } = fakeClient({
+      cloneRepo: vi.fn(async () => {
+        throw new CloneError("SshHostKey", "x");
+      }),
+      sshPrompt,
+      acceptSshHostKey: vi.fn(async () => {}),
+    });
+    render(<CloneDialog client={client} onCloned={vi.fn()} onCancel={vi.fn()} />);
+    fill("git@git.example.org:org/repo.git");
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+
+    expect(await screen.findByRole("dialog", { name: "Unknown SSH host" })).toHaveTextContent("SHA256:abcdef");
+    fireEvent.click(screen.getByRole("button", { name: "Trust host" }));
+    await waitFor(() => expect(client.acceptSshHostKey).toHaveBeenCalledWith("git.example.org", 22, "SHA256:abcdef"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unknown SSH host" })).toBeNull());
     expect(screen.getByLabelText("Repository URL")).toBeEnabled();
   });
 
