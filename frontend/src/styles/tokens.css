@@ -48,7 +48,7 @@
   --color-accent: #b35a0c;
   --color-accent-hover: #9c4c06;
   --color-accent-text: #ffffff;
-  --color-accent-fg: #93470a;
+  --color-accent-fg: #8e450a;
   --color-accent-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
 
   /* Focus and selection. The focus ring is blue, not the accent, so a focused control doesn't
@@ -85,7 +85,7 @@
   --color-info-text: #2f5f8f;
 
   /* Branch lanes in the history graph and the branch swatches (`lib/laneColors.ts`). */
-  --color-lane-1: #c25e12;
+  --color-lane-1: #ba5a11;
   --color-lane-2: #3f7f2a;
   --color-lane-3: #3a6fb0;
   --color-lane-4: #8f55a0;
@@ -217,11 +217,11 @@
     --color-info-bg: #22303e;
     --color-info-text: #8cc0ea;
     --color-lane-1: #e8833a;
-    --color-lane-2: #6aa84f;
-    --color-lane-3: #5c93d3;
-    --color-lane-4: #b47fc3;
-    --color-lane-5: #e2655f;
-    --color-lane-6: #3fa5a5;
+    --color-lane-2: #6eab54;
+    --color-lane-3: #6e9fd8;
+    --color-lane-4: #bb8bc8;
+    --color-lane-5: #e77e79;
+    --color-lane-6: #49aaaa;
     --color-scrim: rgba(0, 0, 0, 0.45);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -272,11 +272,11 @@
   --color-info-bg: #22303e;
   --color-info-text: #8cc0ea;
   --color-lane-1: #e8833a;
-  --color-lane-2: #6aa84f;
-  --color-lane-3: #5c93d3;
-  --color-lane-4: #b47fc3;
-  --color-lane-5: #e2655f;
-  --color-lane-6: #3fa5a5;
+  --color-lane-2: #6eab54;
+  --color-lane-3: #6e9fd8;
+  --color-lane-4: #bb8bc8;
+  --color-lane-5: #e77e79;
+  --color-lane-6: #49aaaa;
   --color-scrim: rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);

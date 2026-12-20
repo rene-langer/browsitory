@@ -5,6 +5,11 @@ import { contrastRatio, parseColor, resolveColor, tokenBlock, tokenContrast, typ
 // WCAG 2.2 AA (#666): 1.4.3 text, 1.4.11 UI parts and graphics, 2.4.13 the focus ring.
 const TEXT = 4.5;
 const UI = 3;
+/**
+ * A branch badge's text over a row (#1523): the browser composites the tint in 8-bit channels,
+ * which axe measured at 4.49:1 where these exact sums give 4.50, so it keeps a margin.
+ */
+const BADGE_TEXT = 4.6;
 
 const t = (name: string) => `var(--color-${name})`;
 
@@ -20,6 +25,9 @@ interface Pair {
 }
 
 const each = (fg: string, bgs: string[], min: number): Pair[] => bgs.map((bg) => ({ fg: t(fg), bg: t(bg), min }));
+
+/** The opaque backgrounds a commit graph row is drawn on. */
+const BADGE_ROWS = ["bg", "bg-subtle", "surface", "selected-bg"];
 
 const SHIKI = ["constant", "string", "comment", "keyword", "parameter", "function", "string-expression", "punctuation", "link"];
 const CODE_SURFACES = ["surface", "bg", "bg-subtle", "diff-add-bg", "diff-remove-bg", "selected-bg"];
@@ -64,6 +72,12 @@ const PAIRS: Pair[] = [
     min: UI,
   })),
   ...[1, 2, 3, 4, 5, 6].flatMap((lane) => each(`lane-${lane}`, ["surface", "bg", "selected-bg"], UI)),
+  // A branch badge in the graph (#1523): its name on the accent tint, with its lane's bar, over
+  // every row background, the selected row's included (axe measured 4.49:1 there).
+  ...BADGE_ROWS.flatMap((row) => [
+    { fg: t("accent-fg"), bg: t("accent-tint"), base: t(row), min: BADGE_TEXT },
+    ...[1, 2, 3, 4, 5, 6].map((lane) => ({ fg: t(`lane-${lane}`), bg: t("accent-tint"), base: t(row), min: UI })),
+  ]),
 ];
 
 const LIGHT = tokenBlock(tokensCss, ":root");

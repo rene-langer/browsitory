@@ -51,6 +51,7 @@ mod rebase_store;
 mod reflog;
 mod registry;
 mod remote;
+mod restricted;
 mod search;
 mod sequence_store;
 mod stash;
@@ -62,6 +63,7 @@ mod tag;
 mod tools;
 mod transfer_thread;
 mod tree;
+mod trust;
 mod undo;
 mod undo_store;
 mod worker_loop;
@@ -72,6 +74,7 @@ pub use patch::{CommitChange, PatchSource};
 pub use rebase::{HistoryEdit, HistoryEditKind};
 pub use registry::{display_path, repo_key, OpenedRepository, WorkerRegistry};
 pub(crate) use transfer_thread::STALLED_CANCEL_GRACE;
+pub use trust::WorkspaceTrust;
 pub use undo::{NotRecorded, UndoOutcome, UndoState, UndoStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1250,30 +1253,50 @@ impl Worker {
     /// used instead so the E2E binary never touches a real OS keychain/D-Bus secrets service.
     /// Without the feature this function is exactly the line below — same as before that
     /// feature existed — so a release build's behavior is unchanged.
-    #[cfg(not(feature = "forge-fixture-override"))]
     pub fn spawn(path: PathBuf) -> Result<Self, String> {
-        Self::spawn_with(path, KeyringCredentialStore, ReqwestForgeApi::new())
+        Self::spawn_with_trust(path, WorkspaceTrust::default())
+    }
+
+    /// `spawn` for a workspace whose trust `trust` follows (see `WorkspaceTrust`).
+    #[cfg(not(feature = "forge-fixture-override"))]
+    pub fn spawn_with_trust(path: PathBuf, trust: WorkspaceTrust) -> Result<Self, String> {
+        Self::spawn_paused(
+            path,
+            KeyringCredentialStore,
+            ReqwestForgeApi::new(),
+            None,
+            trust,
+        )
     }
 
     #[cfg(feature = "forge-fixture-override")]
-    pub fn spawn(path: PathBuf) -> Result<Self, String> {
-        Self::spawn_with(
+    pub fn spawn_with_trust(path: PathBuf, trust: WorkspaceTrust) -> Result<Self, String> {
+        Self::spawn_paused(
             path,
             crate::credentials::InMemoryCredentialStore::default(),
             ReqwestForgeApi::new(),
+            None,
+            trust,
         )
     }
 
     /// Constructs the worker's credential store and forge HTTP transport by dependency
     /// injection, so tests can supply in-memory/fake implementations at both external seams
     /// (the OS keychain and the forge HTTP transport) instead of a real keychain or a live
-    /// GitHub/Bitbucket account. Production code only ever calls this through `spawn`, above.
+    /// GitHub/Bitbucket account.
+    #[cfg(test)]
     fn spawn_with<S, A>(path: PathBuf, credential_store: S, forge_api: A) -> Result<Self, String>
     where
         S: CredentialStore + Send + Sync + 'static,
         A: ForgeApi + Send + Sync + 'static,
     {
-        Self::spawn_paused(path, credential_store, forge_api, None)
+        Self::spawn_paused(
+            path,
+            credential_store,
+            forge_api,
+            None,
+            WorkspaceTrust::default(),
+        )
     }
 
     /// Test-only: a worker that stops after an armed command, before its undo `finish`, until
@@ -1306,7 +1329,14 @@ impl Worker {
         let store = KeyringCredentialStore;
         #[cfg(feature = "forge-fixture-override")]
         let store = crate::credentials::InMemoryCredentialStore::default();
-        let worker = Self::spawn_paused(path, store, ReqwestForgeApi::new(), Some(hook)).unwrap();
+        let worker = Self::spawn_paused(
+            path,
+            store,
+            ReqwestForgeApi::new(),
+            Some(hook),
+            WorkspaceTrust::default(),
+        )
+        .unwrap();
         (worker, control)
     }
 
@@ -1315,6 +1345,7 @@ impl Worker {
         credential_store: S,
         forge_api: A,
         pause: Option<PauseHook>,
+        trust: WorkspaceTrust,
     ) -> Result<Self, String>
     where
         S: CredentialStore + Send + Sync + 'static,
@@ -1350,6 +1381,7 @@ impl Worker {
                     pause,
                     worker_journal,
                     worker_lifecycle,
+                    trust,
                 )
                 .run();
             })
