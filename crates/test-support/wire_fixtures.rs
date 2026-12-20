@@ -128,7 +128,9 @@ pub fn transfer_error_kinds() -> Vec<TransferErrorKind> {
         Cancelled,
         HookFailed,
         LockHeld,
-        ProxyUnsupported
+        ProxyUnsupported,
+        SshHostKey,
+        SshKeyPassphrase
     })
 }
 
