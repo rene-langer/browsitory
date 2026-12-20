@@ -262,8 +262,8 @@ impl TlsSettings {
     /// `known_hosts` file OpenSSH reads (#1467). An HTTPS remote whose certificates are verified
     /// gets no callback: with one, libgit2 reports a refused certificate as a generic error.
     pub(crate) fn check_certificates(&self, url: &str, callbacks: &mut git2::RemoteCallbacks<'_>) {
-        let lower = url.to_ascii_lowercase();
-        if self.verify && (lower.starts_with("https://") || lower.starts_with("http://")) {
+        let http = url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+        if self.verify && http {
             return;
         }
         let verify = self.verify;
