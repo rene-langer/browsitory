@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 
 interface Manifest {
   activationEvents: string[];
+  capabilities?: {
+    untrustedWorkspaces?: { supported: boolean | "limited"; description?: string; restrictedConfigurations?: string[] };
+    virtualWorkspaces?: boolean | { supported: boolean | "limited"; description?: string };
+  };
   contributes: {
     commands: Array<{ command: string; title: string }>;
     keybindings: Array<{ command: string; key: string; mac?: string; when?: string }>;
@@ -117,5 +121,22 @@ describe("extension/package.json's integration points (#759)", () => {
       type: "boolean",
       default: true,
     });
+  });
+
+  // #1469: without the declaration VSCode disables the extension in Restricted Mode. It runs
+  // there with user commands withheld (#896); its two settings run nothing, so neither is
+  // restricted.
+  it("runs in Restricted Mode with limited support, saying what it withholds", () => {
+    const untrusted = manifest.capabilities?.untrustedWorkspaces;
+    expect(untrusted?.supported).toBe("limited");
+    expect(untrusted?.description).toMatch(/commands/i);
+    expect(untrusted?.restrictedConfigurations ?? []).toEqual([]);
+  });
+
+  // #1469: a virtual workspace (Remote Repositories, vscode-vfs:) has no files on disk for the
+  // sidecar's libgit2.
+  it("doesn't run in virtual workspaces", () => {
+    const virtual = manifest.capabilities?.virtualWorkspaces;
+    expect(virtual).toEqual({ supported: false, description: expect.stringMatching(/file system/) });
   });
 });
