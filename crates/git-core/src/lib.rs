@@ -16,6 +16,7 @@ pub mod commit_details;
 pub mod commit_stats;
 pub mod compare_commits;
 mod config_section;
+mod credential_helper;
 pub mod diff;
 mod external_filter;
 mod file_folder;

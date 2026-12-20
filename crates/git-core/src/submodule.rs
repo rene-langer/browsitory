@@ -804,10 +804,21 @@ fn fetch_options<'a>(
 ) -> Result<git2::FetchOptions<'a>, git2::Error> {
     let tls = crate::network::TlsSettings::prepare(config)?;
     let mut callbacks = git2::RemoteCallbacks::new();
-    if let Some(credentials) = credentials {
-        callbacks.credentials(move |url, username, allowed| {
-            credentials.credential(url, username, allowed)
-        });
+    match credentials {
+        Some(credentials) if credentials.asks_helpers() => {
+            callbacks.credentials(move |url, username, allowed| {
+                credentials.credential(url, username, allowed)
+            });
+        }
+        Some(credentials) => {
+            // Its `Drop` tells the helpers about a credential the server took (#1464).
+            let mut helped =
+                crate::credential_helper::WithHelpers::new(credentials, config, &never_cancelled);
+            callbacks.credentials(move |url, username, allowed| {
+                crate::remote::CredentialProvider::credential(&mut helped, url, username, allowed)
+            });
+        }
+        None => {}
     }
     tls.check_certificates(&mut callbacks);
     let headers = crate::network::extra_headers(config, url);
@@ -818,6 +829,10 @@ fn fetch_options<'a>(
         .proxy_options(crate::network::proxy_options(config, Some("origin"), url))
         .custom_headers(&header_refs);
     Ok(fetch)
+}
+
+fn never_cancelled() -> bool {
+    false
 }
 
 /// `credentials` for one call, kept for the next.

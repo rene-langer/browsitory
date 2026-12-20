@@ -97,7 +97,8 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     the saved shorthand, so the rule goes on applying to it.
 
     **Manage credentials….** The dialog sets how the remote signs in: an HTTPS user name and
-    token, or your SSH agent. With an [SSH program](external-tools.md#ssh-program) set, an SSH
+    token, or your SSH agent. Without a token, an HTTPS remote uses your git credential helpers
+    (see [Signing in to HTTPS remotes](#signing-in-to-https-remotes)). With an [SSH program](external-tools.md#ssh-program) set, an SSH
     remote signs in through that program instead. The token goes to your system's credential
     store, never into a file. **Forget HTTPS credential** shows when a token is saved for the remote's HTTPS user
     name, and disappears once it is forgotten. Opening the dialog never makes your system ask to
@@ -105,6 +106,45 @@ On a detached HEAD there is no current branch: **Set as upstream for current bra
     fetch, pull or push you started, or **Save HTTPS credential**), it can't tell whether one is
     saved, and shows **Forget HTTPS credential** for any remote set to sign in with an HTTPS
     token.
+
+## Signing in to HTTPS remotes
+
+An `https://` (or `http://`) remote signs in the way `git push` does in your terminal: when you
+have set up a credential helper in git, such as Git Credential Manager (Git for Windows'
+default), `osxkeychain`, `libsecret`, or `gh auth setup-git`, Browsitory asks it for the user
+name and password. Nothing to set up in Browsitory.
+
+A token saved in Browsitory (**Manage credentials…**, or the Clone dialog) comes first: for a
+remote set to sign in with one, the helpers are asked only when that token is missing. When
+neither gives a credential, the fetch, pull or push fails with "missing credential" and offers
+**Manage credentials…**.
+
+??? note "Details"
+    - **Which helpers.** Those your global, XDG or system git config names
+      (`credential.helper`, and `credential.<url>.helper` for the remote's address), and those
+      git's `GIT_CONFIG_COUNT` variables set, in git's order: an empty `credential.helper` drops
+      the ones before it, and they are asked one after another until one gives both a user name
+      and a password (`quit=1` stops). `credential.useHttpPath` sends the repository's path too.
+      A helper set only in the repository's own config (`.git/config`) never runs, as that
+      config arrives with the folder (see [Security](security.md)).
+    - **How they run.** As git runs them: `!command` through a shell, an absolute path as
+      written, any other name as `git credential-<name>`. Browsitory starts them with `sh`
+      (Git for Windows' `sh.exe` on Windows, so git must be installed) from your home folder,
+      not the repository.
+    - **After the transfer.** When the server takes the credential, every helper is told to
+      store it (`store`); when it refuses it, to forget it (`erase`), and the transfer fails as
+      a missing credential. A token saved in Browsitory is never handed to a helper, and
+      nothing a helper gives is saved by Browsitory.
+    - **Sign-in windows.** A helper may open its own window or your browser (Git Credential
+      Manager does for GitHub, GitLab, Bitbucket and Azure DevOps); the transfer waits up to 5
+      minutes for it. A helper can't ask in a terminal: Browsitory has none.
+    - **In the background.** [Fetching automatically](#fetching-automatically) asks only helpers
+      that already ran for a fetch, pull or push you started since Browsitory started, with
+      `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`, so none opens a window or asks to
+      unlock your keychain.
+    - **Not supported.** The server's sign-in challenge (git's `wwwauth[]` lines), `credential.username`
+      and the other `credential.*` settings, and helpers' newer `capability[]` and `authtype`
+      fields aren't sent.
 
 ## Creating a branch
 
@@ -432,7 +472,8 @@ for the time and the interval.
       manual fetch, …) it waits, and an action you start stops a background fetch that is still
       running.
     - It never asks for a password or a token. A remote that would need one (no saved HTTPS
-      token, a locked credential store, no key in the SSH agent) is skipped, and a short notice
+      token and no credential helper that answered before, a locked credential store, no key in
+      the SSH agent) is skipped, and a short notice
       names it once per session; **Credentials…** in the notice opens that remote's
       credentials. Other failures stay quiet; the next fetch tries again.
     - It never keeps you waiting for a server that doesn't answer (VPN down, captive portal,

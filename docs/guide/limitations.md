@@ -33,7 +33,8 @@ repository.
 
 | Git | Browsitory | Details |
 |---|---|---|
-| Asks credential helpers (Git Credential Manager, `osxkeychain`, `gh`) for HTTPS passwords | Doesn't use them: save a personal access token in Browsitory for each HTTPS remote. | [Branches and remotes](branches-and-remotes.md) |
+| Asks credential helpers (Git Credential Manager, `osxkeychain`, `gh`) for HTTPS passwords, also those the repository's own config names | Asks the helpers of your global, XDG or system config only, and doesn't pass them the server's sign-in challenge (`wwwauth[]`). When none answers, save a personal access token in Browsitory; there is no browser sign-in of Browsitory's own. | [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes) |
+| Asks for a user name and password in the terminal when no helper answers | Asks for nothing during a transfer: the error offers **Manage credentials…**. | [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes) |
 | Asks for SSH passphrases in the terminal | Can't ask in a terminal: SSH signs in with your SSH agent (an **SSH program** can also ask through `SSH_ASKPASS`). | [SSH program](external-tools.md#ssh-program) |
 | Sends a plain `http://` remote through a proxy | Refuses such a remote while a proxy applies to it (except on Windows). | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
 | `http.sslCAInfo` and `http.sslCAPath` trust only the CAs named | Trusts them besides the system's CAs, on Linux only; on macOS and Windows add the CA to the system's store. | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
