@@ -210,8 +210,10 @@ What the tool compares:
 A missing side (a new or deleted file) is an empty file. The other sides are temporary copies,
 removed when the tool closes. They hold the file as `git checkout` would write it: with the
 line-ending conversion of `core.autocrlf` and the `text`/`eol` attributes, and `ident`
-expanded, so a side matches the working tree file line for line. Filter drivers such as Git LFS
-are not run, so an LFS file shows its pointer text. The VSCode diff and merge editors show the
+expanded, so a side matches the working tree file line for line. A filter driver Browsitory runs
+(see [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)) runs
+too; under any other, and for an LFS file not downloaded yet, a side shows the stored text (the
+LFS pointer). The VSCode diff and merge editors show the
 same contents.
 
 ## Resolving with a merge tool

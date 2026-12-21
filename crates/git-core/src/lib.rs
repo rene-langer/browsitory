@@ -20,6 +20,7 @@ mod credential_helper;
 pub mod diff;
 mod external_filter;
 mod file_folder;
+mod filter_driver;
 pub mod fold;
 pub mod force_push;
 pub mod forge;
@@ -98,7 +99,7 @@ pub mod web_link;
 mod wildmatch;
 pub mod worktree;
 pub(crate) mod worktree_guard;
-pub use external_filter::ExternalFilter;
+pub use external_filter::{set_filter_drivers_allowed, ExternalFilter};
 pub use file_folder::FileFolderConflict;
 pub use valueless_setting::ValuelessSetting;
 pub use worktree_guard::{

@@ -1162,7 +1162,7 @@ pub fn resolve_conflict(
 
     let workdir = repo.workdir().ok_or(MergeError::NoWorkdir)?;
     ensure_inside_workdir(workdir, path)?;
-    crate::external_filter::refuse_paths::<MergeError, _>(repo, [path])?;
+    crate::external_filter::refuse_paths_raw::<MergeError, _>(repo, [path])?;
     // Never through a symlink that replaced the file (#114).
     if !write_resolved(workdir, path, resolved_content.as_bytes())? {
         return Err(MergeError::SymlinkedFolder(path.to_string()));
@@ -1948,7 +1948,7 @@ fn apply_operation_reset(repo: &Repository, reset: OperationReset) -> Result<(),
         })
         .collect();
     // HEAD's files are written back unfiltered (#1063): refused before anything is removed.
-    crate::external_filter::refuse_paths::<MergeError, _>(
+    crate::external_filter::refuse_paths_raw::<MergeError, _>(
         repo,
         touched
             .iter()
@@ -2084,7 +2084,7 @@ pub fn resolve_add_delete_conflict(
 
     match entry {
         Some(entry) => {
-            crate::external_filter::refuse_paths::<MergeError, _>(repo, [path])?;
+            crate::external_filter::refuse_paths_raw::<MergeError, _>(repo, [path])?;
             let blob = repo.find_blob(entry.id)?;
             if !write_resolved(workdir, path, blob.content())? {
                 return Err(MergeError::SymlinkedFolder(path.to_string()));

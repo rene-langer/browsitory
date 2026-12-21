@@ -1,14 +1,21 @@
-//! External filter drivers (#1063).
+//! External filter drivers (#1063, #1470).
 //!
 //! libgit2 runs only its built-in filters (CRLF/eol, `ident`). A path whose `filter` attribute
 //! names a configured driver (`filter.<name>.clean`, `.smudge`, `.process`, or `.required`),
-//! such as git-crypt or Git LFS, would be staged or checked out raw: git-crypt's plaintext
-//! committed, LFS pointers written over the real files. Browsitory can't run drivers, so every
-//! operation that would pass such a path through a filter is refused before it writes anything.
+//! such as git-crypt or Git LFS, goes through the driver's command on its way into and out of
+//! the repository. Browsitory runs a driver ([`runnable`], through `filter_driver`'s filter in
+//! libgit2's registry) when its commands come from the user's own config and the workspace is
+//! trusted. Any other driver (its command in the repository's own config, which arrives with
+//! the folder and must not choose a program; only `required`; VS Code's Restricted Mode) would
+//! be staged or checked out raw: git-crypt's plaintext committed, LFS pointers written over the
+//! real files. So every operation that would pass a path through such a driver is refused
+//! before it writes anything.
 //!
 //! Checkouts are refused while libgit2 plans them, from the notify callback that
 //! `hardlink::install` puts on every checkout (see [`FilterGuard`]); the other writers check
-//! their paths with [`refuse_paths`] first.
+//! their paths with [`refuse_paths`] first. A writer that bypasses libgit2's filters (a part of
+//! a file, a patch, a resolution written as text) refuses every driver, a running one too
+//! ([`refuse_paths_raw`]).
 //!
 //! The app's status reads mark such files ([`annotate`]) and `head_info` names the drivers the
 //! repository's attributes use ([`named_drivers`]), so the app can say why it refuses them
@@ -19,21 +26,34 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use git2::{AttrCheckFlags, AttrValue, Repository};
 use sha2::{Digest, Sha256};
 
 use crate::status::{StatusEntry, StatusKind};
 
+/// Whether drivers from the user's own config run: false in VS Code's Restricted Mode.
+static DRIVERS_ALLOWED: AtomicBool = AtomicBool::new(true);
+
+/// Whether filter drivers from the user's own config may run (#1470): `false` in VS Code's
+/// Restricted Mode, where a driver, which runs a configured command as a hook does, is refused
+/// like one the repository's own config sets. Process-wide; the VS Code sidecar sets it from
+/// the workspace's trust, the desktop app never clears it.
+pub fn set_filter_drivers_allowed(allowed: bool) {
+    DRIVERS_ALLOWED.store(allowed, Ordering::SeqCst);
+}
+
 /// A path git converts on its way in and out of the repository with something Browsitory
-/// can't run, so it refuses the change: an external filter driver (#1063) or a
+/// doesn't run, so it refuses the change: an external filter driver (#1063) or a
 /// `working-tree-encoding` (#1156).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ExternalFilter {
     #[error(
         "'{path}' uses the '{driver}' filter (for example Git LFS or git-crypt), which \
-         Browsitory can't run, so it refused this change. Use git on the command line for it \
-         instead."
+         Browsitory doesn't run here, so it refused this change. Browsitory runs a filter \
+         driver only from your own git config, never from the repository's, and none in VS \
+         Code's Restricted Mode. Use git on the command line for it instead."
     )]
     Driver { path: String, driver: String },
     #[error(
@@ -41,6 +61,103 @@ pub enum ExternalFilter {
          refused this change. Use git on the command line for it instead."
     )]
     Encoding { path: String, encoding: String },
+}
+
+/// The commands of a driver Browsitory runs ([`runnable`]): each from the user's own config,
+/// `None` when unset or empty (git runs no empty command).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunnableDriver {
+    pub(crate) process: Option<String>,
+    pub(crate) clean: Option<String>,
+    pub(crate) smudge: Option<String>,
+    /// `filter.<name>.required`, from any level: git then fails where the driver fails.
+    pub(crate) required: bool,
+}
+
+/// The driver `name` when Browsitory runs it (#1470): drivers are allowed (not Restricted
+/// Mode), no level of the repository's own (`.git/config`, `config.worktree` and what they
+/// include) sets its `clean`, `smudge` or `process`, and the user's levels give at least one of
+/// them a command. A Git LFS driver doesn't run either when the repository's own config sets an
+/// `lfs.extension.*` key: git-lfs would run that extension's command.
+pub(crate) fn runnable(config: &git2::Config, name: &[u8]) -> Option<RunnableDriver> {
+    if !DRIVERS_ALLOWED.load(Ordering::SeqCst) {
+        return None;
+    }
+    let name = std::str::from_utf8(name).ok()?;
+    // Per command: its value from the highest user level that sets it (the last one within that
+    // level), and whether a repository level sets it at all.
+    let mut commands: [(Option<(u8, String)>, bool); 3] = Default::default();
+    let mut untrusted_lfs_extension = false;
+    let mut entries = config.entries(None).ok()?;
+    while let Some(entry) = entries.next() {
+        let entry = entry.ok()?;
+        let key = entry.name_bytes();
+        let rank = crate::tools::trust_rank(entry.level());
+        if rank.is_none() && starts_with_ignore_case(key, b"lfs.extension.") {
+            untrusted_lfs_extension = true;
+        }
+        let Some(slot) = COMMANDS
+            .iter()
+            .position(|var| is_driver_key(key, name, var))
+            .map(|at| &mut commands[at])
+        else {
+            continue;
+        };
+        match rank {
+            None => slot.1 = true,
+            Some(rank) => {
+                let value = String::from_utf8_lossy(entry.value_bytes())
+                    .trim()
+                    .to_string();
+                if slot.0.as_ref().is_none_or(|(known, _)| rank >= *known) {
+                    slot.0 = Some((rank, value));
+                }
+            }
+        }
+    }
+    drop(entries);
+    if commands.iter().any(|(_, untrusted)| *untrusted) {
+        return None;
+    }
+    let [clean, smudge, process] =
+        commands.map(|(value, _)| value.map(|(_, text)| text).filter(|text| !text.is_empty()));
+    if process.is_none() && clean.is_none() && smudge.is_none() {
+        return None;
+    }
+    let lfs = process
+        .as_deref()
+        .or(clean.as_deref())
+        .is_some_and(|command| is_git_lfs(command.as_bytes()));
+    if lfs && untrusted_lfs_extension {
+        return None;
+    }
+    let required = match config.get_bool(&format!("filter.{name}.required")) {
+        Ok(required) => required,
+        Err(error) => error.code() != git2::ErrorCode::NotFound,
+    };
+    Some(RunnableDriver {
+        process,
+        clean,
+        smudge,
+        required,
+    })
+}
+
+fn starts_with_ignore_case(text: &[u8], prefix: &[u8]) -> bool {
+    text.get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+}
+
+/// Whether the config key `key` is `filter.<name>.<var>`: section and variable in any case,
+/// the subsection exactly.
+fn is_driver_key(key: &[u8], name: &str, var: &str) -> bool {
+    if !starts_with_ignore_case(key, b"filter.") {
+        return false;
+    }
+    key[b"filter.".len()..]
+        .strip_prefix(name.as_bytes())
+        .and_then(|rest| rest.strip_prefix(b"."))
+        .is_some_and(|rest| rest.eq_ignore_ascii_case(var.as_bytes()))
 }
 
 impl ExternalFilter {
@@ -99,11 +216,22 @@ pub(crate) struct Drivers {
 const COMMANDS: [&str; 3] = ["clean", "smudge", "process"];
 
 impl Drivers {
-    /// Every driver git would run or fail on: a non-empty `clean`, `smudge` or `process`
+    /// Every driver git would run or fail on that Browsitory doesn't run ([`runnable`]): a non-empty `clean`, `smudge` or `process`
     /// (the last value wins, as in git; an empty one is no command), or `required` true (git
     /// fails without a command; a value that isn't a boolean counts as true). All config
     /// levels count, so a global `git lfs install` does.
     pub(crate) fn load(repo: &Repository) -> Result<Self, git2::Error> {
+        Self::load_with(repo, false)
+    }
+
+    /// [`Drivers::load`] with the drivers Browsitory runs too: for a writer that bypasses
+    /// libgit2's filters.
+    pub(crate) fn load_all(repo: &Repository) -> Result<Self, git2::Error> {
+        Self::load_with(repo, true)
+    }
+
+    fn load_with(repo: &Repository, with_runnable: bool) -> Result<Self, git2::Error> {
+        crate::filter_driver::register();
         let config = crate::remote_url_includes::config(repo)?.snapshot()?;
         let mut names = BTreeSet::new();
         let mut entries = config.entries(Some(r"^filter\..*\.(clean|smudge|process|required)$"))?;
@@ -141,7 +269,8 @@ impl Drivers {
             if clean.as_deref().is_some_and(is_git_lfs) {
                 git_lfs.insert(name.clone());
             }
-            if has_command || required {
+            let runs = !with_runnable && runnable(&config, &name).is_some();
+            if (has_command || required) && !runs {
                 drivers.insert(name);
             }
         }
@@ -220,7 +349,7 @@ fn converts_to(value: &[u8]) -> bool {
 
 /// Whether a driver's clean (or `process`) command runs Git LFS: its first word is a
 /// `git-lfs` program, as `git lfs install` writes it (`git-lfs filter-process`).
-fn is_git_lfs(command: &[u8]) -> bool {
+pub(crate) fn is_git_lfs(command: &[u8]) -> bool {
     let program = command
         .split(|byte| byte.is_ascii_whitespace())
         .find(|word| !word.is_empty())
@@ -293,7 +422,7 @@ pub(crate) fn refuse_diff<E>(repo: &Repository, diff: &git2::Diff<'_>) -> Result
 where
     E: From<ExternalFilter> + From<git2::Error>,
 {
-    refuse_paths(repo, written_paths(diff))
+    refuse_paths_raw(repo, written_paths(diff))
 }
 
 pub(crate) fn refuse_with<E, S>(
@@ -322,6 +451,24 @@ where
     S: AsRef<Path>,
 {
     let drivers = Drivers::load(repo)?;
+    if drivers.is_empty() {
+        return Ok(());
+    }
+    refuse_with(&drivers, paths)
+}
+
+/// Refuses the first of `paths` (relative, `/`-separated) that uses any configured driver, one
+/// Browsitory runs too: for a writer that stores or writes the file's bytes as they are,
+/// bypassing libgit2's filters.
+pub(crate) fn refuse_paths_raw<E, S>(
+    repo: &Repository,
+    paths: impl IntoIterator<Item = S>,
+) -> Result<(), E>
+where
+    E: From<ExternalFilter> + From<git2::Error>,
+    S: AsRef<Path>,
+{
+    let drivers = Drivers::load_all(repo)?;
     if drivers.is_empty() {
         return Ok(());
     }
@@ -406,7 +553,7 @@ pub(crate) fn annotate(repo: &Repository, entries: &mut Vec<StatusEntry>) {
 }
 
 /// The longest stored blob read as a possible LFS pointer; real pointers are about 130 bytes.
-const MAX_POINTER_LEN: usize = 1024;
+pub(crate) const MAX_POINTER_LEN: usize = 1024;
 
 /// Whether the file at `on_disk` is what the stage-0 index entry of `path` stores as a canonical
 /// Git LFS pointer: `size` bytes whose SHA-256 is `oid`. git-lfs's clean output for that file is
@@ -468,7 +615,7 @@ const POINTER_VERSION: &str = "version https://git-lfs.github.com/spec/v1\n";
 
 /// The `oid` and `size` of a pointer exactly as git-lfs writes one, without extension lines:
 /// `version …\noid sha256:<64 lowercase hex>\nsize <decimal>\n`.
-fn canonical_pointer(content: &[u8]) -> Option<(String, u64)> {
+pub(crate) fn canonical_pointer(content: &[u8]) -> Option<(String, u64)> {
     let text = std::str::from_utf8(content).ok()?;
     let rest = text
         .strip_prefix(POINTER_VERSION)?
@@ -613,6 +760,30 @@ fn attribute_values<'t>(text: &'t [u8], prefix: &[u8]) -> Vec<&'t [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_driver_command_comes_from_the_highest_user_level_and_its_last_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let global = dir.path().join("global");
+        std::fs::write(&system, "[filter \"x\"]\n\tclean = from-system\n").unwrap();
+        std::fs::write(
+            &global,
+            "[filter \"x\"]\n\tclean = first-global\n\tclean = last-global\n",
+        )
+        .unwrap();
+        let mut config = git2::Config::new().unwrap();
+        config
+            .add_file(&system, git2::ConfigLevel::System, false)
+            .unwrap();
+        config
+            .add_file(&global, git2::ConfigLevel::Global, false)
+            .unwrap();
+
+        let driver = runnable(&config, b"x").unwrap();
+
+        assert_eq!(driver.clean.as_deref(), Some("last-global"));
+    }
 
     #[test]
     fn only_an_encoding_other_than_utf8_is_converted_to() {

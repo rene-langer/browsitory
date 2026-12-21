@@ -236,7 +236,7 @@ pub(crate) const USER_LEVELS: [ConfigLevel; 4] = [
 ];
 
 /// A user level's priority (higher wins); `None` for a repository's own level.
-fn trust_rank(level: ConfigLevel) -> Option<u8> {
+pub(crate) fn trust_rank(level: ConfigLevel) -> Option<u8> {
     let position = USER_LEVELS.iter().position(|user| *user == level)?;
     Some((USER_LEVELS.len() - position) as u8)
 }

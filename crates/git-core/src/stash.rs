@@ -299,7 +299,7 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
             return Err(StashError::NothingToStash);
         }
         // Stashed raw, then reset to HEAD's blob unfiltered (#1063).
-        crate::external_filter::refuse_paths::<StashError, _>(repo, &paths)?;
+        crate::external_filter::refuse_paths_raw::<StashError, _>(repo, &paths)?;
         let picked = StashOptions {
             paths,
             ..opts.clone()
@@ -316,8 +316,14 @@ pub fn save_stash(repo: &mut Repository, opts: &StashOptions) -> Result<(), Stas
     let changed = scan.changed_paths(opts.include_untracked);
     let leaves_out = changed.iter().any(left_out);
     let kept: Vec<String> = changed.into_iter().filter(|path| !left_out(path)).collect();
-    // Stashed raw, then reset to HEAD's blobs unfiltered (#1063); before either route below.
-    crate::external_filter::refuse_paths::<StashError, _>(repo, &kept)?;
+    // Before either route below. libgit2's stash stores and resets through the filters, so only
+    // a driver Browsitory doesn't run is refused there; the path-limited route stores raw and
+    // resets to HEAD's blobs unfiltered, so it refuses every driver (#1063, #1470).
+    if leaves_out {
+        crate::external_filter::refuse_paths_raw::<StashError, _>(repo, &kept)?;
+    } else {
+        crate::external_filter::refuse_paths::<StashError, _>(repo, &kept)?;
+    }
     let head_files = head_files(repo)?;
     // The reset after stashing would delete an untracked file (#186), an ignored file or folder
     // (#208) or a nested repository (#211) in the way of a tracked path. The path-limited stash
@@ -493,7 +499,7 @@ pub fn stash_lines(repo: &Repository, request: &LineStash<'_>) -> Result<(), Sta
     }
     // The stash holds the selection as the working tree has it, and the working tree is written
     // from the index side, both unfiltered (#1063).
-    crate::external_filter::refuse_paths::<StashError, _>(repo, [path])?;
+    crate::external_filter::refuse_paths_raw::<StashError, _>(repo, [path])?;
     let file = FileRef {
         path,
         old_absent: false,
@@ -805,7 +811,7 @@ fn save_path_limited_stash(
     };
     // The other side of a staged rename comes along, stashed raw and reset too (#1063); the
     // caller checked only `opts.paths`.
-    crate::external_filter::refuse_paths::<StashError, _>(repo, &paths[opts.paths.len()..])?;
+    crate::external_filter::refuse_paths_raw::<StashError, _>(repo, &paths[opts.paths.len()..])?;
     let mut selection = match scan {
         Some(scan) => scan.selection(&paths, opts.include_untracked),
         None => collect_paths(repo, &paths, opts.include_untracked)?,
