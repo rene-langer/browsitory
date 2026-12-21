@@ -23,6 +23,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// The proxy options every connect, fetch and push to `url` (of the remote `remote_name`)
 /// passes: the proxy the user's config of `config` or the environment names for it
@@ -383,6 +384,11 @@ pub(crate) fn extra_headers(config: &git2::Config, url: &str) -> Vec<String> {
     }
     headers.retain(|header| libgit2_sends(header));
     headers
+}
+
+/// git-lfs's `lfs.activitytimeout` for a request to `url`, from the user's config.
+pub(crate) fn lfs_activity_timeout(_config: &git2::Config, _url: &str) -> Option<Duration> {
+    None
 }
 
 /// How closely a `http.<url>.*` URL matches, ordered as git's `urlmatch.c` `cmp_matches` orders
@@ -955,6 +961,73 @@ mod tests {
                 ca_path: None,
             }
         );
+    }
+
+    const LFS_API: &str = "https://git.example.com/team/repo.git/info/lfs/objects/batch";
+
+    fn activity(levels_text: &[(git2::ConfigLevel, &str)]) -> Option<Duration> {
+        let (_dir, config) = levels(levels_text);
+        lfs_activity_timeout(&config, LFS_API)
+    }
+
+    #[test]
+    fn lfs_waits_thirty_seconds_for_data_by_default_as_git_lfs() {
+        assert_eq!(activity(&[]), Some(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn the_user_s_lfs_activitytimeout_sets_the_wait() {
+        assert_eq!(
+            activity(&[(git2::ConfigLevel::Global, "[lfs]\n\tactivitytimeout = 7\n")]),
+            Some(Duration::from_secs(7))
+        );
+    }
+
+    #[test]
+    fn an_lfs_activitytimeout_below_one_or_not_a_number_waits_for_ever_as_git_lfs() {
+        for value in ["0", "-3", "soon"] {
+            assert_eq!(
+                activity(&[(
+                    git2::ConfigLevel::Global,
+                    &format!("[lfs]\n\tactivitytimeout = {value}\n")
+                )]),
+                None,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_matching_lfs_url_activitytimeout_wins_over_the_plain_one() {
+        let text = "[lfs \"https://git.example.com\"]\n\tactivitytimeout = 5\n\
+                    [lfs]\n\tactivitytimeout = 9\n\
+                    [lfs \"https://other.example.com\"]\n\tactivitytimeout = 1\n";
+        assert_eq!(
+            activity(&[(git2::ConfigLevel::Global, text)]),
+            Some(Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn the_higher_user_level_s_lfs_activitytimeout_wins() {
+        assert_eq!(
+            activity(&[
+                (git2::ConfigLevel::System, "[lfs]\n\tactivitytimeout = 4\n"),
+                (git2::ConfigLevel::Global, "[lfs]\n\tactivitytimeout = 6\n"),
+            ]),
+            Some(Duration::from_secs(6))
+        );
+    }
+
+    #[test]
+    fn the_repository_s_lfs_activitytimeout_is_not_read() {
+        for level in [git2::ConfigLevel::Local, git2::ConfigLevel::Worktree] {
+            assert_eq!(
+                activity(&[(level, "[lfs]\n\tactivitytimeout = 0\n")]),
+                Some(Duration::from_secs(30)),
+                "{level:?}"
+            );
+        }
     }
 
     fn matched(pattern: &str, url: &str) -> Option<UrlMatch> {

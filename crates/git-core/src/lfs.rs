@@ -67,6 +67,9 @@ pub struct HttpRequest {
     /// The proxy URL, `None` for none.
     pub proxy: Option<String>,
     pub tls: HttpTls,
+    /// How long a read may wait for data before the request fails (`lfs.activitytimeout`);
+    /// `None` waits for ever.
+    pub activity_timeout: Option<Duration>,
 }
 
 /// The status and body of an answer.
@@ -545,6 +548,7 @@ impl<'a> Transfer<'a> {
                 ca_file: tls.ca_file,
                 ca_path: tls.ca_path,
             },
+            activity_timeout: None,
         }
     }
 
@@ -1061,6 +1065,11 @@ pub(crate) fn upload_for_push(
     transfer
         .upload(&store, &pointers)
         .map_err(failure_to_remote)
+}
+
+/// Runs `f`; its checkouts' Git LFS downloads are deferred and made after it.
+pub fn batch_checkouts<T>(_cancel: &dyn Fn() -> bool, f: impl FnOnce() -> T) -> T {
+    f()
 }
 
 fn failure_to_remote(failure: Failure) -> RemoteError {

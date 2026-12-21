@@ -27,6 +27,16 @@ impl<S: CredentialStore> ServiceLfsHost<S> {
         }
     }
 
+    /// The host of a clone's transfers: the token typed for the clone goes to `clone_url`'s
+    /// Git LFS server too.
+    pub(crate) fn for_clone(
+        service: Arc<CredentialService<S>>,
+        _clone_url: &str,
+        _typed: Option<&crate::clone::HttpsCredentialInput>,
+    ) -> Self {
+        Self::new(service)
+    }
+
     fn client(
         &self,
         proxy: &Option<String>,
@@ -188,6 +198,7 @@ mod tests {
                 ca_file: None,
                 ca_path: None,
             },
+            activity_timeout: None,
         }
     }
 
@@ -516,6 +527,143 @@ mod tests {
         );
 
         assert_eq!(result, Ok(200));
+    }
+
+    /// A loopback HTTP server that answers every request with its headers and the first
+    /// `sent` of 100 promised body bytes, then sends nothing for `stall`. Its URL.
+    fn stalling_server(sent: usize, stall: std::time::Duration) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match stream.read(&mut byte) {
+                            Ok(1) => head.push(byte[0]),
+                            _ => return,
+                        }
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n");
+                    let _ = stream.write_all(&vec![b'x'; sent]);
+                    let _ = stream.flush();
+                    std::thread::sleep(stall);
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/objects/x")
+    }
+
+    #[test]
+    fn a_server_that_stops_sending_fails_the_read_after_the_activity_timeout() {
+        let url = stalling_server(10, std::time::Duration::from_secs(20));
+        let (elapsed, outcome) = on_thread(move || {
+            let mut stalled = request("GET", url, HttpBody::Empty);
+            stalled.activity_timeout = Some(std::time::Duration::from_secs(1));
+            let started = std::time::Instant::now();
+            let outcome = host().send(stalled).map(|response| {
+                let mut body = Vec::new();
+                let mut reader = response.body;
+                reader.read_to_end(&mut body).map(|_| body.len())
+            });
+            (started.elapsed(), outcome)
+        });
+
+        let read = outcome.unwrap();
+        assert!(read.is_err(), "{read:?}");
+        assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_server_that_answers_within_the_activity_timeout_is_read_whole() {
+        let url = stalling_server(100, std::time::Duration::from_secs(5));
+        let read = on_thread(move || {
+            let mut answered = request("GET", url, HttpBody::Empty);
+            answered.activity_timeout = Some(std::time::Duration::from_secs(2));
+            let response = host().send(answered).unwrap();
+            let mut body = Vec::new();
+            let mut reader = response.body;
+            reader.read_to_end(&mut body).map(|_| body.len())
+        });
+
+        assert_eq!(read.unwrap(), 100);
+    }
+
+    fn typed() -> crate::clone::HttpsCredentialInput {
+        crate::clone::HttpsCredentialInput {
+            username: "alice".to_string(),
+            token: "typed-t0ken".to_string(),
+        }
+    }
+
+    fn clone_host(clone_url: &str) -> ServiceLfsHost<MemoryStore> {
+        ServiceLfsHost::for_clone(
+            Arc::new(CredentialService::new(MemoryStore::default())),
+            clone_url,
+            Some(&typed()),
+        )
+    }
+
+    fn lfs_credential(
+        host: &ServiceLfsHost<MemoryStore>,
+        url: &str,
+    ) -> Result<Option<(String, String)>, git2::Error> {
+        let mut provider = host.credentials(None);
+        provider
+            .credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT)
+            .map(|credential| git_core::lfs::user_and_password(&credential))
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_goes_to_its_lfs_server() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+
+        let credential = lfs_credential(&host, "https://git.example.test/org/repo.git/info/lfs");
+
+        assert_eq!(
+            credential.unwrap(),
+            Some(("alice".to_string(), "typed-t0ken".to_string()))
+        );
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_goes_to_no_other_host() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+
+        for url in [
+            "https://lfs.example.test/org/repo.git/info/lfs",
+            "https://git.example.test:8443/org/repo.git/info/lfs",
+            "http://git.example.test/org/repo.git/info/lfs",
+        ] {
+            assert!(lfs_credential(&host, url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_over_plain_http_goes_nowhere() {
+        let host = clone_host("http://git.example.test/org/repo.git");
+
+        let credential = lfs_credential(&host, "http://git.example.test/org/repo.git/info/lfs");
+
+        assert!(credential.is_err());
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_is_offered_once_per_transfer() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+        let url = "https://git.example.test/org/repo.git/info/lfs";
+        let mut provider = host.credentials(None);
+
+        let first = provider.credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT);
+        let second = provider.credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT);
+
+        assert!(first.is_ok());
+        assert!(second.is_err());
     }
 
     #[test]
