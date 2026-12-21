@@ -37,7 +37,6 @@ repository.
 | Asks for a user name and password in the terminal when no helper answers | Asks for nothing during a transfer: the error offers **Manage credentials…**. | [Signing in to HTTPS remotes](branches-and-remotes.md#signing-in-to-https-remotes) |
 | Asks for SSH passphrases in the terminal | Asks in a dialog, for that one connection: the passphrase is never stored, so the next transfer asks again (your SSH agent keeps keys unlocked). The background fetch never asks. | [Built-in SSH](external-tools.md#built-in-ssh) |
 | `ssh` reads all of `~/.ssh/config` | The built-in SSH reads `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly` and `Include` only; `Match`, `ProxyJump`, `ProxyCommand` and the rest need `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |
-| `ssh` signs in with Ed25519 and ECDSA key files on every system | On Windows the built-in SSH reads only PEM RSA key files; other keys work through the SSH agent or with `ssh` as the **SSH program**. | [Built-in SSH](external-tools.md#built-in-ssh) |
 | Sends a plain `http://` remote through a proxy | Refuses such a remote while a proxy applies to it (except on Windows). | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
 | `http.sslCAInfo` and `http.sslCAPath` trust only the CAs named | Trusts them besides the system's CAs, on Linux only; on macOS and Windows add the CA to the system's store. | [Proxy and certificates](branches-and-remotes.md#pushing-and-upstreams) |
 | With a `push` refspec, `git push` pushes every entry | Push sends only the current branch. | [Pushing and upstreams](branches-and-remotes.md#pushing-and-upstreams) |
@@ -48,7 +47,7 @@ repository.
 | Git | Browsitory | Details |
 |---|---|---|
 | Runs filter drivers (Git LFS, git-crypt) from any config | Runs them only from your global or system config, and none in VSCode's Restricted Mode; refuses to store or write a file under any other. Staging or discarding hunks and lines, merge-editor resolutions and patches refuse a filtered file. | [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers) |
-| Git LFS downloads and uploads files (`git lfs pull`, `git push`) | Downloads the files a checkout needs and uploads those of a push, over the `basic` transfer only, one request per file; no file locking, no `lfs.storage`, no `git lfs fetch --all`. |
+| Git LFS downloads and uploads files (`git lfs pull`, `git push`) | Downloads the files a checkout needs and uploads those of a push, over the `basic` transfer only, one request per file; no file locking, no `lfs.storage`, no `git lfs fetch --all`. | [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers) |
 | Converts files with a `working-tree-encoding` (UTF-16) | Can't convert them, and refuses to store or write them. | [Troubleshooting](troubleshooting.md#files-with-a-working-tree-encoding-utf-16-and-others) |
 | Runs merge drivers (`merge.<name>.driver`) | Leaves the file conflicted for you to resolve. | [Resolving conflicts](conflicts.md) |
 | Runs `textconv` and external diff commands | Shows the stored content. | [Security](security.md#what-a-repository-can-make-browsitory-run) |

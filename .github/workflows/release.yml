@@ -189,6 +189,11 @@ jobs:
         run: |
           rustup toolchain install
           for target in ${TARGETS//,/ }; do rustup target add "$target"; done
+      # NASM and Strawberry Perl for the OpenSSL libssh2 is built against on Windows (#1520).
+      - name: OpenSSL build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci-windows-openssl-tools.ps1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
@@ -368,6 +373,11 @@ jobs:
         run: |
           rustup toolchain install
           for target in ${TARGETS//,/ }; do rustup target add "$target"; done
+      # NASM and Strawberry Perl for the OpenSSL libssh2 is built against on Windows (#1520).
+      - name: OpenSSL build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci-windows-openssl-tools.ps1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12

@@ -1,6 +1,6 @@
 //! Which private key files the built-in SSH transport can sign in with (#1467): libgit2's
-//! libssh2 is built with OpenSSL on Linux and macOS (OpenSSH-format and PEM keys: ed25519, ECDSA,
-//! RSA, encrypted too) and with Windows CNG on Windows (PEM RSA and DSA keys only). Keys are made
+//! libssh2 is built with OpenSSL on every platform, Windows included since #1520, so it reads
+//! OpenSSH-format and PEM keys (ed25519, ECDSA, RSA, encrypted too) everywhere. Keys are made
 //! with `ssh-keygen`.
 
 mod common;
@@ -14,10 +14,8 @@ fn made(kind: &str, passphrase: &str, extra: &[&str]) -> Option<KeyFile> {
     inspect(&path)
 }
 
-const OPENSSL: bool = !cfg!(windows);
-
 #[test]
-fn openssh_format_keys_are_usable_where_libssh2_has_openssl() {
+fn openssh_format_keys_are_usable_on_every_platform() {
     if !test_support::require_tool("ssh-keygen") {
         return;
     }
@@ -31,7 +29,7 @@ fn openssh_format_keys_are_usable_where_libssh2_has_openssl() {
             Some(KeyFile {
                 kind: Some(name.to_string()),
                 encrypted: false,
-                usable: OPENSSL,
+                usable: true,
             }),
             "{kind}"
         );
@@ -48,7 +46,7 @@ fn an_encrypted_openssh_key_says_so() {
         Some(KeyFile {
             kind: Some("ssh-ed25519".to_string()),
             encrypted: true,
-            usable: OPENSSL,
+            usable: true,
         })
     );
 }
