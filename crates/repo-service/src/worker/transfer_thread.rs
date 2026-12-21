@@ -131,7 +131,11 @@ where
                             } else {
                                 RemoteCredentialProvider::without_prompt(&credentials, profile)
                             };
-                            transfer(&repo, &mut provider, &mut reporter, &cancel)
+                            // A pull's checkout downloads its Git LFS files
+                            // together (#1529).
+                            git_core::lfs::batch_checkouts(&cancel, || {
+                                transfer(&repo, &mut provider, &mut reporter, &cancel)
+                            })
                         });
                     let _ = tx.send(HelperMessage::Done(result));
                 })

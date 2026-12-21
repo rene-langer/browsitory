@@ -3781,8 +3781,18 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   once per transfer, only to the clone URL's `https` origin, kept in memory as the clone keeps
   it; #1529) is asked for
   `USER_PASS_PLAINTEXT` (read from libgit2's `git_credential_userpass_plaintext`), `accepted()`
-  once the server takes it, kept per API URL for 5 minutes. Downloads stream to `lfs/tmp`,
-  hashed, and are renamed into the store only with the pointer's size and SHA-256. Pushes:
+  once the server takes it, kept per API URL for 5 minutes. Checkouts within
+  `lfs::batch_checkouts` (#1529; repo-service wraps each state-locking worker command, holding
+  its reply until the downloads are done, the transfer helper's closure, and the unlocked
+  worktree-add checkout; git-core's `checkout_clone`) defer their downloads, as git-lfs's
+  `delay` capability does: the smudge records the file and writes its pointer, and at the end
+  the objects are asked for per repository, one batch request per 100, a failed object logged
+  without stopping the rest. Each file that still holds the pointer it got is then replaced from
+  the store (a temporary file renamed over it, its permissions kept), and an index entry that
+  records that pointer gets the file's new size and stat data, as libgit2's checkout would
+  (libgit2 and git take a size change for a modification without hashing). Downloads stream to
+  `lfs/tmp`, hashed, and are renamed into the store only with the pointer's size and SHA-256.
+  Pushes:
   `negotiate` (where git runs git-lfs's `pre-push`), when the user's config runs git-lfs, walks
   the pushed commits minus the remote's old tips and `refs/remotes/<remote>/*`, collects new
   canonical pointer blobs, refuses the push (`RemoteError::Lfs`) if an object isn't in the
@@ -3790,7 +3800,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `RemoteError::Git` so the sign-in prompt follows. Pinned by `tests/lfs_transfer.rs` (an
   in-memory batch server, `test_support::LfsServer`; twins run git-lfs's `git switch` and
   `git lfs push` against it), `tests/lfs_ssh.rs` (sshd with a fake `git-lfs-authenticate`; an
-  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key) and
+  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key),
+  `tests/lfs_clone_batch.rs` (a clone's one batch request) and
   repo-service's `lfs` (a loopback HTTPS server with a test CA in
   `crates/repo-service/tests/fixtures/lfs-tls`) and `worker::tests::lfs`.
 - External filter drivers Browsitory doesn't run (#1063, `external_filter`): a path whose
