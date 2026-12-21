@@ -3776,7 +3776,10 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   an upload (a file body) gets none, since that wait includes sending the file. No total
   timeout: a large download may take long. Proxy and TLS come from `network`'s user-level readers
   (never the repository's config); `http.extraHeader` goes to the batch API. On 401 the
-  remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` is asked for
+  remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` (on the clone
+  thread, `ServiceLfsHost::for_clone` puts the token typed in the clone dialog first: offered
+  once per transfer, only to the clone URL's `https` origin, kept in memory as the clone keeps
+  it; #1529) is asked for
   `USER_PASS_PLAINTEXT` (read from libgit2's `git_credential_userpass_plaintext`), `accepted()`
   once the server takes it, kept per API URL for 5 minutes. Downloads stream to `lfs/tmp`,
   hashed, and are renamed into the store only with the pointer's size and SHA-256. Pushes:

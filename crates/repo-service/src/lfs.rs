@@ -17,6 +17,16 @@ pub struct ServiceLfsHost<S: CredentialStore> {
     service: Arc<CredentialService<S>>,
     /// A client per proxy and TLS settings, built on first use.
     clients: Mutex<Vec<ClientFor>>,
+    /// The token typed for a clone, for its Git LFS server.
+    typed: Option<TypedToken>,
+}
+
+/// A token typed in the clone dialog: kept in memory for the clone, as the clone keeps it, and
+/// offered only to the clone URL's scheme, host and port (#1126).
+struct TypedToken {
+    origin: url::Origin,
+    username: String,
+    token: String,
 }
 
 impl<S: CredentialStore> ServiceLfsHost<S> {
@@ -24,17 +34,27 @@ impl<S: CredentialStore> ServiceLfsHost<S> {
         Self {
             service,
             clients: Mutex::new(Vec::new()),
+            typed: None,
         }
     }
 
-    /// The host of a clone's transfers: the token typed for the clone goes to `clone_url`'s
-    /// Git LFS server too.
+    /// The host of a clone's transfers (#1529): the token typed for the clone goes to the Git
+    /// LFS server on `clone_url`'s scheme, host and port too, once per transfer, before the
+    /// saved tokens and credential helpers; over `https://` only, as the clone offers it.
     pub(crate) fn for_clone(
         service: Arc<CredentialService<S>>,
-        _clone_url: &str,
-        _typed: Option<&crate::clone::HttpsCredentialInput>,
+        clone_url: &str,
+        typed: Option<&crate::clone::HttpsCredentialInput>,
     ) -> Self {
-        Self::new(service)
+        let mut host = Self::new(service);
+        host.typed = typed.and_then(|input| {
+            Some(TypedToken {
+                origin: crate::clone::https_origin(clone_url.trim())?,
+                username: input.username.clone(),
+                token: input.token.clone(),
+            })
+        });
+        host
     }
 
     fn client(
@@ -149,7 +169,52 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
     }
 
     fn credentials(&self, profile: Option<RemoteAuthMode>) -> Box<dyn CredentialProvider + '_> {
-        Box::new(RemoteCredentialProvider::new(&self.service, profile))
+        let saved = RemoteCredentialProvider::new(&self.service, profile);
+        match &self.typed {
+            Some(typed) => Box::new(TypedFirst {
+                typed,
+                offered: false,
+                saved,
+            }),
+            None => Box::new(saved),
+        }
+    }
+}
+
+/// The typed token once, for its origin, then the saved credentials.
+struct TypedFirst<'a, S: CredentialStore> {
+    typed: &'a TypedToken,
+    offered: bool,
+    saved: RemoteCredentialProvider<'a, S>,
+}
+
+impl<S: CredentialStore> CredentialProvider for TypedFirst<'_, S> {
+    fn credential(
+        &mut self,
+        url: &str,
+        username: Option<&str>,
+        allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        if !self.offered
+            && allowed.contains(git2::CredentialType::USER_PASS_PLAINTEXT)
+            && crate::clone::https_origin(url).as_ref() == Some(&self.typed.origin)
+        {
+            self.offered = true;
+            return git2::Cred::userpass_plaintext(&self.typed.username, &self.typed.token);
+        }
+        self.saved.credential(url, username, allowed)
+    }
+
+    fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
+        self.saved.swap_profile(profile)
+    }
+
+    fn accepted(&mut self) {
+        self.saved.accepted();
+    }
+
+    fn asks_helpers(&self) -> bool {
+        self.saved.asks_helpers()
     }
 }
 

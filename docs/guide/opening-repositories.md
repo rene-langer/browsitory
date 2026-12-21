@@ -137,6 +137,8 @@ folder and offers to open the result. The rest of this section is about the desk
   The token goes only to the host in the URL (and its port): when that server sends the clone
   on to another host, the other host gets no token, and the dialog asks for it again. Clone
   from the address the repository moved to instead.
+  In a repository that uses Git LFS, the clone's checkout signs in to the Git LFS server on
+  that same host with the token too, so its LFS files download without a credential helper.
   If the keychain write fails, the clone still succeeds and a toast says "Cloned *name*, but the
   token couldn't be saved." — enter the token again later from the remote's **Manage
   credentials** action (right-click the remote in the Branches sidebar).
