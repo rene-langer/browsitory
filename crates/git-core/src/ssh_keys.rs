@@ -636,7 +636,7 @@ mod tests {
 
         assert_eq!(
             file("DSA PRIVATE KEY", ""),
-            key(Some("ssh-dss"), false, true)
+            key(Some("ssh-dss"), false, false)
         );
         assert_eq!(
             file("EC PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\n\n"),
