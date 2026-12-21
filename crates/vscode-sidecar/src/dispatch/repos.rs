@@ -69,12 +69,14 @@ pub(super) struct SetWorkspaceTrustParams {
 }
 
 /// `vscode.workspace.isTrusted`, from the extension host only: in Restricted Mode a command that
-/// would run one of the repository's hooks is refused (`repo_service::worker::WorkspaceTrust`).
+/// would run one of the repository's hooks is refused (`repo_service::worker::WorkspaceTrust`),
+/// and no filter driver runs (`git_core::set_filter_drivers_allowed`, #1470).
 /// Runs on the thread that reads stdin (`inline`), so every later request sees it.
 pub(super) fn set_workspace_trust(
     params: SetWorkspaceTrustParams,
     repos: &Repos,
 ) -> Result<Value, ErrorDto> {
+    git_core::set_filter_drivers_allowed(params.trusted);
     repos.set_trusted(params.trusted);
     Ok(Value::Null)
 }

@@ -38,6 +38,11 @@ impl SshServer {
 
     /// Starts `sshd`, letting in the public keys `authorized` (lines of `authorized_keys`).
     pub fn start(authorized: &[String]) -> Self {
+        Self::start_with_path(authorized, None)
+    }
+
+    /// [`SshServer::start`], with `extra` first on the `PATH` of the commands it runs.
+    pub fn start_with_path(authorized: &[String], extra: Option<&Path>) -> Self {
         let program = Self::program().expect("sshd");
         let dir = tempfile::TempDir::new().expect("sshd dir");
         let host_key = dir.path().join("host_key");
@@ -60,6 +65,10 @@ impl SshServer {
                     .map(|dir| dir.display().to_string())
             })
             .unwrap_or_else(|| "/usr/bin".to_string());
+        let git_dir = match extra {
+            Some(extra) => format!("{}:{git_dir}", extra.display()),
+            None => git_dir,
+        };
         let port = free_port();
         let config = dir.path().join("sshd_config");
         std::fs::write(

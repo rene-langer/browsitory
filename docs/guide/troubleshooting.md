@@ -120,43 +120,101 @@ try again. Aborting a rebase, cherry-pick or revert always works, even with such
 
 A `.gitattributes` line such as `*.psd filter=lfs` or `secrets/** filter=git-crypt` hands those
 files to a program that git runs when it stores or writes them: Git LFS stores a small pointer
-instead of the file, git-crypt stores it encrypted. Browsitory can't run these programs. So that
-it never commits a secret in plain text or writes an LFS pointer over your file, it refuses, before
-it changes anything, every action that would store or write such a file: staging it (also with
-**Stage all**, hunks and lines), discarding its changes, stashing it or applying a stash that
-holds it, marking its conflict resolved or taking a side, and switching branches, checking out a
-commit, resetting, merging, pulling, cherry-picking, reverting, rebasing, applying a patch or
-undoing when that would write it. The error names the file and the filter, for example
-"'secrets/prod.env' uses the 'git-crypt' filter (for example Git LFS or git-crypt), which
-Browsitory can't run, so it refused this change. Use git on the command line for it instead."
-Actions that don't touch such a file work as usual.
+instead of the file, git-crypt stores it encrypted. Browsitory runs that program too when your
+own Git config sets it up (your global or system config, where `git lfs install` puts it;
+`git-crypt unlock` writes its `filter.git-crypt.*` lines into the repository's config, so copy
+them to your global config): staging, switching branches, checking out a commit, resetting, discarding,
+merging, pulling, cherry-picking, reverting, rebasing and stashing then store and write such
+files as Git does, and the **Changes** list compares them the way `git status` does.
 
-When the repository uses such a filter, the **Changes** list says so at the top ("This repository
-uses the 'lfs' filter, which Browsitory can't run.") until you dismiss it with ✕. A changed file
-under the filter is marked with the filter's name ("'git-crypt' filter"), its Stage button is
-off, and **Stage all** and **Stage modified** leave it out. **Discard all…**, **Stash**, **Stash
-and switch** and the actions on several selected files leave it out too and act on the other
-files; their confirmation, the stash dialog or the message after stashing names the files left
-out ("secret.env is left out: Browsitory can't run its 'git-crypt' filter."). Stash and switch
-takes it along to the other branch, unless that branch has another version of it. Its diff compares the file on disk
-with the version Git stored (the encrypted bytes, the LFS pointer), so the difference may be only
-the filter's; a note above the diff says so.
+Git LFS files are checked out from the copies on your computer (in `.git/lfs`), and a file
+whose copy isn't there yet is downloaded from the remote's Git LFS server first, as Git LFS
+does. A push uploads the LFS files of the commits it sends before it sends them; if one of them
+isn't on your computer, the push is refused and nothing is sent. Signing in works as for the
+remote: a token saved in Browsitory, your credential helpers, or for an SSH remote the SSH key
+(Browsitory runs `git-lfs-authenticate` on the server, as Git LFS does). If a download fails,
+the file is checked out as its small pointer file, as `GIT_LFS_SKIP_SMUDGE=1 git checkout`
+leaves it, and the reason goes to the log; run `git lfs pull` there.
+
+Browsitory doesn't run a filter program that only the repository's own config (`.git/config`)
+names, or whose command that config changes: that config comes with the folder, so a
+downloaded repository could choose a program to run. Nor does it run any in VSCode's Restricted
+Mode. For such a filter, so that it never commits a secret in plain text or writes an LFS pointer
+over your file, it refuses, before it changes anything, every action that would store or write
+a file under it: staging it (also with **Stage all**), discarding its changes, stashing it or
+applying a stash that holds it, marking its conflict resolved or taking a side, and switching
+branches, checking out a commit, resetting, merging, pulling, cherry-picking, reverting,
+rebasing, applying a patch or undoing when that would write it. The error names the file and the
+filter, for example "'secrets/prod.env' uses the 'git-crypt' filter (for example Git LFS or
+git-crypt), which Browsitory doesn't run here, so it refused this change. Browsitory runs a
+filter driver only from your own git config, never from the repository's, and none in VS Code's
+Restricted Mode. Use git on the command line for it instead." Set the filter up in your global
+config (`git config --global filter.<name>.clean …`) to have Browsitory run it.
+
+Some actions handle part of a file or write text Browsitory made, and those refuse a file under
+any filter, one Browsitory runs too: staging, unstaging-to-discard or stashing hunks and lines,
+saving a resolution from the merge editor, resolving a conflict where one side deleted the file,
+aborting a merge, stashing chosen files (or **Stash all** while files are left out), and
+applying a patch.
+
+When the repository uses a filter Browsitory doesn't run, the **Changes** list says so at the top
+("This repository uses the 'lfs' filter, which Browsitory can't run.") until you dismiss it with
+✕. A changed file under it is marked with the filter's name ("'git-crypt' filter"), its Stage
+button is off, and **Stage all** and **Stage modified** leave it out. **Discard all…**,
+**Stash**, **Stash and switch** and the actions on several selected files leave it out too and
+act on the other files; their confirmation, the stash dialog or the message after stashing names
+the files left out ("secret.env is left out: Browsitory can't run its 'git-crypt' filter.").
+Stash and switch takes it along to the other branch, unless that branch has another version of
+it. Its diff compares the file on disk with the version Git stored (the encrypted bytes, the LFS
+pointer), so the difference may be only the filter's; a note above the diff says so.
 
 ??? note "Details"
 
     A filter counts when the Git config (of the repository, or your global one: `git lfs install`
     writes there) sets a command for it (`filter.<name>.clean`, `.smudge` or `.process`) or
     marks it `required`. A `filter=` attribute without such a setting is ignored, as Git ignores
-    it, and a symbolic link is never filtered. Git decides whether such a file changed by running
-    the filter on it; Browsitory can't, so an encrypted file can show as changed although it
-    isn't (after a `touch`, or a checkout by another tool). Git LFS is the exception: the stored
-    pointer names the file's size and SHA-256, so a Git LFS file whose content matches it isn't
-    listed (only for a filter whose command is `git-lfs`, as `git lfs install` sets it up). The
-    notice lists the filters named in the repository's `.gitattributes` files,
-    `.git/info/attributes` and the file `core.attributesFile` names, when the Git config sets them
-    up: a global `git lfs install` alone shows no notice. A fresh clone or a new worktree writes such files as they are stored (the LFS pointer,
-    the encrypted bytes), as Git does without the program installed; run `git lfs pull` or
-    `git-crypt unlock` there. Side files for external tools show the stored text too.
+    it, and a symbolic link is never filtered. Browsitory runs it when your global, XDG or system
+    config sets its commands, the repository's config sets none of them, and, for Git LFS, the
+    repository's config sets no `lfs.extension.*` (an extension is a program Git LFS would run).
+    A filter set up with only `required` and no command isn't run either. As in Git, `process`
+    wins over `clean` and `smudge` (one program serves every file of an action), `%f` in a
+    `clean` or `smudge` command is the file's path, and the program runs in the work tree's top
+    folder. If the program fails, the file is stored or written as it is and the failure goes to
+    the log, as Git does; with `filter.<name>.required` set the action fails instead, with the
+    program's last lines of error output.
+
+    Git LFS cleans through `git-lfs` itself (it computes the pointer and keeps the file's copy in
+    `.git/lfs/objects`), but Browsitory writes the files out of `.git/lfs/objects` itself: a copy
+    whose size or SHA-256 doesn't match its pointer is not used, a pointer with extensions is
+    written as it is, and `lfs.storage` isn't read.
+
+    Downloads and uploads use Git LFS's batch API with its `basic` transfer. The server is the
+    first of `lfs.url`, `remote.<name>.lfsurl` (for uploads `lfs.pushurl` and
+    `remote.<name>.lfspushurl` come first) from the Git config, then from the work tree's
+    `.lfsconfig`, else the remote's address with `.git/info/lfs` added (`/info/lfs` after a
+    `.git`). Downloads come from `remote.lfsdefault`, else the current branch's remote, else
+    `origin`, else the only remote. For an SSH remote, `git-lfs-authenticate <path> download`
+    (or `upload`) runs on its server, through your SSH program if you set one, and its answer
+    names the server and how to sign in; if it fails, `https://<host>/<path>` is used. Only your
+    global, XDG or system config's proxy (`http.proxy`, `http.<url>.proxy`, the `https_proxy`
+    variables) and certificate settings (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`)
+    apply, never the repository's; `http.extraHeader` is sent to the batch API. A server that
+    asks for a password gets the remote's token, else your credential helpers' answer, which is
+    kept for 5 minutes. A downloaded file is kept only if its size and SHA-256 match its pointer.
+    A pull or switch downloads each missing file on its own request; locking, `lfs.storage`,
+    other transfer adapters and `git lfs fetch --all` aren't supported.
+
+    For a filter Browsitory doesn't run, it can't tell whether a file changed, so an encrypted
+    file can show as changed although it isn't (after a `touch`, or a checkout by another tool).
+    Git LFS is the exception: the stored pointer names the file's size and SHA-256, so a Git LFS
+    file whose content matches it isn't listed (only for a filter whose command is `git-lfs`, as
+    `git lfs install` sets it up). The notice lists such filters named in the repository's
+    `.gitattributes` files, `.git/info/attributes` and the file `core.attributesFile` names, when
+    the Git config sets them up: a global `git lfs install` alone shows no notice. A fresh clone
+    or a new worktree writes such files as they are stored (the LFS pointer, the encrypted bytes),
+    as Git does without the program installed; run `git lfs pull` or `git-crypt unlock` there.
+    With Git LFS set up in your own config, Browsitory's clones and worktrees download them.
+    Side files for external tools show the stored text too.
 
 ## Files with a working-tree-encoding (UTF-16 and others)
 

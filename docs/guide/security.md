@@ -23,7 +23,7 @@ global, XDG and system git config.
 |---|---|---|
 | Hooks in `.git/hooks`, a `core.hooksPath`, a `hook.<name>.command` | Runs them on the actions listed in [Hooks](hooks.md), also when only the repository's config sets them. Opening the repository or looking at it runs none. In VSCode's Restricted Mode it refuses those actions instead (see [In VSCode](#in-vscode)). | The same. |
 | `core.fsmonitor` | Never runs it: libgit2, the Git library Browsitory uses, has no file system monitor support. | Runs it on `git status` and most commands that read the work tree. |
-| Filter drivers (`filter.<name>.clean`, `.smudge`, `.process`: Git LFS, git-crypt) | Never runs them, from any config, and refuses to store or write the files they apply to (see [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)). | Runs them. |
+| Filter drivers (`filter.<name>.clean`, `.smudge`, `.process`: Git LFS, git-crypt) | Runs them from your config only, never one whose command the repository's config sets (it then refuses to store or write the files they apply to), and none in VSCode's Restricted Mode. Git LFS's smudge doesn't run: Browsitory checks LFS files out of `.git/lfs` itself, downloading a missing one from the remote's Git LFS server, and uploads them on push, with your config's proxy and certificate settings only (see [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)). | Runs them, also from the repository's config. |
 | `textconv`, `diff.<driver>.command`, `diff.external` | Never runs them: diffs show the stored content. | Runs them for diffs. |
 | Merge drivers (`merge.<name>.driver`) | Never runs them, from any config: the file is left conflicted for you (see [Resolving conflicts](conflicts.md)). | Runs them. |
 | Diff and merge tools (`diff.tool`, `merge.tool`, `difftool.<name>.*`, `mergetool.<name>.*`) | Reads them from your config only; a tool only the repository sets is ignored, and the error says so (see [Diff and merge tools](external-tools.md#diff-and-merge-tools)). | Reads the repository's config too. |
@@ -97,10 +97,13 @@ it doesn't run the repository's programs:
   repository is repacked the next time git or Browsitory runs it in a trusted window.
 - **Your own commands** don't run, and the menus and the command palette say why (see
   [Your own commands](user-commands.md#safety)).
+- **Filter drivers** (Git LFS, git-crypt) don't run, not even those your own config sets up:
+  a file under one is refused as under a filter only the repository sets up (see
+  [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)).
 
-Browsing, diffs, staging, stashes, branches, fetching and everything else that runs no hook
-work as usual. Trust the folder (**Manage Workspace Trust**) to lift all three at once, without
-closing the panel.
+Browsing, diffs, staging, stashes, branches, fetching and everything else that runs no hook or
+filter work as usual. Trust the folder (**Manage Workspace Trust**) to lift all four at once,
+without closing the panel.
 
 ??? note "Details"
     - Hooks count from wherever git would take them: the hooks folder (`core.hooksPath` from

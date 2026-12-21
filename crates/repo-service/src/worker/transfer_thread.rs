@@ -112,6 +112,10 @@ where
             .name("transfer".to_string())
             .spawn(move || {
                 git_core::process::record_runs(&runs, || {
+                    // A push uploads its Git LFS objects, a pull's checkout downloads (#1470).
+                    git_core::lfs::set_thread_host(Some(Arc::new(
+                        crate::lfs::ServiceLfsHost::new(Arc::clone(&credentials)),
+                    )));
                     let cancel = || helper_cancelled(&phase, &user_cancel);
                     let mut reporter = HelperReporter {
                         messages: tx.clone(),

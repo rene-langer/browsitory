@@ -67,6 +67,12 @@ DYNAMIC_URLS = {
         'format!("https://{host}{port}/{username}")': "credential key for the user's remote host",
         'url.starts_with("https://") || url.starts_with("http://")': "checks a remote URL's scheme",
     },
+    "crates/git-core/src/lfs.rs": {
+        'url: with_suffix(&format!("https://{}/{path}", target.host)),':
+            "Git LFS endpoint of an SSH remote, on the remote's own host (#1470)",
+        'if lower.starts_with("https://") || lower.starts_with("http://") {':
+            "checks a Git LFS URL's scheme",
+    },
     "crates/git-core/src/web_link.rs": {
         '"ssh" | "git" | "git+ssh" | "ssh+git" => format!("https://{host}"),':
             "a remote's forge page, built from the remote's host, opened only on click (#1347)",

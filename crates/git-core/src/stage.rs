@@ -1613,7 +1613,7 @@ fn apply_selection(
     // Staging writes the work tree's bytes as a blob, a discard the index's to the work tree,
     // both unfiltered (#1063). Unstaging moves blobs only.
     if !matches!(target, Target::Unstage) {
-        crate::external_filter::refuse_paths::<StageError, _>(repo, [path])?;
+        crate::external_filter::refuse_paths_raw::<StageError, _>(repo, [path])?;
     }
     if matches!(target, Target::Discard) {
         let workdir = repo.workdir().ok_or(StageError::NoWorkdir)?;

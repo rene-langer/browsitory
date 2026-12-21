@@ -45,6 +45,8 @@ pub struct SshProgram {
 pub(crate) enum RemoteService {
     UploadPack,
     ReceivePack,
+    /// Git LFS's `git-lfs-authenticate <path> <operation>` (#1470).
+    LfsAuthenticate(&'static str),
 }
 
 const STDERR_LIMIT: usize = 64 << 10;
@@ -140,7 +142,7 @@ pub(crate) fn prompts_allowed() -> bool {
 }
 
 /// The program for a new SSH connection, `None` for the built-in transport.
-fn chosen_program() -> Result<Option<SshProgram>, String> {
+pub(crate) fn chosen_program() -> Result<Option<SshProgram>, String> {
     let Some(source) = SOURCE.get() else {
         return Ok(None);
     };
@@ -167,16 +169,16 @@ fn server_timeout() -> Option<Duration> {
 
 /// Where an SSH remote URL points.
 #[derive(Debug)]
-struct Target {
-    user: Option<String>,
-    host: String,
-    port: Option<u16>,
-    path: String,
+pub(crate) struct Target {
+    pub(crate) user: Option<String>,
+    pub(crate) host: String,
+    pub(crate) port: Option<u16>,
+    pub(crate) path: String,
 }
 
 /// Reads `ssh://`, `ssh+git://`, `git+ssh://` and scp-like `[user@]host:path` URLs (the host
 /// may be `[bracketed]`), as libgit2's own SSH transport does.
-fn parse_target(url: &str) -> Result<Target, String> {
+pub(crate) fn parse_target(url: &str) -> Result<Target, String> {
     let lower = url.to_ascii_lowercase();
     if ["ssh://", "ssh+git://", "git+ssh://"]
         .iter()
@@ -313,12 +315,61 @@ pub(crate) fn ssh_args(
         Some(user) => format!("{user}@{}", target.host),
         None => target.host.clone(),
     });
-    let command = match service {
-        RemoteService::UploadPack => "git-upload-pack",
-        RemoteService::ReceivePack => "git-receive-pack",
-    };
-    args.push(format!("{command} {}", sq_quote(&target.path)));
+    args.push(remote_command(service, &target.path));
     Ok(args)
+}
+
+/// The command the server runs for `service` on the repository at `path`, as git and git-lfs
+/// send it: git quotes the path; git-lfs sends it as it is, so it is quoted only when it holds
+/// something a shell would read.
+fn remote_command(service: RemoteService, path: &str) -> String {
+    match service {
+        RemoteService::UploadPack => format!("git-upload-pack {}", sq_quote(path)),
+        RemoteService::ReceivePack => format!("git-receive-pack {}", sq_quote(path)),
+        RemoteService::LfsAuthenticate(operation) => {
+            let plain = !path.is_empty()
+                && path
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"/._~-+@:,=".contains(&byte));
+            let path = if plain {
+                path.to_string()
+            } else {
+                sq_quote(path)
+            };
+            format!("git-lfs-authenticate {path} {operation}")
+        }
+    }
+}
+
+/// Runs `service` (a command that answers and exits, `git-lfs-authenticate`) on the server of
+/// the SSH remote `url`, through the SSH program the user picked or the built-in transport
+/// (`ssh_exec`, signing in with `credentials`); its standard output.
+pub(crate) fn run_command(
+    url: &str,
+    service: RemoteService,
+    credentials: &mut dyn crate::remote::CredentialProvider,
+) -> Result<Vec<u8>, String> {
+    let target = parse_target(url)?;
+    match chosen_program()? {
+        None => crate::ssh_exec::run(url, &remote_command(service, &target.path), credentials),
+        Some(program) => {
+            let batch = !prompts_allowed();
+            let args = ssh_args(program.style, url, service, batch)?;
+            let mut session = Session::start(&program.path, &args, batch, server_timeout())?;
+            let mut output = Vec::new();
+            let mut buffer = [0u8; 8192];
+            loop {
+                let read = session.read(&mut buffer)?;
+                if read == 0 {
+                    return Ok(output);
+                }
+                output.extend_from_slice(&buffer[..read]);
+                if output.len() > 1 << 20 {
+                    return Err("The SSH program's answer is too long.".to_string());
+                }
+            }
+        }
+    }
 }
 
 fn seconds(duration: Duration) -> String {
