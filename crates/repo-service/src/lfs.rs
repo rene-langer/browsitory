@@ -594,6 +594,66 @@ mod tests {
         assert_eq!(read.unwrap(), 100);
     }
 
+    /// A loopback HTTP server that reads a request with its body, waits `delay`, then answers
+    /// `200`. Its URL.
+    fn slow_server(delay: std::time::Duration) -> String {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    let mut reader = std::io::BufReader::new(stream);
+                    let mut length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = line.trim_end().to_ascii_lowercase();
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut body = vec![0u8; length];
+                    let _ = reader.read_exact(&mut body);
+                    std::thread::sleep(delay);
+                    let _ = writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/objects/x")
+    }
+
+    #[test]
+    fn an_upload_is_not_cut_off_by_the_activity_timeout() {
+        let url = slow_server(std::time::Duration::from_secs(2));
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join("object");
+        std::fs::write(&file, b"uploaded bytes").unwrap();
+        let status = on_thread(move || {
+            let mut upload = request(
+                "PUT",
+                url,
+                HttpBody::File {
+                    path: file,
+                    size: 14,
+                },
+            );
+            upload.activity_timeout = Some(std::time::Duration::from_secs(1));
+            host().send(upload).map(|response| response.status)
+        });
+
+        assert_eq!(status, Ok(200));
+    }
+
     fn typed() -> crate::clone::HttpsCredentialInput {
         crate::clone::HttpsCredentialInput {
             username: "alice".to_string(),
