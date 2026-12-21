@@ -240,6 +240,82 @@ fn a_checkout_asks_git_lfs_authenticate_over_ssh_for_the_endpoint() {
 }
 
 #[test]
+fn an_answer_of_the_output_limit_s_size_is_read_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    if !available() {
+        return;
+    }
+    let lfs = LfsServer::start(None);
+    let script = tempfile::TempDir::new().unwrap();
+    // 1 MiB exactly, the most `ssh_exec` reads: an unknown field pads the answer.
+    let head = format!("{{\"href\":\"{}\",\"pad\":\"", lfs.url("via-ssh"));
+    let tail = "\"}";
+    let pad = (1 << 20) - head.len() - tail.len();
+    std::fs::write(
+        script.path().join("git-lfs-authenticate"),
+        format!("#!/bin/sh\nprintf '%s' '{head}'\nhead -c {pad} /dev/zero | tr '\\0' a\nprintf '%s' '{tail}'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        script.path().join("git-lfs-authenticate"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let (home, key) = Home::new();
+    let server = SshServer::start_with_path(&[key], Some(script.path()));
+    home.trust(&server);
+    let root = tempfile::TempDir::new().unwrap();
+    let up = bare(root.path());
+    let (dir, repo) = lfs_repo(&server.url(&up));
+    let (pointer, oid) = lfs_pointer(b"a long answer\n");
+    lfs.put_object(&oid, b"a long answer\n");
+    commit_on(&repo, "other", &[("a.bin", &pointer)]);
+    git_core::lfs::set_thread_host(Some(Arc::new(Host)));
+
+    with_home(home.dir.path(), || {
+        git_core::branch::switch_branch(&repo, "other").unwrap();
+    });
+
+    assert_eq!(
+        std::fs::read(dir.path().join("a.bin")).unwrap(),
+        b"a long answer\n"
+    );
+    assert!(lfs
+        .requests()
+        .iter()
+        .any(|request| request.path == "/via-ssh/objects/batch"));
+}
+
+#[test]
+fn a_server_whose_host_key_is_unknown_runs_nothing() {
+    if !available() {
+        return;
+    }
+    let lfs = LfsServer::start(None);
+    let script = authenticate_script(&lfs);
+    let (home, key) = Home::new();
+    let server = SshServer::start_with_path(&[key], Some(script.path()));
+    let root = tempfile::TempDir::new().unwrap();
+    let up = bare(root.path());
+    let (dir, repo) = lfs_repo(&server.url(&up));
+    let (pointer, oid) = lfs_pointer(b"unknown host\n");
+    lfs.put_object(&oid, b"unknown host\n");
+    commit_on(&repo, "other", &[("a.bin", &pointer)]);
+    git_core::lfs::set_thread_host(Some(Arc::new(Host)));
+
+    with_home(home.dir.path(), || {
+        git_core::branch::switch_branch(&repo, "other").unwrap();
+    });
+
+    assert_eq!(args(script.path()), "");
+    assert!(!lfs
+        .requests()
+        .iter()
+        .any(|request| request.path.starts_with("/via-ssh")));
+    assert_eq!(std::fs::read(dir.path().join("a.bin")).unwrap(), pointer);
+}
+
+#[test]
 fn a_push_asks_git_lfs_authenticate_for_the_upload_endpoint() {
     if !available() {
         return;

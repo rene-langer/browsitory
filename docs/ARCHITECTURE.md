@@ -3780,8 +3780,10 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   store, then batch-uploads (PUT, then `verify`). A credential failure surfaces as
   `RemoteError::Git` so the sign-in prompt follows. Pinned by `tests/lfs_transfer.rs` (an
   in-memory batch server, `test_support::LfsServer`; twins run git-lfs's `git switch` and
-  `git lfs push` against it), `tests/lfs_ssh.rs` (sshd with a fake `git-lfs-authenticate`) and
-  repo-service's `lfs` and `worker::tests::lfs`.
+  `git lfs push` against it), `tests/lfs_ssh.rs` (sshd with a fake `git-lfs-authenticate`; an
+  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key) and
+  repo-service's `lfs` (a loopback HTTPS server with a test CA in
+  `crates/repo-service/tests/fixtures/lfs-tls`) and `worker::tests::lfs`.
 - External filter drivers Browsitory doesn't run (#1063, `external_filter`): a path whose
   `filter` attribute names a driver git would run (git-crypt, Git LFS) that isn't one of the
   running drivers above is refused with `ExternalFilter::Driver { path, driver }` by every

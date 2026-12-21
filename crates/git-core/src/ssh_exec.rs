@@ -597,6 +597,86 @@ mod tests {
         assert_eq!(key.private_key, None);
     }
 
+    fn known_hosts_line(host: &str, kind: &str) -> String {
+        let mut blob = (kind.len() as u32).to_be_bytes().to_vec();
+        blob.extend_from_slice(kind.as_bytes());
+        blob.extend_from_slice(&[0, 0, 0, 1, 7]);
+        format!(
+            "{host} {kind} {}\n",
+            crate::ssh_known_hosts::base64_encode(&blob)
+        )
+    }
+
+    fn preference_with(known_hosts: Option<&str>) -> Option<String> {
+        let home = tempfile::TempDir::new().unwrap();
+        if let Some(text) = known_hosts {
+            std::fs::create_dir(home.path().join(".ssh")).unwrap();
+            std::fs::write(home.path().join(".ssh/known_hosts"), text).unwrap();
+        }
+        crate::ssh_config::with_home(home.path(), || {
+            host_key_preference("127.0.0.1", 2222).map(|prefs| prefs.into_string().unwrap())
+        })
+    }
+
+    #[test]
+    fn the_host_key_types_known_hosts_records_come_first_in_libgit2_s_order() {
+        let text = known_hosts_line("[127.0.0.1]:2222", "ssh-rsa")
+            + &known_hosts_line("[127.0.0.1]:2222", "ssh-ed25519");
+
+        assert_eq!(
+            preference_with(Some(&text)).as_deref(),
+            Some("ssh-ed25519,rsa-sha2-512,rsa-sha2-256,ssh-rsa")
+        );
+    }
+
+    #[test]
+    fn without_a_recorded_key_libssh2_s_own_order_stays() {
+        let other = known_hosts_line("[127.0.0.1]:2223", "ssh-rsa");
+
+        assert_eq!(preference_with(None), None);
+        assert_eq!(preference_with(Some(&other)), None);
+    }
+
+    struct NoCredentials;
+
+    impl CredentialProvider for NoCredentials {
+        fn credential(
+            &mut self,
+            _url: &str,
+            _username: Option<&str>,
+            _allowed: git2::CredentialType,
+        ) -> Result<git2::Cred, git2::Error> {
+            Err(git2::Error::from_str("no credentials"))
+        }
+    }
+
+    #[test]
+    fn a_server_that_isn_t_ssh_fails_with_libssh2_s_reason() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                use std::io::Write;
+                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+            }
+        });
+        let home = tempfile::TempDir::new().unwrap();
+
+        let error = crate::ssh_config::with_home(home.path(), || {
+            run(
+                &format!("ssh://git@127.0.0.1:{port}/repo.git"),
+                "git-lfs-authenticate repo.git download",
+                &mut NoCredentials,
+            )
+        })
+        .unwrap_err();
+
+        let reason = error
+            .strip_prefix("Couldn't start the SSH session: ")
+            .unwrap_or_else(|| panic!("{error}"));
+        assert!(!reason.is_empty(), "{error}");
+    }
+
     #[test]
     fn a_password_credential_is_no_ssh_key() {
         let credential = git2::Cred::userpass_plaintext("user", "password").unwrap();

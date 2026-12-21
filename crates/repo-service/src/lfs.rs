@@ -309,6 +309,216 @@ mod tests {
     }
 
     #[test]
+    fn with_ssl_verify_off_the_ca_settings_are_not_read() {
+        let server = LfsServer::start(None);
+        let url = server.url("objects/missing");
+        let dir = tempfile::TempDir::new().unwrap();
+        let missing = dir.path().join("missing-ca.pem");
+        let status = on_thread(move || {
+            let mut unverified = request("GET", url, HttpBody::Empty);
+            unverified.tls = HttpTls {
+                verify: false,
+                ca_file: Some(missing.clone()),
+                ca_path: Some(missing),
+            };
+            host().send(unverified).unwrap().status
+        });
+
+        assert_eq!(status, 404);
+    }
+
+    #[test]
+    fn one_host_keeps_a_client_per_proxy() {
+        let server = LfsServer::start(None);
+        let direct_url = server.url("objects/missing");
+        let proxy = server.base.clone();
+        let statuses = on_thread(move || {
+            let host = host();
+            let direct = host
+                .send(request("GET", direct_url, HttpBody::Empty))
+                .unwrap()
+                .status;
+            let mut through = request(
+                "GET",
+                "http://lfs.invalid/objects/missing".to_string(),
+                HttpBody::Empty,
+            );
+            through.proxy = Some(proxy);
+            let proxied = host.send(through).map(|response| response.status);
+            (direct, proxied)
+        });
+
+        assert_eq!(statuses, (404, Ok(404)));
+        assert_eq!(
+            server.requests()[1].target,
+            "http://lfs.invalid/objects/missing"
+        );
+    }
+
+    #[test]
+    fn one_host_keeps_a_client_per_tls_setting() {
+        let server = LfsServer::start(None);
+        let url = server.url("objects/missing");
+        let dir = tempfile::TempDir::new().unwrap();
+        let missing = dir.path().join("missing-ca.pem");
+        let (first, second) = on_thread(move || {
+            let host = host();
+            let first = host
+                .send(request("GET", url.clone(), HttpBody::Empty))
+                .map(|response| response.status);
+            let mut secured = request("GET", url, HttpBody::Empty);
+            secured.tls.ca_file = Some(missing);
+            let second = host.send(secured).map(|response| response.status);
+            (first, second)
+        });
+
+        assert_eq!(first, Ok(404));
+        let error = second.unwrap_err();
+        assert!(error.contains("missing-ca.pem"), "{error}");
+    }
+
+    const CA_PEM: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lfs-tls/ca.pem"
+    ));
+    const LEAF_PEM: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lfs-tls/leaf.pem"
+    ));
+    const LEAF_KEY: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lfs-tls/leaf.key"
+    ));
+
+    /// A loopback HTTPS server with a certificate for 127.0.0.1 signed by the test CA in
+    /// `tests/fixtures/lfs-tls` (no system trusts it); answers every request `200 ok`. Its URL.
+    fn tls_server() -> String {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use std::io::Write;
+
+        crate::pull_requests::install_crypto_provider();
+        let certificates = CertificateDer::pem_slice_iter(LEAF_PEM.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(LEAF_KEY.as_bytes()).unwrap();
+        let config = Arc::new(
+            rustls::ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(certificates, key)
+                .unwrap(),
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    continue;
+                };
+                let config = Arc::clone(&config);
+                std::thread::spawn(move || {
+                    let Ok(connection) = rustls::ServerConnection::new(config) else {
+                        return;
+                    };
+                    let mut tls = rustls::StreamOwned::new(connection, stream);
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match tls.read(&mut byte) {
+                            Ok(1) => head.push(byte[0]),
+                            _ => return,
+                        }
+                    }
+                    let _ = tls.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    );
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                });
+            }
+        });
+        format!("https://127.0.0.1:{port}/objects/x")
+    }
+
+    fn send_tls(url: String, tls: HttpTls) -> Result<u16, String> {
+        on_thread(move || {
+            let mut secured = request("GET", url, HttpBody::Empty);
+            secured.tls = tls;
+            host().send(secured).map(|response| response.status)
+        })
+    }
+
+    #[test]
+    fn a_server_whose_certificate_no_ca_vouches_for_is_refused() {
+        let url = tls_server();
+
+        let result = send_tls(
+            url,
+            HttpTls {
+                verify: true,
+                ca_file: None,
+                ca_path: None,
+            },
+        );
+
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[test]
+    fn with_ssl_verify_off_any_certificate_is_taken() {
+        let url = tls_server();
+
+        let result = send_tls(
+            url,
+            HttpTls {
+                verify: false,
+                ca_file: None,
+                ca_path: None,
+            },
+        );
+
+        assert_eq!(result, Ok(200));
+    }
+
+    #[test]
+    fn a_ca_file_vouches_for_the_server() {
+        let url = tls_server();
+        let dir = tempfile::TempDir::new().unwrap();
+        let ca = dir.path().join("ca.pem");
+        std::fs::write(&ca, CA_PEM).unwrap();
+
+        let result = send_tls(
+            url,
+            HttpTls {
+                verify: true,
+                ca_file: Some(ca),
+                ca_path: None,
+            },
+        );
+
+        assert_eq!(result, Ok(200));
+    }
+
+    #[test]
+    fn a_ca_folder_vouches_for_the_server() {
+        let url = tls_server();
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("ca.pem"), CA_PEM).unwrap();
+        std::fs::write(dir.path().join("README"), "not a certificate").unwrap();
+
+        let result = send_tls(
+            url,
+            HttpTls {
+                verify: true,
+                ca_file: None,
+                ca_path: Some(dir.path().to_path_buf()),
+            },
+        );
+
+        assert_eq!(result, Ok(200));
+    }
+
+    #[test]
     fn a_saved_https_token_is_the_credential_of_a_remote_signed_in_with_one() {
         let service = Arc::new(CredentialService::new(MemoryStore::default()));
         service
