@@ -1061,6 +1061,17 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_only_ends_in_activitytimeout_is_not_read() {
+        assert_eq!(
+            activity(&[(
+                git2::ConfigLevel::Global,
+                "[lfs]\n\tdialactivitytimeout = 5\n"
+            )]),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
     fn the_repository_s_lfs_activitytimeout_is_not_read() {
         for level in [git2::ConfigLevel::Local, git2::ConfigLevel::Worktree] {
             assert_eq!(

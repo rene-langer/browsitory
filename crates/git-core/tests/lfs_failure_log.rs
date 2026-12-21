@@ -69,11 +69,21 @@ impl LfsHost for Host {
     }
 }
 
-#[test]
-fn a_failed_download_logs_its_reason() {
-    log::set_logger(&Capture).unwrap();
-    log::set_max_level(log::LevelFilter::Warn);
-    let server = LfsServer::start(None);
+/// Installs the capturing logger once for the whole binary.
+fn capture_warnings() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        log::set_logger(&Capture).unwrap();
+        log::set_max_level(log::LevelFilter::Warn);
+    });
+}
+
+fn warnings() -> Vec<String> {
+    WARNINGS.lock().unwrap().clone()
+}
+
+/// A repository whose `origin` is `server`, with the user's Git LFS driver and `*.bin` in LFS.
+fn lfs_repo(server: &LfsServer) -> (tempfile::TempDir, Repository) {
     let (dir, repo) = common::init_repo();
     {
         let mut user = common::user_config(&repo);
@@ -84,6 +94,14 @@ fn a_failed_download_logs_its_reason() {
     repo.remote("origin", &server.url("org/repo.git")).unwrap();
     common::write_file(dir.path(), ".gitattributes", "*.bin filter=lfs -text\n");
     common::commit_all(&repo, "base");
+    (dir, repo)
+}
+
+#[test]
+fn a_failed_download_logs_its_reason() {
+    capture_warnings();
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server);
     let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:\
                    0000000000000000000000000000000000000000000000000000000000000001\nsize 7\n";
     commit_pointer(&repo, pointer);
@@ -95,7 +113,7 @@ fn a_failed_download_logs_its_reason() {
         std::fs::read_to_string(dir.path().join("a.bin")).unwrap(),
         pointer
     );
-    let warnings = WARNINGS.lock().unwrap().clone();
+    let warnings = warnings();
     assert!(
         warnings.iter().any(
             |warning| warning.starts_with("Git LFS: the server has no a.bin")
@@ -106,11 +124,17 @@ fn a_failed_download_logs_its_reason() {
 }
 
 fn commit_pointer(repo: &Repository, pointer: &str) {
+    commit_pointers(repo, &[("a.bin", pointer)]);
+}
+
+fn commit_pointers(repo: &Repository, files: &[(&str, &str)]) {
     let parent = repo.head().unwrap().peel_to_commit().unwrap();
     let mut builder = repo.treebuilder(Some(&parent.tree().unwrap())).unwrap();
-    builder
-        .insert("a.bin", repo.blob(pointer.as_bytes()).unwrap(), 0o100644)
-        .unwrap();
+    for (path, pointer) in files {
+        builder
+            .insert(path, repo.blob(pointer.as_bytes()).unwrap(), 0o100644)
+            .unwrap();
+    }
     let tree = repo.find_tree(builder.write().unwrap()).unwrap();
     let signature = repo.signature().unwrap();
     repo.commit(
@@ -122,4 +146,90 @@ fn commit_pointer(repo: &Repository, pointer: &str) {
         &[&parent],
     )
     .unwrap();
+}
+
+fn pointer_to(content: &[u8]) -> (String, String) {
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(content);
+    let oid: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    (
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+            content.len()
+        ),
+        oid,
+    )
+}
+
+#[test]
+fn a_batched_checkout_logs_only_the_files_whose_object_the_server_lacks() {
+    capture_warnings();
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server);
+    let (missing, _) = pointer_to(b"nowhere to be found\n");
+    let (present, oid) = pointer_to(b"right here\n");
+    server.put_object(&oid, b"right here\n");
+    commit_pointers(&repo, &[("lacking.bin", &missing), ("found.bin", &present)]);
+    git_core::lfs::set_thread_host(Some(Arc::new(Host)));
+
+    git_core::lfs::batch_checkouts(&|| false, || {
+        git_core::branch::switch_branch(&repo, "other").unwrap();
+    });
+
+    assert_eq!(
+        std::fs::read(dir.path().join("found.bin")).unwrap(),
+        b"right here\n"
+    );
+    let warnings = warnings();
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("'lacking.bin' is checked out as its Git LFS pointer")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|warning| warning.contains("found.bin")),
+        "{warnings:?}"
+    );
+}
+
+/// Answers every download with 403 and git-lfs's JSON error message; the rest goes to `Host`.
+struct RefusingDownloads;
+
+impl LfsHost for RefusingDownloads {
+    fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        if request.method == "GET" {
+            return Ok(HttpResponse {
+                status: 403,
+                body: Box::new(Cursor::new(
+                    br#"{"message":"downloads are switched off here"}"#.to_vec(),
+                )),
+            });
+        }
+        Host.send(request)
+    }
+
+    fn credentials(&self, profile: Option<RemoteAuthMode>) -> Box<dyn CredentialProvider + '_> {
+        Host.credentials(profile)
+    }
+}
+
+#[test]
+fn a_refused_download_logs_the_server_s_message() {
+    capture_warnings();
+    let server = LfsServer::start(None);
+    let (_dir, repo) = lfs_repo(&server);
+    let (pointer, oid) = pointer_to(b"refused content\n");
+    server.put_object(&oid, b"refused content\n");
+    commit_pointers(&repo, &[("refused.bin", &pointer)]);
+    git_core::lfs::set_thread_host(Some(Arc::new(RefusingDownloads)));
+
+    git_core::branch::switch_branch(&repo, "other").unwrap();
+
+    let warnings = warnings();
+    assert!(
+        warnings.iter().any(|warning| warning.contains("403")
+            && warning.contains("downloads are switched off here")
+            && warning.contains("'refused.bin'")),
+        "{warnings:?}"
+    );
 }

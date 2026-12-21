@@ -647,6 +647,151 @@ fn a_cancelled_batch_downloads_nothing_and_leaves_the_pointers() {
     assert!(server.requests().is_empty());
 }
 
+#[test]
+fn a_batched_checkout_asks_once_for_an_object_two_files_share() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let (pointer, oid) = lfs_pointer(b"shared content\n");
+    server.put_object(&oid, b"shared content\n");
+    commit_on(
+        &repo,
+        "other",
+        head_commit(&repo),
+        &[("a.bin", &pointer), ("b.bin", &pointer)],
+    );
+    install_host();
+
+    batched_switch(&repo, "other");
+
+    assert_eq!(read(dir.path(), "a.bin"), b"shared content\n");
+    assert_eq!(read(dir.path(), "b.bin"), b"shared content\n");
+    let batches: Vec<String> = server
+        .requests()
+        .into_iter()
+        .filter(|request| request.path.ends_with("/objects/batch"))
+        .map(|request| String::from_utf8(request.body).unwrap())
+        .collect();
+    assert_eq!(batches.len(), 1, "{batches:?}");
+    assert_eq!(batches[0].matches(&oid).count(), 1, "{}", batches[0]);
+}
+
+#[test]
+fn a_batched_checkout_records_the_written_files_size_and_time_in_the_index() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let contents = branch_with_objects_on_server(&repo, &server, 2);
+    install_host();
+
+    batched_switch(&repo, "other");
+
+    let mut index = repo.index().unwrap();
+    index.read(true).unwrap();
+    for (index_of, content) in contents.iter().enumerate() {
+        let path = format!("f{index_of}.bin");
+        let entry = index.get_path(Path::new(&path), 0).unwrap();
+        let meta = std::fs::metadata(dir.path().join(&path)).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(entry.file_size as usize, content.len(), "{path}");
+        assert_eq!(entry.mtime.seconds() as u64, mtime.as_secs(), "{path}");
+        assert_eq!(entry.mtime.nanoseconds(), mtime.subsec_nanos(), "{path}");
+    }
+}
+
+#[test]
+fn a_batched_checkout_leaves_an_index_entry_staged_after_it_wrote_the_pointer() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let (pointer, _) = branch_with_object_on_server(&repo, &server, b"large content\n");
+    install_host();
+    // Another blob as long as the pointer, staged while the file still holds the pointer.
+    let mut other = pointer.clone();
+    *other.last_mut().unwrap() = b' ';
+    let other_id = repo.blob(&other).unwrap();
+
+    git_core::lfs::batch_checkouts(&|| false, || {
+        git_core::branch::switch_branch(&repo, "other").unwrap();
+        let mut index = repo.index().unwrap();
+        index.read(true).unwrap();
+        let mut entry = index.get_path(Path::new("a.bin"), 0).unwrap();
+        entry.id = other_id;
+        index.add(&entry).unwrap();
+        index.write().unwrap();
+    });
+
+    assert_eq!(read(dir.path(), "a.bin"), b"large content\n");
+    let mut index = repo.index().unwrap();
+    index.read(true).unwrap();
+    let entry = index.get_path(Path::new("a.bin"), 0).unwrap();
+    assert_eq!(entry.id, other_id);
+    assert_eq!(entry.file_size as usize, pointer.len());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_batched_checkout_leaves_a_symlink_put_in_place_of_the_pointer() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let (pointer, _) = branch_with_object_on_server(&repo, &server, b"large content\n");
+    install_host();
+
+    git_core::lfs::batch_checkouts(&|| false, || {
+        git_core::branch::switch_branch(&repo, "other").unwrap();
+        std::fs::write(dir.path().join("elsewhere"), &pointer).unwrap();
+        std::fs::remove_file(dir.path().join("a.bin")).unwrap();
+        std::os::unix::fs::symlink("elsewhere", dir.path().join("a.bin")).unwrap();
+    });
+
+    let meta = std::fs::symlink_metadata(dir.path().join("a.bin")).unwrap();
+    assert!(meta.file_type().is_symlink());
+    assert_eq!(read(dir.path(), "elsewhere"), pointer);
+}
+
+#[test]
+fn a_batched_checkout_downloads_an_object_the_store_holds_cut_short() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let (_, oid) = branch_with_object_on_server(&repo, &server, b"large content\n");
+    store_object(&repo, &oid, b"large");
+    install_host();
+
+    batched_switch(&repo, "other");
+
+    assert_eq!(read(dir.path(), "a.bin"), b"large content\n");
+}
+
+#[test]
+fn a_batched_checkout_never_writes_a_stored_copy_that_does_not_match_its_pointer() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    let (pointer, oid) = branch_with_object_on_server(&repo, &server, b"large content\n");
+    store_object(&repo, &oid, b"other content\n");
+    install_host();
+
+    batched_switch(&repo, "other");
+
+    assert_eq!(read(dir.path(), "a.bin"), pointer);
+}
+
+#[test]
+fn a_checkout_after_a_batch_that_panicked_downloads_at_once() {
+    let server = LfsServer::start(None);
+    let (dir, repo) = lfs_repo(&server.url("org/repo.git"));
+    branch_with_object_on_server(&repo, &server, b"large content\n");
+    install_host();
+
+    let outcome = std::panic::catch_unwind(|| {
+        git_core::lfs::batch_checkouts(&|| false, || panic!("the batched work failed"))
+    });
+    assert!(outcome.is_err());
+    git_core::branch::switch_branch(&repo, "other").unwrap();
+
+    assert_eq!(read(dir.path(), "a.bin"), b"large content\n");
+}
+
 // --- Uploads ---
 
 /// `repo` with a bare remote `origin` whose LFS endpoint (`remote.origin.lfsurl`) is `server`,
