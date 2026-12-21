@@ -786,6 +786,18 @@ mod tests {
     }
 
     #[test]
+    fn the_token_typed_for_a_clone_keeps_the_saved_credentials_profile_and_helpers() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+        let profile = git_core::remote::RemoteAuthMode::HttpsToken {
+            username: "bob".to_string(),
+        };
+        let mut provider = host.credentials(Some(profile.clone()));
+
+        assert_eq!(provider.swap_profile(None), Some(profile));
+        assert!(!provider.asks_helpers());
+    }
+
+    #[test]
     fn the_token_typed_for_a_clone_is_offered_once_per_transfer() {
         let host = clone_host("https://git.example.test/org/repo.git");
         let url = "https://git.example.test/org/repo.git/info/lfs";
