@@ -32,6 +32,13 @@ newer pnpm switches to it), a full Perl, and the
   needs Perl's core modules (FindBin, IPC::Cmd and others). Without them, `cargo build` fails
   in `openssl-sys` with "Can't locate FindBin.pm". Debian and Ubuntu's `perl` package has them;
   on Fedora, where a minimal install has only `perl-interpreter`, run `sudo dnf install perl`.
+- **Windows: Perl and NASM.** On Windows OpenSSL is built too, for libssh2 (the built-in SSH,
+  #1520), with MSVC. Its `Configure` needs a native Windows Perl such as
+  [Strawberry Perl](https://strawberryperl.com); the Perl of Git for Windows or MSYS2 fails, so
+  put Strawberry Perl first on `PATH` or set `OPENSSL_SRC_PERL` to its `perl.exe`.
+  [NASM](https://www.nasm.us) on `PATH` builds OpenSSL's assembly (AES-NI and other fast,
+  constant-time code); `scripts\build-dist.ps1` requires it. Without NASM a plain `cargo build`
+  builds OpenSSL without assembly, which is enough for development.
 
 The Tauri CLI comes with the frontend's dependencies (`@tauri-apps/cli`, locked in
 `frontend/pnpm-lock.yaml`), the same version the release build uses; run it with `node` from
@@ -75,8 +82,8 @@ output; on CI they fail instead.
 
 Code under `#[cfg(windows)]` (in `crates/git-core`) only compiles for a Windows target. On Linux
 or macOS, `scripts/check-windows.sh` runs clippy on it for `x86_64-pc-windows-gnu`; it needs
-`rustup target add x86_64-pc-windows-gnu` and nothing else (no MinGW: a stub stands in for the C
-compiler, as nothing is linked). Its tests run only on CI's `windows-latest` job.
+`rustup target add x86_64-pc-windows-gnu` and the Perl the normal build needs, nothing else (no
+MinGW: a stub stands in for the C compiler, as nothing is linked). Its tests run only on CI's `windows-latest` job.
 
 ## Pull requests
 

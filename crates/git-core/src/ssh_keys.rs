@@ -32,9 +32,6 @@ pub struct KeyFile {
     pub usable: bool,
 }
 
-/// libssh2 is built with Windows CNG on Windows, which reads only PEM RSA and DSA keys.
-const OPENSSL: bool = !cfg!(windows);
-
 /// Reads the private key file at `path`; `None` when it is no private key.
 pub fn inspect(path: &Path) -> Option<KeyFile> {
     let bytes = std::fs::read(path).ok()?;
@@ -59,7 +56,7 @@ pub fn inspect(path: &Path) -> Option<KeyFile> {
             Some(KeyFile {
                 kind: ssh_known_hosts::blob_type(public).map(str::to_string),
                 encrypted: cipher != b"none",
-                usable: OPENSSL,
+                usable: true,
             })
         }
         "RSA PRIVATE KEY" | "DSA PRIVATE KEY" | "EC PRIVATE KEY" => Some(KeyFile {
@@ -69,12 +66,12 @@ pub fn inspect(path: &Path) -> Option<KeyFile> {
                 _ => None,
             },
             encrypted: body.contains("Proc-Type: 4,ENCRYPTED"),
-            usable: OPENSSL || label != "EC PRIVATE KEY",
+            usable: true,
         }),
         "PRIVATE KEY" | "ENCRYPTED PRIVATE KEY" => Some(KeyFile {
             kind: None,
             encrypted: label == "ENCRYPTED PRIVATE KEY",
-            usable: OPENSSL,
+            usable: true,
         }),
         _ => None,
     }
@@ -643,10 +640,10 @@ mod tests {
         );
         assert_eq!(
             file("EC PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\n\n"),
-            key(None, true, OPENSSL)
+            key(None, true, true)
         );
-        assert_eq!(file("PRIVATE KEY", ""), key(None, false, OPENSSL));
-        assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, OPENSSL));
+        assert_eq!(file("PRIVATE KEY", ""), key(None, false, true));
+        assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, true));
         assert_eq!(file("CERTIFICATE", ""), None);
     }
 

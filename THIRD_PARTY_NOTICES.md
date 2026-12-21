@@ -15,8 +15,8 @@ unless noted:
   Source: <https://github.com/libgit2/libgit2/tree/v1.9.7>.
 - **libssh2** (through the `libssh2-sys` crate 0.3.4): BSD-3-Clause. Source:
   <https://github.com/libssh2/libssh2>.
-- **OpenSSL** 3.6.3 (through the `openssl-src` crate 300.6.1+3.6.3), Linux and macOS only:
-  Apache-2.0. Source: <https://github.com/openssl/openssl>.
+- **OpenSSL** 3.6.3 (through the `openssl-src` crate 300.6.1+3.6.3): Apache-2.0. Source:
+  <https://github.com/openssl/openssl>.
 - **zlib** (through the `libz-sys` crate 1.1.33): Zlib. Where the build machine has a system
   zlib, the program may use that library instead of this copy. Source: <https://zlib.net>.
 - **AWS-LC** (through the `aws-lc-sys` crate 0.47.0), the cryptography behind the TLS
