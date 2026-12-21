@@ -6,6 +6,264 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-21
+
+### Changes in behaviour: settings a repository can't set for you
+
+0.28.0 signs in the way git does: the built-in SSH works without an agent (key files,
+passphrases, `~/.ssh/config`, `known_hosts`) on every system, HTTPS uses git's credential
+helpers, and repositories with Git LFS or other filter drivers can be staged, switched, merged
+and pushed, with LFS files downloaded and uploaded. Changes in behaviour to know about:
+
+- Settings that run programs or decide whom you trust are read only from your own (global, XDG
+  or system) git config, never from a repository's `.git/config`: credential helpers, proxy and
+  certificate settings (`http.proxy`, `http.sslVerify`, `http.sslCAInfo` …) and filter drivers.
+  Proxy and certificate settings a repository's own config sets are no longer used.
+- Submodules from a local folder or `file://` URL are cloned or fetched only when your git
+  config sets `protocol.file.allow` to `always`, as git 2.38.1+ does.
+- In VS Code's Restricted Mode, an action that would run one of the repository's hooks is
+  refused, naming the hook.
+- DSA key files are no longer offered for SSH sign-in.
+- The desktop app doesn't download an update your system is too old for; it says which version
+  is the last for it.
+
+### SSH without an agent
+
+The built-in SSH now signs in and checks servers the way `ssh` does, without an SSH agent or an
+SSH program.
+
+- Added: SSH remotes sign in with your key files when the agent has none: the ones
+  `IdentityFile` names in `~/.ssh/config`, else `~/.ssh/id_rsa`, `id_ecdsa` and `id_ed25519`.
+  A key with a passphrase asks for it in a dialog, for that connection only; the passphrase is
+  never stored (#1467).
+- Added: `~/.ssh/config` host aliases work for SSH remotes: `HostName`, `User`, `Port`,
+  `IdentityFile`, `IdentitiesOnly` and `Include` (#1467).
+- Added: a server Browsitory hasn't connected to shows its host key's fingerprint, and once you
+  trust it, it is added to `~/.ssh/known_hosts` as `ssh` adds it. A host key that differs from
+  the recorded one is refused, naming the `known_hosts` line (#1467).
+- Changed: Fetch automatically skips, with a notice, a remote whose SSH key needs a passphrase
+  or whose server's host key isn't trusted yet (#1467).
+
+### Every SSH key format on Windows
+
+- Changed: on Windows the built-in SSH reads Ed25519 and ECDSA keys and keys in OpenSSH's own
+  format (what `ssh-keygen` writes by default), not only PEM RSA key files, so `~/.ssh/id_ed25519`
+  signs in without an agent or an SSH program there too. libssh2 is now built against OpenSSL on
+  every platform, as on Linux and macOS (#1520).
+- Internal: building on Windows needs a native Perl (Strawberry Perl) and NASM for OpenSSL; see
+  `CONTRIBUTING.md` (#1520).
+
+### HTTPS sign-in through git's credential helpers
+
+- Added: an HTTPS remote without a token saved in Browsitory signs in through the credential
+  helpers your git config names, as `git push` does in the terminal: Git Credential Manager,
+  `osxkeychain`, `libsecret`, `gh auth setup-git` and others, for fetch, pull, push, clone and
+  submodules. `credential.helper`, `credential.<url>.helper`, `credential.useHttpPath`, chains
+  of helpers and an empty value that drops the ones before it work as in git; the server taking
+  or refusing the credential is passed back to the helpers (`store`, `erase`). A token saved in
+  Browsitory still comes first. Helpers come only from your global, XDG or system config and
+  git's `GIT_CONFIG_COUNT` variables, never from a repository's own config; the background fetch
+  asks only helpers that already ran for a transfer you started, and asks them not to prompt
+  (#1464).
+
+### Git LFS, git-crypt and other filter drivers
+
+Repositories that use Git LFS (or another filter driver) are no longer read-only for everyday
+branch work when the filter is set up in your own Git config, as `git lfs install` does.
+
+- Added: Browsitory runs filter drivers (`filter.<name>.clean`, `.smudge` and git's
+  long-running `.process`) that your global, XDG or system config sets up, as git runs them:
+  staging, the Changes list, switching branches, checking out a commit, reset, discard, merge,
+  pull, cherry-pick, revert, rebase, stash and pop store and write such files through the
+  filter. A filter that fails passes the file through, unless it is `required` (#1470).
+- Added: Git LFS files are checked out from the copies in `.git/lfs` without running git-lfs's
+  smudge, and a file whose copy isn't there is downloaded from the remote's Git LFS server first.
+  A push uploads the LFS files of the commits it sends, and is refused if one of them isn't on
+  your computer. Sign-in uses the remote's saved token, your credential helpers, or for SSH
+  remotes `git-lfs-authenticate` over SSH; your own proxy and certificate settings apply. A
+  failed download leaves the pointer file and logs why (#1470).
+- Changed: a filter only the repository's own config sets up, or whose command that config
+  changes, still doesn't run, and its files are still refused, as are part-file actions (hunks,
+  lines, merge-editor resolutions, patches) on any filtered file. In VSCode's Restricted Mode no
+  filter runs (#1470).
+
+### Git LFS transfers and SSH keys
+
+- Changed: a clone, pull, switch or other checkout asks the Git LFS server for all the files it
+  lacks in one request (one per hundred files, as Git LFS does), instead of one request per
+  file (#1529).
+- Fixed: a clone of a private repository now downloads its Git LFS files with the token typed
+  in the clone dialog, without a credential helper (#1529).
+- Fixed: a Git LFS server that stops sending no longer hangs the transfer: a request fails after
+  30 seconds without data, or after `lfs.activitytimeout` seconds from your global config, as in
+  Git LFS (#1529).
+- Fixed: the built-in SSH no longer offers DSA key files, which its SSH library can't read; they
+  are skipped like any other unreadable key file (#1527).
+
+### Proxy and certificate settings come from your own git config
+
+- Changed: Browsitory reads the proxy and certificate settings (`http.proxy`,
+  `remote.<name>.proxy`, `http.<url>.proxy`, `http.sslVerify`, `http.sslCAInfo`,
+  `http.sslCAPath`) only from your global, XDG or system git config and git's environment
+  variables (`https_proxy`, `GIT_SSL_NO_VERIFY`, `GIT_SSL_CAINFO` …), no longer from a
+  repository's own `.git/config` or the files it includes. git still reads them from there. If
+  you set one in a repository, move it to your global config, for example
+  `git config --unset http.proxy` and `git config --global http.proxy <url>`; use
+  `http.<url>.proxy` or `remote.<name>.proxy` there for a setting only some hosts or remotes need.
+
+### Submodules from local folders
+
+- Fixed: like git since 2.38.1, a submodule whose URL is a folder on this computer (a path, a
+  `file://` URL, or a relative URL against a remote that is a folder) is no longer cloned or
+  fetched by Update, Add submodule or a clone with submodules unless `protocol.file.allow` (or
+  `protocol.allow`) is `always` in your git config: "transport 'file' not allowed". The setting
+  is read where git reads it: your own config for a clone, the submodule's for a fetch into it.
+  A pull with `submodule.recurse` still fetches into a checked-out submodule, as `git pull`
+  does.
+- Changed: Sync copies a `file://` URL as `git submodule sync` does; Update and Add submodule
+  accept one when your git config allows local folders, as git does.
+- Internal: `@types/node` is back on Node 24 for `extension/` and `extension/e2e/`, which run in
+  VS Code's extension host (Node 24), and Renovate keeps it there (#364).
+
+### Hooks in VS Code's Restricted Mode; branch badges legible on a selected row
+
+- Changed: in Restricted Mode (a folder you haven't trusted), an action that would run one of
+  the repository's git hooks, such as a commit with a `pre-commit` hook or a push with a
+  `pre-push` hook, is refused before it changes anything, saying which hook and to trust the
+  folder. Actions no hook would run, and everything you look at, work as before; trusting the
+  folder lifts it without reopening the panel. git's automatic maintenance doesn't run there.
+- Fixed: the guide said the VS Code extension needs glibc 2.39 on Linux; since the musl build
+  it runs on any Linux x64 that VS Code runs on (#1465).
+- Fixed: a branch name in the commit graph fell just short of 4.5:1 contrast on a selected row in
+  the light theme, and in the dark theme most branch colour bars barely stood out from the badge
+  there. The accent text colour (light) and the branch colours are a little stronger now
+  (#1523).
+
+### VS Code: remote hosts and Restricted Mode
+
+- Fixed: in remote windows on Ubuntu 22.04, Debian 12, RHEL 9, Amazon Linux 2023 and other
+  distributions with a glibc older than 2.39 (Remote - SSH, Dev Containers, Codespaces, WSL),
+  Browsitory failed with only "Browsitory sidecar exited with code 1". The Linux package's
+  helper program is now built statically with musl and needs no particular glibc (#1465).
+- Changed: when the helper program can't start, the panel says why, with what it wrote to its
+  error output, and it isn't started again for every request; reopen the panel to retry (#1465).
+- Fixed: VS Code disabled Browsitory in Restricted Mode (a folder you haven't trusted). It now
+  runs there, with your user commands withheld as the guide describes (#1469).
+- Changed: Browsitory no longer starts in virtual workspaces such as GitHub Repositories, whose
+  files aren't on a disk (#1469).
+- Fixed: the guide and the extension's README said Browsitory doesn't run in Codespaces in the
+  browser; it does, on the codespace's machine (#1465).
+- Internal: CI's VSIX smoke test runs the installed package in Restricted Mode and starts the
+  sidecar in Ubuntu 22.04, Debian 12, Rocky Linux 9 and Amazon Linux 2023 containers; the VSIX
+  check refuses a dynamically linked Linux sidecar (#1465, #1469).
+
+### Updates for older systems, and 200 % zoom
+
+- Added: the desktop app no longer downloads an update that needs a newer system than yours (a
+  newer macOS, Windows build or glibc). The update notice says which system the new version
+  needs and that the version you have is the last one for yours; Dismiss hides it until you
+  check for updates yourself. Each release's `latest.json` now lists its minimum system
+  versions (#1513).
+- Fixed: at 200 % zoom, or in another short window, the commit box shrank to a strip that showed
+  only part of the message field and hid the Commit button; it now keeps its height and the pane
+  scrolls (#1524).
+
+### Undo, hunk staging and force push safety
+
+- Fixed: **Stage hunk**, **Unstage hunk** and **Discard hunk** act on the hunk as shown. If the
+  file changed since its diff appeared (an editor saved it again), nothing is staged or discarded
+  and the diff refreshes, as for the line actions (#1494).
+- Fixed: force push no longer overwrites commits you never had. Its confirmation lists what the
+  remote branch loses, earlier versions of your own commits apart from commits you never had
+  locally (with their authors), and **Force push** stays off while there are such commits, as
+  `git push --force-if-includes` refuses them. The push uses the lease the confirmation showed,
+  so a fetch while it is open (for example **Fetch automatically**) makes it refuse instead of
+  silently moving the lease (#1493).
+- Fixed: Undo never takes back an operation other than the one it names. An operation whose
+  state can't be saved for undo (a file that can't be read) is no longer run without an undo
+  step; it is refused, and the message names the file. One that ran but couldn't be saved
+  afterwards is reported, and its notification's Undo says it can't take it back instead of
+  undoing the operation before. The notification's and the toolbar's Undo change nothing when
+  another step, also from another window, became the newest (#1490).
+
+### Faster with many branches and large transfers
+
+- Fixed: with hundreds of branches tracking an upstream, every refresh after a commit, checkout
+  or fetch held the repository for seconds (1,000 tracking branches: 38 s); the branch list and
+  the upstreams now look up each remote once instead of up to six times per branch, so the same
+  refresh takes under 0.1 s (#1495).
+- Fixed: fetch, pull, push and clone sent the window one progress update per object received
+  (over a million for a large clone), which made the app sluggish and, in VS Code, held up every
+  other request of the window. Progress now goes out at most ten times a second per phase,
+  always ending with the final counts, and is shown at the same rate (#1496).
+
+### Repository formats and partial clones
+
+- Fixed: opening a repository that stores its refs in the reftable format
+  (`git init --ref-format=reftable`) showed libgit2's "unsupported extension name
+  extensions.refstorage". It now says that Browsitory can't read reftable yet and how to convert
+  the repository with `git refs migrate --ref-format=files` (#1472).
+- Fixed: a repository with SHA-256 object names, a repository format version above 1 or another
+  extension libgit2 doesn't know is refused with a message that names it, in the desktop app
+  and in VSCode (#1472).
+- Fixed: a partial clone (`git clone --filter=blob:none`) opens with a notice in the Changes
+  pane, and an action that needs an object the clone hasn't downloaded says so and suggests
+  running it with git or `git backfill`, instead of "object not found". A partial clone that
+  older git marked with `extensions.partialClone` opens too (#1472).
+
+### Zoom and a log for bug reports
+
+- Added: the desktop window zooms with Ctrl+= / Ctrl+- / Ctrl+0 (⌘ on macOS) from 50 % to 300 %,
+  icons and graph included; the keys can be rebound, show in the shortcut sheet, and Zoom in,
+  Zoom out and Reset zoom are in the command palette and Preferences → Appearance. The zoom is
+  kept on this computer. VSCode's own zoom still scales the panel there (#1459).
+- Added: Help → Open log folder (desktop app) and Show Browsitory output (VSCode), also in the
+  command palette, for attaching the log to a bug report (#1491).
+- Changed: the desktop log now records the backend's warnings (an undo history dropped or not
+  saved, a state file not written, the change watcher stopping, a skipped hook), the app version,
+  OS and libgit2 version at start, and a crashed background thread with its repository and stack;
+  it keeps 2 MB per file instead of 40 KB (#1491).
+- Changed: a failed post-commit or other post-* hook is logged without its output, which the
+  operation log still shows (#1491).
+
+### Accessibility checks, dates and numbers
+
+- Fixed: the operation log's times and its details' start date now follow Preferences →
+  Appearance → Date format and Time, like every other date, with seconds (#1460).
+- Changed: numbers follow the Date format too: with ISO they are written the English way
+  (1,234), with System as the operating system writes them, as dates already were. This covers
+  counts in the find bar, the commit search and the diff, file sizes, durations and transfer
+  progress (#1461).
+- Fixed: the sidebar's section headers, the current-branch button and Line history are named
+  by their visible text, so voice control finds them by what they show (#1458).
+- Fixed: the dark theme's accent text (the graph's branch badges, links, "current") and, in
+  VSCode, the added and removed line counts have enough contrast on every row (#1458).
+- Added: the guide and `docs/ARCHITECTURE.md` say Browsitory 1.0 is in English only (#1461).
+- Internal: axe-core checks the main panes and dialogs in Vitest and the main window in both E2E
+  suites, failing on serious and critical violations; axe-core (MPL-2.0) is an owner exception
+  for dev and test use only (#1458).
+
+### Security and compatibility policy
+
+- Added: `SECURITY.md` says how to report a vulnerability privately (GitHub private
+  vulnerability reporting), which versions get fixes and what is in scope (#1462).
+- Added: the user guide's Compatibility and support page says what a version number promises,
+  how deprecation works, which systems are supported and what is tested on each (#1463). macOS 13
+  is the oldest supported macOS; older versions aren't blocked yet, only untested.
+
+### Guide screenshots
+
+- Changed: every screenshot in the user guide is taken again from the current app, and the
+  Search and Rebase pages gain one each (#1481).
+- Internal: `scripts/check-release-tag.py` warns when `frontend/src/` changed since the previous
+  release but no guide screenshot did; `e2e/screenshots/capture.sh` also optimises the images with
+  `oxipng` when `optipng` is missing (#1481).
+
+### Internal: accessibility lint
+
+- Internal: the frontend lint runs eslint-plugin-jsx-a11y's recommended rules; each exception says
+  why. Its `language-subtag-registry` (CC0-1.0) is an owner exception for dev use only (#1458).
+
 ## [0.27.0] - 2026-12-11
 
 0.27.0 adds pushing submodules with `push.recurseSubmodules`, background repacking, Forget
