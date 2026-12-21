@@ -73,6 +73,33 @@ class ParseTagTests(unittest.TestCase):
                 self.assertIsNone(check_release_tag.parse_tag(tag))
 
 
+class ScreenshotWarningsTests(unittest.TestCase):
+    def test_warns_when_the_ui_changed_but_no_screenshot_did(self):
+        warnings = check_release_tag.screenshot_warnings(
+            ["frontend/src/App.tsx", "CHANGELOG.md"], "release/0.16.0"
+        )
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("release/0.16.0", warnings[0])
+        self.assertIn("e2e/screenshots/capture.sh", warnings[0])
+
+    def test_quiet_when_a_screenshot_changed_too(self):
+        self.assertEqual(
+            check_release_tag.screenshot_warnings(
+                ["frontend/src/App.tsx", "docs/guide/assets/overview.png"], "release/0.16.0"
+            ),
+            [],
+        )
+
+    def test_quiet_when_the_ui_did_not_change(self):
+        self.assertEqual(
+            check_release_tag.screenshot_warnings(
+                ["crates/git-core/src/lib.rs", "frontend/package.json", "docs/guide/tags.md"],
+                "release/0.16.0",
+            ),
+            [],
+        )
+
+
 class ChangelogProblemsTests(unittest.TestCase):
     def test_a_released_version_directly_under_an_empty_unreleased_passes(self):
         self.assertEqual(check_release_tag.changelog_problems(RELEASED, "0.17.0"), [])
@@ -287,6 +314,52 @@ class MainTests(GitRepoTestCase):
         self.assertEqual(code, 1)
         self.assertTrue(err)
 
+
+    def ui_change_on_main(self):
+        """A commit on main after self.release that changes frontend/src/ and no screenshot."""
+        (self.root / "frontend" / "src").mkdir(parents=True)
+        (self.root / "frontend" / "src" / "App.tsx").write_text("export {};\n")
+        git(self.root, "add", "frontend")
+        git(self.root, "commit", "-q", "-m", "ui change")
+        sha = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "update-ref", "refs/remotes/origin/main", sha)
+        return sha
+
+    def test_stale_screenshots_since_the_previous_release_warn_but_pass(self):
+        git(self.root, "tag", "release/0.16.0", self.first)
+        sha = self.ui_change_on_main()
+        code, out, err = self.main("--tag", "release/0.17.0", "--commit", sha)
+        self.assertEqual(code, 0, err)
+        self.assertIn("release/0.16.0", err)
+        self.assertIn("docs/guide/assets", err)
+        self.assertIn("passes", out)
+
+    def test_the_tag_being_checked_is_not_its_own_previous_release(self):
+        git(self.root, "tag", "release/0.16.0", self.first)
+        sha = self.ui_change_on_main()
+        git(self.root, "tag", "release/0.17.0", sha)
+        code, _, err = self.main("--tag", "release/0.17.0", "--commit", sha)
+        self.assertEqual(code, 0, err)
+        self.assertIn("release/0.16.0", err)
+
+    def test_no_screenshot_warning_without_a_previous_release(self):
+        sha = self.ui_change_on_main()
+        code, _, err = self.main("--tag", "release/0.17.0", "--commit", sha)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("docs/guide/assets", err)
+
+    def test_no_screenshot_warning_when_a_screenshot_changed(self):
+        git(self.root, "tag", "release/0.16.0", self.first)
+        self.ui_change_on_main()
+        (self.root / "docs" / "guide" / "assets").mkdir(parents=True)
+        (self.root / "docs" / "guide" / "assets" / "overview.png").write_bytes(b"png")
+        git(self.root, "add", "docs")
+        git(self.root, "commit", "-q", "-m", "screenshots")
+        sha = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "update-ref", "refs/remotes/origin/main", sha)
+        code, _, err = self.main("--tag", "release/0.17.0", "--commit", sha)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("docs/guide/assets", err)
 
 if __name__ == "__main__":
     unittest.main()

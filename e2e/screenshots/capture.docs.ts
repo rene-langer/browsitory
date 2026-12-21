@@ -193,6 +193,55 @@ describe("Documentation screenshots", () => {
     await expandSidebarSection("Branches");
   });
 
+  it("search", async () => {
+    await runFromPalette("Search commits");
+    const field = await $('input[aria-label="Search commits"]');
+    await field.waitForDisplayed();
+    await field.setValue("author:sam");
+    // The match bar counts the matches once the search has run.
+    await waitUntilInPage('[role="toolbar"][aria-label="Search matches"] [role="status"]', " of ", {
+      contains: true,
+      timeout: SLOW_UI_TIMEOUT,
+    });
+    await browser.pause(800);
+    await shoot("search");
+    // The field stays above the graph; closing the search takes the match bar away.
+    await click('button[aria-label="Close search"]');
+    await $('[role="toolbar"][aria-label="Search matches"]').waitForExist({ reverse: true });
+  });
+
+  it("rebase-planner", async () => {
+    // Onto the merge: the planner lists main's two commits after it; the second squashed into
+    // the first shows the combined message.
+    const onto = "Merge branch 'feature/dark-mode'";
+    await browser.waitUntil(
+      () =>
+        browser.execute((wanted: string) => {
+          const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find(
+            (button) => !button.disabled && (button.textContent ?? "").trim().startsWith("Rebase current branch onto here"),
+          );
+          if (item !== undefined) {
+            item.click();
+            return true;
+          }
+          Array.from(document.querySelectorAll("li"))
+            .find((li) => (li.textContent ?? "").includes(wanted))
+            ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
+          return false;
+        }, onto),
+      { timeout: SLOW_UI_TIMEOUT, timeoutMsg: "could not pick Rebase current branch onto here… from the menu" },
+    );
+    const squash = await $(
+      "//li[contains(., 'Add setup steps to the README')]//select[starts-with(@aria-label, 'Action for ')]",
+    );
+    await squash.waitForExist({ timeout: SLOW_UI_TIMEOUT });
+    await squash.selectByVisibleText("Squash");
+    await $("[aria-label='Combined message']").waitForExist();
+    await shoot("rebase-planner");
+    await clickInPage("button", "Cancel");
+    await $("button=Start rebase").waitForExist({ reverse: true });
+  });
+
   it("preferences", async () => {
     await click('button[aria-label="Preferences"]');
     const filter = await $('input[aria-label="Filter settings"]');

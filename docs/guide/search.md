@@ -16,6 +16,8 @@ go to counts for **Back** and **Forward**. **List** in that bar shows only the m
 as a list, instead; Browsitory remembers the choice. Press ↓ in the field to move into the
 graph or the list.
 
+![A search for author:sam: the matches stand out in the graph, the first one selected](assets/search.png)
+
 | Syntax | Meaning |
 |---|---|
 | `word` | Message contains it, or SHA starts with it |

@@ -34,10 +34,12 @@ screen=(-s "-screen 0 1600x1000x24")
 # Only for the capture: the build keeps your TMPDIR, so a small tmpfs /tmp can't fill up (#574).
 (cd e2e && TMPDIR=/tmp dbus-run-session -- xvfb-run -a "${screen[@]}" pnpm screenshots)
 
-# Lossless size reduction, if optipng is installed.
+# Lossless size reduction, if optipng (or oxipng) is installed.
 if command -v optipng >/dev/null; then
   optipng -quiet -o2 -strip all docs/guide/assets/*.png
+elif command -v oxipng >/dev/null; then
+  oxipng -q -o 2 --strip all docs/guide/assets/*.png
 else
-  echo "optipng not found: the PNGs are not optimised" >&2
+  echo "neither optipng nor oxipng found: the PNGs are not optimised" >&2
 fi
 ls -l docs/guide/assets/*.png
