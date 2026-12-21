@@ -36,6 +36,7 @@ pub mod index_actions;
 mod index_marks;
 mod index_refresh;
 pub mod launch;
+pub mod lfs;
 pub mod line_history;
 mod line_patch;
 pub mod locate;
@@ -78,6 +79,7 @@ pub mod signing;
 #[doc(hidden)]
 pub mod sparse;
 pub mod ssh_config;
+mod ssh_exec;
 pub mod ssh_keys;
 pub mod ssh_known_hosts;
 pub mod ssh_program;

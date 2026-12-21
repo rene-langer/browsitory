@@ -28,6 +28,7 @@ mod history;
 #[cfg(unix)]
 mod hooks;
 mod index_actions;
+mod lfs;
 mod maintenance;
 mod merge;
 mod notes;

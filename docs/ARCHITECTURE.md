@@ -3744,10 +3744,10 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   Git LFS's smudge (a driver whose `process`, else `smudge`, is `git-lfs`) isn't run:
   `lfs_smudge` reads a canonical pointer (at most 1 KiB, the same parser as `annotate`) and
   writes the object from `<commondir>/lfs/objects/<oid[0:2]>/<oid[2:4]>/<oid>` when it has the
-  pointer's size and SHA-256 (hashed while spooled), else the pointer itself; git-lfs would
-  download a missing object with the repository's own server, proxy, TLS and credential
-  settings, and `GIT_LFS_SKIP_SMUDGE` makes it write the pointer even of an object it has.
-  `lfs.storage` isn't read; transfers (fetching and pushing objects) aren't implemented. A cost
+  pointer's size and SHA-256 (hashed while spooled); a missing object is first downloaded
+  (`lfs::fetch_for_checkout`, below), else the pointer itself is written (the failure logged);
+  `GIT_LFS_SKIP_SMUDGE` would make git-lfs write the pointer even of an object it has.
+  `lfs.storage` isn't read. A cost
   libgit2 sets: hashing a stat-dirty work-tree file through a filter for status or a diff
   (`git_odb__hashfd_filtered`) reads the whole file into memory first, where git streams it; a
   large LFS file costs its size once per status that finds it stat-dirty (the index refresh
@@ -3756,6 +3756,34 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   git CLI with it; a Perl ROT13 `process` filter; the Git LFS clean tests `require_tool`
   `git-lfs`) and `filter_drivers_restricted.rs`, plus the sidecar's
   `an_untrusted_workspace_runs_no_filter_driver`.
+- Git LFS transfers (#1470, `git_core::lfs`): git-lfs's batch API with the `basic` adapter,
+  native (no git-lfs run). Endpoint as git-lfs resolves it: `lfs.pushurl` (uploads), `lfs.url`,
+  `remote.<name>.lfspushurl` (uploads), `remote.<name>.lfsurl`, from the repository's config
+  (`remote_url_includes::config`, as for the remote's URL), then the work tree's `.lfsconfig`;
+  else the remote's URL (push URL for uploads) + `.git/info/lfs`. An SSH remote runs
+  `git-lfs-authenticate <path> <operation>` (`ssh_program::run_command`: the SSH program, or
+  `ssh_exec`, which drives libssh2 directly because libgit2's subtransport only runs
+  upload/receive-pack; libssh2's symbols come through `libgit2-sys`, no new crate), whose
+  `href`/`header` answer is cached until `expires_in`. HTTP goes through a thread-local
+  `LfsHost` that repo-service installs on the worker, transfer-helper and clone threads
+  (`repo_service::lfs::ServiceLfsHost`: a blocking reqwest client per proxy/TLS setting,
+  `no_proxy` unless one is given, `tls_certs_only` for `http.sslCAInfo`/`sslCAPath`); a
+  thread without one transfers nothing. Proxy and TLS come from `network`'s user-level readers
+  (never the repository's config); `http.extraHeader` goes to the batch API. On 401 the
+  remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` is asked for
+  `USER_PASS_PLAINTEXT` (read from libgit2's `git_credential_userpass_plaintext`), `accepted()`
+  once the server takes it, kept per API URL for 5 minutes. Downloads stream to `lfs/tmp`,
+  hashed, and are renamed into the store only with the pointer's size and SHA-256. Pushes:
+  `negotiate` (where git runs git-lfs's `pre-push`), when the user's config runs git-lfs, walks
+  the pushed commits minus the remote's old tips and `refs/remotes/<remote>/*`, collects new
+  canonical pointer blobs, refuses the push (`RemoteError::Lfs`) if an object isn't in the
+  store, then batch-uploads (PUT, then `verify`). A credential failure surfaces as
+  `RemoteError::Git` so the sign-in prompt follows. Pinned by `tests/lfs_transfer.rs` (an
+  in-memory batch server, `test_support::LfsServer`; twins run git-lfs's `git switch` and
+  `git lfs push` against it), `tests/lfs_ssh.rs` (sshd with a fake `git-lfs-authenticate`; an
+  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key) and
+  repo-service's `lfs` (a loopback HTTPS server with a test CA in
+  `crates/repo-service/tests/fixtures/lfs-tls`) and `worker::tests::lfs`.
 - External filter drivers Browsitory doesn't run (#1063, `external_filter`): a path whose
   `filter` attribute names a driver git would run (git-crypt, Git LFS) that isn't one of the
   running drivers above is refused with `ExternalFilter::Driver { path, driver }` by every

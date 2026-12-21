@@ -160,7 +160,8 @@ enum Run {
     Single(String),
     /// No command for this direction, but `required`: git fails.
     Missing,
-    /// A Git LFS checkout, from the LFS store (this folder) without git-lfs.
+    /// A Git LFS checkout, from the LFS store (this folder) without git-lfs; an object the
+    /// store lacks is downloaded first (`lfs::fetch_for_checkout`).
     LfsSmudge(PathBuf),
 }
 
@@ -173,6 +174,9 @@ struct Job {
     direction: Direction,
     path: String,
     workdir: PathBuf,
+    /// The repository the file is filtered for, borrowed from libgit2 for the job's life: the
+    /// source's repository outlives every filter stream of it.
+    repo: *mut libgit2_sys::git_repository,
 }
 
 /// What `driver` runs for `direction`; `None` passes the file through. `lfs_store`: the
@@ -257,6 +261,7 @@ fn job_for(repo: &Repository, name: &[u8], path: String, direction: Direction) -
         direction,
         path,
         workdir,
+        repo: git2::Binding::raw(repo),
     })
 }
 
@@ -399,7 +404,15 @@ fn filtered(job: &Job, mut input: SpooledTempFile) -> Result<SpooledTempFile, St
             )),
             input,
         ),
-        Run::LfsSmudge(store) => (lfs_smudge(store, &mut input), input),
+        Run::LfsSmudge(store) => {
+            let fetch = |oid: &str, size: u64| {
+                // SAFETY: the job's repository, alive while libgit2 filters it; borrowed, never
+                // freed here.
+                let repo = std::mem::ManuallyDrop::new(unsafe { Repository::from_raw(job.repo) });
+                crate::lfs::fetch_for_checkout(&repo, oid, size, &job.path)
+            };
+            (lfs_smudge(store, &mut input, &fetch), input)
+        }
     };
     match outcome {
         Ok(output) => Ok(output),
@@ -422,10 +435,14 @@ fn filtered(job: &Job, mut input: SpooledTempFile) -> Result<SpooledTempFile, St
     }
 }
 
-/// The content git-lfs's smudge writes for `input` when it doesn't download: the object a
-/// canonical pointer names, from `store`, when it is there with the pointer's size and id;
-/// else `input` itself (`Ok(input)` is then read back by the caller, see [`filtered`]).
-fn lfs_smudge(store: &Path, input: &mut SpooledTempFile) -> Result<SpooledTempFile, String> {
+/// The content git-lfs's smudge writes for `input`: the object a canonical pointer names, from
+/// `store`, when it is there with the pointer's size and id, or once `fetch(oid, size)`
+/// downloaded it there; else `input` itself.
+fn lfs_smudge(
+    store: &Path,
+    input: &mut SpooledTempFile,
+    fetch: &dyn Fn(&str, u64) -> bool,
+) -> Result<SpooledTempFile, String> {
     let as_is = |input: &mut SpooledTempFile| -> Result<SpooledTempFile, String> {
         let mut copy = SpooledTempFile::new(SPOOL);
         input.rewind().map_err(|error| error.to_string())?;
@@ -445,19 +462,32 @@ fn lfs_smudge(store: &Path, input: &mut SpooledTempFile) -> Result<SpooledTempFi
     let Some((oid, size)) = pointer else {
         return as_is(input);
     };
+    if let Some(output) = from_store(store, &oid, size)? {
+        return Ok(output);
+    }
+    if fetch(&oid, size) {
+        if let Some(output) = from_store(store, &oid, size)? {
+            return Ok(output);
+        }
+    }
+    as_is(input)
+}
+
+/// The object `oid` from `store`, when it is there with `size` bytes and that SHA-256.
+fn from_store(store: &Path, oid: &str, size: u64) -> Result<Option<SpooledTempFile>, String> {
     let path = store
         .join("objects")
         .join(&oid[..2])
         .join(&oid[2..4])
-        .join(&oid);
+        .join(oid);
     let Ok(mut object) = std::fs::File::open(&path) else {
-        return as_is(input);
+        return Ok(None);
     };
     if !object
         .metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() == size)
     {
-        return as_is(input);
+        return Ok(None);
     }
     let mut output = HashingSpool {
         spool: SpooledTempFile::new(SPOOL),
@@ -470,11 +500,7 @@ fn lfs_smudge(store: &Path, input: &mut SpooledTempFile) -> Result<SpooledTempFi
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    if copied == size && digest == oid {
-        Ok(output.spool)
-    } else {
-        as_is(input)
-    }
+    Ok((copied == size && digest == oid).then_some(output.spool))
 }
 
 /// 64 lowercase hexadecimal digits: an id that names a file in the store, nothing else.

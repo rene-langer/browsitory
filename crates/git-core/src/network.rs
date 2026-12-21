@@ -39,6 +39,16 @@ pub(crate) fn proxy_options(
     options
 }
 
+/// The proxy for a transfer to `url` of the remote `remote_name` (see [`proxy_with`]), with
+/// git's environment variables.
+pub(crate) fn proxy_for(
+    config: &git2::Config,
+    remote_name: Option<&str>,
+    url: &str,
+) -> Option<String> {
+    proxy_with(config, remote_name, url, &|name| std::env::var_os(name))
+}
+
 /// The proxy for a transfer to `url` of the remote `remote_name`, in libgit2's order
 /// (`git_remote__http_proxy`): the user's config of `config` ([`configured_proxy`]), else
 /// `https_proxy` (else `HTTPS_PROXY`) for an `https:` URL, `http_proxy` (else `HTTP_PROXY`) for
@@ -242,6 +252,12 @@ impl TlsSettings {
         let settings = Self::read_with(config, &|name| std::env::var_os(name));
         settings.trust_cas()?;
         Ok(settings)
+    }
+
+    /// The settings the user's config of `config` and the environment give, without trusting
+    /// any CA (a client that takes them per request, Git LFS's).
+    pub(crate) fn read(config: &git2::Config) -> Self {
+        Self::read_with(config, &|name| std::env::var_os(name))
     }
 
     fn read_with(config: &git2::Config, env: &dyn Fn(&str) -> Option<OsString>) -> Self {

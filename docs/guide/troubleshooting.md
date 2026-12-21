@@ -127,12 +127,14 @@ them to your global config): staging, switching branches, checking out a commit,
 merging, pulling, cherry-picking, reverting, rebasing and stashing then store and write such
 files as Git does, and the **Changes** list compares them the way `git status` does.
 
-Git LFS files are checked out from the copies already on your computer (in `.git/lfs`):
-Browsitory doesn't download or upload LFS files. A file whose copy isn't there yet stays a
-small pointer file, as `GIT_LFS_SKIP_SMUDGE=1 git checkout` leaves it; run `git lfs pull` to
-download them and `git lfs push` (or a push from Git, whose `pre-push` hook does it) to upload.
-When you push from Browsitory with hooks on, the `pre-push` hook that `git lfs install` adds
-uploads them as with Git.
+Git LFS files are checked out from the copies on your computer (in `.git/lfs`), and a file
+whose copy isn't there yet is downloaded from the remote's Git LFS server first, as Git LFS
+does. A push uploads the LFS files of the commits it sends before it sends them; if one of them
+isn't on your computer, the push is refused and nothing is sent. Signing in works as for the
+remote: a token saved in Browsitory, your credential helpers, or for an SSH remote the SSH key
+(Browsitory runs `git-lfs-authenticate` on the server, as Git LFS does). If a download fails,
+the file is checked out as its small pointer file, as `GIT_LFS_SKIP_SMUDGE=1 git checkout`
+leaves it, and the reason goes to the log; run `git lfs pull` there.
 
 Browsitory doesn't run a filter program that only the repository's own config (`.git/config`)
 names, or whose command that config changes: that config comes with the folder, so a
@@ -184,8 +186,23 @@ pointer), so the difference may be only the filter's; a note above the diff says
     Git LFS cleans through `git-lfs` itself (it computes the pointer and keeps the file's copy in
     `.git/lfs/objects`), but Browsitory writes the files out of `.git/lfs/objects` itself: a copy
     whose size or SHA-256 doesn't match its pointer is not used, a pointer with extensions is
-    written as it is, and `lfs.storage` isn't read. A fresh clone or a new worktree has no copies
-    yet, so its LFS files are pointers until `git lfs pull`.
+    written as it is, and `lfs.storage` isn't read.
+
+    Downloads and uploads use Git LFS's batch API with its `basic` transfer. The server is the
+    first of `lfs.url`, `remote.<name>.lfsurl` (for uploads `lfs.pushurl` and
+    `remote.<name>.lfspushurl` come first) from the Git config, then from the work tree's
+    `.lfsconfig`, else the remote's address with `.git/info/lfs` added (`/info/lfs` after a
+    `.git`). Downloads come from `remote.lfsdefault`, else the current branch's remote, else
+    `origin`, else the only remote. For an SSH remote, `git-lfs-authenticate <path> download`
+    (or `upload`) runs on its server, through your SSH program if you set one, and its answer
+    names the server and how to sign in; if it fails, `https://<host>/<path>` is used. Only your
+    global, XDG or system config's proxy (`http.proxy`, `http.<url>.proxy`, the `https_proxy`
+    variables) and certificate settings (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`)
+    apply, never the repository's; `http.extraHeader` is sent to the batch API. A server that
+    asks for a password gets the remote's token, else your credential helpers' answer, which is
+    kept for 5 minutes. A downloaded file is kept only if its size and SHA-256 match its pointer.
+    A pull or switch downloads each missing file on its own request; locking, `lfs.storage`,
+    other transfer adapters and `git lfs fetch --all` aren't supported.
 
     For a filter Browsitory doesn't run, it can't tell whether a file changed, so an encrypted
     file can show as changed although it isn't (after a `touch`, or a checkout by another tool).
@@ -196,6 +213,7 @@ pointer), so the difference may be only the filter's; a note above the diff says
     the Git config sets them up: a global `git lfs install` alone shows no notice. A fresh clone
     or a new worktree writes such files as they are stored (the LFS pointer, the encrypted bytes),
     as Git does without the program installed; run `git lfs pull` or `git-crypt unlock` there.
+    With Git LFS set up in your own config, Browsitory's clones and worktrees download them.
     Side files for external tools show the stored text too.
 
 ## Files with a working-tree-encoding (UTF-16 and others)
