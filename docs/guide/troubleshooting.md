@@ -199,9 +199,15 @@ pointer), so the difference may be only the filter's; a note above the diff says
     global, XDG or system config's proxy (`http.proxy`, `http.<url>.proxy`, the `https_proxy`
     variables) and certificate settings (`http.sslVerify`, `http.sslCAInfo`, `http.sslCAPath`)
     apply, never the repository's; `http.extraHeader` is sent to the batch API. A server that
-    asks for a password gets the remote's token, else your credential helpers' answer, which is
-    kept for 5 minutes. A downloaded file is kept only if its size and SHA-256 match its pointer.
-    A pull or switch downloads each missing file on its own request; locking, `lfs.storage`,
+    asks for a password gets the remote's token (during a clone, first the token typed in the
+    clone dialog, when the server is on the clone address's host), else your credential
+    helpers' answer, which is kept for 5 minutes. A downloaded file is kept only if its size and SHA-256 match its pointer.
+    A server that sends nothing for 30 seconds fails the request, as in Git LFS; set
+    `lfs.activitytimeout` (or `lfs.<url>.activitytimeout`) in your global config to another
+    number of seconds, or to 0 for no limit. An upload has no such limit.
+    A clone, pull, switch or other checkout first writes the files it lacks as their pointers,
+    then asks the server for all of them in one request (per hundred files, as Git LFS does) and
+    writes them; they download one after the other, not in parallel. Locking, `lfs.storage`,
     other transfer adapters and `git lfs fetch --all` aren't supported.
 
     For a filter Browsitory doesn't run, it can't tell whether a file changed, so an encrypted

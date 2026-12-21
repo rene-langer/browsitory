@@ -29,3 +29,17 @@ fn libssh2_is_built_with_openssl_on_every_platform() {
     // The engine is the same for LibreSSL, BoringSSL and AWS-LC; the name tells them apart.
     assert!(options.starts_with("crypto:OpenSSL "), "{options}");
 }
+
+#[test]
+fn libssh2_is_built_without_dsa() {
+    // libssh2 1.11 turns DSA on only with `LIBSSH2_DSA_ENABLE`, which libssh2-sys never sets;
+    // `ssh_keys::inspect` reports DSA key files as unusable for that reason (#1527).
+    assert_eq!(unsafe { libssh2_sys::libssh2_init(0) }, 0);
+    let options = unsafe { CStr::from_ptr(libssh2_build_options()) }
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        options.split_whitespace().any(|option| option == "DSA:off"),
+        "{options}"
+    );
+}

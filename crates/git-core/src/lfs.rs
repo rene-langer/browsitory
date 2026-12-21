@@ -2,7 +2,9 @@
 //! transfer adapter: a checkout that writes a Git LFS file whose object isn't in the repository's
 //! LFS store downloads it (`fetch_for_checkout`, from `filter_driver`'s smudge), and a push
 //! uploads the objects of the commits it sends (`upload_for_push`, from the push's negotiation,
-//! where git runs git-lfs's `pre-push`).
+//! where git runs git-lfs's `pre-push`). Within [`batch_checkouts`] (the app's commands, pulls
+//! and clones) a checkout's downloads wait for its end and go out together, one batch request
+//! per hundred objects, as git-lfs's delayed smudge sends them (#1529).
 //!
 //! The endpoint is git-lfs's: `lfs.pushurl` (uploads), `lfs.url`, `remote.<name>.lfspushurl`
 //! (uploads), `remote.<name>.lfsurl`, each from git's config, then from the work tree's
@@ -67,6 +69,9 @@ pub struct HttpRequest {
     /// The proxy URL, `None` for none.
     pub proxy: Option<String>,
     pub tls: HttpTls,
+    /// How long a read may wait for data before the request fails (`lfs.activitytimeout`);
+    /// `None` waits for ever.
+    pub activity_timeout: Option<Duration>,
 }
 
 /// The status and body of an answer.
@@ -545,6 +550,7 @@ impl<'a> Transfer<'a> {
                 ca_file: tls.ca_file,
                 ca_path: tls.ca_path,
             },
+            activity_timeout: crate::network::lfs_activity_timeout(&self.config, url),
         }
     }
 
@@ -700,52 +706,79 @@ impl<'a> Transfer<'a> {
         Ok((response.status, response.body))
     }
 
-    /// Downloads `objects` into `store` (`<commondir>/lfs`).
-    fn download(&mut self, store: &Path, objects: &[Pointer]) -> Result<(), Failure> {
+    /// Downloads `objects` into `store` (`<commondir>/lfs`), one batch request per
+    /// [`BATCH_SIZE`] of them; each object that failed, with why, as git-lfs carries on past
+    /// one. Once `cancel` says so, no further object is asked for or fetched. A failed batch
+    /// request fails them all.
+    fn download(
+        &mut self,
+        store: &Path,
+        objects: &[Pointer],
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Vec<(Pointer, Failure)>, Failure> {
+        let mut failed = Vec::new();
         for chunk in objects.chunks(BATCH_SIZE) {
+            if cancel() {
+                break;
+            }
             let response = self.batch(chunk)?;
             for object in chunk {
-                let answer = response
-                    .objects
-                    .iter()
-                    .find(|answer| answer.oid == object.oid);
-                let action = match answer {
-                    Some(BatchObject {
-                        error: Some(error), ..
-                    }) => {
-                        return Err(Failure::Other(format!(
-                            "Git LFS: the server has no {} ({}): {} ({})",
-                            object.path, object.oid, error.message, error.code
-                        )))
-                    }
-                    Some(BatchObject {
-                        actions:
-                            Some(Actions {
-                                download: Some(action),
-                                ..
-                            }),
-                        ..
-                    }) => action,
-                    _ => {
-                        return Err(Failure::Other(format!(
-                            "Git LFS: the server offered no download of {} ({}).",
-                            object.path, object.oid
-                        )))
-                    }
-                };
-                let (status, body) = self.action("GET", action, &[], || HttpBody::Empty)?;
-                if !(200..300).contains(&status) {
-                    let mut text = Vec::new();
-                    let _ = body.take(64 << 10).read_to_end(&mut text);
-                    return Err(status_failure(
-                        &format!("downloading {}", object.path),
-                        status,
-                        &text,
-                    ));
+                if cancel() {
+                    break;
                 }
-                keep_object(store, object, body)?;
+                if let Err(failure) = self.download_one(store, object, &response) {
+                    failed.push((object.clone(), failure));
+                }
             }
         }
+        Ok(failed)
+    }
+
+    fn download_one(
+        &self,
+        store: &Path,
+        object: &Pointer,
+        response: &BatchResponse,
+    ) -> Result<(), Failure> {
+        let answer = response
+            .objects
+            .iter()
+            .find(|answer| answer.oid == object.oid);
+        let action = match answer {
+            Some(BatchObject {
+                error: Some(error), ..
+            }) => {
+                return Err(Failure::Other(format!(
+                    "Git LFS: the server has no {} ({}): {} ({})",
+                    object.path, object.oid, error.message, error.code
+                )))
+            }
+            Some(BatchObject {
+                actions:
+                    Some(Actions {
+                        download: Some(action),
+                        ..
+                    }),
+                ..
+            }) => action,
+            _ => {
+                return Err(Failure::Other(format!(
+                    "Git LFS: the server offered no download of {} ({}).",
+                    object.path, object.oid
+                )))
+            }
+        };
+        let (status, body) = self.action("GET", action, &[], || HttpBody::Empty)?;
+        if !(200..300).contains(&status) {
+            let mut text = Vec::new();
+            let _ = body.take(64 << 10).read_to_end(&mut text);
+            return Err(status_failure(
+                &format!("downloading {}", object.path),
+                status,
+                &text,
+            ));
+        }
+        keep_object(store, object, body)?;
         Ok(())
     }
 
@@ -887,45 +920,349 @@ fn keep_object(
     Ok(())
 }
 
+/// Downloads `objects` into `repo`'s LFS store from its download remote through `host`; each
+/// object that failed, with why.
+fn download_into_store(
+    host: &dyn LfsHost,
+    repo: &Repository,
+    objects: &[Pointer],
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<(Pointer, Failure)>, Failure> {
+    let config = crate::remote_url_includes::config(repo).map_err(|error| error.to_string())?;
+    let remote = download_remote(repo, &config)
+        .ok_or_else(|| "Git LFS: the repository has no remote to download from.".to_string())?;
+    let profile = crate::remote::remote_auth_profile(repo, &remote)
+        .ok()
+        .flatten();
+    let mut provider = host.credentials(profile);
+    let mut helped = crate::credential_helper::WithHelpers::new(&mut *provider, &config, cancel);
+    let mut transfer = Transfer::start(host, repo, &remote, Operation::Download, &mut helped)?;
+    transfer.download(&repo.commondir().join("lfs"), objects, cancel)
+}
+
+fn log_left_as_pointer(failure: &Failure, path: &str) {
+    log::warn!(
+        "{}; '{path}' is checked out as its Git LFS pointer",
+        failure.message()
+    );
+}
+
+/// A Git LFS file a checkout within [`batch_checkouts`] wrote as its pointer, its object to be
+/// downloaded afterwards.
+struct Deferred {
+    workdir: PathBuf,
+    pointer: Pointer,
+    /// The pointer file as the checkout wrote it.
+    written: Vec<u8>,
+}
+
+thread_local! {
+    /// The files the checkouts of this thread's running [`batch_checkouts`] deferred; `None`
+    /// outside one.
+    static DEFERRED: RefCell<Option<Vec<Deferred>>> = const { RefCell::new(None) };
+}
+
 /// Downloads the object `oid` of `size` bytes for `path` into `repo`'s LFS store, from its
 /// download remote, through this thread's host; `false` (the reason logged) when it isn't there
-/// afterwards. Called by the smudge for an object the store lacks.
-pub(crate) fn fetch_for_checkout(repo: &Repository, oid: &str, size: u64, path: &str) -> bool {
+/// afterwards. Called by the smudge for an object the store lacks, which wrote `pointer`
+/// otherwise. Within [`batch_checkouts`] the download waits for the batch's end (`false`).
+pub(crate) fn fetch_for_checkout(
+    repo: &Repository,
+    oid: &str,
+    size: u64,
+    path: &str,
+    pointer: &[u8],
+) -> bool {
     let Some(host) = thread_host() else {
         return false;
     };
-    let outcome = (|| -> Result<(), Failure> {
-        let config = crate::remote_url_includes::config(repo).map_err(|error| error.to_string())?;
-        let remote = download_remote(repo, &config)
-            .ok_or_else(|| "Git LFS: the repository has no remote to download from.".to_string())?;
-        let profile = crate::remote::remote_auth_profile(repo, &remote)
-            .ok()
-            .flatten();
-        let mut provider = host.credentials(profile);
-        let cancel = || false;
-        let mut helped =
-            crate::credential_helper::WithHelpers::new(&mut *provider, &config, &cancel);
-        let mut transfer =
-            Transfer::start(&*host, repo, &remote, Operation::Download, &mut helped)?;
-        transfer.download(
-            &repo.commondir().join("lfs"),
-            &[Pointer {
-                oid: oid.to_string(),
-                size,
-                path: path.to_string(),
-            }],
-        )
-    })();
+    let object = Pointer {
+        oid: oid.to_string(),
+        size,
+        path: path.to_string(),
+    };
+    let deferred = DEFERRED.with(|slot| match slot.borrow_mut().as_mut() {
+        Some(files) => {
+            if let Some(workdir) = repo.workdir() {
+                files.push(Deferred {
+                    workdir: workdir.to_path_buf(),
+                    pointer: object.clone(),
+                    written: pointer.to_vec(),
+                });
+            }
+            true
+        }
+        None => false,
+    });
+    if deferred {
+        return false;
+    }
+    let outcome = download_into_store(&*host, repo, std::slice::from_ref(&object), &|| false)
+        .and_then(|failed| match failed.into_iter().next() {
+            Some((_, failure)) => Err(failure),
+            None => Ok(()),
+        });
     match outcome {
         Ok(()) => true,
         Err(failure) => {
-            log::warn!(
-                "{}; '{path}' is checked out as its Git LFS pointer",
-                failure.message()
-            );
+            log_left_as_pointer(&failure, path);
             false
         }
     }
+}
+
+/// Runs `f` with the Git LFS downloads of its checkouts deferred, as git-lfs's smudge delays
+/// them (git's `delay` capability): each file whose object the store lacks is written as its
+/// pointer, and once `f` returns the objects are asked for together, one batch request per
+/// [`BATCH_SIZE`] objects and repository, and each file still holding the pointer it got is
+/// checked out again. `cancel` stops the downloads (the files keep their pointers). Within
+/// another `batch_checkouts`, `f` just runs: the outer one downloads.
+pub fn batch_checkouts<T>(cancel: &dyn Fn() -> bool, f: impl FnOnce() -> T) -> T {
+    let outer = DEFERRED.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(Vec::new());
+        true
+    });
+    if !outer {
+        return f();
+    }
+    /// Ends the batch even when `f` panics.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            DEFERRED.with(|slot| slot.borrow_mut().take());
+        }
+    }
+    let end = End;
+    let value = f();
+    let deferred = DEFERRED.with(|slot| slot.borrow_mut().take().unwrap_or_default());
+    drop(end);
+    complete_deferred(deferred, cancel);
+    value
+}
+
+fn complete_deferred(deferred: Vec<Deferred>, cancel: &dyn Fn() -> bool) {
+    if deferred.is_empty() {
+        return;
+    }
+    let Some(host) = thread_host() else {
+        return;
+    };
+    let mut workdirs: Vec<&Path> = Vec::new();
+    for file in &deferred {
+        if !workdirs.contains(&file.workdir.as_path()) {
+            workdirs.push(&file.workdir);
+        }
+    }
+    for workdir in workdirs {
+        if cancel() {
+            return;
+        }
+        // The last pointer a checkout wrote to a path is the one the file may still hold.
+        let mut files: Vec<&Deferred> = Vec::new();
+        for file in deferred.iter().rev().filter(|file| file.workdir == workdir) {
+            if !files
+                .iter()
+                .any(|known| known.pointer.path == file.pointer.path)
+            {
+                files.push(file);
+            }
+        }
+        files.reverse();
+        complete_in(&*host, workdir, &files, cancel);
+    }
+}
+
+/// Whether `store` holds a file of `pointer`'s size for its object.
+fn in_store(store: &Path, pointer: &Pointer) -> bool {
+    std::fs::metadata(object_path(store, &pointer.oid))
+        .is_ok_and(|meta| meta.is_file() && meta.len() == pointer.size)
+}
+
+/// Downloads the objects of the deferred `files` of the work tree `workdir`, then writes them.
+fn complete_in(host: &dyn LfsHost, workdir: &Path, files: &[&Deferred], cancel: &dyn Fn() -> bool) {
+    let repo = match Repository::open(workdir) {
+        Ok(repo) => repo,
+        Err(error) => {
+            let failure = Failure::Other(format!("Git LFS: couldn't open the repository: {error}"));
+            for file in files {
+                log_left_as_pointer(&failure, &file.pointer.path);
+            }
+            return;
+        }
+    };
+    let store = repo.commondir().join("lfs");
+    let mut wanted: Vec<Pointer> = Vec::new();
+    for file in files {
+        if !in_store(&store, &file.pointer)
+            && !wanted.iter().any(|known| known.oid == file.pointer.oid)
+        {
+            wanted.push(file.pointer.clone());
+        }
+    }
+    if !wanted.is_empty() {
+        match download_into_store(host, &repo, &wanted, cancel) {
+            Ok(failed) => {
+                for (object, failure) in &failed {
+                    for file in files.iter().filter(|file| file.pointer.oid == object.oid) {
+                        log_left_as_pointer(failure, &file.pointer.path);
+                    }
+                }
+            }
+            Err(failure) => {
+                for file in files {
+                    log_left_as_pointer(&failure, &file.pointer.path);
+                }
+                return;
+            }
+        }
+    }
+    if cancel() {
+        return;
+    }
+    let ready: Vec<&Deferred> = files
+        .iter()
+        .copied()
+        .filter(|file| in_store(&store, &file.pointer))
+        .filter(|file| holds(&workdir.join(&file.pointer.path), &file.written))
+        .collect();
+    check_out_again(&repo, &ready);
+}
+
+/// Whether `path` is a file holding exactly `content`.
+fn holds(path: &Path, content: &[u8]) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    meta.is_file()
+        && meta.len() == content.len() as u64
+        && std::fs::read(path).is_ok_and(|found| found == content)
+}
+
+/// Writes `files`, which hold the pointers the checkout wrote and whose objects are now in the
+/// store, from the store. An index entry that records the file as that pointer gets the new
+/// file's size and stat data, as the checkout would have recorded them; where they differ from
+/// what libgit2 or git read, the next status hashes the file once (through the clean filter) and
+/// refreshes them.
+fn check_out_again(repo: &Repository, files: &[&Deferred]) {
+    let Some(workdir) = repo.workdir() else {
+        return;
+    };
+    let store = repo.commondir().join("lfs");
+    let mut index = repo.index().ok();
+    let mut changed = false;
+    for file in files {
+        if let Err(message) = write_from_store(&store, workdir, file) {
+            log::warn!(
+                "{message}; '{}' is checked out as its Git LFS pointer",
+                file.pointer.path
+            );
+            continue;
+        }
+        let Some(index) = index.as_mut() else {
+            continue;
+        };
+        let Some(mut entry) = index.get_path(Path::new(&file.pointer.path), 0) else {
+            continue;
+        };
+        let pointer_id = Oid::hash_object(git2::ObjectType::Blob, &file.written).ok();
+        if Some(entry.id) != pointer_id || entry.file_size as usize != file.written.len() {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(workdir.join(&file.pointer.path)) else {
+            continue;
+        };
+        record_stat(&mut entry, &meta);
+        changed |= index.add(&entry).is_ok();
+    }
+    if let Some(mut index) = index.filter(|_| changed) {
+        if let Err(error) = index.write() {
+            log::warn!("Git LFS: couldn't record the downloaded files in the index: {error}");
+        }
+    }
+}
+
+/// `meta`'s stat data in `entry`, as libgit2's `git_index_entry__init_from_stat` takes it.
+fn record_stat(entry: &mut git2::IndexEntry, meta: &std::fs::Metadata) {
+    let time = |time: Option<std::time::SystemTime>| {
+        let since = time
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default();
+        git2::IndexTime::new(since.as_secs() as i32, since.subsec_nanos())
+    };
+    entry.file_size = meta.len() as u32;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        entry.mtime = git2::IndexTime::new(meta.mtime() as i32, meta.mtime_nsec() as u32);
+        entry.ctime = git2::IndexTime::new(meta.ctime() as i32, meta.ctime_nsec() as u32);
+        entry.dev = meta.rdev() as u32;
+        entry.ino = meta.ino() as u32;
+        entry.uid = meta.uid();
+        entry.gid = meta.gid();
+    }
+    #[cfg(not(unix))]
+    {
+        entry.mtime = time(meta.modified().ok());
+        entry.ctime = time(meta.created().ok());
+        entry.dev = 0;
+        entry.ino = 0;
+        entry.uid = 0;
+        entry.gid = 0;
+    }
+    let _ = time;
+}
+
+/// Replaces the pointer file of `file` with its object from `store`, when the object has the
+/// pointer's size and SHA-256; the file keeps its permissions.
+fn write_from_store(store: &Path, workdir: &Path, file: &Deferred) -> Result<(), String> {
+    let target = workdir.join(&file.pointer.path);
+    let folder = target
+        .parent()
+        .ok_or_else(|| format!("Git LFS: {} has no folder", target.display()))?;
+    let mut object = std::fs::File::open(object_path(store, &file.pointer.oid))
+        .map_err(|error| format!("Git LFS: couldn't read {}: {error}", file.pointer.oid))?;
+    let mut copy = tempfile::NamedTempFile::new_in(folder)
+        .map_err(|error| format!("Git LFS: couldn't write in {}: {error}", folder.display()))?;
+    let mut hash = <sha2::Sha256 as sha2::Digest>::new();
+    let mut written: u64 = 0;
+    let mut buffer = vec![0u8; 64 << 10];
+    loop {
+        let read = object
+            .read(&mut buffer)
+            .map_err(|error| format!("Git LFS: couldn't read {}: {error}", file.pointer.oid))?;
+        if read == 0 {
+            break;
+        }
+        written += read as u64;
+        sha2::Digest::update(&mut hash, &buffer[..read]);
+        copy.write_all(&buffer[..read])
+            .map_err(|error| format!("Git LFS: couldn't write {}: {error}", target.display()))?;
+    }
+    let digest: String = sha2::Digest::finalize(hash)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if written != file.pointer.size || digest != file.pointer.oid {
+        return Err(format!(
+            "Git LFS: the stored copy of {} doesn't match its pointer",
+            file.pointer.oid
+        ));
+    }
+    if let Ok(meta) = std::fs::metadata(&target) {
+        let _ = std::fs::set_permissions(copy.path(), meta.permissions());
+    }
+    copy.persist(&target).map_err(|error| {
+        format!(
+            "Git LFS: couldn't write {}: {}",
+            target.display(),
+            error.error
+        )
+    })?;
+    Ok(())
 }
 
 /// Whether `config` runs Git LFS's driver from the user's config (as `git lfs install` sets it

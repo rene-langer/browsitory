@@ -511,12 +511,13 @@ fn checkout_clone(
         });
     });
     // A file another program holds open (#303): named while it is still there, before the
-    // caller removes the clone.
-    repo.checkout_head(Some(&mut checkout))
-        .map_err(crate::worktree_guard::held_open::<CheckoutFailure>(
+    // caller removes the clone. Its Git LFS files download together afterwards (#1529).
+    crate::lfs::batch_checkouts(cancel, || repo.checkout_head(Some(&mut checkout))).map_err(
+        crate::worktree_guard::held_open::<CheckoutFailure>(
             repo.workdir(),
             crate::HeldDuring::Clone,
-        ))?;
+        ),
+    )?;
     Ok(())
 }
 

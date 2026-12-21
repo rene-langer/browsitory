@@ -275,8 +275,21 @@ where
                 return;
             }
         };
-        let (command, turn) = self.before(command, policy, guard.as_ref());
-        self.dispatch(command, guard.as_ref());
+        // A worktree add replies after its unlocked checkout, which batches its own downloads.
+        let batched = policy.locks_state && !matches!(command, Command::CreateWorktree { .. });
+        let (mut command, turn) = self.before(command, policy, guard.as_ref());
+        if batched {
+            // A checkout's Git LFS downloads are made together once the command is done (#1529),
+            // before its reply goes out, so the caller never sees the pointers.
+            let mut held = undo::HeldReplies::default();
+            undo::hold_reply(&mut command, &mut held);
+            git_core::lfs::batch_checkouts(&|| false, || {
+                self.dispatch(command, guard.as_ref());
+            });
+            held.release();
+        } else {
+            self.dispatch(command, guard.as_ref());
+        }
         self.after(turn, guard);
         if let Some(checkout) = self.unlocked.take() {
             if let Some(pause) = &self.pause {

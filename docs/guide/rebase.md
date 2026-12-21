@@ -52,6 +52,8 @@ A merge commit can't be replayed (the rebase follows first parents only): its ro
 commit: can't be replayed" and has no action, and **Start rebase** is unavailable and says why.
 Rebase onto the merge commit or a newer one instead.
 
+![The rebase planner on two commits, the second squashed into the first, with the combined message](assets/rebase-planner.png)
+
 **Commits already there.** As `git rebase` does, a commit whose change the new base already
 has (cherry-picked there, or rebased there by a pull request) is left out even when the planner
 lists it as Pick, and a commit that adds nothing once replayed is dropped, also when you resolve

@@ -17,6 +17,16 @@ pub struct ServiceLfsHost<S: CredentialStore> {
     service: Arc<CredentialService<S>>,
     /// A client per proxy and TLS settings, built on first use.
     clients: Mutex<Vec<ClientFor>>,
+    /// The token typed for a clone, for its Git LFS server.
+    typed: Option<TypedToken>,
+}
+
+/// A token typed in the clone dialog: kept in memory for the clone, as the clone keeps it, and
+/// offered only to the clone URL's scheme, host and port (#1126).
+struct TypedToken {
+    origin: url::Origin,
+    username: String,
+    token: String,
 }
 
 impl<S: CredentialStore> ServiceLfsHost<S> {
@@ -24,7 +34,27 @@ impl<S: CredentialStore> ServiceLfsHost<S> {
         Self {
             service,
             clients: Mutex::new(Vec::new()),
+            typed: None,
         }
+    }
+
+    /// The host of a clone's transfers (#1529): the token typed for the clone goes to the Git
+    /// LFS server on `clone_url`'s scheme, host and port too, once per transfer, before the
+    /// saved tokens and credential helpers; over HTTPS only, as the clone offers it.
+    pub(crate) fn for_clone(
+        service: Arc<CredentialService<S>>,
+        clone_url: &str,
+        typed: Option<&crate::clone::HttpsCredentialInput>,
+    ) -> Self {
+        let mut host = Self::new(service);
+        host.typed = typed.and_then(|input| {
+            Some(TypedToken {
+                origin: crate::clone::https_origin(clone_url.trim())?,
+                username: input.username.clone(),
+                token: input.token.clone(),
+            })
+        });
+        host
     }
 
     fn client(
@@ -102,6 +132,7 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
         let client = self.client(&request.proxy, &request.tls)?;
         let method = reqwest::Method::from_bytes(request.method.as_bytes())
             .map_err(|error| error.to_string())?;
+        let uploads = matches!(request.body, HttpBody::File { .. });
         let mut builder = client.request(method, &request.url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
@@ -115,6 +146,12 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
                 builder.body(reqwest::blocking::Body::sized(file, size))
             }
         };
+        // reqwest's blocking timeout bounds the wait for the answer's head, then each read of
+        // its body: git-lfs's activity timeout. An upload is left without one, as the wait for
+        // the head includes sending the whole file.
+        if let (Some(timeout), false) = (request.activity_timeout, uploads) {
+            builder = builder.timeout(timeout);
+        }
         let response = builder.send().map_err(|error| {
             let mut message = error.to_string();
             let mut source = std::error::Error::source(&error);
@@ -132,7 +169,52 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
     }
 
     fn credentials(&self, profile: Option<RemoteAuthMode>) -> Box<dyn CredentialProvider + '_> {
-        Box::new(RemoteCredentialProvider::new(&self.service, profile))
+        let saved = RemoteCredentialProvider::new(&self.service, profile);
+        match &self.typed {
+            Some(typed) => Box::new(TypedFirst {
+                typed,
+                offered: false,
+                saved,
+            }),
+            None => Box::new(saved),
+        }
+    }
+}
+
+/// The typed token once, for its origin, then the saved credentials.
+struct TypedFirst<'a, S: CredentialStore> {
+    typed: &'a TypedToken,
+    offered: bool,
+    saved: RemoteCredentialProvider<'a, S>,
+}
+
+impl<S: CredentialStore> CredentialProvider for TypedFirst<'_, S> {
+    fn credential(
+        &mut self,
+        url: &str,
+        username: Option<&str>,
+        allowed: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        if !self.offered
+            && allowed.contains(git2::CredentialType::USER_PASS_PLAINTEXT)
+            && crate::clone::https_origin(url).as_ref() == Some(&self.typed.origin)
+        {
+            self.offered = true;
+            return git2::Cred::userpass_plaintext(&self.typed.username, &self.typed.token);
+        }
+        self.saved.credential(url, username, allowed)
+    }
+
+    fn swap_profile(&mut self, profile: Option<RemoteAuthMode>) -> Option<RemoteAuthMode> {
+        self.saved.swap_profile(profile)
+    }
+
+    fn accepted(&mut self) {
+        self.saved.accepted();
+    }
+
+    fn asks_helpers(&self) -> bool {
+        self.saved.asks_helpers()
     }
 }
 
@@ -188,6 +270,7 @@ mod tests {
                 ca_file: None,
                 ca_path: None,
             },
+            activity_timeout: None,
         }
     }
 
@@ -403,10 +486,14 @@ mod tests {
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(LEAF_KEY.as_bytes()).unwrap();
         let config = Arc::new(
-            rustls::ServerConfig::builder()
-                .with_no_client_auth()
-                .with_single_cert(certificates, key)
-                .unwrap(),
+            rustls::ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certificates, key)
+            .unwrap(),
         );
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -516,6 +603,215 @@ mod tests {
         );
 
         assert_eq!(result, Ok(200));
+    }
+
+    /// A loopback HTTP server that answers every request with its headers and the first
+    /// `sent` of 100 promised body bytes, then sends nothing for `stall`. Its URL.
+    fn stalling_server(sent: usize, stall: std::time::Duration) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match stream.read(&mut byte) {
+                            Ok(1) => head.push(byte[0]),
+                            _ => return,
+                        }
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n");
+                    let _ = stream.write_all(&vec![b'x'; sent]);
+                    let _ = stream.flush();
+                    std::thread::sleep(stall);
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/objects/x")
+    }
+
+    #[test]
+    fn a_server_that_stops_sending_fails_the_read_after_the_activity_timeout() {
+        let url = stalling_server(10, std::time::Duration::from_secs(20));
+        let (elapsed, outcome) = on_thread(move || {
+            let mut stalled = request("GET", url, HttpBody::Empty);
+            stalled.activity_timeout = Some(std::time::Duration::from_secs(1));
+            let started = std::time::Instant::now();
+            let outcome = host().send(stalled).map(|response| {
+                let mut body = Vec::new();
+                let mut reader = response.body;
+                reader.read_to_end(&mut body).map(|_| body.len())
+            });
+            (started.elapsed(), outcome)
+        });
+
+        let read = outcome.unwrap();
+        assert!(read.is_err(), "{read:?}");
+        assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_server_that_answers_within_the_activity_timeout_is_read_whole() {
+        let url = stalling_server(100, std::time::Duration::from_secs(5));
+        let read = on_thread(move || {
+            let mut answered = request("GET", url, HttpBody::Empty);
+            answered.activity_timeout = Some(std::time::Duration::from_secs(2));
+            let response = host().send(answered).unwrap();
+            let mut body = Vec::new();
+            let mut reader = response.body;
+            reader.read_to_end(&mut body).map(|_| body.len())
+        });
+
+        assert_eq!(read.unwrap(), 100);
+    }
+
+    /// A loopback HTTP server that reads a request with its body, waits `delay`, then answers
+    /// `200`. Its URL.
+    fn slow_server(delay: std::time::Duration) -> String {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    let mut reader = std::io::BufReader::new(stream);
+                    let mut length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = line.trim_end().to_ascii_lowercase();
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut body = vec![0u8; length];
+                    let _ = reader.read_exact(&mut body);
+                    std::thread::sleep(delay);
+                    let _ = writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/objects/x")
+    }
+
+    #[test]
+    fn an_upload_is_not_cut_off_by_the_activity_timeout() {
+        let url = slow_server(std::time::Duration::from_secs(2));
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join("object");
+        std::fs::write(&file, b"uploaded bytes").unwrap();
+        let status = on_thread(move || {
+            let mut upload = request(
+                "PUT",
+                url,
+                HttpBody::File {
+                    path: file,
+                    size: 14,
+                },
+            );
+            upload.activity_timeout = Some(std::time::Duration::from_secs(1));
+            host().send(upload).map(|response| response.status)
+        });
+
+        assert_eq!(status, Ok(200));
+    }
+
+    fn typed() -> crate::clone::HttpsCredentialInput {
+        crate::clone::HttpsCredentialInput {
+            username: "alice".to_string(),
+            token: "typed-t0ken".to_string(),
+        }
+    }
+
+    fn clone_host(clone_url: &str) -> ServiceLfsHost<MemoryStore> {
+        ServiceLfsHost::for_clone(
+            Arc::new(CredentialService::new(MemoryStore::default())),
+            clone_url,
+            Some(&typed()),
+        )
+    }
+
+    fn lfs_credential(
+        host: &ServiceLfsHost<MemoryStore>,
+        url: &str,
+    ) -> Result<Option<(String, String)>, git2::Error> {
+        let mut provider = host.credentials(None);
+        provider
+            .credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT)
+            .map(|credential| git_core::lfs::user_and_password(&credential))
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_goes_to_its_lfs_server() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+
+        let credential = lfs_credential(&host, "https://git.example.test/org/repo.git/info/lfs");
+
+        assert_eq!(
+            credential.unwrap(),
+            Some(("alice".to_string(), "typed-t0ken".to_string()))
+        );
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_goes_to_no_other_host() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+
+        for url in [
+            "https://lfs.example.test/org/repo.git/info/lfs",
+            "https://git.example.test:8443/org/repo.git/info/lfs",
+            "http://git.example.test/org/repo.git/info/lfs",
+        ] {
+            assert!(lfs_credential(&host, url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_over_plain_http_goes_nowhere() {
+        let host = clone_host("http://git.example.test/org/repo.git");
+
+        let credential = lfs_credential(&host, "http://git.example.test/org/repo.git/info/lfs");
+
+        assert!(credential.is_err());
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_keeps_the_saved_credentials_profile_and_helpers() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+        let profile = git_core::remote::RemoteAuthMode::HttpsToken {
+            username: "bob".to_string(),
+        };
+        let mut provider = host.credentials(Some(profile.clone()));
+
+        assert_eq!(provider.swap_profile(None), Some(profile));
+        assert!(!provider.asks_helpers());
+    }
+
+    #[test]
+    fn the_token_typed_for_a_clone_is_offered_once_per_transfer() {
+        let host = clone_host("https://git.example.test/org/repo.git");
+        let url = "https://git.example.test/org/repo.git/info/lfs";
+        let mut provider = host.credentials(None);
+
+        let first = provider.credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT);
+        let second = provider.credential(url, None, git2::CredentialType::USER_PASS_PLAINTEXT);
+
+        assert!(first.is_ok());
+        assert!(second.is_err());
     }
 
     #[test]
