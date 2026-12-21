@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { appIdle } from "../support/app";
 import { clickInPage, setValueInPage, waitUntilGoneInPage, waitUntilInPage } from "../support/dom";
 import { git } from "../support/git";
 import { expandSidebarSection, sidebarBranchRow } from "../support/sidebar";
@@ -203,9 +204,12 @@ describe("Browsitory interactive rebase", () => {
     // Start waits for the group's full messages (#721); `clickInPage` waits until it's enabled.
     await clickInPage("button", "Start rebase");
 
-    await browser.waitUntil(() => git(E2E_REPO_PATH, "log", "-1", "--format=%s") === "e2e: combined rebase commit", {
-      timeoutMsg: "the rebase did not land the combined commit",
-    });
+    // Idle too: the subject shows on the detached HEAD before the rebase moves the branch, and
+    // the next test commits with git (#1518).
+    await browser.waitUntil(
+      async () => git(E2E_REPO_PATH, "log", "-1", "--format=%s") === "e2e: combined rebase commit" && (await appIdle()),
+      { timeoutMsg: "the rebase did not land the combined commit" },
+    );
     await waitUntilInPage("li", "e2e: combined rebase commit", { contains: true });
     await waitUntilGoneInPage("li", "rebase commit b (to drop)", { contains: true });
   });
