@@ -40,7 +40,7 @@ impl<S: CredentialStore> ServiceLfsHost<S> {
 
     /// The host of a clone's transfers (#1529): the token typed for the clone goes to the Git
     /// LFS server on `clone_url`'s scheme, host and port too, once per transfer, before the
-    /// saved tokens and credential helpers; over `https://` only, as the clone offers it.
+    /// saved tokens and credential helpers; over HTTPS only, as the clone offers it.
     pub(crate) fn for_clone(
         service: Arc<CredentialService<S>>,
         clone_url: &str,
