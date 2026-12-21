@@ -386,9 +386,50 @@ pub(crate) fn extra_headers(config: &git2::Config, url: &str) -> Vec<String> {
     headers
 }
 
-/// git-lfs's `lfs.activitytimeout` for a request to `url`, from the user's config.
-pub(crate) fn lfs_activity_timeout(_config: &git2::Config, _url: &str) -> Option<Duration> {
-    None
+/// How long a Git LFS request to `url` waits for data, as git-lfs reads it: the user's config's
+/// `lfs.<url>.activitytimeout` that matches `url` most closely, else `lfs.activitytimeout`, in
+/// seconds; 30 when neither is set, `None` (no limit) for a value below 1 or not a number. Within
+/// a match, the last one git reads wins.
+pub(crate) fn lfs_activity_timeout(config: &git2::Config, url: &str) -> Option<Duration> {
+    const DEFAULT: Duration = Duration::from_secs(30);
+    let Ok(url) = url::Url::parse(url) else {
+        return Some(DEFAULT);
+    };
+    let mut best: Option<(UrlMatch, String)> = None;
+    for level in UserLevels::of(config).lowest_first() {
+        let Ok(mut entries) = level.entries(Some(r"^lfs\..*activitytimeout$")) else {
+            continue;
+        };
+        while let Some(Ok(entry)) = entries.next() {
+            let (Ok(name), Ok(value)) = (entry.name(), entry.value()) else {
+                continue;
+            };
+            let Some(rest) = name.strip_prefix("lfs.") else {
+                continue;
+            };
+            let matched = match rest.strip_suffix(".activitytimeout") {
+                Some(pattern) => match url_match(pattern, &url) {
+                    Some(matched) => matched,
+                    None => continue,
+                },
+                None if rest == "activitytimeout" => UrlMatch::default(),
+                None => continue,
+            };
+            if best.as_ref().is_some_and(|(known, _)| matched < *known) {
+                continue;
+            }
+            best = Some((matched, value.to_string()));
+        }
+    }
+    match best {
+        None => Some(DEFAULT),
+        Some((_, value)) => value
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .map(|seconds| Duration::from_secs(seconds as u64)),
+    }
 }
 
 /// How closely a `http.<url>.*` URL matches, ordered as git's `urlmatch.c` `cmp_matches` orders

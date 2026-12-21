@@ -3768,7 +3768,13 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `LfsHost` that repo-service installs on the worker, transfer-helper and clone threads
   (`repo_service::lfs::ServiceLfsHost`: a blocking reqwest client per proxy/TLS setting,
   `no_proxy` unless one is given, `tls_certs_only` for `http.sslCAInfo`/`sslCAPath`); a
-  thread without one transfers nothing. Proxy and TLS come from `network`'s user-level readers
+  thread without one transfers nothing. Each request carries git-lfs's activity timeout
+  (`network::lfs_activity_timeout`, #1529): the user levels' best-matching
+  `lfs.<url>.activitytimeout`, else `lfs.activitytimeout`, 30 s when unset, none below 1 s or
+  for a non-number, as git-lfs's `lfshttp` reads it. The host gives it to reqwest's blocking
+  per-request `timeout`, which bounds the wait for the answer's head and then each body read;
+  an upload (a file body) gets none, since that wait includes sending the file. No total
+  timeout: a large download may take long. Proxy and TLS come from `network`'s user-level readers
   (never the repository's config); `http.extraHeader` goes to the batch API. On 401 the
   remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` is asked for
   `USER_PASS_PLAINTEXT` (read from libgit2's `git_credential_userpass_plaintext`), `accepted()`

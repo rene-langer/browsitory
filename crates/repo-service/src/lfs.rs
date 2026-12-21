@@ -112,6 +112,7 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
         let client = self.client(&request.proxy, &request.tls)?;
         let method = reqwest::Method::from_bytes(request.method.as_bytes())
             .map_err(|error| error.to_string())?;
+        let uploads = matches!(request.body, HttpBody::File { .. });
         let mut builder = client.request(method, &request.url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
@@ -125,6 +126,12 @@ impl<S: CredentialStore> LfsHost for ServiceLfsHost<S> {
                 builder.body(reqwest::blocking::Body::sized(file, size))
             }
         };
+        // reqwest's blocking timeout bounds the wait for the answer's head, then each read of
+        // its body: git-lfs's activity timeout. An upload is left without one, as the wait for
+        // the head includes sending the whole file.
+        if let (Some(timeout), false) = (request.activity_timeout, uploads) {
+            builder = builder.timeout(timeout);
+        }
         let response = builder.send().map_err(|error| {
             let mut message = error.to_string();
             let mut source = std::error::Error::source(&error);

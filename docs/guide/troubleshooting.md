@@ -201,6 +201,9 @@ pointer), so the difference may be only the filter's; a note above the diff says
     apply, never the repository's; `http.extraHeader` is sent to the batch API. A server that
     asks for a password gets the remote's token, else your credential helpers' answer, which is
     kept for 5 minutes. A downloaded file is kept only if its size and SHA-256 match its pointer.
+    A server that sends nothing for 30 seconds fails the request, as in Git LFS; set
+    `lfs.activitytimeout` (or `lfs.<url>.activitytimeout`) in your global config to another
+    number of seconds, or to 0 for no limit. An upload has no such limit.
     A pull or switch downloads each missing file on its own request; locking, `lfs.storage`,
     other transfer adapters and `git lfs fetch --all` aren't supported.
 

@@ -548,7 +548,7 @@ impl<'a> Transfer<'a> {
                 ca_file: tls.ca_file,
                 ca_path: tls.ca_path,
             },
-            activity_timeout: None,
+            activity_timeout: crate::network::lfs_activity_timeout(&self.config, url),
         }
     }
 
