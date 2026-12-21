@@ -87,7 +87,8 @@ server, and a push uploads the LFS files of the commits it sends, as Git LFS doe
 the one the remote's address, `remote.<name>.lfsurl`, `lfs.url` or the repository's
 `.lfsconfig` file names, usually the remote's own host; for an SSH remote Browsitory first asks
 the remote's SSH server for it (`git-lfs-authenticate`). The same token or credential helper
-signs in as for the remote, and your proxy and certificate settings apply.
+signs in as for the remote (on a clone, the token typed in the clone dialog, sent only to the
+clone address's host), and your proxy and certificate settings apply.
 
 A remote's `https://` or `http://` address that holds a user name, token or password (written
 by Git or another program, since Browsitory refuses such addresses) is shown with `***` in their

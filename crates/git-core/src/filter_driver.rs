@@ -405,11 +405,11 @@ fn filtered(job: &Job, mut input: SpooledTempFile) -> Result<SpooledTempFile, St
             input,
         ),
         Run::LfsSmudge(store) => {
-            let fetch = |oid: &str, size: u64| {
+            let fetch = |oid: &str, size: u64, pointer: &[u8]| {
                 // SAFETY: the job's repository, alive while libgit2 filters it; borrowed, never
                 // freed here.
                 let repo = std::mem::ManuallyDrop::new(unsafe { Repository::from_raw(job.repo) });
-                crate::lfs::fetch_for_checkout(&repo, oid, size, &job.path)
+                crate::lfs::fetch_for_checkout(&repo, oid, size, &job.path, pointer)
             };
             (lfs_smudge(store, &mut input, &fetch), input)
         }
@@ -436,12 +436,12 @@ fn filtered(job: &Job, mut input: SpooledTempFile) -> Result<SpooledTempFile, St
 }
 
 /// The content git-lfs's smudge writes for `input`: the object a canonical pointer names, from
-/// `store`, when it is there with the pointer's size and id, or once `fetch(oid, size)`
-/// downloaded it there; else `input` itself.
+/// `store`, when it is there with the pointer's size and id, or once
+/// `fetch(oid, size, pointer)` downloaded it there; else `input` itself.
 fn lfs_smudge(
     store: &Path,
     input: &mut SpooledTempFile,
-    fetch: &dyn Fn(&str, u64) -> bool,
+    fetch: &dyn Fn(&str, u64, &[u8]) -> bool,
 ) -> Result<SpooledTempFile, String> {
     let as_is = |input: &mut SpooledTempFile| -> Result<SpooledTempFile, String> {
         let mut copy = SpooledTempFile::new(SPOOL);
@@ -465,7 +465,7 @@ fn lfs_smudge(
     if let Some(output) = from_store(store, &oid, size)? {
         return Ok(output);
     }
-    if fetch(&oid, size) {
+    if fetch(&oid, size, &head) {
         if let Some(output) = from_store(store, &oid, size)? {
             return Ok(output);
         }

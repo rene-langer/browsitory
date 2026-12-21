@@ -3768,12 +3768,31 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `LfsHost` that repo-service installs on the worker, transfer-helper and clone threads
   (`repo_service::lfs::ServiceLfsHost`: a blocking reqwest client per proxy/TLS setting,
   `no_proxy` unless one is given, `tls_certs_only` for `http.sslCAInfo`/`sslCAPath`); a
-  thread without one transfers nothing. Proxy and TLS come from `network`'s user-level readers
+  thread without one transfers nothing. Each request carries git-lfs's activity timeout
+  (`network::lfs_activity_timeout`, #1529): the user levels' best-matching
+  `lfs.<url>.activitytimeout`, else `lfs.activitytimeout`, 30 s when unset, none below 1 s or
+  for a non-number, as git-lfs's `lfshttp` reads it. The host gives it to reqwest's blocking
+  per-request `timeout`, which bounds the wait for the answer's head and then each body read;
+  an upload (a file body) gets none, since that wait includes sending the file. No total
+  timeout: a large download may take long. Proxy and TLS come from `network`'s user-level readers
   (never the repository's config); `http.extraHeader` goes to the batch API. On 401 the
-  remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` is asked for
+  remote's `CredentialProvider` wrapped in `credential_helper::WithHelpers` (on the clone
+  thread, `ServiceLfsHost::for_clone` puts the token typed in the clone dialog first: offered
+  once per transfer, only to the clone URL's `https` origin, kept in memory as the clone keeps
+  it; #1529) is asked for
   `USER_PASS_PLAINTEXT` (read from libgit2's `git_credential_userpass_plaintext`), `accepted()`
-  once the server takes it, kept per API URL for 5 minutes. Downloads stream to `lfs/tmp`,
-  hashed, and are renamed into the store only with the pointer's size and SHA-256. Pushes:
+  once the server takes it, kept per API URL for 5 minutes. Checkouts within
+  `lfs::batch_checkouts` (#1529; repo-service wraps each state-locking worker command, holding
+  its reply until the downloads are done, the transfer helper's closure, and the unlocked
+  worktree-add checkout; git-core's `checkout_clone`) defer their downloads, as git-lfs's
+  `delay` capability does: the smudge records the file and writes its pointer, and at the end
+  the objects are asked for per repository, one batch request per 100, a failed object logged
+  without stopping the rest. Each file that still holds the pointer it got is then replaced from
+  the store (a temporary file renamed over it, its permissions kept), and an index entry that
+  records that pointer gets the file's new size and stat data, as libgit2's checkout would
+  (libgit2 and git take a size change for a modification without hashing). Downloads stream to
+  `lfs/tmp`, hashed, and are renamed into the store only with the pointer's size and SHA-256.
+  Pushes:
   `negotiate` (where git runs git-lfs's `pre-push`), when the user's config runs git-lfs, walks
   the pushed commits minus the remote's old tips and `refs/remotes/<remote>/*`, collects new
   canonical pointer blobs, refuses the push (`RemoteError::Lfs`) if an object isn't in the
@@ -3781,7 +3800,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   `RemoteError::Git` so the sign-in prompt follows. Pinned by `tests/lfs_transfer.rs` (an
   in-memory batch server, `test_support::LfsServer`; twins run git-lfs's `git switch` and
   `git lfs push` against it), `tests/lfs_ssh.rs` (sshd with a fake `git-lfs-authenticate`; an
-  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key) and
+  unknown host key runs nothing; a 1 MiB answer), `tests/lfs_ssh_agent.rs` (the agent's key),
+  `tests/lfs_clone_batch.rs` (a clone's one batch request) and
   repo-service's `lfs` (a loopback HTTPS server with a test CA in
   `crates/repo-service/tests/fixtures/lfs-tls`) and `worker::tests::lfs`.
 - External filter drivers Browsitory doesn't run (#1063, `external_filter`): a path whose
@@ -4889,7 +4909,10 @@ check that tells an unknown host key from a changed one.
   keys. git-core depends on `libssh2-sys` directly only to turn on its `openssl-on-win32` and
   `vendored-openssl` features (libgit2-sys doesn't forward them); Cargo unifies features, so
   the one libssh2 in the build uses the vendored OpenSSL 3 on every platform, and `inspect`
-  treats every format alike. `tests/ssh_crypto_backend.rs` asks libssh2 itself
+  treats every format alike, except DSA (#1527): libssh2 1.11 builds DSA only with
+  `LIBSSH2_DSA_ENABLE`, which libssh2-sys never sets (`DSA:off`), so a DSA key (PEM, an
+  OpenSSH-format `ssh-dss` key, an unencrypted PKCS#8 key with the `id-dsa` algorithm) is
+  `usable: false`: `SshKeys` skips it. `tests/ssh_crypto_backend.rs` asks libssh2 itself
   (`libssh2_crypto_engine`, `libssh2_build_options`). libgit2's HTTPS on Windows stays WinHTTP:
   OpenSSL there serves libssh2 alone, so the `http.sslCAInfo` notes above still hold. On
   Windows OpenSSL is compiled with MSVC, which needs a native Perl and NASM: CI and the release

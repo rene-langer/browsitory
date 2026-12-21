@@ -55,7 +55,9 @@ pub(super) struct Checkout {
 pub(super) fn check_out(repo_path: &Path, repo: &mut git2::Repository, checkout: Checkout) {
     let Checkout { begun, reply } = checkout;
     let added = begun.path().to_path_buf();
-    let mut result = begun.check_out(repo).map_err(ErrorDto::from_error);
+    // Its Git LFS files download together, before the reply (#1529).
+    let mut result = git_core::lfs::batch_checkouts(&|| false, || begun.check_out(repo))
+        .map_err(ErrorDto::from_error);
     if result.is_ok() {
         if let Ok(worktree) = git_core::repo::open(&added) {
             let zero = git2::Oid::ZERO_SHA1;

@@ -97,8 +97,10 @@ server's owner confirms the new key, delete that line yourself and connect again
     never hashed; a missing `~/.ssh` folder is made readable by you only.
 
     **Key formats.** The built-in SSH reads OpenSSH and PEM keys of every type (Ed25519,
-    ECDSA, RSA), with or without a passphrase, on Linux, macOS and Windows alike. A key file it
-    can't read is skipped. A wrong passphrase reads, to the built-in SSH, like a
+    ECDSA, RSA), with or without a passphrase, on Linux, macOS and Windows alike. DSA keys
+    (`ssh-dss`, `-----BEGIN DSA PRIVATE KEY-----`) don't work: its SSH library is built without
+    DSA, which OpenSSH also turned off by default in version 9.8; make an Ed25519 key instead
+    (`ssh-keygen -t ed25519`). A key file it can't read is skipped. A wrong passphrase reads, to the built-in SSH, like a
     key the server refuses, so the dialog asks again after either.
 
     **The background fetch** never asks: a remote whose key needs a passphrase, or whose server

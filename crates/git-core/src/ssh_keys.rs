@@ -32,6 +32,13 @@ pub struct KeyFile {
     pub usable: bool,
 }
 
+/// libssh2 1.11 reads DSA keys only when built with `LIBSSH2_DSA_ENABLE`, which libssh2-sys
+/// never sets (`libssh2_build_options()` says `DSA:off`); OpenSSH 9.8 dropped them by default.
+const DSA: &str = "ssh-dss";
+
+/// `id-dsa` (1.2.840.10040.4.1) as DER, the algorithm of a PKCS#8 DSA key.
+const DSA_OID: [u8; 9] = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01];
+
 /// Reads the private key file at `path`; `None` when it is no private key.
 pub fn inspect(path: &Path) -> Option<KeyFile> {
     let bytes = std::fs::read(path).ok()?;
@@ -53,24 +60,35 @@ pub fn inspect(path: &Path) -> Option<KeyFile> {
             let _kdf_options = read_string(&mut reader)?;
             let _count = read_u32(&mut reader)?;
             let public = read_string(&mut reader)?;
+            let kind = ssh_known_hosts::blob_type(public).map(str::to_string);
             Some(KeyFile {
-                kind: ssh_known_hosts::blob_type(public).map(str::to_string),
+                usable: kind.as_deref() != Some(DSA),
+                kind,
                 encrypted: cipher != b"none",
-                usable: true,
             })
         }
         "RSA PRIVATE KEY" | "DSA PRIVATE KEY" | "EC PRIVATE KEY" => Some(KeyFile {
             kind: match label {
                 "RSA PRIVATE KEY" => Some("ssh-rsa".to_string()),
-                "DSA PRIVATE KEY" => Some("ssh-dss".to_string()),
+                "DSA PRIVATE KEY" => Some(DSA.to_string()),
                 _ => None,
             },
             encrypted: body.contains("Proc-Type: 4,ENCRYPTED"),
-            usable: true,
+            usable: label != "DSA PRIVATE KEY",
         }),
-        "PRIVATE KEY" | "ENCRYPTED PRIVATE KEY" => Some(KeyFile {
+        // An encrypted one hides its algorithm; libssh2 then fails to read a DSA key.
+        "PRIVATE KEY" => {
+            let dsa = ssh_known_hosts::base64_decode(&body.split_whitespace().collect::<String>())
+                .is_some_and(|der| der.windows(DSA_OID.len()).any(|part| part == DSA_OID));
+            Some(KeyFile {
+                kind: dsa.then(|| DSA.to_string()),
+                encrypted: false,
+                usable: !dsa,
+            })
+        }
+        "ENCRYPTED PRIVATE KEY" => Some(KeyFile {
             kind: None,
-            encrypted: label == "ENCRYPTED PRIVATE KEY",
+            encrypted: true,
             usable: true,
         }),
         _ => None,
@@ -636,7 +654,7 @@ mod tests {
 
         assert_eq!(
             file("DSA PRIVATE KEY", ""),
-            key(Some("ssh-dss"), false, true)
+            key(Some("ssh-dss"), false, false)
         );
         assert_eq!(
             file("EC PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\n\n"),
@@ -645,6 +663,104 @@ mod tests {
         assert_eq!(file("PRIVATE KEY", ""), key(None, false, true));
         assert_eq!(file("ENCRYPTED PRIVATE KEY", ""), key(None, true, true));
         assert_eq!(file("CERTIFICATE", ""), None);
+    }
+
+    fn ssh_string(bytes: &[u8]) -> Vec<u8> {
+        let mut out = (bytes.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    /// An unencrypted OpenSSH-format key file whose public key is of type `kind`.
+    fn openssh_key(kind: &str) -> String {
+        let mut public = ssh_string(kind.as_bytes());
+        public.extend(ssh_string(b"key material"));
+        let mut data = b"openssh-key-v1\0".to_vec();
+        data.extend(ssh_string(b"none"));
+        data.extend(ssh_string(b"none"));
+        data.extend(ssh_string(b""));
+        data.extend(1u32.to_be_bytes());
+        data.extend(ssh_string(&public));
+        data.extend(ssh_string(b"private part"));
+        format!(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n",
+            ssh_known_hosts::base64_encode(&data)
+        )
+    }
+
+    /// An unencrypted PKCS#8 key file whose algorithm is the DER object identifier `oid`.
+    fn pkcs8_key(oid: &[u8]) -> String {
+        let mut algorithm = vec![0x06, oid.len() as u8];
+        algorithm.extend_from_slice(oid);
+        algorithm.extend_from_slice(&[0x05, 0x00]);
+        let mut body = vec![0x02, 0x01, 0x00, 0x30, algorithm.len() as u8];
+        body.extend(algorithm);
+        body.extend_from_slice(&[0x04, 0x03, 0x02, 0x01, 0x05]);
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend(body);
+        format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            ssh_known_hosts::base64_encode(&der)
+        )
+    }
+
+    /// 1.2.840.10040.4.1, `id-dsa`.
+    const DSA_OID: [u8; 7] = [0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01];
+    /// 1.2.840.113549.1.1.1, `rsaEncryption`.
+    const RSA_OID: [u8; 9] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+
+    #[test]
+    fn a_dsa_key_in_any_format_is_not_usable_as_libssh2_is_built_without_dsa() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("key");
+        let inspected = |text: String| {
+            std::fs::write(&path, text).unwrap();
+            inspect(&path)
+        };
+
+        assert_eq!(
+            inspected(openssh_key("ssh-dss")),
+            Some(KeyFile {
+                kind: Some("ssh-dss".to_string()),
+                encrypted: false,
+                usable: false,
+            })
+        );
+        assert_eq!(
+            inspected(pkcs8_key(&DSA_OID)),
+            Some(KeyFile {
+                kind: Some("ssh-dss".to_string()),
+                encrypted: false,
+                usable: false,
+            })
+        );
+    }
+
+    #[test]
+    fn keys_of_other_types_stay_usable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("key");
+        let inspected = |text: String| {
+            std::fs::write(&path, text).unwrap();
+            inspect(&path)
+        };
+
+        assert_eq!(
+            inspected(openssh_key("ssh-ed25519")),
+            Some(KeyFile {
+                kind: Some("ssh-ed25519".to_string()),
+                encrypted: false,
+                usable: true,
+            })
+        );
+        assert_eq!(
+            inspected(pkcs8_key(&RSA_OID)),
+            Some(KeyFile {
+                kind: None,
+                encrypted: false,
+                usable: true,
+            })
+        );
     }
 
     #[test]
