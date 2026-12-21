@@ -14,6 +14,10 @@ Fails, listing every problem, unless:
   `actions: read` in a workflow). A run still in progress fails too: re-run the job once it
   has passed.
 
+It also warns, without failing, when `frontend/src/` changed since the previous release tag but
+nothing in `docs/guide/assets/` did: the guide's screenshots are likely stale (#1481); re-run
+`e2e/screenshots/capture.sh` (docs/RELEASING.md, "Before a release: docs and screenshots").
+
 Run it by hand before tagging, from an up-to-date clone:
 
     python3 scripts/check-release-tag.py --tag release/X.Y.Z --commit origin/main
@@ -35,6 +39,8 @@ SECTION = re.compile(r"^##\s")
 RELEASE_HEADING = re.compile(r"^## \[([^\]]+)\] - (\S+)\s*$")
 CI_WORKFLOW = "ci.yml"
 MAIN_BRANCH = "main"
+UI_SOURCES = "frontend/src/"
+SCREENSHOTS = "docs/guide/assets/"
 
 
 class CheckError(Exception):
@@ -107,6 +113,18 @@ def ci_problems(runs: list[dict]) -> list[str]:
     return [f"{CI_WORKFLOW} never ran on {MAIN_BRANCH} for this commit"]
 
 
+def screenshot_warnings(changed_paths: list[str], previous_tag: str) -> list[str]:
+    """A warning if the UI changed since previous_tag but no guide screenshot did."""
+    ui_changed = any(path.startswith(UI_SOURCES) for path in changed_paths)
+    shots_changed = any(path.startswith(SCREENSHOTS) for path in changed_paths)
+    if ui_changed and not shots_changed:
+        return [
+            f"{UI_SOURCES} changed since {previous_tag} but nothing in {SCREENSHOTS} did: "
+            "the guide's screenshots are likely stale; re-run e2e/screenshots/capture.sh"
+        ]
+    return []
+
+
 def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
@@ -130,6 +148,21 @@ def is_on_main(root: pathlib.Path, commit: str, main_ref: str) -> bool:
     if result.returncode in (0, 1):
         return result.returncode == 0
     raise CheckError(f"git merge-base failed: {result.stderr.strip()}")
+
+
+def previous_release(root: pathlib.Path, commit: str, tag: str) -> str | None:
+    """The newest release tag reachable from commit other than tag, or None."""
+    result = _git(
+        root, "describe", "--tags", "--abbrev=0", "--match", "release/*", "--exclude", tag, commit
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def changed_paths(root: pathlib.Path, since: str, commit: str) -> list[str]:
+    result = _git(root, "diff", "--name-only", since, commit)
+    if result.returncode != 0:
+        raise CheckError(f"git diff failed: {result.stderr.strip()}")
+    return result.stdout.splitlines()
 
 
 def gh_ci_runs(sha: str, repo: str | None) -> list[dict]:
@@ -180,6 +213,7 @@ def main(argv: list[str] | None = None, list_ci_runs=gh_ci_runs) -> int:
         return 1
 
     problems: list[str] = []
+    warnings: list[str] = []
     try:
         resolved = _git(args.root, "rev-parse", "--verify", "--quiet", f"{args.commit}^{{commit}}")
         if resolved.returncode != 0:
@@ -199,10 +233,16 @@ def main(argv: list[str] | None = None, list_ci_runs=gh_ci_runs) -> int:
             )
 
         problems += ci_problems(list_ci_runs(sha, args.repo))
+
+        previous = previous_release(args.root, sha, args.tag)
+        if previous is not None:
+            warnings += screenshot_warnings(changed_paths(args.root, previous, sha), previous)
     except CheckError as error:
         print(f"check-release-tag: {error}", file=sys.stderr)
         return 1
 
+    for warning in warnings:
+        print(f"check-release-tag: warning: {warning}", file=sys.stderr)
     if problems:
         print(f"check-release-tag: {args.tag} can't be released:", file=sys.stderr)
         for problem in problems:
