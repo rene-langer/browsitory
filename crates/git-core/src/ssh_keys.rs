@@ -32,6 +32,13 @@ pub struct KeyFile {
     pub usable: bool,
 }
 
+/// libssh2 1.11 reads DSA keys only when built with `LIBSSH2_DSA_ENABLE`, which libssh2-sys
+/// never sets (`libssh2_build_options()` says `DSA:off`); OpenSSH 9.8 dropped them by default.
+const DSA: &str = "ssh-dss";
+
+/// `id-dsa` (1.2.840.10040.4.1) as DER, the algorithm of a PKCS#8 DSA key.
+const DSA_OID: [u8; 9] = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01];
+
 /// Reads the private key file at `path`; `None` when it is no private key.
 pub fn inspect(path: &Path) -> Option<KeyFile> {
     let bytes = std::fs::read(path).ok()?;
@@ -53,24 +60,35 @@ pub fn inspect(path: &Path) -> Option<KeyFile> {
             let _kdf_options = read_string(&mut reader)?;
             let _count = read_u32(&mut reader)?;
             let public = read_string(&mut reader)?;
+            let kind = ssh_known_hosts::blob_type(public).map(str::to_string);
             Some(KeyFile {
-                kind: ssh_known_hosts::blob_type(public).map(str::to_string),
+                usable: kind.as_deref() != Some(DSA),
+                kind,
                 encrypted: cipher != b"none",
-                usable: true,
             })
         }
         "RSA PRIVATE KEY" | "DSA PRIVATE KEY" | "EC PRIVATE KEY" => Some(KeyFile {
             kind: match label {
                 "RSA PRIVATE KEY" => Some("ssh-rsa".to_string()),
-                "DSA PRIVATE KEY" => Some("ssh-dss".to_string()),
+                "DSA PRIVATE KEY" => Some(DSA.to_string()),
                 _ => None,
             },
             encrypted: body.contains("Proc-Type: 4,ENCRYPTED"),
-            usable: true,
+            usable: label != "DSA PRIVATE KEY",
         }),
-        "PRIVATE KEY" | "ENCRYPTED PRIVATE KEY" => Some(KeyFile {
+        // An encrypted one hides its algorithm; libssh2 then fails to read a DSA key.
+        "PRIVATE KEY" => {
+            let dsa = ssh_known_hosts::base64_decode(&body.split_whitespace().collect::<String>())
+                .is_some_and(|der| der.windows(DSA_OID.len()).any(|part| part == DSA_OID));
+            Some(KeyFile {
+                kind: dsa.then(|| DSA.to_string()),
+                encrypted: false,
+                usable: !dsa,
+            })
+        }
+        "ENCRYPTED PRIVATE KEY" => Some(KeyFile {
             kind: None,
-            encrypted: label == "ENCRYPTED PRIVATE KEY",
+            encrypted: true,
             usable: true,
         }),
         _ => None,

@@ -4889,7 +4889,10 @@ check that tells an unknown host key from a changed one.
   keys. git-core depends on `libssh2-sys` directly only to turn on its `openssl-on-win32` and
   `vendored-openssl` features (libgit2-sys doesn't forward them); Cargo unifies features, so
   the one libssh2 in the build uses the vendored OpenSSL 3 on every platform, and `inspect`
-  treats every format alike. `tests/ssh_crypto_backend.rs` asks libssh2 itself
+  treats every format alike, except DSA (#1527): libssh2 1.11 builds DSA only with
+  `LIBSSH2_DSA_ENABLE`, which libssh2-sys never sets (`DSA:off`), so a DSA key (PEM, an
+  OpenSSH-format `ssh-dss` key, an unencrypted PKCS#8 key with the `id-dsa` algorithm) is
+  `usable: false`: `SshKeys` skips it. `tests/ssh_crypto_backend.rs` asks libssh2 itself
   (`libssh2_crypto_engine`, `libssh2_build_options`). libgit2's HTTPS on Windows stays WinHTTP:
   OpenSSL there serves libssh2 alone, so the `http.sslCAInfo` notes above still hold. On
   Windows OpenSSL is compiled with MSVC, which needs a native Perl and NASM: CI and the release
