@@ -138,7 +138,9 @@ In the same release-prep pull request (or one before it):
 
 1. Re-run the screenshots: `e2e/screenshots/capture.sh` on Linux (see
    `e2e/screenshots/README.md`). Look at every changed image in `docs/guide/assets/` and commit
-   the ones that show a real UI change.
+   the ones that show a real UI change. `scripts/check-release-tag.py` (above, and release.yml's
+   `verify` job) warns, without failing, when `frontend/src/` changed since the previous release
+   tag but nothing in `docs/guide/assets/` did (#1481).
 2. Read the pages in `docs/guide/` that cover what changed since the last release, and fix
    anything the changelog makes out of date. Check `docs/guide/install.md` against how this
    release ships (file names, pre-release or not, see `VSIX_PRE_RELEASE` below).

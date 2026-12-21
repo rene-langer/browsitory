@@ -8,7 +8,8 @@ be made again after the UI changes.
 
 Linux only, from the repository root. You need what the Tauri E2E suite needs (see "E2E: Tauri
 app" in `AGENTS.md`): `tauri-driver`, `WebKitWebDriver`, `xvfb-run` and `dbus-run-session`.
-`optipng` is optional; it makes the files smaller without changing a pixel.
+`optipng` (or `oxipng`, `cargo install oxipng`) is optional; it makes the files smaller without
+changing a pixel.
 
 ```bash
 e2e/screenshots/capture.sh              # build the E2E app, then capture
@@ -52,6 +53,8 @@ Then look at every changed image before you commit it.
 | `branches.png` | The Branches section with the `origin` folder open |
 | `stashes.png` | The Stashes section |
 | `tags.png` | The Tags section |
+| `search.png` | A commit search for `author:sam`: the matches stand out in the graph, the first selected |
+| `rebase-planner.png` | The rebase planner onto the merge commit: two commits, the second squashed into the first, with the combined message |
 | `preferences.png` | Preferences, open on the Appearance group |
 | `command-palette.png` | The command palette, filtered to "branch" |
 | `preferences-keyboard.png` | Preferences, open on the Keyboard group |
