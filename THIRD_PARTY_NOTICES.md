@@ -15,8 +15,8 @@ unless noted:
   Source: <https://github.com/libgit2/libgit2/tree/v1.9.7>.
 - **libssh2** (through the `libssh2-sys` crate 0.3.4): BSD-3-Clause. Source:
   <https://github.com/libssh2/libssh2>.
-- **OpenSSL** 3.6.3 (through the `openssl-src` crate 300.6.1+3.6.3), Linux and macOS only:
-  Apache-2.0. Source: <https://github.com/openssl/openssl>.
+- **OpenSSL** 3.6.3 (through the `openssl-src` crate 300.6.1+3.6.3): Apache-2.0. Source:
+  <https://github.com/openssl/openssl>.
 - **zlib** (through the `libz-sys` crate 1.1.33): Zlib. Where the build machine has a system
   zlib, the program may use that library instead of this copy. Source: <https://zlib.net>.
 - **AWS-LC** (through the `aws-lc-sys` crate 0.47.0), the cryptography behind the TLS
@@ -8637,7 +8637,7 @@ the following restrictions:
 JavaScript packages bundled into the app's user interface.
 
 - **Apache-2.0 OR MIT**: @tauri-apps/api 2.13.0
-- **ISC**: @ungap/structured-clone 1.4.0, lucide-react 1.89.0
+- **ISC**: @ungap/structured-clone 1.4.0, lucide-react 1.94.0
 - **MIT**: @shikijs/core 4.6.1, @shikijs/engine-javascript 4.6.1, @shikijs/engine-oniguruma 4.6.1, @shikijs/langs 4.6.1, @shikijs/primitive 4.6.1, @shikijs/themes 4.6.1, @shikijs/types 4.6.1, @shikijs/vscode-textmate 10.1.0, ccount 2.0.1, character-entities-html4 2.1.0, character-entities-legacy 3.0.0, comma-separated-tokens 2.0.3, dequal 2.0.3, devlop 1.1.0, hast-util-to-html 9.0.7, hast-util-whitespace 3.0.0, html-void-elements 3.0.0, mdast-util-to-hast 13.2.2, micromark-util-character 2.1.1, micromark-util-encode 2.0.1, micromark-util-sanitize-uri 2.0.1, micromark-util-symbol 2.0.1, micromark-util-types 2.0.3, oniguruma-parser 0.12.2, oniguruma-to-es 4.3.6, property-information 7.2.0, react 19.3.1, react-dom 19.3.1, regex 6.1.0, regex-recursion 6.0.2, regex-utilities 2.3.0, scheduler 0.28.0, shiki 4.6.1, space-separated-tokens 2.0.2, stringify-entities 4.0.5, trim-lines 3.0.1, unist-util-is 6.0.1, unist-util-position 5.0.0, unist-util-stringify-position 4.0.0, unist-util-visit 5.2.0, unist-util-visit-parents 6.1.0, vfile 6.0.3, vfile-message 4.0.4, zwitch 2.0.4
 - **MIT OR Apache-2.0**: @tauri-apps/plugin-log 2.10.2, @tauri-apps/plugin-process 2.4.0, @tauri-apps/plugin-updater 2.14.1
 
@@ -8691,9 +8691,9 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### ISC: lucide-react 1.89.0
+### ISC: lucide-react 1.94.0
 
-Used by: lucide-react 1.89.0.
+Used by: lucide-react 1.94.0.
 
 ```text
 ISC License

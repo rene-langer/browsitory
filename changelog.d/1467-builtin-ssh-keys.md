@@ -6,8 +6,7 @@ SSH program.
 - Added: SSH remotes sign in with your key files when the agent has none: the ones
   `IdentityFile` names in `~/.ssh/config`, else `~/.ssh/id_rsa`, `id_ecdsa` and `id_ed25519`.
   A key with a passphrase asks for it in a dialog, for that connection only; the passphrase is
-  never stored. On Windows only PEM RSA key files can be read; other keys work through the
-  agent or an SSH program (#1467).
+  never stored (#1467).
 - Added: `~/.ssh/config` host aliases work for SSH remotes: `HostName`, `User`, `Port`,
   `IdentityFile`, `IdentitiesOnly` and `Include` (#1467).
 - Added: a server Browsitory hasn't connected to shows its host key's fingerprint, and once you

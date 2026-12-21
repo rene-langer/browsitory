@@ -4847,8 +4847,8 @@ check that tells an unknown host key from a changed one.
   one may be reached (`SSH_AUTH_SOCK`, or OpenSSH's named pipe on Windows; without one, libgit2
   would only report a refused key, so none is asked) and
   `IdentitiesOnly` is off, then each identity file that exists and that this build's libssh2 can
-  read (`inspect`: OpenSSH and PEM formats; Windows' CNG build reads PEM RSA and DSA only), with
-  its `.pub` beside it when there is one. The list restarts with each connection. An encrypted
+  read (`inspect`: OpenSSH and PEM formats, on every platform; see "libssh2's crypto library"),
+  with its `.pub` beside it when there is one. The list restarts with each connection. An encrypted
   key is used only with a passphrase `give_passphrase` left for it, taken once and never stored;
   otherwise it is skipped, and when nothing else is left the connection fails with
   `SSH_KEY_PASSPHRASE_ERROR` (`TransferErrorKind::SshKeyPassphrase`) and leaves an
@@ -4856,6 +4856,18 @@ check that tells an unknown host key from a changed one.
   that runs out after a key given with a passphrase asks again (`again: true`). With nothing
   usable the error stays `SSH_AGENT_FAILURE_ERROR`, as before. Outside a built-in connection
   (an SSH program, the unit tests) only the agent is asked.
+- **libssh2's crypto library** (#1520). By default libssh2-sys builds libssh2 with Windows CNG
+  on Windows, which reads only PEM RSA key files: no Ed25519, ECDSA, OpenSSH-format or PKCS#8
+  keys. git-core depends on `libssh2-sys` directly only to turn on its `openssl-on-win32` and
+  `vendored-openssl` features (libgit2-sys doesn't forward them); Cargo unifies features, so
+  the one libssh2 in the build uses the vendored OpenSSL 3 on every platform, and `inspect`
+  treats every format alike. `tests/ssh_crypto_backend.rs` asks libssh2 itself
+  (`libssh2_crypto_engine`, `libssh2_build_options`). libgit2's HTTPS on Windows stays WinHTTP:
+  OpenSSL there serves libssh2 alone, so the `http.sslCAInfo` notes above still hold. On
+  Windows OpenSSL is compiled with MSVC, which needs a native Perl and NASM: CI and the release
+  jobs run `scripts/ci-windows-openssl-tools.ps1`, and `scripts/build-dist.ps1` checks for both
+  (see `CONTRIBUTING.md`, `docs/RELEASING.md`). It adds about 4 MiB to each Windows binary (the
+  release `tauri-app.exe` 41.0 to 45.2 MB, `vscode-sidecar.exe` 22.0 to 26.2 MB).
 - **Host keys.** `TlsSettings::check_certificates` installs a certificate callback for every
   remote but HTTPS ones with verification on (with a callback there, libgit2 reports a refused
   certificate as a generic error). For an SSH host key it calls `ssh_keys::check_host_key`:

@@ -96,11 +96,9 @@ server's owner confirms the new key, delete that line yourself and connect again
     trusted key is written as `host keytype key` (`[host]:port …` for a port other than 22),
     never hashed; a missing `~/.ssh` folder is made readable by you only.
 
-    **Key formats.** On Linux and macOS the built-in SSH reads OpenSSH and PEM keys of every
-    type (Ed25519, ECDSA, RSA), with or without a passphrase. On Windows it reads only PEM RSA
-    keys (`-----BEGIN RSA PRIVATE KEY-----`, made with `ssh-keygen -m PEM -t rsa`) from files;
-    Ed25519 and ECDSA keys work there through the agent, or with `ssh` as the SSH program.
-    A key file it can't read is skipped. A wrong passphrase reads, to the built-in SSH, like a
+    **Key formats.** The built-in SSH reads OpenSSH and PEM keys of every type (Ed25519,
+    ECDSA, RSA), with or without a passphrase, on Linux, macOS and Windows alike. A key file it
+    can't read is skipped. A wrong passphrase reads, to the built-in SSH, like a
     key the server refuses, so the dialog asks again after either.
 
     **The background fetch** never asks: a remote whose key needs a passphrase, or whose server

@@ -9,6 +9,11 @@ git2 = { version = "0.21", features = ["https", "ssh", "vendored-openssl"] }
 # git2's own libgit2 binding, for the one call git2 doesn't wrap fully: worktree add with
 # checkout options (`worktree::add_without_checkout`, #198).
 libgit2-sys = "0.18"
+# libgit2's libssh2, built against OpenSSL on Windows too (#1520): its Windows CNG backend reads
+# only PEM RSA and DSA key files, not Ed25519, ECDSA or OpenSSH's own format. libgit2-sys doesn't
+# forward the feature, so this dependency turns it on for the one libssh2 in the build. OpenSSL
+# is vendored, as on Linux and macOS (git2's `vendored-openssl`).
+libssh2-sys = { version = "0.3", features = ["openssl-on-win32", "vendored-openssl"] }
 # Warnings the hosts write to their log (#1491).
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
