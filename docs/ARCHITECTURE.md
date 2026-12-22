@@ -2518,6 +2518,16 @@ of a detached start, then git's `bisect_clean_state`).
   step is `repo.cherrypick` on the detached HEAD, committed by `land_current_step` (which then
   clears `CHERRY_PICK_HEAD`); squash/fixup groups collapse when the group ends; `finish` moves
   the branch and reattaches HEAD. The branch ref is untouched until `finish`.
+- **A failed start** (#1539) rolls back to the branch (`restore_original_branch`) only while no
+  `finish` ran (`cursor < plan.len()`) and the branch is still at `original_tip`
+  (`rebase::rolls_back`). Otherwise the rollback's forced checkout would land on a moved branch:
+  a `finish` can fail after it moved the branch (another git process holds `HEAD.lock` when it
+  reattaches HEAD), and a commit made on the detached HEAD meanwhile would drop out. The start
+  then returns `RebaseError::StillPaused { error, state }` instead, the stop `Error`; the worker
+  keeps `state` like a paused rebase and replies `error`, and the failed start keeps its own
+  Undo label (its entry waits for Continue or Abort). git's rebase likewise stays in progress
+  when its last ref update fails. A fold sets `fold_base` on that state; a pull's rebase passes
+  it on.
 - **Reflog** (#1330): HEAD moves with git's messages, never libgit2's `set_head`/
   `set_head_detached` (`checkout: moving from …`, which `@{-1}` reads): `rebase (start): checkout
   <onto as given>`, each step's commit `rebase (<action>): <subject>` (a collapsed group with
@@ -2722,7 +2732,9 @@ of a detached start, then git's `bisect_clean_state`).
 - `RebaseState` is plain public data (`plan`, `cursor`, `original_branch_ref`, `original_tip`,
   `onto`, `group_start_parent`, `expected_head`, `stop: Conflict | Edit | Error`). `Conflict`/
   `Edit` mean the step at `cursor` is applied to the index; `Error` means it isn't.
-  `cursor == plan.len()` after a failed `finish`.
+  `cursor == plan.len()` after a failed `finish`. A `finish` that failed after moving the
+  branch left it at `expected_head` (HEAD): `moved_by_finish` makes Continue's retry, health and
+  Abort take that as the rebase's own move, not as `BranchMoved` (#1539).
 - **Persistence**: `repo-service`'s `RebaseStore` (`worker/rebase_store.rs`) writes
   `<gitdir>/browsitory/rebase.json` (per worktree, `version` 4, camelCase, temp file +
   `sync_all` + rename) when a start or Continue pauses or fails, deletes it on `Done` and after a
@@ -2735,7 +2747,8 @@ of a detached start, then git's `bisect_clean_state`).
   (`gate::RebaseMemory::fallback`, preferred over the file until the next successful save or clear) and
   reports the failure with the outcome.
 - **Health** (`rebase_health`, reported as `HeadInfo.rebase.health`; the first failing check
-  decides): the branch is gone (`BranchMissing`); it isn't at `original_tip` (`BranchMoved`);
+  decides): the branch is gone (`BranchMissing`); it isn't at `original_tip` (`BranchMoved`),
+  unless a failed `finish` left it at `expected_head`;
   git has an operation other than this rebase's own pick paused (`OtherOperation`); HEAD isn't
   detached at `expected_head` and isn't the step committed by hand (`HeadMoved`). Otherwise
   `Paused`. A diverged rebase stays stored and visible ("interrupted"); only Abort is offered.
@@ -2749,8 +2762,8 @@ of a detached start, then git's `bisect_clean_state`).
   staged, or unstaged changes to tracked files, refuse) it amends the latest commit, or commits
   the index as `fixup! <summary>` on the branch and rebases from the target's parent with that
   commit as a `Fixup` right after the target. `RebaseState::fold_base` (`foldBase` in
-  `rebase.json`, format version 2) is the tip before the fold: Abort and a failed start move the
-  branch back there (a soft reset), so the changes are staged again.
+  `rebase.json`, format version 2) is the tip before the fold: Abort and a failed start that
+  rolls back move the branch back there (a soft reset), so the changes are staged again.
 - **Split a commit** (#884): `rebase_commit_part` commits the index at an Edit step's stop as a
   part (the edited commit's author, no hooks, signed like a step), moves `expected_head` to it
   and counts it in `RebaseState::split_parts` (`splitParts` in `rebase.json`, format version 3;
@@ -2785,12 +2798,16 @@ of a detached start, then git's `bisect_clean_state`).
   author. Refusals leave the state untouched; a later error
   marks the stop `Error` unless the step is still applied and paused. `finish` moves the branch
   with `reference_matching` against `original_tip` and refuses `BranchMoved`/`BranchMissing`
-  instead of overwriting a branch that moved during the pause.
+  instead of overwriting a branch that moved during the pause. A branch already at HEAD is left
+  as it is: the retry of a `finish` that moved it, then failed (#1539; `git rebase --continue`
+  fails there with "could not update refs/heads/…").
 - **Abort** (`abort_rebase` → `RebaseAbort { restored }`): with HEAD at `expected_head` (or at
   the step committed by hand, which health reports as `Paused`), the
   branch still at `original_tip` and nothing else paused, it force-checks-out the branch, then
   reattaches HEAD (checkout first, so a refused checkout leaves HEAD where the rebase can still
-  abort) — `restored: true`. Otherwise (diverged) HEAD and refs stay where they are —
+  abort) — `restored: true`. A branch a failed `finish` left at `expected_head` is first moved
+  back to `original_tip` (`reference_matching` against `expected_head`, reflog `rebase (abort):
+  returning to <branch>`), as `git rebase --abort` resets it (#1539). Otherwise (diverged) HEAD and refs stay where they are —
   `restored: false`: with HEAD still at `expected_head` the paused step is undone like `git
   cherry-pick --abort`; with HEAD moved only git's pick state is forgotten, so work staged on
   the other branch survives. The worker forgets the state only when Abort succeeded.

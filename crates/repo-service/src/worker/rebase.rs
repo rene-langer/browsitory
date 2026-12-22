@@ -134,7 +134,8 @@ fn with_signing<T>(
     })
 }
 
-/// A started rebase's reply: one that paused is kept, one done or refused (rolled back) isn't.
+/// A started rebase's reply: one that paused (or failed but stayed paused) is kept, one done or
+/// refused (rolled back) isn't.
 fn keep_started(
     repo: &git2::Repository,
     mut slot: RebaseSlot<'_>,
@@ -144,6 +145,10 @@ fn keep_started(
         // Nothing to keep: the rebase finished in one go.
         Ok((_, RebaseStepResult::Done)) => slot.persist(repo, None, Ok(RebaseStepResult::Done)),
         Ok((state, step)) => slot.persist(repo, Some(&state), Ok(step)),
+        // Failed where a rollback would have gone over a moved branch (#1539): kept, paused.
+        Err(git_core::rebase::RebaseError::StillPaused { error, state }) => {
+            slot.persist(repo, Some(&state), Err(ErrorDto::from_rebase_error(*error)))
+        }
         // `start_rebase` rolled back: there is no rebase to keep.
         Err(error) => Err(ErrorDto::from_rebase_error(error)),
     }
@@ -204,6 +209,10 @@ pub(super) fn fold_staged(
         Ok((Some(state), step)) => slot.persist(repo, Some(&state), Ok(step)),
         // Done: nothing to keep.
         Ok((None, step)) => Ok(step),
+        // Failed but not rolled back (#1539): kept, paused.
+        Err(git_core::rebase::RebaseError::StillPaused { error, state }) => {
+            slot.persist(repo, Some(&state), Err(ErrorDto::from_rebase_error(*error)))
+        }
         // Refused, or rolled back to the staged changes: there is no rebase to keep.
         Err(error) => Err(ErrorDto::from_rebase_error(error)),
     }

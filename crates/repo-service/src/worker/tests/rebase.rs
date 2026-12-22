@@ -143,6 +143,134 @@ fn a_history_edit_records_its_own_undo_label() {
     );
 }
 
+/// A `post-commit` hook that takes HEAD's lock, as another git process writing HEAD at that
+/// moment would (#1539), and its release.
+#[cfg(unix)]
+fn lock_head_after_a_commit(repo: &Repository) {
+    install_hook(repo, "post-commit", "touch .git/HEAD.lock");
+}
+
+#[cfg(unix)]
+fn release_head(repo: &Repository) {
+    let hooks = git_core::hooks::hooks_dir(repo).unwrap();
+    std::fs::remove_file(hooks.join("post-commit")).unwrap();
+    std::fs::remove_file(repo.path().join("HEAD.lock")).unwrap();
+}
+
+/// #1539: a history edit whose `finish` moved the branch, then couldn't reattach HEAD, reports
+/// the error but stays paused (nothing rolled back over the moved branch): Continue finishes it,
+/// under the edit's own Undo label.
+#[cfg(unix)]
+#[test]
+fn a_started_rebase_whose_finish_fails_stays_paused_for_continue() {
+    let (dir, repo) = init_repo();
+    let head = |repo: &Repository| repo.head().unwrap().peel_to_commit().unwrap().id();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    let onto = head(&repo);
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    let a = head(&repo).to_string();
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "add b");
+    let b = head(&repo).to_string();
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    lock_head_after_a_commit(&repo);
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let plan = vec![
+        git_core::rebase::RebasePlanEntry {
+            commit_id: a.clone(),
+            action: git_core::rebase::RebaseAction::Drop,
+            combined_message: None,
+        },
+        git_core::rebase::RebasePlanEntry {
+            commit_id: b,
+            action: git_core::rebase::RebaseAction::Pick,
+            combined_message: None,
+        },
+    ];
+    let edit = crate::worker::HistoryEdit {
+        kind: crate::worker::HistoryEditKind::Drop,
+        commit_id: a.clone(),
+    };
+
+    let started = handle.start_rebase(onto.to_string(), plan, Some(edit));
+
+    assert!(started.is_err(), "{started:?}");
+    let info = handle.get_head_info().unwrap();
+    let rebase = info.rebase.expect("the rebase is kept");
+    assert_eq!((rebase.current_step, rebase.total_steps), (2, 2));
+    assert_eq!(rebase.health, git_core::rebase::RebaseHealth::Paused);
+    let reopened = Repository::open(dir.path()).unwrap();
+    assert!(reopened.head_detached().unwrap());
+
+    release_head(&repo);
+    assert_eq!(
+        handle.rebase_continue(),
+        Ok(git_core::rebase::RebaseStepResult::Done)
+    );
+
+    assert_eq!(rebase_progress(&handle), None);
+    let reopened = Repository::open(dir.path()).unwrap();
+    assert_eq!(reopened.head().unwrap().name().unwrap(), branch);
+    let tip = reopened.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(tip.summary().unwrap(), Some("add b"));
+    assert_eq!(tip.parent_id(0).unwrap(), onto);
+    assert!(handle.get_status().unwrap().is_empty());
+    assert_eq!(
+        handle.get_undo_state().unwrap().undo,
+        Some(format!("Drop {}", &a[..7]))
+    );
+}
+
+/// #1539: a fold whose `finish` failed after moving the branch stays paused; its Abort puts the
+/// branch back and the changes staged again, as before the fold.
+#[cfg(unix)]
+#[test]
+fn a_fold_whose_finish_fails_stays_paused_and_abort_restages_the_changes() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    let head = |repo: &Repository| repo.head().unwrap().peel_to_commit().unwrap().id();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    let a = head(&repo).to_string();
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "add b");
+    let b = head(&repo);
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    // The fold's own commits come first; only the last step ("add b", picked) takes the lock.
+    install_hook(
+        &repo,
+        "post-commit",
+        "if [ \"$(git log -1 --format=%s)\" = \"add b\" ]; then touch .git/HEAD.lock; fi",
+    );
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    write_file(dir.path(), "a.txt", "a, folded\n");
+    handle.stage_file("a.txt".to_string()).unwrap();
+
+    let folded = handle.fold_staged(a);
+
+    assert!(folded.is_err(), "{folded:?}");
+    let rebase = handle.get_head_info().unwrap().rebase.expect("kept");
+    assert_eq!(rebase.health, git_core::rebase::RebaseHealth::Paused);
+
+    release_head(&repo);
+    let abort = handle.abort_rebase().unwrap();
+
+    assert!(abort.restored);
+    assert_eq!(rebase_progress(&handle), None);
+    let reopened = Repository::open(dir.path()).unwrap();
+    assert_eq!(reopened.head().unwrap().name().unwrap(), branch);
+    assert_eq!(head(&reopened), b);
+    assert_eq!(staged_content(dir.path(), "a.txt"), "a, folded\n");
+}
+
 /// The index entry of `path`'s content, as text.
 fn staged_content(path: &Path, file: &str) -> String {
     let repo = Repository::open(path).unwrap();

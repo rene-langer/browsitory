@@ -124,6 +124,16 @@ pub enum RebaseError {
     /// A pull's rebase is done, but `submodule.recurse` couldn't move every submodule (#1411).
     #[error(transparent)]
     SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
+    /// A started rebase failed where rolling back would force-check-out over a moved branch:
+    /// its `finish` failed (it may already have moved the branch), or the branch moved during
+    /// the start (#1539). Nothing is rolled back; the rebase stays paused at `state`, so the
+    /// caller keeps it for Continue (which retries) or Abort, as `git rebase` stays in progress.
+    #[error("{error}")]
+    StillPaused {
+        #[source]
+        error: Box<RebaseError>,
+        state: Box<RebaseState>,
+    },
 }
 
 /// The refusal copy for [`RebaseError::RestLeft`]: the first path, and how many others there are.
@@ -470,7 +480,9 @@ pub(crate) fn start_rebase_from(
     let stashed = crate::autostash::wanted(repo, crate::autostash::Setting::Rebase)
         && crate::autostash::create(repo, &file)?.is_some();
     let started = start_clean_rebase(repo, onto, plan, hooks, upstream);
-    if stashed && !matches!(started, Ok((_, ref step)) if *step != RebaseStepResult::Done) {
+    let paused = matches!(started, Ok((_, ref step)) if *step != RebaseStepResult::Done)
+        || matches!(started, Err(RebaseError::StillPaused { .. }));
+    if stashed && !paused {
         crate::autostash::apply(repo, &file)?;
     }
     started
@@ -598,9 +610,15 @@ fn start_clean_rebase(
     // Everything past the detach above must roll back on failure: an `Err` escaping here would
     // otherwise leave the repo on a detached HEAD with no `RebaseState` anywhere for the caller
     // to abort with (`worker.rs` only stores the state on `Ok`), stranding the user with no
-    // in-app way back to their branch.
+    // in-app way back to their branch. Except where the rollback's forced checkout would land on
+    // a moved branch (see `rolls_back`): the state goes back with the error instead.
     match advance(repo, &mut state, &mut hooks) {
         Ok(result) => Ok((state, result)),
+        // `stop` is still `Error`: `advance` sets another one only when it returns `Ok`.
+        Err(err) if !rolls_back(repo, &state) => Err(RebaseError::StillPaused {
+            error: Box::new(err),
+            state: Box::new(state),
+        }),
         Err(err) => {
             // Best-effort: report the *original* failure even if the rollback itself fails,
             // since that's the actionable one. A step whose checkout stopped part-way was
@@ -612,6 +630,20 @@ fn start_clean_rebase(
             Err(err)
         }
     }
+}
+
+/// Whether a started rebase that failed is rolled back to its branch: only while no `finish`
+/// ran and the branch is where the rebase found it (#1539). A `finish` may fail after it moved
+/// the branch (another git process holds HEAD's lock), and the rollback's forced checkout of
+/// the moved branch would drop a commit made on the detached HEAD meanwhile; git's rebase
+/// likewise stays in progress when its last ref update fails.
+fn rolls_back(repo: &Repository, state: &RebaseState) -> bool {
+    state.cursor < state.plan.len()
+        && repo
+            .find_reference(&state.original_branch_ref)
+            .ok()
+            .and_then(|reference| reference.target())
+            == Some(state.original_tip)
 }
 
 /// `pre-rebase <upstream>`, as `git rebase` runs it before it changes anything (#1360): a hook
@@ -1116,7 +1148,7 @@ pub fn rebase_health(repo: &Repository, state: &RebaseState) -> Result<RebaseHea
         }
         Err(error) => return Err(error.into()),
     };
-    if tip != Some(state.original_tip) {
+    if tip != Some(state.original_tip) && !moved_by_finish(state, tip) {
         return Ok(RebaseHealth::Diverged(BranchMoved));
     }
     let own_pick = state.cursor < state.plan.len() && is_own_paused_step(repo, state);
@@ -1127,6 +1159,12 @@ pub fn rebase_health(repo: &Repository, state: &RebaseState) -> Result<RebaseHea
         return Ok(RebaseHealth::Paused);
     }
     Ok(RebaseHealth::Diverged(HeadMoved))
+}
+
+/// The branch at the rebased HEAD once every step landed: a `finish` moved it and then failed
+/// (#1539), so it is still this rebase's, not moved outside.
+fn moved_by_finish(state: &RebaseState, tip: Option<Oid>) -> bool {
+    state.cursor >= state.plan.len() && tip == Some(state.expected_head)
 }
 
 /// After a conflict or edit stop the user may finish the step with git (`git cherry-pick
@@ -1698,7 +1736,9 @@ fn conflicted_paths(repo: &Repository) -> Result<Vec<String>, RebaseError> {
 /// Moves the original branch to the rebased HEAD and reattaches HEAD. The branch must still be
 /// where the rebase found it (compare-and-swap): a branch moved during the pause (another
 /// worktree, `git branch -f`) would otherwise lose those commits. On an error the caller keeps
-/// the state with `cursor == plan.len()`, and Continue retries.
+/// the state with `cursor == plan.len()`, and Continue retries; `start_rebase` hands it back in
+/// `RebaseError::StillPaused` (#1539). An error after the branch moved leaves it at HEAD, which
+/// the retry, `rebase_health` and Abort take as this rebase's own doing.
 fn finish(
     repo: &Repository,
     state: &RebaseState,
@@ -1712,26 +1752,29 @@ fn finish(
         }
         Err(error) => return Err(error.into()),
     };
-    if current != Some(state.original_tip) {
-        return Err(RebaseError::BranchMoved { branch });
-    }
     let final_oid = repo.head()?.peel_to_commit()?.id();
-    repo.reference_matching(
-        &state.original_branch_ref,
-        final_oid,
-        true,
-        state.original_tip,
-        &format!(
-            "rebase (finish): {} onto {}",
-            state.original_branch_ref, state.onto
-        ),
-    )
-    .map_err(|error| match error.code() {
-        git2::ErrorCode::Modified => RebaseError::BranchMoved {
-            branch: branch.clone(),
-        },
-        _ => error.into(),
-    })?;
+    // Already at HEAD: this retries a `finish` that moved the branch, then failed (#1539).
+    if current != Some(final_oid) {
+        if current != Some(state.original_tip) {
+            return Err(RebaseError::BranchMoved { branch });
+        }
+        repo.reference_matching(
+            &state.original_branch_ref,
+            final_oid,
+            true,
+            state.original_tip,
+            &format!(
+                "rebase (finish): {} onto {}",
+                state.original_branch_ref, state.onto
+            ),
+        )
+        .map_err(|error| match error.code() {
+            git2::ErrorCode::Modified => RebaseError::BranchMoved {
+                branch: branch.clone(),
+            },
+            _ => error.into(),
+        })?;
+    }
     move_stacked_branches(repo, state);
     return_to_branch(repo, &state.original_branch_ref, "finish")?;
     // Clears CHERRY_PICK_HEAD and any other in-progress-operation state left behind by the
@@ -1763,7 +1806,8 @@ pub struct RebaseAbort {
 ///
 /// - HEAD is where the rebase left it (or is the paused step committed by hand), the branch is still at the tip the rebase started from and
 ///   git has nothing else paused: go back to the branch with a forced checkout, as `git rebase
-///   --abort` does. `restored: true`.
+///   --abort` does. `restored: true`. A branch that a failed `finish` already moved to HEAD
+///   (#1539) is first put back at that tip, as `git rebase --abort` resets it.
 /// - Otherwise (the rebase diverged) HEAD and every ref stay where they are. With HEAD still at
 ///   `expected_head`, this rebase's paused step is undone like `git cherry-pick --abort`; with
 ///   HEAD moved, only git's paused-pick state is forgotten, so work staged elsewhere survives.
@@ -1777,15 +1821,28 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
     let at_expected = head_at_expected(repo, state)?;
     // The branch must still be where the rebase found it: a branch moved outside is a
     // divergence, and Abort then leaves HEAD (and any work made during the pause) alone (D3).
-    let branch_unmoved = match repo.find_reference(&state.original_branch_ref) {
-        Ok(reference) => reference.target() == Some(state.original_tip),
-        Err(error) if error.code() == git2::ErrorCode::NotFound => false,
+    let tip = match repo.find_reference(&state.original_branch_ref) {
+        Ok(reference) => reference.target(),
+        Err(error) if error.code() == git2::ErrorCode::NotFound => None,
         Err(error) => return Err(error.into()),
     };
+    // A `finish` that moved the branch and then failed (#1539) left it at HEAD: still ours.
+    let finish_moved = tip != Some(state.original_tip) && moved_by_finish(state, tip);
+    let branch_unmoved = tip == Some(state.original_tip);
     // A step committed by hand that Continue would adopt is still a pause (`rebase_health`
     // says Paused), so it is aborted like one.
     let paused_here = at_expected || is_step_committed_by_hand(repo, state)?;
-    if paused_here && branch_unmoved && !other_operation {
+    if paused_here && (branch_unmoved || finish_moved) && !other_operation {
+        if finish_moved {
+            // As `git rebase --abort`, which resets the branch to where the rebase found it.
+            repo.reference_matching(
+                &state.original_branch_ref,
+                state.original_tip,
+                true,
+                state.expected_head,
+                &format!("rebase (abort): returning to {}", state.original_branch_ref),
+            )?;
+        }
         // A file another program holds open is named (#303, in `restore_original_branch`).
         // `start_rebase`'s rollback reports the step's error instead.
         restore_original_branch(repo, &state.original_branch_ref, state.original_tip)?;

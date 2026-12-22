@@ -209,6 +209,20 @@ pub(super) fn relabel_rebase_start(
     }
 }
 
+/// [`relabel_rebase_start`], unless the failed start kept its rebase paused (`kept`, #1539): its
+/// entry then waits for Continue or Abort under the start's own label.
+pub(super) fn relabel_rebase_start_unless_kept(
+    recorder: &mut UndoRecorder,
+    repo: &Repository,
+    label: &str,
+    result: &Result<git_core::rebase::RebaseStepResult, ErrorDto>,
+    kept: bool,
+) {
+    if !kept {
+        relabel_rebase_start(recorder, repo, label, result);
+    }
+}
+
 /// The end of the label of a cherry-pick or revert without committing (#1350).
 pub(super) const WITHOUT_COMMITTING: &str = " without committing";
 
@@ -1602,6 +1616,32 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    /// #1539: a failed start that kept its rebase paused keeps the start's label.
+    #[test]
+    fn a_failed_rebase_start_that_stays_paused_keeps_its_label() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let mut recorder = UndoRecorder::open(&repo);
+        let plan = plan_for(&start_rebase(ONTO, None)).unwrap();
+        let failed: Result<git_core::rebase::RebaseStepResult, ErrorDto> =
+            Err("could not lock HEAD".into());
+
+        recorder.begin(&repo, plan.clone(), None);
+        std::fs::write(dir.path().join("b.txt"), "b\n").unwrap();
+        relabel_rebase_start_unless_kept(&mut recorder, &repo, &plan.label, &failed, true);
+        recorder.finish(&repo, None, || None, false);
+        assert_eq!(recorder.state().undo, Some("Rebase onto 707e824".into()));
+
+        recorder.begin(&repo, plan.clone(), None);
+        std::fs::write(dir.path().join("c.txt"), "c\n").unwrap();
+        relabel_rebase_start_unless_kept(&mut recorder, &repo, &plan.label, &failed, false);
+        recorder.finish(&repo, None, || None, false);
+        assert_eq!(
+            recorder.state().undo,
+            Some("Rebase onto 707e824 failed (rolled back)".into())
+        );
     }
 
     #[test]

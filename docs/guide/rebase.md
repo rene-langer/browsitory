@@ -159,4 +159,7 @@ out in a new worktree. The windows of the repository's other worktrees can't mov
 rename or switch to that branch either, or add a worktree on it ("branch 'topic' is being
 rebased in another worktree at …"). Continue also refuses to finish if the
 branch being rebased moved during the pause, rather than overwriting those commits; put the branch
-back and Continue again, or abort and start over.
+back and Continue again, or abort and start over. A rebase whose last step failed after it had
+already moved the branch (another Git program held a lock) is not interrupted: it stays paused,
+and Continue finishes it (see
+[Troubleshooting](troubleshooting.md#another-git-program-is-using-the-repository)).

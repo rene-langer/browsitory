@@ -5,7 +5,8 @@
 //! The staged changes are committed on the branch first (a `fixup!` commit, the rebase's
 //! `original_tip`), then a rebase from the target's parent picks every commit and folds that one
 //! into the target as a `Fixup`. `RebaseState::fold_base` remembers the tip before it, so Abort
-//! (and a start that fails) put the branch back there with the changes staged again. It runs
+//! (and a start that fails and is rolled back) put the branch back there with the changes staged
+//! again; a start that fails but stays paused (#1539) keeps it for Abort. It runs
 //! the hooks of a rebase (`pre-rebase`, which can refuse it, and `post-rewrite rebase`; #1360),
 //! no commit hooks; and a signing program, when commits are signed. Folding into the latest
 //! commit is an amend: `post-rewrite amend`.
@@ -116,6 +117,11 @@ pub fn fold_staged_into(
         Ok((mut state, step)) => {
             state.fold_base = Some(head.id());
             Ok((Some(state), step))
+        }
+        // Not rolled back (#1539): kept like a paused fold, whose Abort stages the changes again.
+        Err(RebaseError::StillPaused { error, mut state }) => {
+            state.fold_base = Some(head.id());
+            Err(RebaseError::StillPaused { error, state })
         }
         Err(error) => {
             // `start_rebase` rolled back to the branch at the fixup commit (or never left it):
