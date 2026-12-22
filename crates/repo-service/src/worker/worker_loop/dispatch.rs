@@ -827,7 +827,7 @@ where
                     no_verify,
                 );
                 let label = undo::start_rebase_label(&onto, edit.as_ref());
-                undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
+                self.relabel_failed_start(&label, &result);
                 let _ = reply.send(result);
             }
             Command::PullRebase {
@@ -848,7 +848,7 @@ where
                     no_verify,
                 );
                 let label = undo::start_rebase_label(&upstream_ref, None);
-                undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
+                self.relabel_failed_start(&label, &result);
                 let _ = reply.send(result);
             }
             Command::RebaseCommitPart {
@@ -898,7 +898,7 @@ where
                     no_verify,
                 );
                 let label = undo::fold_staged_label(&commit_id);
-                undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, &label, &result);
+                self.relabel_failed_start(&label, &result);
                 let _ = reply.send(result);
             }
             Command::AbortRebase { reply } => {
@@ -1224,5 +1224,18 @@ where
                 let _ = reply.send(self.undo_recorder.clear(&self.repo, guard));
             }
         }
+    }
+
+    /// Renames a failed rebase start's Undo entry, unless the rebase stayed paused (#1539): its
+    /// entry then waits for Continue or Abort under the start's own label.
+    fn relabel_failed_start(
+        &mut self,
+        label: &str,
+        result: &Result<git_core::rebase::RebaseStepResult, crate::wire::ErrorDto>,
+    ) {
+        if self.operations.rebase_slot().load(&self.repo).is_some() {
+            return;
+        }
+        undo::relabel_rebase_start(&mut self.undo_recorder, &self.repo, label, result);
     }
 }
