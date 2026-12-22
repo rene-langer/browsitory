@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "@wdio/globals";
+import { appIdle } from "../support/app";
 import { chooseFromCommitMenu } from "../support/commitMenu";
 import { clickInPage, setValueInPage, waitUntilGoneInPage, waitUntilInPage } from "../support/dom";
 import { gitIn } from "../support/git";
@@ -52,7 +53,8 @@ describe("Browsitory history rewrite", () => {
     await browser.execute((el) => (el as HTMLElement).click(), hard);
     await clickButton("Reset");
     await clickButton("Reset hard");
-    await browser.waitUntil(() => git("rev-parse", "HEAD") === startTip);
+    // Idle too: the next suite's `before` commits with git (#1518).
+    await browser.waitUntil(async () => git("rev-parse", "HEAD") === startTip && (await appIdle()));
   });
 });
 
@@ -72,13 +74,18 @@ describe("Browsitory one-click history edits", () => {
   const subjects = (count: number) => git("log", "--format=%s", `-${count}`).split("\n");
   // The message names the history when the wait gave up. (Built in `timeoutMsg`, it would name
   // the history when the wait started, mid-rebase, which once read as a lost commit, #783.)
+  // The app idle too: the history reads as expected once a rebase's last step lands on the
+  // detached HEAD, before the rebase moves the branch there (#1518).
   const waitForSubjects = async (expected: string[]) => {
     try {
-      await browser.waitUntil(() => JSON.stringify(subjects(expected.length)) === JSON.stringify(expected), {
-        timeout: SLOW_UI_TIMEOUT,
-      });
+      await browser.waitUntil(
+        async () => JSON.stringify(subjects(expected.length)) === JSON.stringify(expected) && (await appIdle()),
+        { timeout: SLOW_UI_TIMEOUT },
+      );
     } catch {
-      throw new Error(`history never became ${JSON.stringify(expected)}; it is ${JSON.stringify(subjects(expected.length))}`);
+      throw new Error(
+        `history never became ${JSON.stringify(expected)} with the app idle; it is ${JSON.stringify(subjects(expected.length))}`,
+      );
     }
   };
 
@@ -164,7 +171,7 @@ describe("Browsitory one-click history edits", () => {
 
     await clickInPage("[role='status'][aria-label='Operation status'] button", "Abort rebase");
     await waitUntilGoneInPage("[role='status'][aria-label='Operation status']");
-    await browser.waitUntil(() => git("rev-parse", "HEAD") === tipBefore);
+    await browser.waitUntil(async () => git("rev-parse", "HEAD") === tipBefore && (await appIdle()));
     expect(git("rev-parse", "--abbrev-ref", "HEAD")).not.toBe("HEAD");
     expect(fs.readFileSync(path.join(E2E_REPO_PATH, "edit-move.txt"), "utf8")).toBe("three\n");
   });

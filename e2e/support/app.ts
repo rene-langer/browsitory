@@ -42,3 +42,19 @@ export async function openPalette(): Promise<WebdriverIO.Element> {
   );
   return input;
 }
+
+/**
+ * Whether the app runs no action (#1518): the workspace is `aria-busy` from the moment an action
+ * starts until the action and the refresh after it have ended (skeleton rows, `role="status"`,
+ * are busy too but say nothing about actions).
+ *
+ * A spec that waits for the repository to reach a state with the git CLI can see that state
+ * before the action has ended: a rebase's last step lands on the detached HEAD, and only then
+ * does the rebase move the branch there. A git command run in between races the rest of the
+ * action: one that holds HEAD's lock when the rebase reattaches HEAD fails the rebase, whose
+ * rollback then takes the spec's new commits away. So such a wait also waits for this before
+ * the spec runs git again.
+ */
+export function appIdle(): Promise<boolean> {
+  return browser.execute(() => document.querySelector("[aria-busy='true']:not([role='status'])") === null);
+}
