@@ -628,3 +628,31 @@ fn a_failed_rollback_reads_as_sentences() {
          currently in progress. The rebase is paused: continue or abort it."
     );
 }
+
+/// A branch moved while the merge-keeping rebase ran isn't overwritten, and its files are the
+/// ones checked out.
+#[test]
+fn a_rebase_with_merges_leaves_a_branch_moved_meanwhile_alone() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture();
+    install_hook(
+        &f.repo.path().join("hooks"),
+        "pre-rebase",
+        "git commit -q --allow-empty -m mine",
+    );
+
+    let rebased =
+        git_core::pull_rebase::rebase_merges(&f.repo, &f.onto.to_string(), HookOptions::default());
+
+    assert!(
+        matches!(&rebased, Err(RebaseError::BranchMoved { branch }) if branch == "topic"),
+        "{rebased:?}"
+    );
+    let tip = f.repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(tip.summary().unwrap(), Some("mine"));
+    assert_eq!(tip.parent_id(0).unwrap(), f.tip);
+    f.assert_clean();
+    assert!(!f.path().join("m.txt").exists());
+}
