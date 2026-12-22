@@ -271,6 +271,51 @@ fn a_fold_whose_finish_fails_stays_paused_and_abort_restages_the_changes() {
     assert_eq!(staged_content(dir.path(), "a.txt"), "a, folded\n");
 }
 
+/// #1542: a history edit whose first step fails while HEAD's lock keeps the rollback from
+/// reattaching HEAD is kept, so Abort goes back to the branch once the lock is gone.
+#[cfg(unix)]
+#[test]
+fn a_started_rebase_whose_rollback_fails_stays_paused_for_abort() {
+    let (dir, repo) = init_repo();
+    let head = |repo: &Repository| repo.head().unwrap().peel_to_commit().unwrap().id();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    let onto = head(&repo);
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    let a = head(&repo);
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    install_hook(&repo, "post-checkout", "touch .git/HEAD.lock");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let plan = vec![git_core::rebase::RebasePlanEntry {
+        commit_id: a.to_string(),
+        action: git_core::rebase::RebaseAction::Pick,
+        combined_message: None,
+    }];
+
+    let error = handle
+        .start_rebase(onto.to_string(), plan, None)
+        .unwrap_err();
+
+    assert_eq!(error.kind, crate::wire::ErrorKind::LockHeld);
+    let info = handle.get_head_info().unwrap();
+    let rebase = info.rebase.expect("the rebase is kept");
+    assert_eq!((rebase.current_step, rebase.total_steps), (1, 1));
+    assert_eq!(rebase.health, git_core::rebase::RebaseHealth::Paused);
+    assert!(handle.get_status().unwrap().is_empty());
+    assert!(error.message.contains("failed too"), "both named: {error}");
+
+    std::fs::remove_file(repo.path().join("HEAD.lock")).unwrap();
+    assert!(handle.abort_rebase().unwrap().restored);
+
+    assert_eq!(rebase_progress(&handle), None);
+    let reopened = Repository::open(dir.path()).unwrap();
+    assert_eq!(reopened.head().unwrap().name().unwrap(), branch);
+    assert_eq!(head(&reopened), a);
+    assert!(handle.get_status().unwrap().is_empty());
+}
+
 /// The index entry of `path`'s content, as text.
 fn staged_content(path: &Path, file: &str) -> String {
     let repo = Repository::open(path).unwrap();
