@@ -157,6 +157,50 @@ fn an_aborted_rebase_puts_the_autostash_back_as_git_rebase_abort_does() {
     assert_eq!(state(dir.path()), theirs);
 }
 
+/// #1539: a rebase whose `finish` failed (another git process held HEAD's lock) stays paused,
+/// and its autostash waits for Continue, as for any paused rebase.
+#[cfg(unix)]
+#[test]
+fn a_rebase_kept_paused_by_a_failed_finish_puts_the_autostash_back_on_continue() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = dirty_repo("rebase.autoStash", false);
+    let (twin_dir, _twin) = common::twin(dir.path());
+    let hook = common::install_hook(
+        &repo.path().join("hooks"),
+        "post-commit",
+        "touch .git/HEAD.lock",
+    );
+    let plan = commits_since(&repo, "other")
+        .unwrap()
+        .into_iter()
+        .map(|commit| RebasePlanEntry {
+            commit_id: commit.id,
+            action: RebaseAction::Pick,
+            combined_message: None,
+        })
+        .collect();
+
+    let started = start_rebase(&repo, "other", plan);
+
+    let mut kept = match started {
+        Err(git_core::rebase::RebaseError::StillPaused { state, .. }) => *state,
+        other => panic!("expected StillPaused, got {other:?}"),
+    };
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "a\n"
+    );
+    std::fs::remove_file(hook).unwrap();
+    std::fs::remove_file(repo.path().join("HEAD.lock")).unwrap();
+    let continued = git_core::rebase::rebase_continue(&repo, &mut kept).unwrap();
+    git(twin_dir.path(), &["rebase", "-q", "other"]);
+
+    assert_eq!(continued, RebaseStepResult::Done);
+    assert_eq!(state(dir.path()), state(twin_dir.path()));
+}
+
 #[test]
 fn a_merge_with_merge_autostash_puts_the_changes_back_after_its_commit_as_git_merge_does() {
     if !test_support::require_tool("git") {
