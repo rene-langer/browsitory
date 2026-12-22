@@ -476,3 +476,29 @@ fn an_emptied_work_tree_is_checked_out_again_whatever_the_mode() {
         "2\n"
     );
 }
+
+/// A submodule whose HEAD (or branch) another git process holds locked keeps its files: the
+/// checkout comes before the ref moves (#1544).
+#[test]
+fn a_locked_submodule_keeps_its_files() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture(None);
+    for (mode, lock) in [("checkout", "HEAD.lock"), ("merge", "refs/heads/work.lock")] {
+        let clone = f.clone(mode, true);
+        set_mode(&clone, mode);
+        work_branch(&clone, &f.c1, false);
+        let before = state(&clone);
+        let lock = clone.join(".git/modules/lib").join(lock);
+        std::fs::write(&lock, "").unwrap();
+
+        update_submodule(&open(&clone), "lib", false).unwrap_err();
+
+        std::fs::remove_file(lock).unwrap();
+        assert_eq!(state(&clone), before, "{mode}");
+        assert_eq!(git_ok(&clone.join("lib"), &["status", "--short"]), "");
+        update_submodule(&open(&clone), "lib", false).unwrap();
+        assert_eq!(state(&clone).1, f.c2, "{mode}");
+    }
+}

@@ -656,3 +656,300 @@ fn a_rebase_with_merges_leaves_a_branch_moved_meanwhile_alone() {
     f.assert_clean();
     assert!(!f.path().join("m.txt").exists());
 }
+
+/// A paused fold whose Abort went back to the branch but couldn't take the `fixup!` commit off,
+/// the branch being locked (#1545). The lock is gone again.
+fn half_aborted_fold() -> (Fixture, RebaseState) {
+    let f = fixture();
+    staged_change(&f);
+    f.lock_head_at("post-checkout");
+    let folded = git_core::fold::fold_staged_into(&f.repo, &f.ids[0], HookOptions::default());
+    let Err(RebaseError::StillPaused { state, .. }) = folded else {
+        panic!("expected StillPaused, got {folded:?}");
+    };
+    f.release();
+    std::fs::write(f.repo.path().join("refs/heads/topic.lock"), "").unwrap();
+    assert!(abort_rebase(&f.repo, &state).is_err());
+    f.release();
+    assert_eq!(f.repo.head().unwrap().name().unwrap(), TOPIC);
+    assert_eq!(f.branch_tip(), state.original_tip, "the fixup commit");
+    (f, *state)
+}
+
+/// #1545: aborting again takes the `fixup!` commit off and stages the changes again, whatever
+/// was edited since; the autostash comes back too.
+#[test]
+fn a_second_abort_finishes_a_folds_half_done_abort() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for autostash in [false, true] {
+        let (f, state) = half_aborted_fold();
+        if autostash {
+            write_file(f.path(), "base.txt", "stashed\n");
+            let stash = test_support::git(f.path(), &["stash", "create"]);
+            let file = f.repo.path().join("browsitory/rebase-autostash");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, stash.stdout).unwrap();
+            common::git_ok(f.path(), &["checkout", "-q", "base.txt"]);
+        } else {
+            write_file(f.path(), "b.txt", "edited since\n");
+        }
+
+        let abort = abort_rebase(&f.repo, &state).unwrap();
+
+        assert!(abort.restored);
+        assert_eq!(f.repo.head().unwrap().name().unwrap(), TOPIC);
+        assert_eq!(f.branch_tip(), f.tip);
+        assert_eq!(f.repo.state(), git2::RepositoryState::Clean);
+        assert_eq!(common::read(f.path(), "a.txt"), "a, folded\n");
+        let (base, b) = match autostash {
+            true => ("stashed\n", "b\n"),
+            false => ("v1\n", "edited since\n"),
+        };
+        assert_eq!(common::read(f.path(), "base.txt"), base);
+        assert_eq!(common::read(f.path(), "b.txt"), b);
+        if !autostash {
+            let status = f.repo.status_file(Path::new("a.txt")).unwrap();
+            assert_eq!(status, git2::Status::INDEX_MODIFIED);
+        }
+    }
+}
+
+/// #1545: a branch committed on or moved since isn't a half-done Abort's any more, nor is HEAD
+/// elsewhere: refs and commits stay as they are.
+#[test]
+fn a_second_abort_of_a_fold_leaves_a_branch_changed_since_alone() {
+    type Change = (&'static str, fn(&Fixture));
+    let changes: [Change; 4] = [
+        ("a commit on the branch", |f| {
+            write_file(f.path(), "mine.txt", "mine\n");
+            commit_all(&f.repo, "mine");
+        }),
+        ("the branch moved", |f| {
+            let onto = f.repo.find_object(f.onto, None).unwrap();
+            f.repo.reset(&onto, git2::ResetType::Hard, None).unwrap();
+        }),
+        ("HEAD detached at the branch's tip", |f| {
+            f.repo.set_head_detached(f.branch_tip()).unwrap();
+        }),
+        ("another branch checked out", |f| {
+            f.repo.set_head("refs/heads/side").unwrap();
+        }),
+    ];
+    for (name, change) in changes {
+        let (f, state) = half_aborted_fold();
+        change(&f);
+        let head = common::head_id(&f.repo);
+        let tip = f.branch_tip();
+
+        let abort = abort_rebase(&f.repo, &state).unwrap();
+
+        assert!(!abort.restored, "{name}");
+        assert_eq!(common::head_id(&f.repo), head, "{name}");
+        assert_eq!(f.branch_tip(), tip, "{name}");
+    }
+}
+
+/// #1545: with another operation paused on the branch, Abort leaves the branch to it.
+#[test]
+fn a_second_abort_of_a_fold_leaves_a_paused_merge_alone() {
+    let (f, state) = half_aborted_fold();
+    let side = f.repo.refname_to_id("refs/heads/side").unwrap();
+    let side = f.repo.find_annotated_commit(side).unwrap();
+    f.repo.merge(&[&side], None, None).unwrap();
+    let tip = f.branch_tip();
+
+    let abort = abort_rebase(&f.repo, &state).unwrap();
+
+    assert!(!abort.restored);
+    assert_eq!(f.branch_tip(), tip);
+    assert_eq!(f.repo.state(), git2::RepositoryState::Merge);
+}
+
+/// #1545: a rebase that is no fold has no commit to take off; HEAD on the branch is then the
+/// user's own doing, as before.
+#[test]
+fn an_abort_of_a_plain_rebase_leaves_a_branch_checked_out_since_alone() {
+    let f = fixture();
+    let plan = vec![
+        entry(&f.ids[0], RebaseAction::Edit),
+        entry(&f.ids[1], RebaseAction::Pick),
+    ];
+    let (state, _) = f.start(plan).unwrap();
+    f.repo.set_head(TOPIC).unwrap();
+
+    let abort = abort_rebase(&f.repo, &state).unwrap();
+
+    assert!(!abort.restored);
+    assert_eq!(f.branch_tip(), f.tip);
+}
+
+/// Commits on HEAD, unsigned and without running the hooks under test again.
+const COMMIT_MINE: &str = "git -c core.hooksPath=/dev/null -c commit.gpgSign=false commit -q \
+                           --allow-empty -m mine";
+
+/// Another git process commits on the detached HEAD, then the first step can't be signed
+/// (#1546).
+fn commit_meanwhile_then_fail(f: &Fixture) {
+    f.fail_signing("");
+    f.sign(false);
+    install_hook(
+        &f.repo.path().join("hooks"),
+        "post-checkout",
+        &format!("{COMMIT_MINE}\ngit config commit.gpgSign true"),
+    );
+}
+
+/// #1546: the rebase stays paused, as git's does, so the commit stays on HEAD; Continue refuses
+/// to build on it, and Abort leaves HEAD and the branch alone.
+#[test]
+fn a_commit_made_before_a_failed_step_stays_on_head() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture();
+    commit_meanwhile_then_fail(&f);
+
+    let (error, mut state) = kept(f.start(f.picks()));
+
+    f.sign(false);
+    assert!(error.to_string().contains("sign"), "{error}");
+    let mine = f.repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(mine.summary().unwrap(), Some("mine"));
+    assert_eq!(mine.parent_id(0).unwrap(), f.onto);
+    assert!(f.repo.head_detached().unwrap());
+    assert_eq!(state.expected_head, f.onto);
+    assert_eq!(
+        rebase_health(&f.repo, &state).unwrap(),
+        RebaseHealth::Diverged(git_core::rebase::RebaseDivergence::HeadMoved)
+    );
+    let before = state.clone();
+    assert!(matches!(
+        rebase_continue(&f.repo, &mut state),
+        Err(RebaseError::HeadMoved { .. })
+    ));
+    assert_eq!(state, before);
+
+    let abort = abort_rebase(&f.repo, &state).unwrap();
+
+    assert!(!abort.restored);
+    assert_eq!(common::head_id(&f.repo), mine.id());
+    assert_eq!(f.branch_tip(), f.tip);
+    assert_eq!(f.repo.state(), git2::RepositoryState::Clean);
+}
+
+/// #1546: a later step fails after an earlier one landed on that commit: rolling back would lose
+/// it too. HEAD is where the rebase left it, so Continue goes on, keeping it, as git does.
+#[test]
+fn a_commit_a_step_landed_on_survives_a_later_failure() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let sign_after_a = "if [ -f a.txt ]; then git config commit.gpgSign true; fi";
+    let cases = [
+        (COMMIT_MINE, "", ["mine", "add a", "add b"]),
+        ("", COMMIT_MINE, ["add a", "mine", "add b"]),
+    ];
+    for (post_checkout, post_commit, expected) in cases {
+        let f = fixture();
+        f.fail_signing("");
+        f.sign(false);
+        let hooks = f.repo.path().join("hooks");
+        install_hook(&hooks, "post-checkout", post_checkout);
+        let post_commit = format!("{post_commit}\n{sign_after_a}");
+        install_hook(&hooks, "post-commit", &post_commit);
+
+        let (_, mut state) = kept(f.start(f.picks()));
+
+        f.sign(false);
+        f.release();
+        assert_eq!(state.cursor, 1);
+        assert_eq!(
+            rebase_health(&f.repo, &state).unwrap(),
+            RebaseHealth::Paused
+        );
+        // The failed step's changes are still staged as git's paused pick, so they land as it.
+        let result = rebase_continue(&f.repo, &mut state).unwrap();
+        assert_eq!(result, RebaseStepResult::Done);
+        assert_eq!(f.repo.head().unwrap().name().unwrap(), TOPIC);
+        assert_eq!(f.summaries(), expected);
+        f.assert_clean();
+    }
+}
+
+/// The rollback still runs when every commit on the detached HEAD is the rebase's own, a group
+/// being squashed included.
+#[test]
+fn a_later_step_that_fails_rolls_back_the_rebases_own_commits() {
+    let reword = RebaseAction::Reword {
+        message: "a, reworded".to_string(),
+    };
+    for actions in [
+        [RebaseAction::Pick, RebaseAction::Pick],
+        [RebaseAction::Pick, RebaseAction::Fixup],
+        [reword, RebaseAction::Pick],
+    ] {
+        let f = fixture();
+        f.fail_signing("");
+        f.sign(false);
+        install_hook(
+            &f.repo.path().join("hooks"),
+            "post-commit",
+            "printf '[commit]\\n\\tgpgSign = true\\n' >> .git/config",
+        );
+        let plan = std::iter::zip(&f.ids, actions.clone())
+            .map(|(id, action)| entry(id, action))
+            .collect();
+
+        let started = f.start(plan);
+
+        assert!(
+            matches!(started, Err(RebaseError::Sign(_))),
+            "{actions:?}: {started:?}"
+        );
+        f.assert_back();
+    }
+}
+
+/// #1546: the autostash waits for Abort, which keeps it in the stash list, HEAD being elsewhere.
+#[test]
+fn the_autostash_of_a_start_that_leaves_a_commit_on_head_is_kept() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut f = fixture();
+    let mut config = f.repo.config().unwrap();
+    config.set_bool("rebase.autoStash", true).unwrap();
+    write_file(f.path(), "base.txt", "mine\n");
+    commit_meanwhile_then_fail(&f);
+    let (_, state) = kept(f.start(f.picks()));
+
+    assert!(!abort_rebase(&f.repo, &state).unwrap().restored);
+
+    let stashes = git_core::stash::list_stashes(&mut f.repo).unwrap();
+    assert_eq!(stashes.len(), 1);
+    assert!(stashes[0].message.contains("autostash"), "{stashes:?}");
+}
+
+/// git's rebase never rolls back, so such a commit stays on HEAD there too.
+#[test]
+fn git_keeps_a_commit_made_before_a_failed_step_too() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture();
+    commit_meanwhile_then_fail(&f);
+    let signer = f.repo.path().join("bin/signer");
+    let signer = format!("gpg.program={}", signer.display());
+
+    let onto = f.onto.to_string();
+    // From the start: git reads its settings once.
+    let args = ["-c", &signer, "-c", "commit.gpgSign=true", "rebase", &onto];
+    let rebase = test_support::git(f.path(), &args);
+
+    assert!(!rebase.status.success());
+    let head = f.repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(head.summary().unwrap(), Some("mine"));
+    assert!(f.repo.path().join("rebase-merge").exists(), "stays paused");
+}
