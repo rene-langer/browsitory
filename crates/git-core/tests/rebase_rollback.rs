@@ -589,3 +589,42 @@ fn a_fold_that_cant_take_its_fixup_commit_off_says_so() {
     assert_eq!(tip.parent_id(0).unwrap(), f.tip);
     f.assert_clean();
 }
+
+#[test]
+fn the_refusal_names_the_first_change_and_counts_the_others() {
+    let message = |paths: &[&str]| {
+        let paths = paths.iter().map(|path| path.to_string()).collect();
+        RebaseError::ChangesInTheWay { paths }.to_string()
+    };
+    for (paths, which) in [
+        (&["a"][..], "a"),
+        (&["a", "b"], "a and 1 other file"),
+        (&["a", "b", "c"], "a and 2 other files"),
+    ] {
+        assert_eq!(
+            message(paths),
+            format!(
+                "You have uncommitted changes to {which} that belong to no step of the rebase. \
+                 Discard them, then continue, or abort the rebase."
+            )
+        );
+    }
+}
+
+/// Each part is a sentence, whether or not its own text ends with a full stop.
+#[test]
+fn a_failed_rollback_reads_as_sentences() {
+    let error = RebaseError::RollbackFailed {
+        error: Box::new(RebaseError::BranchMissing {
+            branch: "x".to_string(),
+        }),
+        rollback: Box::new(RebaseError::NotRebasing),
+        undoing: "Going back to topic".to_string(),
+        left: "The rebase is paused: continue or abort it.".to_string(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "x no longer exists. Abort the rebase. Going back to topic failed too: no rebase is \
+         currently in progress. The rebase is paused: continue or abort it."
+    );
+}

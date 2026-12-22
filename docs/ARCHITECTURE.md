@@ -2518,7 +2518,8 @@ of a detached start, then git's `bisect_clean_state`).
   step is `repo.cherrypick` on the detached HEAD, committed by `land_current_step` (which then
   clears `CHERRY_PICK_HEAD`); squash/fixup groups collapse when the group ends; `finish` moves
   the branch and reattaches HEAD. The branch ref is untouched until `finish`.
-- **A failed start** (#1539) rolls back to the branch (`restore_original_branch`) only while no
+- **A failed start** (#1539) rolls back to the branch (`check_out_original_branch`, then
+  `reattach_original_branch`) only while no
   `finish` ran (`cursor < plan.len()`) and the branch is still at `original_tip`
   (`rebase::rolls_back`). Otherwise the rollback's forced checkout would land on a moved branch:
   a `finish` can fail after it moved the branch (another git process holds `HEAD.lock` when it
@@ -2528,6 +2529,18 @@ of a detached start, then git's `bisect_clean_state`).
   Undo label (its entry waits for Continue or Abort). git's rebase likewise stays in progress
   when its last ref update fails. A fold sets `fold_base` on that state; a pull's rebase passes
   it on.
+- **A rollback that fails too** (#1542; another git process holds `HEAD.lock`, a file can't be
+  written) also returns `StillPaused`, its `error` a `RebaseError::RollbackFailed` with both
+  reasons, so HEAD is never left detached without a stored rebase. The checkout runs before HEAD
+  is reattached, so the index and work tree may hold the branch's tree by then:
+  `check_out_step` forgets git's paused pick and puts them at HEAD again, and Continue applies
+  the failed step anew. (git doesn't: after an Abort that failed the same way its `--continue`
+  commits the branch's tree as the step.) A failed Abort does the same when HEAD can't be
+  reattached. If even that fails, Continue refuses what is left (`ChangesInTheWay`, below) and
+  Abort can be tried again. A start that can't detach HEAD, or a rebase that keeps merges and
+  can't move the branch, is still on the branch: `put_back_heads_tree` puts its files back. A
+  fold rolled back to the branch whose fixup commit can't be taken off says that the changes are
+  in it.
 - **Reflog** (#1330): HEAD moves with git's messages, never libgit2's `set_head`/
   `set_head_detached` (`checkout: moving from …`, which `@{-1}` reads): `rebase (start): checkout
   <onto as given>`, each step's commit `rebase (<action>): <subject>` (a collapsed group with
@@ -2785,7 +2798,7 @@ of a detached start, then git's `bisect_clean_state`).
   |---|---|
   | `cursor == plan.len()` | HEAD at `expected_head`, git clean: retry `finish` |
   | own paused pick, HEAD at `expected_head` | commit the index as the step (under Continue's message when given, #882), go on |
-  | clean, HEAD at `expected_head` | re-apply the step (error stop, or `--abort` outside) |
+  | clean, HEAD at `expected_head` | re-apply the step (error stop, or `--abort` outside); with uncommitted changes to tracked files refuse (`ChangesInTheWay`, #1542): they would be committed with the step (git refuses unstaged ones and commits staged ones as the step) |
   | clean, conflict/edit stop, HEAD = the step committed by hand | adopt it (a `Reword` gets its planned message; a group still collapses), go on |
   | another pick/merge/revert paused | `OperationInProgress` |
   | anything else | `HeadMoved` |
@@ -2795,7 +2808,9 @@ of a detached start, then git's `bisect_clean_state`).
   and trailing whitespace ignored); and every path that applying the step onto `expected_head`
   changes cleanly is changed by the commit too (conflicted paths may be resolved any way, and an
   edit stop may change more). Author and time alone would accept another plan commit by the same
-  author. Refusals leave the state untouched; a later error
+  author. A `Reword` whose pick landed before its amend failed has its pick as the last entry of
+  `rewritten`; re-applying it only amends that commit (`finish_reword`, #1542; git would keep
+  the old message). Refusals leave the state untouched; a later error
   marks the stop `Error` unless the step is still applied and paused. `finish` moves the branch
   with `reference_matching` against `original_tip` and refuses `BranchMoved`/`BranchMissing`
   instead of overwriting a branch that moved during the pause. A branch already at HEAD is left
@@ -3077,7 +3092,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   no tracked path goes through is the user's and is left alone; a source entry that is itself a
   symlink is not a hazard. Call sites: `reset_to(Hard)`, `discard_file`, undo/redo
   `checkout_from_index`, `abort_merge` (merge, cherry-pick, revert, sequences),
-  `resolve_whole_file`, `restore_original_branch` (abort rebase and its rollback).
+  `resolve_whole_file`, `check_out_known_tree` (abort rebase and its rollback).
 - With `core.ignorecase` on, `prepare_forced_checkout` first refuses (`worktree_guard::CasePair`,
   writing nothing) when the checkout's target, HEAD or the index holds a case pair (`A` and `a`,
   compared as libgit2's ignore-case index does: whole paths, ASCII case only) that the checkout
@@ -3132,7 +3147,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
 - Aborts never refuse a case pair (#511): a pick outside Browsitory (or one before #522) can
   bring one in that no up-front check sees (libgit2's merge then records one name in the index
   and writes the other's file, so the pair is split between HEAD, the index and the disk).
-  `restore_original_branch`
+  `check_out_known_tree`
   (rebase abort) and `abort_merge`'s reset collect `worktree_guard::case_pairs_for_abort` (target,
   HEAD, index, and the names on disk below the folders they name), leave every name of a pair
   out of the forced checkout (a path-limited checkout of the other paths) and put them back with
@@ -3350,7 +3365,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     back like a cherry-pick, and its `CHERRY_PICK_HEAD`/`MERGE_MSG` removed: HEAD stays at the
     last step that landed (`expected_head`), the stop is `RebaseStop::Error`, and Continue
     applies the step again. During `start_rebase` the rollback to the branch
-    (`restore_original_branch`) then starts from that clean tree; a held (or read-only) file
+    (`check_out_original_branch`) then starts from that clean tree; a held (or read-only) file
     the step stopped at is the same there as on the branch (the checkout of `onto`, or an
     earlier step, would have stopped at it first), so that checkout doesn't write it again.
   - Merge abort (also the cherry-pick and revert aborts, and a rebase abort that undoes its
@@ -3365,7 +3380,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     back. Close it, then abort again to finish.", or the plain message when nothing was put
     back yet. A file the operation added that can't be removed (Windows: held open) doesn't
     stop the rest of the abort; it is named the same way and stays for the next abort.
-  - Rebase abort back to the branch (`restore_original_branch`, a forced checkout of the whole
+  - Rebase abort back to the branch (`check_out_original_branch`, a forced checkout of the whole
     tree) needs no rollback: aborting again rewrites everything. `Written` only decides the
     message: "… Some files were already put back. …" (`HeldDuring::RebaseAbort`) once the
     checkout wrote something, the plain one before.
@@ -3628,7 +3643,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   (#167; D9-A tightened toward D9-B: a retargeted link is a new link), so with HEAD holding `D` + `d/x` unrelated merges,
   cherry-picks, reverts, stash applies, pulls, rebases and a switch to a branch with the same pair
   work, while a second collision or a differently spelled one is still refused. Rebase Abort and
-  its start rollback (`restore_original_branch`) and a sequence's rewind pass the tree they
+  its start rollback (`check_out_original_branch`) and a sequence's rewind pass the tree they
   return to as `also_known` (`*_known` variants, #161): it is a tree the user already had. The
   exemption is safe because the on-disk scan runs first and doesn't depend on it: on a
   case-insensitive file system `lstat("d")` answers with the link `D`, and the `tracked_as_link`

@@ -77,6 +77,13 @@ runs into such a lock as it finishes, after the branch already moved, isn't roll
 Once the other program is done, **Continue** finishes the rebase; **Abort** puts the branch
 back where the rebase found it.
 
+A rebase that fails earlier normally goes back to the branch as if it had never started. If the
+lock (or a file that can't be written) prevents that too, the message gives both reasons, and
+the rebase stays paused before the step that failed. Once the cause is gone, **Continue** applies
+that step again, or **Abort** goes back to the branch. Continue refuses while tracked files have
+uncommitted changes there, since they would end up in the step's commit: discard them first, or
+abort (which discards them too).
+
 ## "Couldn't show …"
 
 If a bug stops Browsitory from drawing a repository's tab, the tab shows "Couldn't show" with the

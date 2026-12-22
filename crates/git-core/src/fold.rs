@@ -126,8 +126,15 @@ pub fn fold_staged_into(
         Err(error) => {
             // `start_rebase` rolled back to the branch at the fixup commit (or never left it):
             // take the commit off again, so the changes are staged as before.
-            let _ = put_back(repo, &branch_ref, fixup, head.id());
-            Err(error)
+            match put_back(repo, &branch_ref, fixup, head.id()) {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(RebaseError::RollbackFailed {
+                    error: Box::new(error),
+                    rollback: Box::new(rollback),
+                    undoing: "Staging your changes again".to_string(),
+                    left: format!("They are in the latest commit, \"fixup! {summary}\"."),
+                }),
+            }
         }
     }
 }
