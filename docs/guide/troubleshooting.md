@@ -71,6 +71,12 @@ leave its lock file behind: if no Git program is running, delete the file the er
 the index, `index.lock` in the `.git` folder), then try again. A fetch, pull or push that stopped
 on a lock says the same; **Details** shows the file.
 
+A rebase (also a one-click history edit, **Fold staged changes** or a pull with rebase) that
+runs into such a lock as it finishes, after the branch already moved, isn't rolled back: like
+`git rebase`, it stays paused, and the status strip shows it with **Continue** and **Abort**.
+Once the other program is done, **Continue** finishes the rebase; **Abort** puts the branch
+back where the rebase found it.
+
 ## "Couldn't show …"
 
 If a bug stops Browsitory from drawing a repository's tab, the tab shows "Couldn't show" with the
