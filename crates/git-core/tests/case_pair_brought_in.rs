@@ -634,6 +634,42 @@ fn sequence_after_a_split_step(
     (dir, repo, state, main)
 }
 
+/// #1544: around a case pair the rewind writes files without a record of what was there, so a
+/// branch that can't be moved leaves the original commit's files, index and work tree agreeing;
+/// aborting again finishes.
+#[test]
+fn a_rewind_around_a_case_pair_that_cant_move_the_branch_can_be_tried_again() {
+    for pair in CASE_PAIRS {
+        let (dir, repo, state, main) = sequence_after_a_split_step(pair);
+        let branch = repo.head().unwrap().name().unwrap().to_string();
+        // The branch can be locked, but its reflog can't be written: a folder is there.
+        let log = repo.path().join("logs").join(branch);
+        std::fs::remove_file(&log).unwrap();
+        write_file(&log, "in-the-way", "");
+
+        let error = git_core::pick::abort_sequence(&repo, &state).unwrap_err();
+
+        assert!(error.to_string().contains("reflog"), "{pair:?}: {error}");
+        let status = repo.statuses(None).unwrap();
+        assert!(
+            !status.iter().any(|entry| entry
+                .status()
+                .intersects(git2::Status::WT_MODIFIED | git2::Status::WT_DELETED)),
+            "{pair:?}: the files are the index's"
+        );
+        assert_eq!(read(dir.path(), "notes").as_deref(), Some("base\n"));
+        std::fs::remove_dir_all(&log).unwrap();
+        let abort = git_core::pick::abort_sequence(&repo, &state).unwrap();
+        assert!(abort.rewound, "{pair:?}");
+        assert_eq!(common::head_id(&repo).to_string(), main, "{pair:?}");
+        assert_eq!(
+            read(dir.path(), pair.0).as_deref(),
+            Some("first\n"),
+            "{pair:?}"
+        );
+    }
+}
+
 #[test]
 fn sequence_abort_rewinds_after_a_step_brought_in_a_case_pair() {
     // The issue's comment on #522: Abort's rewind is a safe checkout of the original commit,

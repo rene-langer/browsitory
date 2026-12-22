@@ -281,7 +281,7 @@ fn a_ref_that_cant_be_moved_after_the_checkout_leaves_the_local_changes_as_they_
 #[test]
 fn local_changes_the_checkout_goes_over_come_back() {
     type Change = (&'static str, fn(&Fixture));
-    let changes: [Change; 7] = [
+    let changes: [Change; 8] = [
         ("an edit equal to the target's", |f| {
             write_file(f.dir.path(), "a.txt", "a, topic\n");
         }),
@@ -305,6 +305,9 @@ fn local_changes_the_checkout_goes_over_come_back() {
         ),
         ("an ignored file the target has", |f| {
             write_file(f.dir.path(), "x.log", "my log\n");
+        }),
+        ("an ignored folder where the target has a file", |f| {
+            write_file(f.dir.path(), "x.log/mine", "my log\n");
         }),
         ("an empty folder", |f| {
             std::fs::create_dir(f.dir.path().join("new")).unwrap();
@@ -458,6 +461,35 @@ fn a_reset_of_a_locked_branch_changes_nothing() {
     }
 }
 
+/// The branch the lock is checked on may not exist yet: the reset creates it.
+#[test]
+fn a_reset_on_a_branch_without_commits_creates_it() {
+    for mode in [ResetMode::Mixed, ResetMode::Hard] {
+        let f = fixture();
+        f.repo.set_head("refs/heads/fresh").unwrap();
+
+        reset_to(&f.repo, &f.topic.to_string(), mode).unwrap();
+
+        assert_eq!(state(&f.repo).refs["refs/heads/fresh"], Some(f.topic));
+    }
+}
+
+/// A branch file that can't be read isn't taken for a missing one, which the reset would write
+/// over.
+#[test]
+fn a_reset_of_an_unreadable_branch_changes_nothing() {
+    let f = fixture();
+    let branch = f.repo.path().join("refs/heads/main");
+    std::fs::write(&branch, "not an id\n").unwrap();
+    let index = common::index_paths(f.dir.path());
+
+    reset_to(&f.repo, &f.topic.to_string(), ResetMode::Hard).unwrap_err();
+
+    assert_eq!(std::fs::read_to_string(&branch).unwrap(), "not an id\n");
+    assert_eq!(common::index_paths(f.dir.path()), index);
+    assert_eq!(common::read(f.dir.path(), "a.txt"), "a\n");
+}
+
 /// Undo and Redo put the files and the index back before the refs.
 #[test]
 fn an_undo_that_cant_move_a_locked_ref_changes_nothing() {
@@ -571,7 +603,7 @@ fn files_that_cant_be_put_back_are_said() {
         let error = failed.expect_err(operation.name).to_string();
         assert!(error.contains("reflog"), "{}: {error}", operation.name);
         assert!(
-            error.contains("Putting the files back failed too"),
+            error.contains("Putting the files back failed too: object not found"),
             "{}: {error}",
             operation.name
         );
