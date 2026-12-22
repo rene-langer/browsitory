@@ -1199,6 +1199,10 @@ pub enum RemoteError {
     /// Uploading the Git LFS objects of a push failed (#1470); nothing of it was sent.
     #[error("{0}")]
     Lfs(String),
+    /// The checkout ran, but HEAD or the branch couldn't be moved, and the files didn't all come
+    /// back (#1544).
+    #[error(transparent)]
+    FilesNotPutBack(#[from] crate::before_checkout::FilesNotPutBack),
 }
 
 impl RemoteError {
@@ -3111,8 +3115,11 @@ fn pull_into_unborn(
         &crate::worktree_guard::GuardSource::Tree(&upstream_tree),
         None,
     )?;
-    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
-    repo.reference(branch_ref, upstream_commit.id(), false, "initial pull")?;
+    crate::before_checkout::check_unlocked(repo, branch_ref)?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &upstream_tree)?;
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree, &before)?;
+    repo.reference(branch_ref, upstream_commit.id(), false, "initial pull")
+        .map_err(|error| before.put_back::<RemoteError>(repo, error))?;
     Ok(PullOutcome::FastForwarded { upstream_ref })
 }
 
@@ -3141,8 +3148,11 @@ fn fast_forward_pull(
         Some(&repo.head()?.peel_to_tree()?),
     )?;
     let local_ref = format!("refs/heads/{local_branch}");
-    check_out_pulled_tree(repo, upstream_commit, &upstream_tree)?;
-    repo.reference(&local_ref, upstream_oid, true, "pull: Fast-forward")?;
+    crate::before_checkout::check_unlocked(repo, &local_ref)?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &upstream_tree)?;
+    check_out_pulled_tree(repo, upstream_commit, &upstream_tree, &before)?;
+    repo.reference(&local_ref, upstream_oid, true, "pull: Fast-forward")
+        .map_err(|error| before.put_back::<RemoteError>(repo, error))?;
 
     Ok(PullOutcome::FastForwarded { upstream_ref })
 }
@@ -3154,6 +3164,7 @@ fn check_out_pulled_tree(
     repo: &Repository,
     upstream_commit: &git2::Commit<'_>,
     upstream_tree: &git2::Tree<'_>,
+    before: &crate::before_checkout::BeforeCheckout,
 ) -> Result<(), RemoteError> {
     let checked_out = crate::outside_cone::around(
         repo,
@@ -3163,11 +3174,10 @@ fn check_out_pulled_tree(
             checkout.safe();
             // A checkout that stops part-way (a file another program holds open, a read-only
             // file) is rolled back, so the pull can be tried again (#321).
-            let written = crate::partial_checkout::Written::default();
-            let filters = written.record(repo, &mut checkout);
+            let filters = before.record(repo, &mut checkout);
             repo.checkout_tree(upstream_commit.as_object(), Some(&mut checkout))
                 .map_err(|error| {
-                    let restored = crate::partial_checkout::roll_back(repo, &written);
+                    let restored = crate::partial_checkout::roll_back(repo, before.written());
                     if error.code() == ErrorCode::Conflict {
                         RemoteError::CheckoutConflict
                     } else {

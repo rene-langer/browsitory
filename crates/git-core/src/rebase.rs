@@ -144,8 +144,9 @@ pub enum RebaseError {
     },
     /// A started rebase failed and isn't back on its branch: rolling back would
     /// force-check-out over a moved branch (its `finish` failed, which may already have moved
-    /// it, or the branch moved during the start, #1539), or the rollback failed as well
-    /// (`error` is then a `RollbackFailed`, #1542). The rebase stays paused at `state`, so the
+    /// it, or the branch moved during the start, #1539) or drop a commit someone else made on
+    /// the detached HEAD (#1546), or the rollback failed as well (`error` is then a
+    /// `RollbackFailed`, #1542). The rebase stays paused at `state`, so the
     /// caller keeps it for Continue (which retries) or Abort, as `git rebase` stays in progress.
     #[error("{error}")]
     StillPaused {
@@ -156,7 +157,7 @@ pub enum RebaseError {
 }
 
 /// `error`'s text, ended with a full stop.
-fn sentence(error: &RebaseError) -> String {
+pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
     let text = error.to_string();
     if text.ends_with('.') {
         text
@@ -741,17 +742,36 @@ pub(crate) fn put_back_heads_tree(
 }
 
 /// Whether a started rebase that failed is rolled back to its branch: only while no `finish`
-/// ran and the branch is where the rebase found it (#1539). A `finish` may fail after it moved
-/// the branch (another git process holds HEAD's lock), and the rollback's forced checkout of
-/// the moved branch would drop a commit made on the detached HEAD meanwhile; git's rebase
-/// likewise stays in progress when its last ref update fails.
+/// ran and the branch is where the rebase found it (#1539), and HEAD holds nothing but the
+/// rebase's own commits (#1546). A `finish` may fail after it moved the branch (another git
+/// process holds HEAD's lock), and the rollback would drop a commit someone else (a hook, a
+/// terminal) made on the detached HEAD meanwhile; git's rebase likewise stays in progress
+/// whatever fails.
 fn rolls_back(repo: &Repository, state: &RebaseState) -> bool {
     state.cursor < state.plan.len()
+        && head_at_expected(repo, state).unwrap_or(false)
+        && holds_own_commits_only(repo, state).unwrap_or(false)
         && repo
             .find_reference(&state.original_branch_ref)
             .ok()
             .and_then(|reference| reference.target())
             == Some(state.original_tip)
+}
+
+/// Every commit from `expected_head` down to `onto` is one a step landed: a step also lands on a
+/// commit made meanwhile, which `expected_head` then has below it (#1546).
+fn holds_own_commits_only(repo: &Repository, state: &RebaseState) -> Result<bool, git2::Error> {
+    let mut id = state.expected_head;
+    while id != state.onto {
+        let parent = repo.find_commit(id)?.parent_id(0)?;
+        // A squash/fixup group under way is one commit, listed in `rewritten` once it ends.
+        let group = state.group_start_parent == Some(parent);
+        if !group && !state.rewritten.iter().any(|(_, landed)| *landed == id) {
+            return Ok(false);
+        }
+        id = parent;
+    }
+    Ok(true)
 }
 
 /// `pre-rebase <upstream>`, as `git rebase` runs it before it changes anything (#1360): a hook
@@ -1972,6 +1992,8 @@ pub struct RebaseAbort {
 ///   git has nothing else paused: go back to the branch with a forced checkout, as `git rebase
 ///   --abort` does. `restored: true`. A branch that a failed `finish` already moved to HEAD
 ///   (#1539) is first put back at that tip, as `git rebase --abort` resets it.
+/// - A fold's Abort that got back to the branch but couldn't take the `fixup!` commit off
+///   ([`is_half_aborted_fold`]) is finished: `restored: true` (#1545).
 /// - Otherwise (the rebase diverged) HEAD and every ref stay where they are. With HEAD still at
 ///   `expected_head`, this rebase's paused step is undone like `git cherry-pick --abort`; with
 ///   HEAD moved, only git's paused-pick state is forgotten, so work staged elsewhere survives.
@@ -2010,14 +2032,11 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
         // A file another program holds open is named (#303, in `check_out_original`).
         check_out_original_branch(repo, &state.original_branch_ref, state.original_tip)?;
         reattach_original_branch(repo, &state.original_branch_ref)?;
-        if let Some(base) = state.fold_base {
-            // A paused fold (#883): the branch is back at the fold's fixup commit; take it off,
-            // so its changes are staged again as before the fold.
-            crate::fold::put_back(repo, &state.original_branch_ref, state.original_tip, base)?;
-        }
-        // `git rebase --abort` puts the autostash back (#1332).
-        crate::autostash::apply(repo, &crate::autostash::rebase_file(repo))?;
-        return Ok(RebaseAbort { restored: true });
+        return back_on_branch(repo, state);
+    }
+    if !other_operation && is_half_aborted_fold(repo, state)? {
+        crate::commit::clear_operation_files(repo)?;
+        return back_on_branch(repo, state);
     }
     if at_expected {
         let own_conflicts = crate::repo::no_operation(repo) && {
@@ -2038,6 +2057,32 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
     // HEAD isn't back on the branch: the autostash waits in the stash list instead.
     crate::autostash::keep(repo, &crate::autostash::rebase_file(repo))?;
     Ok(RebaseAbort { restored: false })
+}
+
+/// The end of an Abort, once HEAD is back on the branch at `original_tip`.
+fn back_on_branch(repo: &Repository, state: &RebaseState) -> Result<RebaseAbort, RebaseError> {
+    // `git rebase --abort` puts the autostash back (#1332). Before the fold's changes are staged
+    // again: it was made on the `fixup!` commit, and a pop refuses over staged changes.
+    crate::autostash::apply(repo, &crate::autostash::rebase_file(repo))?;
+    if let Some(base) = state.fold_base {
+        // A paused fold (#883): the branch is back at the fold's fixup commit; take it off,
+        // so its changes are staged again as before the fold.
+        crate::fold::put_back(repo, &state.original_branch_ref, state.original_tip, base)?;
+    }
+    Ok(RebaseAbort { restored: true })
+}
+
+/// An Abort of a fold went back to the branch and then couldn't take the `fixup!` commit off,
+/// the branch being locked (#1545): HEAD is on the branch, still at that commit. A branch moved
+/// or committed on since isn't. Taking the commit off moves only the branch, so whatever was
+/// edited or staged since stays.
+fn is_half_aborted_fold(repo: &Repository, state: &RebaseState) -> Result<bool, git2::Error> {
+    if state.fold_base.is_none() {
+        return Ok(false);
+    }
+    let head = repo.head()?;
+    Ok(head.name().ok() == Some(state.original_branch_ref.as_str())
+        && head.target() == Some(state.original_tip))
 }
 
 /// Undoes an in-progress rebase: the original branch ref is never touched while a rebase runs —

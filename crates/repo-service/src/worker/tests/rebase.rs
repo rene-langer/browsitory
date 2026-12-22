@@ -316,6 +316,92 @@ fn a_started_rebase_whose_rollback_fails_stays_paused_for_abort() {
     assert!(handle.get_status().unwrap().is_empty());
 }
 
+/// #1546: a commit made on the detached HEAD before a step failed stays there: the rebase is
+/// kept, reported as interrupted, and Abort leaves HEAD on that commit.
+#[cfg(unix)]
+#[test]
+fn a_started_rebase_that_fails_after_a_foreign_commit_is_kept_as_interrupted() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = init_repo();
+    let head = |repo: &Repository| repo.head().unwrap().peel_to_commit().unwrap().id();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    let onto = head(&repo);
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    let a = head(&repo);
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    // The signing key doesn't exist, so the step can't be signed.
+    install_hook(
+        &repo,
+        "post-checkout",
+        "git -c core.hooksPath=/dev/null commit -q --allow-empty -m mine\n\
+         git config gpg.format ssh; git config user.signingKey /nowhere\n\
+         git config commit.gpgSign true",
+    );
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    let plan = vec![git_core::rebase::RebasePlanEntry {
+        commit_id: a.to_string(),
+        action: git_core::rebase::RebaseAction::Pick,
+        combined_message: None,
+    }];
+
+    handle
+        .start_rebase(onto.to_string(), plan, None)
+        .unwrap_err();
+
+    let rebase = handle.get_head_info().unwrap().rebase.expect("kept");
+    assert_eq!(
+        rebase.health,
+        git_core::rebase::RebaseHealth::Diverged(git_core::rebase::RebaseDivergence::HeadMoved)
+    );
+    assert!(handle.rebase_continue().is_err());
+    assert!(!handle.abort_rebase().unwrap().restored);
+    assert_eq!(rebase_progress(&handle), None);
+    let reopened = Repository::open(dir.path()).unwrap();
+    let mine = reopened.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(mine.summary().unwrap(), Some("mine"));
+    assert_eq!(reopened.refname_to_id(&branch).unwrap(), a);
+}
+
+/// #1545: an Abort of a fold that couldn't take the `fixup!` commit off is finished by the next.
+#[cfg(unix)]
+#[test]
+fn a_folds_abort_that_failed_half_way_is_finished_by_the_next() {
+    let (dir, repo) = init_repo();
+    let head = |repo: &Repository| repo.head().unwrap().peel_to_commit().unwrap().id();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    let a = head(&repo).to_string();
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "add b");
+    let b = head(&repo);
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    install_hook(&repo, "post-checkout", "touch .git/HEAD.lock");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    write_file(dir.path(), "a.txt", "a, folded\n");
+    handle.stage_file("a.txt".to_string()).unwrap();
+    assert!(handle.fold_staged(a).is_err());
+    std::fs::remove_file(repo.path().join("HEAD.lock")).unwrap();
+    let lock = repo.path().join(format!("{branch}.lock"));
+    std::fs::write(&lock, "").unwrap();
+    assert!(handle.abort_rebase().is_err());
+    std::fs::remove_file(&lock).unwrap();
+
+    let abort = handle.abort_rebase().unwrap();
+
+    assert!(abort.restored);
+    assert_eq!(rebase_progress(&handle), None);
+    assert_eq!(head(&Repository::open(dir.path()).unwrap()), b);
+    assert_eq!(staged_content(dir.path(), "a.txt"), "a, folded\n");
+}
+
 /// The index entry of `path`'s content, as text.
 fn staged_content(path: &Path, file: &str) -> String {
     let repo = Repository::open(path).unwrap();

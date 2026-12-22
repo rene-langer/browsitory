@@ -988,6 +988,12 @@ fn guarded_update(
             return Ok(());
         }
         check_submodule_tree(&sub, &tree, head.as_ref(), policy)?;
+        // Each checkout below comes before HEAD (or the branch) moves (#1544).
+        let branch = match sub.head() {
+            Ok(head) if step == Some(Step::FastForward) => head.name().ok().map(str::to_string),
+            _ => None,
+        };
+        crate::before_checkout::check_unlocked(&sub, branch.as_deref().unwrap_or("HEAD"))?;
         if step == Some(Step::FastForward) {
             // libgit2's default (safe) checkout, then the branch moves, as git's fast-forward.
             let mut checkout = git2::build::CheckoutBuilder::new();

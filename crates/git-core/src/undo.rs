@@ -1017,6 +1017,15 @@ pub fn restore(
         }
     }
 
+    // A ref another git process holds locked would stop the restore once the files are written
+    // (#1544).
+    for name in &changed_refs {
+        crate::before_checkout::check_unlocked(repo, name)?;
+    }
+    if head_differs {
+        crate::before_checkout::check_unlocked(repo, "HEAD")?;
+    }
+
     // 2. Write: worktree first (most likely to fail), then index, refs, HEAD.
     if let Some(change) = &worktree {
         change.apply(repo)?;

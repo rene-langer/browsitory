@@ -55,7 +55,8 @@ pub enum ResetError {
 /// hard `git_reset` end with `cleanup_state`, which would delete `BISECT_LOG` (and a terminal
 /// rebase's or cherry-pick list's state), so those two are done here step by step, as libgit2
 /// does them, with `commit::clear_operation_files` instead (#249). Unlike libgit2, which moves
-/// HEAD before it writes the index, the index is written first, as `git reset` does (#796).
+/// HEAD before it writes the index, the index is written first, as `git reset` does (#796). A ref
+/// another git process holds locked is noticed before anything is written (#1544).
 pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(), ResetError> {
     if mode == ResetMode::Hard {
         crate::valueless_setting::refuse_for_checkout::<ResetError>(repo)?;
@@ -71,6 +72,7 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
         crate::orig_head::record(repo)?;
         repo.reset(target.as_object(), ResetType::Soft, None)?;
     } else {
+        crate::before_checkout::check_unlocked(repo, &moved_ref(repo)?)?;
         let tree = target.tree()?;
         let mut index = repo.index()?;
         index.read(false)?;
@@ -148,29 +150,32 @@ fn check_out(
     Ok(())
 }
 
-/// Points the ref HEAD ends at (a branch, or HEAD itself when detached) at `target`, with git's
-/// reflog message, as libgit2's `git_reset` (`git_reference__update_terminal`) does. The
-/// symbolic chain is followed to its end, so a branch that is a symbolic ref to another
-/// (`git symbolic-ref refs/heads/alias refs/heads/main`) stays an alias and the branch it names
-/// moves; libgit2 writes HEAD's reflog too when it ends at that branch.
+/// Points the ref HEAD ends at at `target`, with git's reflog message, as libgit2's `git_reset`
+/// (`git_reference__update_terminal`) does; libgit2 writes HEAD's reflog too when it ends at that
+/// branch.
 fn move_head(repo: &Repository, target: Oid) -> Result<(), git2::Error> {
+    let message = format!("reset: moving to {target}");
+    repo.reference(&moved_ref(repo)?, target, true, &message)?;
+    Ok(())
+}
+
+/// The ref HEAD ends at: a branch (an unborn one too, which a reset creates, as libgit2 does), or
+/// HEAD itself when detached. The symbolic chain is followed to its end, so a branch that is a
+/// symbolic ref to another (`git symbolic-ref refs/heads/alias refs/heads/main`) stays an alias
+/// and the branch it names moves.
+fn moved_ref(repo: &Repository) -> Result<String, git2::Error> {
     // git's and libgit2's limit on nested symbolic refs.
     const MAX_NESTING: usize = 5;
-    let message = format!("reset: moving to {target}");
     let mut name = "HEAD".to_string();
     for _ in 0..=MAX_NESTING {
         let next = match repo.find_reference(&name) {
             Ok(reference) => reference.symbolic_target()?.map(str::to_string),
-            // An unborn branch: create it, as libgit2 does.
             Err(error) if error.code() == git2::ErrorCode::NotFound => None,
             Err(error) => return Err(error),
         };
         match next {
             Some(next) => name = next,
-            None => {
-                repo.reference(&name, target, true, &message)?;
-                return Ok(());
-            }
+            None => return Ok(name),
         }
     }
     Err(git2::Error::from_str(&format!(

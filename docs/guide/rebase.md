@@ -163,3 +163,6 @@ back and Continue again, or abort and start over. A rebase whose last step faile
 already moved the branch (another Git program held a lock) is not interrupted: it stays paused,
 and Continue finishes it (see
 [Troubleshooting](troubleshooting.md#another-git-program-is-using-the-repository)).
+A rebase whose step fails after something else (a hook, a terminal) made a commit on top of the
+rebased ones isn't rolled back either, so that commit isn't lost. If it is on HEAD, the rebase is
+interrupted: abort it, and HEAD stays on that commit.

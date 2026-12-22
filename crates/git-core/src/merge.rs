@@ -117,6 +117,10 @@ pub enum MergeError {
     /// refused with git's words; nothing changed.
     #[error(transparent)]
     Unverified(#[from] crate::signing::UnverifiedCommit),
+    /// The checkout ran, but HEAD or the branch couldn't be moved, and the files didn't all come
+    /// back (#1544).
+    #[error(transparent)]
+    FilesNotPutBack(#[from] crate::before_checkout::FilesNotPutBack),
 }
 
 /// Why Mark resolved didn't stage a folder (`MergeError::FolderNotStaged`, #213).
@@ -399,10 +403,13 @@ fn start_clean_merge(
         // A file another program holds open: say so, not libgit2's raw error (#303).
         // A sparse checkout's files outside the cone stay out (#1185).
         let their_tree = their_commit.tree()?;
+        let mut head_ref = repo.head()?;
+        crate::before_checkout::check_unlocked(repo, head_ref.name()?)?;
+        let before = crate::before_checkout::BeforeCheckout::of(repo, &their_tree)?;
         let outcome = crate::outside_cone::Outcome::Tree(&their_tree);
         crate::outside_cone::around(repo, outcome, || {
             let mut checkout = git2::build::CheckoutBuilder::new();
-            let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+            let filters = before.record(repo, &mut checkout);
             repo.checkout_tree(their_commit.as_object(), Some(&mut checkout))
                 .map_err(crate::worktree_guard::held_open::<MergeError>(
                     repo.workdir(),
@@ -410,7 +417,6 @@ fn start_clean_merge(
                 ))?;
             Ok::<_, MergeError>(filters.check()?)
         })?;
-        let mut head_ref = repo.head()?;
         // git names what was merged as it was given: `merge feature`, `merge origin/x`; a pull
         // says `pull`.
         let message = if opts.pull {
@@ -418,7 +424,9 @@ fn start_clean_merge(
         } else {
             format!("merge {}: Fast-forward", short_ref_name(target))
         };
-        head_ref.set_target(their_commit.id(), &message)?;
+        head_ref
+            .set_target(their_commit.id(), &message)
+            .map_err(|error| before.put_back::<MergeError>(repo, error))?;
         return Ok(MergeOutcome::FastForwarded);
     }
 
@@ -504,10 +512,12 @@ fn merge_into_unborn(
         &crate::worktree_guard::GuardSource::Tree(&their_tree),
         None,
     )?;
+    crate::before_checkout::check_unlocked(repo, &branch_ref)?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &their_tree)?;
     let outcome = crate::outside_cone::Outcome::Tree(&their_tree);
     crate::outside_cone::around(repo, outcome, || {
         let mut checkout = git2::build::CheckoutBuilder::new();
-        let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+        let filters = before.record(repo, &mut checkout);
         repo.checkout_tree(their_commit.as_object(), Some(&mut checkout))
             .map_err(crate::worktree_guard::held_open::<MergeError>(
                 repo.workdir(),
@@ -515,7 +525,8 @@ fn merge_into_unborn(
             ))?;
         Ok::<_, MergeError>(filters.check()?)
     })?;
-    repo.reference(&branch_ref, their_commit.id(), false, "initial pull")?;
+    repo.reference(&branch_ref, their_commit.id(), false, "initial pull")
+        .map_err(|error| before.put_back::<MergeError>(repo, error))?;
     Ok(MergeOutcome::FastForwarded)
 }
 

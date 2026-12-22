@@ -42,6 +42,8 @@ struct Record {
     /// `name~<label>`, never over an existing entry, and leaves `name.lock` behind when writing
     /// a conflict's merged content fails.
     conflicts: Vec<(Vec<u8>, Before, Vec<OsString>)>,
+    /// Runs once the checkout is planned, before it writes anything.
+    before_first_write: Option<Box<dyn FnOnce()>>,
 }
 
 /// A work-tree path before the checkout.
@@ -105,6 +107,28 @@ impl Written {
         builder: &mut git2::build::CheckoutBuilder<'_>,
     ) -> crate::external_filter::FilterGuard {
         crate::hardlink::install(repo, builder, Some(self.clone()))
+    }
+
+    /// Runs `action` once the recorded checkout is planned and sure to run, before it writes or
+    /// removes anything.
+    pub(crate) fn before_first_write(&self, action: impl FnOnce() + 'static) {
+        self.0.borrow_mut().before_first_write = Some(Box::new(action));
+    }
+
+    /// The recorded checkout is about to write.
+    pub(crate) fn about_to_write(&self) {
+        let action = self.0.borrow_mut().before_first_write.take();
+        if let Some(action) = action {
+            action();
+        }
+    }
+
+    /// Leaves the paths `skip` names out of the record: the caller puts them back itself.
+    pub(crate) fn forget(&self, skip: impl Fn(&[u8]) -> bool) {
+        self.settle();
+        let mut record = self.0.borrow_mut();
+        record.done.retain(|path| !skip(path));
+        record.planned.retain(|(path, _)| !skip(path));
     }
 
     pub(crate) fn set_workdir(&self, workdir: &Path) {
@@ -194,7 +218,7 @@ impl Written {
     }
 
     /// The recorded paths, sorted, each once.
-    fn paths(&self) -> Vec<Vec<u8>> {
+    pub(crate) fn paths(&self) -> Vec<Vec<u8>> {
         self.settle();
         let mut paths = self.0.borrow().done.clone();
         paths.sort();
@@ -294,13 +318,24 @@ impl Listings {
 /// Why a roll back or roll forward stopped. The caller then reports the operation's own error,
 /// libgit2's, unchanged: the files are not as the friendly message would say.
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(crate) enum Unfinished {
     Git(git2::Error),
     Io(std::io::Error),
     CaseCollision(crate::CaseCollision),
     CasePair(crate::CasePair),
     CaseConfig(crate::CaseConfigUnreadable),
+}
+
+impl std::fmt::Display for Unfinished {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Git(error) => write!(f, "{error}"),
+            Self::Io(error) => write!(f, "{error}"),
+            Self::CaseCollision(error) => write!(f, "{error}"),
+            Self::CasePair(error) => write!(f, "{error}"),
+            Self::CaseConfig(error) => write!(f, "{error}"),
+        }
+    }
 }
 
 impl From<crate::CaseConfigUnreadable> for Unfinished {

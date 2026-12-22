@@ -86,6 +86,9 @@ pub(crate) fn install(
                         }
                     }
                 }
+                if let Some(written) = &written {
+                    written.about_to_write();
+                }
             }
             if let (Some(path), Some(written)) = (path, &written) {
                 written.push(crate::partial_checkout::path_bytes(path));
