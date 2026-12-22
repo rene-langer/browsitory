@@ -1710,6 +1710,110 @@ fn a_commit_made_after_a_failed_finish_survives_continue_and_abort() {
     );
 }
 
+/// `[Drop "add a", Pick "add b"]` on `topic`, started with a `post-commit` hook that creates
+/// `lock` (relative to the work tree) once "add b" lands: `finish` then fails on it.
+#[cfg(unix)]
+fn start_with_lock_after_the_last_step(
+    lock: &str,
+) -> (
+    tempfile::TempDir,
+    git2::Repository,
+    git2::Oid,
+    Result<(RebaseState, RebaseStepResult), RebaseError>,
+) {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "base.txt", "v1\n");
+    commit_all(&repo, "base commit");
+    let onto = commit_id_at(&repo, 0);
+    {
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("topic", &base, false).unwrap();
+    }
+    repo.set_head("refs/heads/topic").unwrap();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "add a");
+    write_file(dir.path(), "b.txt", "b\n");
+    commit_all(&repo, "add b");
+    let original_tip = branch_tip(&repo, "refs/heads/topic");
+    let ids: Vec<String> = git_core::rebase::commits_since(&repo, &onto)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    common::install_hook(
+        &repo.path().join("hooks"),
+        "post-commit",
+        &format!("touch {lock}"),
+    );
+
+    let started =
+        git_core::rebase::start_rebase(&repo, &onto, vec![dropped(&ids[0]), pick(&ids[1])]);
+
+    std::fs::remove_file(repo.path().join("hooks/post-commit")).unwrap();
+    std::fs::remove_file(dir.path().join(lock)).unwrap();
+    (dir, repo, original_tip, started)
+}
+
+/// The state a failed start kept, its error checked.
+#[cfg(unix)]
+fn kept_state(started: Result<(RebaseState, RebaseStepResult), RebaseError>) -> RebaseState {
+    match started {
+        Err(RebaseError::StillPaused { error, state }) => {
+            assert!(
+                matches!(&*error, RebaseError::Git(e) if e.code() == git2::ErrorCode::Locked),
+                "{error:?}"
+            );
+            assert_eq!(state.cursor, state.plan.len());
+            assert_eq!(state.stop, RebaseStop::Error);
+            *state
+        }
+        other => panic!("expected StillPaused, got {other:?}"),
+    }
+}
+
+/// #1539: a started rebase whose `finish` moved the branch and then failed is not rolled back:
+/// its state comes back with the error, and Continue finishes it.
+#[cfg(unix)]
+#[test]
+fn a_started_rebase_whose_finish_fails_after_moving_the_branch_stays_paused() {
+    let (_dir, repo, original_tip, started) = start_with_lock_after_the_last_step(".git/HEAD.lock");
+    let mut state = kept_state(started);
+
+    assert!(repo.head_detached().unwrap());
+    assert_eq!(repo.head().unwrap().target(), Some(state.expected_head));
+    assert_ne!(state.expected_head, original_tip);
+    assert_eq!(branch_tip(&repo, "refs/heads/topic"), state.expected_head);
+    assert_eq!(rebase_health(&repo, &state).unwrap(), RebaseHealth::Paused);
+
+    let result = git_core::rebase::rebase_continue(&repo, &mut state).unwrap();
+
+    assert_eq!(result, RebaseStepResult::Done);
+    assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/topic");
+    assert_eq!(branch_tip(&repo, "refs/heads/topic"), state.expected_head);
+}
+
+/// #1539: a started rebase whose `finish` failed before it moved the branch (its ref is locked)
+/// stays paused too, as git's rebase stays in progress; Abort goes back to the branch.
+#[cfg(unix)]
+#[test]
+fn a_started_rebase_whose_finish_fails_before_moving_the_branch_stays_paused() {
+    let (dir, repo, original_tip, started) =
+        start_with_lock_after_the_last_step(".git/refs/heads/topic.lock");
+    let state = kept_state(started);
+
+    assert!(repo.head_detached().unwrap());
+    assert_eq!(repo.head().unwrap().target(), Some(state.expected_head));
+    assert_eq!(branch_tip(&repo, "refs/heads/topic"), original_tip);
+    assert_eq!(rebase_health(&repo, &state).unwrap(), RebaseHealth::Paused);
+
+    let abort = git_core::rebase::abort_rebase(&repo, &state).unwrap();
+
+    assert!(abort.restored);
+    assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/topic");
+    assert_eq!(branch_tip(&repo, "refs/heads/topic"), original_tip);
+    assert!(dir.path().join("a.txt").exists());
+}
+
 #[test]
 fn the_branch_errors_name_the_short_branch() {
     assert_eq!(
