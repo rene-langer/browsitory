@@ -124,9 +124,28 @@ pub enum RebaseError {
     /// A pull's rebase is done, but `submodule.recurse` couldn't move every submodule (#1411).
     #[error(transparent)]
     SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
-    /// A started rebase failed where rolling back would force-check-out over a moved branch:
-    /// its `finish` failed (it may already have moved the branch), or the branch moved during
-    /// the start (#1539). Nothing is rolled back; the rebase stays paused at `state`, so the
+    /// Continue would apply its step over uncommitted changes that aren't the step's (#1542);
+    /// nothing changed.
+    #[error("{}", changes_in_the_way_message(paths))]
+    ChangesInTheWay { paths: Vec<String> },
+    /// An operation failed and undoing it failed too (#1542): both reasons, `undoing` naming
+    /// what failed second and `left` what that leaves the user with.
+    #[error(
+        "{} {undoing} failed too: {} {left}",
+        sentence(error),
+        sentence(rollback)
+    )]
+    RollbackFailed {
+        #[source]
+        error: Box<RebaseError>,
+        rollback: Box<RebaseError>,
+        undoing: String,
+        left: String,
+    },
+    /// A started rebase failed and isn't back on its branch: rolling back would
+    /// force-check-out over a moved branch (its `finish` failed, which may already have moved
+    /// it, or the branch moved during the start, #1539), or the rollback failed as well
+    /// (`error` is then a `RollbackFailed`, #1542). The rebase stays paused at `state`, so the
     /// caller keeps it for Continue (which retries) or Abort, as `git rebase` stays in progress.
     #[error("{error}")]
     StillPaused {
@@ -134,6 +153,30 @@ pub enum RebaseError {
         error: Box<RebaseError>,
         state: Box<RebaseState>,
     },
+}
+
+/// `error`'s text, ended with a full stop.
+fn sentence(error: &RebaseError) -> String {
+    let text = error.to_string();
+    if text.ends_with('.') {
+        text
+    } else {
+        format!("{text}.")
+    }
+}
+
+/// The refusal copy for [`RebaseError::ChangesInTheWay`].
+fn changes_in_the_way_message(paths: &[String]) -> String {
+    let first = paths.first().map(String::as_str).unwrap_or("");
+    let which = match paths.len() {
+        0 | 1 => first.to_string(),
+        2 => format!("{first} and 1 other file"),
+        n => format!("{first} and {} other files", n - 1),
+    };
+    format!(
+        "You have uncommitted changes to {which} that belong to no step of the rebase. Discard \
+         them, then continue, or abort the rebase."
+    )
 }
 
 /// The refusal copy for [`RebaseError::RestLeft`]: the first path, and how many others there are.
@@ -583,12 +626,19 @@ fn start_clean_rebase(
         Ok::<_, RebaseError>(filters.check()?)
     })?;
     // git's message, not libgit2's `checkout: moving from …`, which `@{-1}` reads (#1330).
-    repo.reference(
+    if let Err(error) = repo.reference(
         "HEAD",
         onto_commit.id(),
         true,
         &format!("rebase (start): checkout {onto}"),
-    )?;
+    ) {
+        // Nothing started: HEAD is still on the branch, so its files come back (#1542).
+        return Err(put_back_heads_tree(
+            repo,
+            error.into(),
+            &original_branch_ref,
+        ));
+    }
     // As git's rebase once it detached at its base (#1368).
     crate::hooks::run_post_checkout(repo, original_tip, onto_commit.id(), &mut hooks);
 
@@ -610,8 +660,8 @@ fn start_clean_rebase(
     // Everything past the detach above must roll back on failure: an `Err` escaping here would
     // otherwise leave the repo on a detached HEAD with no `RebaseState` anywhere for the caller
     // to abort with (`worker.rs` only stores the state on `Ok`), stranding the user with no
-    // in-app way back to their branch. Except where the rollback's forced checkout would land on
-    // a moved branch (see `rolls_back`): the state goes back with the error instead.
+    // in-app way back to their branch. Where the rollback's forced checkout would land on a moved
+    // branch (see `rolls_back`), or fails, the state goes back with the error instead.
     match advance(repo, &mut state, &mut hooks) {
         Ok(result) => Ok((state, result)),
         // `stop` is still `Error`: `advance` sets another one only when it returns `Ok`.
@@ -620,14 +670,72 @@ fn start_clean_rebase(
             state: Box::new(state),
         }),
         Err(err) => {
-            // Best-effort: report the *original* failure even if the rollback itself fails,
-            // since that's the actionable one. A step whose checkout stopped part-way was
-            // already rolled back in `advance` (#329), so this checkout starts from the clean
-            // tree of the last step that landed. A file held open (or read-only) that the step
-            // stopped at is the same there as on the branch (the checkout of `onto`, or an
-            // earlier step, would have stopped at it otherwise), so it isn't written again.
-            let _ = restore_original_branch(repo, &state.original_branch_ref, state.original_tip);
-            Err(err)
+            // A step whose checkout stopped part-way was already rolled back in `advance`
+            // (#329), so this checkout starts from the clean tree of the last step that landed.
+            // A file held open (or read-only) that the step stopped at is the same there as on
+            // the branch (the checkout of `onto`, or an earlier step, would have stopped at it
+            // otherwise), so it isn't written again.
+            let restored =
+                check_out_original_branch(repo, &state.original_branch_ref, state.original_tip)
+                    .inspect_err(|_| {
+                        let _ = check_out_step(repo);
+                    })
+                    .and_then(|()| reattach_original_branch(repo, &state.original_branch_ref));
+            match restored {
+                Ok(()) => Err(err),
+                Err(rollback) => Err(keep_after_failed_rollback(repo, state, err, rollback)),
+            }
+        }
+    }
+}
+
+/// A started rebase that failed with `error` and whose rollback failed with `rollback` (#1542):
+/// kept paused before the step that failed, as `git rebase` stays in progress there, unless HEAD
+/// did get back to the branch.
+fn keep_after_failed_rollback(
+    repo: &Repository,
+    mut state: RebaseState,
+    error: RebaseError,
+    rollback: RebaseError,
+) -> RebaseError {
+    let back = repo
+        .head()
+        .is_ok_and(|head| head.name().ok() == Some(state.original_branch_ref.as_str()));
+    let failed = |left: &str| RebaseError::RollbackFailed {
+        error: Box::new(error),
+        rollback: Box::new(rollback),
+        undoing: format!("Going back to {}", short_branch(&state.original_branch_ref)),
+        left: left.to_string(),
+    };
+    if back {
+        return failed("The branch is checked out again.");
+    }
+    let error = Box::new(failed("The rebase is paused: continue or abort it."));
+    state.stop = RebaseStop::Error;
+    RebaseError::StillPaused {
+        error,
+        state: Box::new(state),
+    }
+}
+
+/// After a checkout whose ref update then failed with `error`, HEAD still on `branch_ref`: puts
+/// HEAD's files back, as before the operation (which started without local changes). Returns
+/// the error to report.
+pub(crate) fn put_back_heads_tree(
+    repo: &Repository,
+    error: RebaseError,
+    branch_ref: &str,
+) -> RebaseError {
+    match check_out_step(repo) {
+        Ok(()) => error,
+        Err(rollback) => {
+            let branch = short_branch(branch_ref);
+            RebaseError::RollbackFailed {
+                error: Box::new(error),
+                rollback: Box::new(rollback),
+                undoing: format!("Putting the files of {branch} back"),
+                left: "Discard all changes to finish it.".to_string(),
+            }
         }
     }
 }
@@ -841,6 +949,16 @@ pub fn rebase_continue_with_rest(
     }
     let hooks = &mut hooks;
     let resume = resume_kind(repo, state)?;
+    if matches!(resume, Resume::Reapply) {
+        // The step would be committed with whatever is staged: a user's change, or what a
+        // rollback that failed half-way left of the branch's tree (#1542). The index is read
+        // anew: a checkout that failed changed the copy in memory only.
+        repo.index()?.read(true)?;
+        let paths = local_changes(repo)?;
+        if !paths.is_empty() {
+            return Err(RebaseError::ChangesInTheWay { paths });
+        }
+    }
     if matches!(resume, Resume::Land) {
         let left = edit_rest(repo, state)?;
         if !left.is_empty() {
@@ -1285,6 +1403,11 @@ fn advance(
             continue;
         }
 
+        if finish_reword(repo, state, hooks)? {
+            state.cursor += 1;
+            continue;
+        }
+
         let commit = repo.find_commit(Oid::from_str(&entry.commit_id)?)?;
 
         if state.group_start_parent.is_none() && starts_a_group(&state.plan, state.cursor) {
@@ -1541,7 +1664,13 @@ fn land_current_step(
         )?;
         state.expected_head = picked;
         crate::commit::run_post_commit(repo, hooks);
-        land_amend(repo, state, hooks, action, picked, amended)?;
+        if let Err(error) = land_amend(repo, state, hooks, action, picked, amended) {
+            // The pick landed: the step is no pick in progress any more, and the entry tells
+            // Continue that only the amend is left (`finish_reword`).
+            state.rewritten.push((original_commit.id(), picked));
+            let _ = crate::commit::clear_operation_files(repo);
+            return Err(error);
+        }
         return after_landed(repo, state, hooks, true);
     }
     crate::commit::create_signed_reporting(
@@ -1563,6 +1692,41 @@ fn land_current_step(
     state.expected_head = repo.head()?.peel_to_commit()?.id();
     crate::commit::run_post_commit(repo, hooks);
     after_landed(repo, state, hooks, true)
+}
+
+/// Amends the pick of a `Reword` that landed before its amend failed (#1542): `rewritten` then
+/// ends with the step's commit and HEAD, an entry no other step at the cursor has. `false` for
+/// any other step.
+fn finish_reword(
+    repo: &Repository,
+    state: &mut RebaseState,
+    hooks: &mut HookOptions<'_>,
+) -> Result<bool, RebaseError> {
+    let entry = state.plan[state.cursor].clone();
+    let RebaseAction::Reword { message } = &entry.action else {
+        return Ok(false);
+    };
+    let original = Oid::from_str(&entry.commit_id)?;
+    let picked = state.expected_head;
+    if state.rewritten.last() != Some(&(original, picked)) {
+        return Ok(false);
+    }
+    let commit = repo.find_commit(picked)?;
+    let amended = crate::commit::create_signed_reporting(
+        repo,
+        hooks,
+        None,
+        &crate::message_text::author(&commit)?,
+        &crate::identity::committer(repo)?,
+        message,
+        &commit.tree()?,
+        &[&commit.parent(0)?],
+    )?;
+    let action = action_name(&entry.action);
+    land_amend(repo, state, hooks, action, picked, amended)?;
+    state.rewritten.pop();
+    after_landed(repo, state, hooks, true)?;
+    Ok(true)
 }
 
 /// Moves HEAD from `before` to `amended`, a commit replacing it, then runs `post-commit` and
@@ -1843,9 +2007,9 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
                 &format!("rebase (abort): returning to {}", state.original_branch_ref),
             )?;
         }
-        // A file another program holds open is named (#303, in `restore_original_branch`).
-        // `start_rebase`'s rollback reports the step's error instead.
-        restore_original_branch(repo, &state.original_branch_ref, state.original_tip)?;
+        // A file another program holds open is named (#303, in `check_out_original`).
+        check_out_original_branch(repo, &state.original_branch_ref, state.original_tip)?;
+        reattach_original_branch(repo, &state.original_branch_ref)?;
         if let Some(base) = state.fold_base {
             // A paused fold (#883): the branch is back at the fold's fixup commit; take it off,
             // so its changes are staged again as before the fold.
@@ -1877,26 +2041,59 @@ pub fn abort_rebase(repo: &Repository, state: &RebaseState) -> Result<RebaseAbor
 }
 
 /// Undoes an in-progress rebase: the original branch ref is never touched while a rebase runs —
-/// only the detached HEAD moves — so recovery is just reattaching to it and force-checking-out
-/// its tree over whatever the in-progress rebase left in the working directory/index. Shared by
-/// `abort_rebase` and `start_rebase`'s post-detach rollback, which need identical behavior.
-/// Both run only while the branch is still at `original_tip`, so this restores a tree the user
-/// already had (#161): its case collisions are not "brought in".
-fn restore_original_branch(
+/// only the detached HEAD moves — so recovery is just reattaching to it
+/// ([`reattach_original_branch`]) and force-checking-out its tree over whatever the in-progress
+/// rebase left in the working directory/index. Shared by `abort_rebase` and `start_rebase`'s
+/// post-detach rollback. Both run only while the branch is still at `original_tip`, so this
+/// restores a tree the user already had (#161): its case collisions are not "brought in".
+///
+/// Check out first, reattach after: a refused checkout (a folder that can't be written) then
+/// leaves HEAD detached where the rebase left it, so Abort can simply be retried.
+fn check_out_original_branch(
     repo: &Repository,
     branch_ref: &str,
     original_tip: Oid,
 ) -> Result<(), RebaseError> {
-    // Check out first, reattach after: a refused checkout (a folder that can't be written)
-    // then leaves HEAD detached where the rebase left it, so Abort can simply be retried.
     let tree = repo.find_reference(branch_ref)?.peel_to_tree()?;
     let original_tree = repo.find_commit(original_tip)?.tree()?;
+    check_out_known_tree(repo, &tree, &original_tree)
+}
+
+/// Attaches HEAD to the branch [`check_out_original_branch`] checked out and forgets git's
+/// paused pick. When HEAD can't be moved (another git process holds its lock), the rebase stays
+/// paused, so the tree goes back to HEAD's (#1542): Continue would commit the branch's tree as
+/// the paused step.
+fn reattach_original_branch(repo: &Repository, branch_ref: &str) -> Result<(), RebaseError> {
+    if let Err(error) = return_to_branch(repo, branch_ref, "abort") {
+        // If this fails too, Continue refuses what is left (`ChangesInTheWay`).
+        let _ = check_out_step(repo);
+        return Err(error.into());
+    }
+    crate::commit::clear_operation_files(repo)?;
+    Ok(())
+}
+
+/// Puts the index and work tree at HEAD, where the last landed step left them, and forgets
+/// git's paused pick (first: without it Continue applies the step again instead of committing
+/// the index).
+fn check_out_step(repo: &Repository) -> Result<(), RebaseError> {
+    crate::commit::clear_operation_files(repo)?;
+    let tree = repo.head()?.peel_to_tree()?;
+    check_out_known_tree(repo, &tree, &tree)
+}
+
+/// A forced checkout of `tree`, whose case collisions the user already had in `original_tree`.
+fn check_out_known_tree(
+    repo: &Repository,
+    tree: &git2::Tree<'_>,
+    original_tree: &git2::Tree<'_>,
+) -> Result<(), RebaseError> {
     // A picked commit can bring in a case pair (`A` and `a`) under `core.ignorecase`, which
     // `start_rebase` can't check up front (#511): split between HEAD, the index and the disk.
     // libgit2's forced checkout of a pair keeps one of it in the index and may delete the
     // other's file (#403), so the checkout leaves the pair out and its files are written
     // directly, as undo does: Abort must always work.
-    let target = crate::worktree_guard::GuardSource::Tree(&tree);
+    let target = crate::worktree_guard::GuardSource::Tree(tree);
     let pairs =
         crate::worktree_guard::case_pairs_for_abort::<RebaseError, &str>(repo, &target, None)?;
     // As Reset hard (#1145, #1172): a forced checkout of the whole tree would write every file
@@ -1905,33 +2102,31 @@ fn restore_original_branch(
     let (mut marks, left) = {
         let mut index = repo.index()?;
         index.read(false)?;
-        let mut marks = crate::index_marks::marks_after(repo, &index, &tree)?;
-        let mut left = crate::index_marks::left_alone::<RebaseError>(repo, &index, &tree, &marks)?;
+        let mut marks = crate::index_marks::marks_after(repo, &index, tree)?;
+        let mut left = crate::index_marks::left_alone::<RebaseError>(repo, &index, tree, &marks)?;
         crate::index_marks::apply_sparse_patterns::<RebaseError>(
-            repo, &index, &tree, &mut marks, &mut left,
+            repo, &index, tree, &mut marks, &mut left,
         )?;
         (marks, left.paths)
     };
     if pairs.is_empty() && left.is_empty() {
-        check_out_original(repo, &tree, &original_tree, None)?;
+        check_out_original(repo, tree, original_tree, None)?;
     } else {
-        let others = crate::index_marks::paths_except(repo, &tree, |path| {
+        let others = crate::index_marks::paths_except(repo, tree, |path| {
             pairs.contains(path) || left.contains(path)
         })?;
         // No paths would mean the whole tree.
         if !others.is_empty() {
-            check_out_original(repo, &tree, &original_tree, Some(&others))?;
+            check_out_original(repo, tree, original_tree, Some(&others))?;
         }
-        crate::worktree_guard::restore_case_pairs::<RebaseError>(repo, &tree, &pairs)?;
+        crate::worktree_guard::restore_case_pairs::<RebaseError>(repo, tree, &pairs)?;
         crate::index_marks::remove_left_out_files(repo, &mut marks);
         // The limited checkout updated only the other paths' entries; the pair's, the ones left
         // alone (and any conflict on them) go too.
         let mut index = repo.index()?;
         index.read(true)?;
-        crate::index_marks::reset_index_to_tree(&mut index, &tree, &marks.skip_worktree)?;
+        crate::index_marks::reset_index_to_tree(&mut index, tree, &marks.skip_worktree)?;
     }
-    return_to_branch(repo, branch_ref, "abort")?;
-    crate::commit::clear_operation_files(repo)?;
     Ok(())
 }
 
@@ -2137,7 +2332,7 @@ fn step_reflog(action: &str, commit: &git2::Commit<'_>) -> String {
     )
 }
 
-/// `restore_original_branch`'s forced checkout of `tree`, limited to the literal `paths` when
+/// `check_out_known_tree`'s forced checkout of `tree`, limited to the literal `paths` when
 /// given. The forced checkout writes (and deletes) through a symlink that replaced a tracked file
 /// or folder; such links are removed first, like git (#114).
 fn check_out_original(

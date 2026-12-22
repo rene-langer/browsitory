@@ -386,9 +386,13 @@ fn rebase_merges_clean(
         original_tip,
         &format!("rebase (finish): {branch_ref} onto {onto_id}"),
     )
-    .map_err(|error| match error.code() {
-        git2::ErrorCode::Modified => RebaseError::BranchMoved { branch },
-        _ => error.into(),
+    .map_err(|error| {
+        let error = match error.code() {
+            git2::ErrorCode::Modified => RebaseError::BranchMoved { branch },
+            _ => error.into(),
+        };
+        // HEAD is still on the branch: its files come back (#1542).
+        crate::rebase::put_back_heads_tree(repo, error, &branch_ref)
     })?;
     let rewritten: Vec<(Oid, Oid)> = todo_order(repo, &order, &replayed, original_tip)?
         .into_iter()

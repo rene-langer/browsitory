@@ -45,7 +45,9 @@ pub enum SignError {
     Cancelled,
     #[error("{setting} is set to \"{program}\" only in this repository's git config. Browsitory ignores signing programs from a repository's own config, so a repository can't make it run commands. Set it in your global git config instead, for example: git config --global {setting} {program}")]
     RepositoryProgramIgnored { setting: String, program: String },
-    #[error(transparent)]
+    // Not `transparent`, which would leave libgit2's error out of the `source()` chain that
+    // `held_lock` and the error kinds read.
+    #[error("{0}")]
     Git(#[from] git2::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
