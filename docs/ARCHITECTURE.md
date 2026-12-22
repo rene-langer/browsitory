@@ -5496,7 +5496,11 @@ VSCode the extension host answers `open_logs` with the output channel.
     error on every retry until the wait timed out (#182), so retrying doesn't help.
     `waitForDisplayed({ reverse: true })` on an element that stays mounted is fine. After a
     commit made through the UI, wait on the repository (`e2e/support/git.ts`), not on a row
-    whose text may already match something else.
+    whose text may already match something else. Before a spec runs git again after a rebase or
+    history edit, also wait for `appIdle()` (`e2e/support/app.ts`): the history already reads as
+    expected once the last step lands on the detached HEAD, before the rebase moves the branch
+    there. A commit made in that window races the rebase's finish, and a finish that fails rolls
+    back over it (#1518, #1539).
   - Blocked buttons and prefilled fields: a `ReasonButton` that can't run is `aria-disabled`,
     not `disabled`, and ignores clicks, so `waitForEnabled` doesn't wait for it; click it with
     `clickInPage`, which waits until it is neither (#790). A field that starts with text (a
@@ -5531,8 +5535,8 @@ VSCode the extension host answers `open_logs` with the output channel.
     (`stopRunOnError`); an error in `beforeSession` doesn't stop the session request either.
     `wdio.conf.ts` sets `waitforTimeout` to `UI_TIMEOUT` (`e2e/support/timeouts.ts`, 10 s), so
     a wait passes `timeout` only when it needs longer, as a named constant (`SLOW_UI_TIMEOUT`,
-    `RESTART_TIMEOUT`, or a spec's own). `e2e/support/app.ts` holds `waitForAppReady` and the
-    retrying `openPalette`. The fixture repository set-up (`initFixtureRepo`, the "Test User"
+    `RESTART_TIMEOUT`, or a spec's own). `e2e/support/app.ts` holds `waitForAppReady`, the
+    retrying `openPalette` and `appIdle` (no action running: the workspace isn't `aria-busy`). The fixture repository set-up (`initFixtureRepo`, the "Test User"
     identity) is one file, `extension/e2e/src/support/fixtureRepo.ts`, which both suites
     import: there because `extension/e2e/` compiles with `rootDir: "src"` and can't import
     from outside it, while `e2e/` runs TypeScript through tsx and can. Keep it to Node
