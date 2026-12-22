@@ -1629,6 +1629,12 @@ fn abort_after_a_finish_that_moved_the_branch_puts_the_branch_back() {
     assert!(abort.restored);
     assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/topic");
     assert_eq!(branch_tip(&repo, "refs/heads/topic"), state.original_tip);
+    // git's message for the branch's reset, too.
+    let reflog = repo.reflog("refs/heads/topic").unwrap();
+    assert_eq!(
+        reflog.get(0).unwrap().message().unwrap(),
+        Some("rebase (abort): returning to refs/heads/topic")
+    );
     assert_eq!(repo.state(), git2::RepositoryState::Clean);
     assert!(git_core::status::status(&repo).unwrap().is_empty());
     assert_eq!(
@@ -1677,6 +1683,11 @@ fn git_rebase_abort_after_a_failed_finish_puts_the_branch_back() {
     std::fs::remove_file(repo.path().join("HEAD.lock")).unwrap();
     common::git_ok(dir.path(), &["rebase", "--abort"]);
     assert_eq!(branch_tip(&repo, "refs/heads/topic"), original_tip);
+    let reflog = repo.reflog("refs/heads/topic").unwrap();
+    assert_eq!(
+        reflog.get(0).unwrap().message().unwrap(),
+        Some("rebase (abort): returning to refs/heads/topic")
+    );
     assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/topic");
     assert!(!repo.path().join("rebase-merge").exists());
 }
