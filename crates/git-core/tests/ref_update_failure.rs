@@ -10,9 +10,7 @@ use std::path::Path;
 
 use common::{init_repo, write_file};
 use git2::{Oid, Repository};
-use git_core::branch::{
-    checkout_commit, create_branch, stash_and_switch, switch_branch, BranchError,
-};
+use git_core::branch::{checkout_commit, create_branch, stash_and_switch, switch_branch};
 use git_core::merge::{start_merge, MergeOptions};
 use git_core::remote::pull_after_fetch;
 use git_core::reset::{reset_to, ResetMode};
@@ -593,21 +591,59 @@ fn files_that_cant_be_put_back_are_said() {
     }
 }
 
-/// Stash and switch puts the stash back after a failed switch. When the files didn't come back,
-/// it may not fit: it stays in the list, and the error says why the switch failed too.
+/// `a.txt` is checked out through a filter command that first takes the lock `name`, as another
+/// git process may while the checkout runs.
+#[cfg(unix)]
+fn lock_during_checkout(f: &Fixture, name: &str) -> std::path::PathBuf {
+    let mut config = common::user_config(&f.repo);
+    let smudge = format!("sh -c 'touch .git/{name}.lock; cat'");
+    config.set_str("filter.locking.smudge", &smudge).unwrap();
+    config.set_str("filter.locking.clean", "cat").unwrap();
+    write_file(f.repo.path(), "info/attributes", "a.txt filter=locking\n");
+    f.repo.path().join(format!("{name}.lock"))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_taken_during_the_checkout_leaves_the_local_changes_as_they_were() {
+    for operation in OPERATIONS {
+        let f = fixture();
+        change_locally(&f);
+        let held = lock_during_checkout(&f, operation.moves);
+        let before = state(&f.repo);
+
+        let failed = (operation.run)(&f);
+
+        let error = failed.expect_err(operation.name);
+        assert!(
+            git_core::held_lock::is_lock_held(error.as_ref()),
+            "{}: {error}",
+            operation.name
+        );
+        std::fs::remove_file(held).unwrap();
+        assert_eq!(state(&f.repo), before, "{}", operation.name);
+    }
+}
+
+/// Stash and switch puts the stash back after a failed switch. When that fails too, the stash
+/// stays in the list, and the error says why the switch failed as well.
+#[cfg(unix)]
 #[test]
 fn a_stash_that_cant_come_back_after_a_failed_switch_stays_and_both_errors_are_said() {
     let mut f = fixture();
-    write_file(f.dir.path(), "a.txt", "mine\n");
-    block_reflog(&f.repo, "HEAD");
-    lose_blob(&f.repo, "a\n");
+    write_file(f.dir.path(), "other.txt", "mine\n");
+    let held = lock_during_checkout(&f, "index");
 
     let error = stash_and_switch(&mut f.repo, "topic", true).unwrap_err();
 
-    assert!(!matches!(error, BranchError::Stash(_)), "{error:?}");
+    std::fs::remove_file(held).unwrap();
+    assert!(
+        matches!(&error, git_core::branch::BranchError::StashKept { error, .. } if git_core::held_lock::is_lock_held(&**error)),
+        "{error:?}"
+    );
+    assert!(git_core::held_lock::is_lock_held(&error));
     let message = error.to_string();
-    assert!(message.contains("reflog"), "{message}");
-    assert!(message.contains("stash"), "{message}");
+    assert!(message.contains("in the stash list"), "{message}");
     let stashes = git_core::stash::list_stashes(&mut f.repo).unwrap();
     assert_eq!(stashes.len(), 1);
 }

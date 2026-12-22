@@ -1226,7 +1226,9 @@ locale of its own. Words stay English whatever the setting: "3 days ago"
   hard, index from the target tree, move HEAD with git's "reset: moving to <id>" reflog message,
   `clear_operation_files`); a soft reset still uses `git_reset`, which cleans nothing. The index
   is written before HEAD moves, as `git reset` does and libgit2 doesn't (#796), so HEAD never
-  names the target over the old index, and a failed index write leaves HEAD where it was.
+  names the target over the old index, and a failed index write leaves HEAD where it was. A ref
+  that another git process holds locked stops it before anything is written (#1544, git writes
+  first).
 - `ORIG_HEAD` (#1355): libgit2 writes it only in `git_merge` and `git_rebase_init`, neither of
   which a fast-forward, a reset or Browsitory's own rebase goes through, so `orig_head::record`
   writes it (HEAD's commit; on an unborn branch it is deleted, as `git reset` does) where git
@@ -2520,10 +2522,14 @@ of a detached start, then git's `bisect_clean_state`).
   the branch and reattaches HEAD. The branch ref is untouched until `finish`.
 - **A failed start** (#1539) rolls back to the branch (`check_out_original_branch`, then
   `reattach_original_branch`) only while no
-  `finish` ran (`cursor < plan.len()`) and the branch is still at `original_tip`
+  `finish` ran (`cursor < plan.len()`), the branch is still at `original_tip`, HEAD is detached
+  at `expected_head` and every commit from there to `onto` is the rebase's own
   (`rebase::rolls_back`). Otherwise the rollback's forced checkout would land on a moved branch:
   a `finish` can fail after it moved the branch (another git process holds `HEAD.lock` when it
-  reattaches HEAD), and a commit made on the detached HEAD meanwhile would drop out. The start
+  reattaches HEAD), and a commit someone else (a hook, a terminal) made on the detached HEAD
+  meanwhile would drop out, also one a later step landed on (#1546). With HEAD moved the kept
+  rebase is `Diverged(HeadMoved)`: Continue refuses (git's builds on the commit) and Abort
+  leaves HEAD there; where a step landed on it, Continue goes on and keeps it. The start
   then returns `RebaseError::StillPaused { error, state }` instead, the stop `Error`; the worker
   keeps `state` like a paused rebase and replies `error`, and the failed start keeps its own
   Undo label (its entry waits for Continue or Abort). git's rebase likewise stays in progress
@@ -2822,7 +2828,11 @@ of a detached start, then git's `bisect_clean_state`).
   reattaches HEAD (checkout first, so a refused checkout leaves HEAD where the rebase can still
   abort) — `restored: true`. A branch a failed `finish` left at `expected_head` is first moved
   back to `original_tip` (`reference_matching` against `expected_head`, reflog `rebase (abort):
-  returning to <branch>`), as `git rebase --abort` resets it (#1539). Otherwise (diverged) HEAD and refs stay where they are —
+  returning to <branch>`), as `git rebase --abort` resets it (#1539). A fold's Abort then puts
+  the autostash back and takes the `fixup!` commit off the branch; when that fails (the branch is
+  locked), HEAD is on the branch with the branch still at `original_tip`, which the next Abort
+  recognizes (`is_half_aborted_fold`) and finishes (#1545). A branch moved or committed on since
+  isn't that state. Otherwise (diverged) HEAD and refs stay where they are —
   `restored: false`: with HEAD still at `expected_head` the paused step is undone like `git
   cherry-pick --abort`; with HEAD moved only git's pick state is forgotten, so work staged on
   the other branch survives. The worker forgets the state only when Abort succeeded.
@@ -3385,6 +3395,29 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     message: "… Some files were already put back. …" (`HeldDuring::RebaseAbort`) once the
     checkout wrote something, the plain one before.
   - When a rollback itself fails, libgit2's error is reported unchanged.
+- **A checkout whose ref update then fails** (#1544; `git_core::before_checkout`). A switch,
+  a detached checkout (bisect uses both), the fast-forward of a merge or pull (into an unborn
+  branch too) and the rewind of an aborted cherry-pick/revert sequence check the target out
+  first and move HEAD or the branch after it. git leaves the target's files behind when that
+  last step fails; Browsitory puts everything back:
+  - `check_unlocked` takes and releases the ref's lock before the checkout, so the usual cause,
+    another git process holding it, stops the operation with nothing written. The lock isn't
+    held during the checkout: a crash would leave it behind. `reset_to`, `undo::restore` (every
+    ref it changes) and a submodule update make the same check, and nothing more.
+  - `BeforeCheckout` covers the rest (a lock taken during the checkout, a reflog that can't be
+    written). It keeps the index file's bytes and finds, with a status limited to the paths
+    that differ between HEAD and the target, those with a local change. The checkout is safe,
+    but still goes over a file that holds HEAD's or the target's content whatever the index has
+    (a change only staged, an edit equal to the target's) and over an ignored file, so these are
+    copied to a scratch folder in `<gitdir>/browsitory/` once the checkout is planned and sure
+    to run (`Written::before_first_write`): a refused one copies nothing. `put_back` writes the
+    index file back, then `roll_back` checks the clean written paths out from it and removes the
+    created ones, then the copies return. In a sparse checkout the marked paths the target
+    changes count as changed locally, so their missing files stay missing.
+  - When that fails too, the error is `FilesNotPutBack`: both reasons (its `source` is the ref's
+    error, so a held lock is still recognized), and the scratch folder, which is then kept with
+    the copies that aren't back (and the index file, if that couldn't be written).
+    `stash_and_switch` whose stash no longer applies then says so (`BranchError::StashKept`).
 - `replace_beneath` (undo/redo restores) goes through the same temporary file + rename (#251):
   both walkers share `swap_in` with `write_beneath` (Unix `swap_in_file` / `swap_in`: create,
   fill, `sync_all`, `renameat`, `unlinkat` of the temporary entry on any error, best-effort

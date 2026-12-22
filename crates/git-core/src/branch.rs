@@ -56,6 +56,22 @@ pub enum BranchError {
     /// (#1403).
     #[error(transparent)]
     SubmodulesNotUpdated(#[from] crate::submodule::SubmodulesNotUpdated),
+    /// The checkout ran, but HEAD or the branch couldn't be moved, and the files didn't all come
+    /// back (#1544).
+    #[error(transparent)]
+    FilesNotPutBack(#[from] crate::before_checkout::FilesNotPutBack),
+    /// [`stash_and_switch`] couldn't switch, and the stash doesn't fit the files that switch left:
+    /// it stays in the stash list (#1544).
+    #[error(
+        "{} Putting your changes back failed too: {} They are in the stash list.",
+        crate::rebase::sentence(error),
+        crate::rebase::sentence(stash)
+    )]
+    StashKept {
+        #[source]
+        error: Box<BranchError>,
+        stash: crate::stash::StashError,
+    },
 }
 
 /// Why [`delete_branches`] keeps a branch (#1318).
@@ -257,7 +273,8 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
     // Checking out the tree before moving HEAD means a refused checkout (libgit2's default
     // "safe" strategy errors rather than overwriting modified/untracked files that differ from
     // the target) leaves the repo exactly as it was — HEAD only moves once the working
-    // directory update has already succeeded.
+    // directory update has already succeeded. A HEAD that then can't be moved leaves it so too:
+    // `before` puts the files back (#1544).
     // Safe checkouts create files through a symlinked folder (#114).
     let tree = target.tree()?;
     crate::worktree_guard::refuse_linked_folders::<BranchError>(
@@ -269,9 +286,11 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
     if let Some(recursion) = &recursion {
         recursion.refuse_local_changes(repo)?;
     }
+    crate::before_checkout::check_unlocked(repo, "HEAD")?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
     // A file with other hard links gets a name of its own before it is written (#420).
     let mut checkout = git2::build::CheckoutBuilder::new();
-    let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+    let filters = before.record(repo, &mut checkout);
     // A file another program holds open: say so, not libgit2's raw error (#303). Local changes
     // in the way are their own error, so the app can offer to stash them (#653). A sparse
     // checkout's files outside the cone stay out (#1191).
@@ -289,7 +308,8 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
             })?;
         Ok::<_, BranchError>(filters.check()?)
     })?;
-    repo.set_head(&branch_ref)?;
+    repo.set_head(&branch_ref)
+        .map_err(|error| before.put_back::<BranchError>(repo, error))?;
     if let Some(recursion) = recursion {
         recursion.check_out(repo)?;
     }
@@ -451,9 +471,17 @@ pub fn stash_and_switch(
         Ok(()) => None,
         Err(BranchError::SubmodulesNotUpdated(error)) => Some(error),
         Err(error) => {
-            // Back to how it was: the switch moved nothing, so the stash applies cleanly.
-            crate::stash::pop_stash(repo, 0, stash_id.as_deref(), true)?;
-            return Err(error);
+            // Back to how it was: the switch moved nothing, so the stash applies cleanly, unless
+            // the switch couldn't put its files back.
+            return Err(
+                match crate::stash::pop_stash(repo, 0, stash_id.as_deref(), true) {
+                    Ok(_) => error,
+                    Err(stash) => BranchError::StashKept {
+                        error: Box::new(error),
+                        stash,
+                    },
+                },
+            );
         }
     };
     let outcome = reapply_after_switch(repo, stash_id, reapply)?;
@@ -507,9 +535,11 @@ pub fn checkout_commit(repo: &Repository, commit_id: &str) -> Result<(), BranchE
     if let Some(recursion) = &recursion {
         recursion.refuse_local_changes(repo)?;
     }
+    crate::before_checkout::check_unlocked(repo, "HEAD")?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
     // A file with other hard links gets a name of its own before it is written (#420).
     let mut checkout = git2::build::CheckoutBuilder::new();
-    let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+    let filters = before.record(repo, &mut checkout);
     // A file another program holds open: say so, not libgit2's raw error (#303). A sparse
     // checkout's files outside the cone stay out (#1191).
     crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&tree), || {
@@ -520,7 +550,8 @@ pub fn checkout_commit(repo: &Repository, commit_id: &str) -> Result<(), BranchE
             ))?;
         Ok::<_, BranchError>(filters.check()?)
     })?;
-    repo.set_head_detached(target.id())?;
+    repo.set_head_detached(target.id())
+        .map_err(|error| before.put_back::<BranchError>(repo, error))?;
     if let Some(recursion) = recursion {
         recursion.check_out(repo)?;
     }

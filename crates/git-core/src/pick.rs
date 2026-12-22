@@ -104,6 +104,10 @@ pub enum PickError {
     /// changed.
     #[error(transparent)]
     ValuelessSetting(#[from] crate::ValuelessSetting),
+    /// The checkout ran, but HEAD or the branch couldn't be moved, and the files didn't all come
+    /// back (#1544).
+    #[error(transparent)]
+    FilesNotPutBack(#[from] crate::before_checkout::FilesNotPutBack),
 }
 
 fn terminal_sequence_changed(kind: SequenceKind) -> String {
@@ -1946,25 +1950,38 @@ fn rewind_to(repo: &Repository, original: &Commit<'_>, reflog: &str) -> Result<(
         &crate::worktree_guard::GuardSource::Tree(&tree),
         None,
     )?;
+    let mut head = repo.head()?;
+    let moved = if repo.head_detached()? {
+        "HEAD".to_string()
+    } else {
+        head.name()?.to_string()
+    };
+    crate::before_checkout::check_unlocked(repo, &moved)?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
     if pairs.is_empty() {
         // A sparse checkout's files outside the cone stay out (#1185).
         let outcome = crate::outside_cone::Outcome::Tree(&tree);
         crate::outside_cone::around(repo, outcome, || {
             let mut checkout = git2::build::CheckoutBuilder::new();
-            let filters = crate::hardlink::on_checkout(repo, &mut checkout);
+            let filters = before.record(repo, &mut checkout);
             repo.checkout_tree(original.as_object(), Some(&mut checkout))?;
             Ok::<_, PickError>(filters.check()?)
         })?;
     } else {
         rewind_around_case_pairs(repo, &tree, &pairs)?;
     }
-    if repo.head_detached()? {
+    let rewound = if moved == "HEAD" {
         // With the reflog message, unlike `set_head_detached` ("checkout: moving from …").
-        repo.reference("HEAD", original.id(), true, reflog)?;
+        repo.reference("HEAD", original.id(), true, reflog)
     } else {
-        repo.head()?.set_target(original.id(), reflog)?;
+        head.set_target(original.id(), reflog)
+    };
+    match rewound {
+        Ok(_) => Ok(()),
+        // Case pairs are written without a record of what was there: nothing to put back from.
+        Err(error) if !pairs.is_empty() => Err(error.into()),
+        Err(error) => Err(before.put_back(repo, error)),
     }
-    Ok(())
 }
 
 /// `rewind_to`'s checkout of `tree` when `pairs` isn't empty: the other paths with libgit2's

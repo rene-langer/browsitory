@@ -97,6 +97,22 @@ fn replace(
     Ok(true)
 }
 
+/// Replaces the index at `index_path` with `bytes` under `index.lock`, whatever it holds now.
+pub(crate) fn replace_index(index_path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let lock_path = lock_path(index_path);
+    let mut lock = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock_path)?;
+    let written = lock.write_all(bytes);
+    drop(lock);
+    let replaced = written.and_then(|()| fs::rename(&lock_path, index_path));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&lock_path);
+    }
+    replaced
+}
+
 fn lock_path(index_path: &Path) -> PathBuf {
     let mut name = index_path.file_name().unwrap_or_default().to_os_string();
     name.push(".lock");

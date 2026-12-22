@@ -630,3 +630,36 @@ fn a_typed_token_the_server_never_asked_for_is_not_saved() {
         None
     );
 }
+
+/// #1544: a switch that another git process's lock on HEAD stops changes nothing, says so as a
+/// held lock and leaves nothing to undo.
+#[test]
+fn a_switch_on_a_locked_head_changes_nothing() {
+    let (dir, repo) = init_repo();
+    write_file(dir.path(), "a.txt", "a\n");
+    commit_all(&repo, "base");
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("topic", &base, false).unwrap();
+    write_file(dir.path(), "a.txt", "changed\n");
+    commit_all(&repo, "change a");
+    write_file(dir.path(), "mine.txt", "mine\n");
+    let worker = Worker::spawn(dir.path().to_path_buf()).unwrap();
+    let handle = worker.handle();
+    handle.stage_file("mine.txt".to_string()).unwrap();
+    let undo = handle.get_undo_state().unwrap().undo;
+    let status = handle.get_status().unwrap();
+    let lock = repo.path().join("HEAD.lock");
+    std::fs::write(&lock, "").unwrap();
+
+    let error = handle
+        .switch_branch("topic".into(), std::sync::mpsc::channel().0)
+        .unwrap_err();
+
+    assert_eq!(error.kind, crate::wire::ErrorKind::LockHeld);
+    assert_eq!(handle.get_status().unwrap(), status);
+    assert_eq!(handle.get_undo_state().unwrap().undo, undo);
+    std::fs::remove_file(lock).unwrap();
+    handle
+        .switch_branch("topic".into(), std::sync::mpsc::channel().0)
+        .unwrap();
+}

@@ -71,6 +71,10 @@ leave its lock file behind: if no Git program is running, delete the file the er
 the index, `index.lock` in the `.git` folder), then try again. A fetch, pull or push that stopped
 on a lock says the same; **Details** shows the file.
 
+A switch, a checkout, a fast-forward or a reset that such a lock stops changes nothing: your files,
+staged changes and untracked files are as they were. Should putting them back fail as well, the
+message gives both reasons and names a folder with copies of anything of yours that isn't back.
+
 A rebase (also a one-click history edit, **Fold staged changes** or a pull with rebase) that
 runs into such a lock as it finishes, after the branch already moved, isn't rolled back: like
 `git rebase`, it stays paused, and the status strip shows it with **Continue** and **Abort**.
@@ -83,6 +87,9 @@ the rebase stays paused before the step that failed. Once the cause is gone, **C
 that step again, or **Abort** goes back to the branch. Continue refuses while tracked files have
 uncommitted changes there, since they would end up in the step's commit: discard them first, or
 abort (which discards them too).
+
+If aborting **Fold staged changes** runs into a lock, abort again once the other program is done:
+that finishes it, with your changes staged as before.
 
 ## "Couldn't show …"
 
