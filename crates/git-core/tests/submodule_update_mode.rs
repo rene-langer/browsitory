@@ -479,6 +479,36 @@ fn an_emptied_work_tree_is_checked_out_again_whatever_the_mode() {
 
 /// A submodule whose HEAD (or branch) another git process holds locked keeps its files: the
 /// checkout comes before the ref moves (#1544).
+/// git runs a checkout or a fast-forward in the submodule, which refuses (#1548).
+#[test]
+fn an_update_refuses_a_change_only_staged_in_the_submodule_as_git_does() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture(None);
+    for mode in ["checkout", "merge", "rebase"] {
+        let clone = f.clone(mode, true);
+        set_mode(&clone, mode);
+        work_branch(&clone, &f.c1, false);
+        let lib = clone.join("lib");
+        std::fs::write(lib.join("a"), "staged only\n").unwrap();
+        git_ok(&lib, &["add", "a"]);
+        std::fs::write(lib.join("a"), "1\n").unwrap();
+        let before = state(&clone);
+        let git = test_support::git(&clone, &["submodule", "update", "-q"]);
+        assert!(!git.status.success(), "{mode}: {git:?}");
+        assert_eq!(state(&clone), before, "git: {mode}");
+
+        update_submodule(&open(&clone), "lib", false).unwrap_err();
+
+        assert_eq!(state(&clone), before, "{mode}");
+        assert_eq!(git_ok(&lib, &["show", ":a"]), "staged only", "{mode}");
+        git_ok(&lib, &["reset", "-q", "--hard"]);
+        update_submodule(&open(&clone), "lib", false).unwrap();
+        assert_eq!(state(&clone).1, f.c2, "{mode}");
+    }
+}
+
 #[test]
 fn a_locked_submodule_keeps_its_files() {
     if !test_support::require_tool("git") {

@@ -1,6 +1,7 @@
 // Hide the developer's / CI runner's global and system git config from every test (#111).
 test_support::hermetic_git!();
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use git2::{Oid, Repository};
@@ -312,6 +313,77 @@ pub fn replace_with_link(workdir: &Path, rel: &str, target: &Path) {
 #[allow(dead_code)]
 pub fn is_link(workdir: &Path, rel: &str) -> bool {
     std::fs::symlink_metadata(workdir.join(rel)).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// HEAD, the refs, the index (path, blob, mode, extended flags), the status, and every file and
+/// folder of the work tree with its content.
+#[allow(dead_code)]
+#[derive(Debug, PartialEq)]
+pub struct State {
+    pub head: String,
+    pub refs: BTreeMap<String, Option<Oid>>,
+    pub index: Vec<(String, Oid, u32, u16)>,
+    pub status: Vec<(String, git2::Status)>,
+    pub files: BTreeMap<String, Option<Vec<u8>>>,
+}
+
+#[allow(dead_code)]
+pub fn state(repo: &Repository) -> State {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|name| name == ".git") {
+                continue;
+            }
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy();
+            let rel = rel.replace('\\', "/");
+            if path.is_dir() {
+                out.insert(rel, None);
+                walk(root, &path, out);
+            } else {
+                out.insert(rel, Some(std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    // A handle of its own: what is on disk, not what `repo` holds in memory.
+    let repo = Repository::open(repo.workdir().unwrap()).unwrap();
+    let mut files = BTreeMap::new();
+    let workdir = repo.workdir().unwrap();
+    walk(workdir, workdir, &mut files);
+    let mut options = git2::StatusOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true);
+    let status = repo
+        .statuses(Some(&mut options))
+        .unwrap()
+        .iter()
+        .map(|entry| (entry.path().unwrap().to_string(), entry.status()))
+        .collect();
+    let head = repo.find_reference("HEAD").unwrap();
+    State {
+        head: match head.symbolic_target().unwrap() {
+            Some(branch) => branch.to_string(),
+            None => head.target().unwrap().to_string(),
+        },
+        refs: repo
+            .references()
+            .unwrap()
+            .map(|reference| {
+                let reference = reference.unwrap();
+                (reference.name().unwrap().to_string(), reference.target())
+            })
+            .collect(),
+        index: repo
+            .index()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                let path = String::from_utf8(entry.path).unwrap();
+                (path, entry.id, entry.mode, entry.flags_extended)
+            })
+            .collect(),
+        status,
+        files,
+    }
 }
 
 #[allow(dead_code)]
