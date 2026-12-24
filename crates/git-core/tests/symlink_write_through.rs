@@ -425,7 +425,7 @@ fn checkout_commit_leaf_is_refused() {
     f.link_leaf();
     let result = git_core::branch::checkout_commit(&f.repo, &other);
     assert!(
-        matches!(&result, Err(BranchError::Git(e)) if is_checkout_conflict(e)),
+        matches!(&result, Err(BranchError::LocalChanges(commit)) if *commit == other[..7]),
         "{result:?}"
     );
     f.untouched();

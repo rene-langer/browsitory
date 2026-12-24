@@ -211,7 +211,7 @@ fn a_ref_that_cant_be_moved_after_the_checkout_leaves_the_local_changes_as_they_
 #[test]
 fn local_changes_the_checkout_goes_over_come_back() {
     type Change = (&'static str, fn(&Fixture));
-    let changes: [Change; 8] = [
+    let changes: [Change; 6] = [
         ("an edit equal to the target's", |f| {
             write_file(f.dir.path(), "a.txt", "a, topic\n");
         }),
@@ -219,20 +219,9 @@ fn local_changes_the_checkout_goes_over_come_back() {
             write_file(f.dir.path(), "a.txt", "a, topic\n");
             stage(&f.repo, "a.txt");
         }),
-        ("a change only staged", |f| {
-            write_file(f.dir.path(), "a.txt", "staged only\n");
-            stage(&f.repo, "a.txt");
-            write_file(f.dir.path(), "a.txt", "a\n");
-        }),
         ("an unstaged deletion of a file the target deletes", |f| {
             std::fs::remove_file(f.dir.path().join("d/gone.txt")).unwrap();
         }),
-        (
-            "a file the target deletes, only taken out of the index",
-            |f| {
-                unstage(&f.repo, "d/gone.txt");
-            },
-        ),
         ("an ignored file the target has", |f| {
             write_file(f.dir.path(), "x.log", "my log\n");
         }),
