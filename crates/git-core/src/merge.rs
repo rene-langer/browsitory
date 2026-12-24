@@ -410,7 +410,8 @@ fn start_clean_merge(
         crate::outside_cone::around(repo, outcome, || {
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = before.record(repo, &mut checkout);
-            repo.checkout_tree(their_commit.as_object(), Some(&mut checkout))
+            before
+                .check_out(repo, &mut checkout)
                 .map_err(crate::worktree_guard::held_open::<MergeError>(
                     repo.workdir(),
                     crate::HeldDuring::FastForward,
@@ -518,7 +519,8 @@ fn merge_into_unborn(
     crate::outside_cone::around(repo, outcome, || {
         let mut checkout = git2::build::CheckoutBuilder::new();
         let filters = before.record(repo, &mut checkout);
-        repo.checkout_tree(their_commit.as_object(), Some(&mut checkout))
+        before
+            .check_out(repo, &mut checkout)
             .map_err(crate::worktree_guard::held_open::<MergeError>(
                 repo.workdir(),
                 crate::HeldDuring::FastForward,

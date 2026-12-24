@@ -370,9 +370,7 @@ fn insert_sorted(ids: &mut Vec<Oid>, id: Oid) {
 /// Checks `commit` out detached, with `checkout_commit`'s guards.
 fn check_out(repo: &Repository, commit: Oid) -> Result<(), BisectError> {
     crate::branch::checkout_commit(repo, &commit.to_string()).map_err(|error| match error {
-        BranchError::Git(error) if error.code() == git2::ErrorCode::Conflict => {
-            BisectError::LocalChanges(commit.to_string()[..7].to_string())
-        }
+        BranchError::LocalChanges(commit) => BisectError::LocalChanges(commit),
         error => BisectError::Checkout(error),
     })
 }

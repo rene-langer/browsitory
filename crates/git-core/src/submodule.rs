@@ -988,6 +988,11 @@ fn guarded_update(
             return Ok(());
         }
         check_submodule_tree(&sub, &tree, head.as_ref(), policy)?;
+        // The checkouts below would drop them (#1548). An empty work tree has nothing staged:
+        // its index lists what was never checked out.
+        if !empty {
+            crate::staged_changes::StagedChanges::over(&sub, &tree)?.refuse()?;
+        }
         // Each checkout below comes before HEAD (or the branch) moves (#1544).
         let branch = match sub.head() {
             Ok(head) if step == Some(Step::FastForward) => head.name().ok().map(str::to_string),

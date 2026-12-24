@@ -3064,6 +3064,30 @@ pub fn pop_stash(
     Ok(outcome)
 }
 
+/// Whether the stash commit `stash_id` holds a staged change to a file whose work-tree version
+/// is the one of the commit it was made on: applying the stash without its index drops it.
+pub(crate) fn has_change_only_staged(
+    repo: &Repository,
+    stash_id: Option<&str>,
+) -> Result<bool, git2::Error> {
+    let Some(stash_id) = stash_id else {
+        return Ok(false);
+    };
+    let stash = repo.find_commit(git2::Oid::from_str(stash_id)?)?;
+    let base = stash.parent(0)?.tree()?;
+    let staged = stash.parent(1)?.tree()?;
+    let in_worktree = repo.diff_tree_to_tree(Some(&base), Some(&stash.tree()?), None)?;
+    let in_worktree: std::collections::HashSet<_> = in_worktree
+        .deltas()
+        .filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec))
+        .collect();
+    Ok(repo
+        .diff_tree_to_tree(Some(&base), Some(&staged), None)?
+        .deltas()
+        .filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec))
+        .any(|path| !in_worktree.contains(&path)))
+}
+
 /// "Branch from stash" (#1300), its first part: creates `name` at the commit `stash@{index}`
 /// was made on and switches to it, after the checks that let the stash then apply there with
 /// its staged changes: Apply's (no conflicts, nothing staged), the switch's (no local change in

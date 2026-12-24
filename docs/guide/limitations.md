@@ -77,6 +77,8 @@ repository.
 | Guesses a missing name or email from your system | Asks you for them instead. | [Writing the commit message](staging-and-committing.md#writing-the-commit-message) |
 | `git rebase --continue` goes on from wherever HEAD is | Refuses when something else moved HEAD while its own rebase was paused; you can only abort, which leaves HEAD there. | [Rebase](rebase.md) |
 | A switch, fast-forward or reset stopped by a locked branch or HEAD leaves the target's files | Leaves your files and staged changes as they were. | [Troubleshooting](troubleshooting.md#another-git-program-is-using-the-repository) |
+| A switch takes the target's file without asking when you staged a folder with that file in place of a file | Refuses, as for any staged change the target would overwrite. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
+| A switch restores a file you deleted without staging it, when the target changes that file | Refuses: restore the file, or stash the deletion. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
 | A rebase started in a terminal is continued with `git rebase --continue` | Shows it, but you continue or abort it in the terminal. | [Rebase](rebase.md) |
 
 ## Pull requests and platforms
