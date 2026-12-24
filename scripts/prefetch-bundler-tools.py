@@ -4,8 +4,8 @@
 While bundling, the Tauri CLI downloads tools from GitHub release downloads into its tools
 folder, unless they are already there:
 
-- Windows (`%LOCALAPPDATA%\\tauri`): WiX 3.14 for the .msi (`WixTools314`) and NSIS 3.13 with
-  the `nsis_tauri_utils` plugin for the setup .exe (`NSIS`);
+- Windows (`%LOCALAPPDATA%\\tauri`): WiX 3.14 for the .msi (`WixTools-3.14.1`), and NSIS 3.13
+  (`NSIS-3.13`) with the `nsis_tauri_utils` plugin (`NSIS-plugins`) for the setup .exe;
 - Linux (`$XDG_CACHE_HOME/tauri`, by default `~/.cache/tauri`): AppRun, linuxdeploy and the
   linuxdeploy AppImage plugin for the AppImage.
 
@@ -16,7 +16,8 @@ every missing tool in place the way the bundler would, retrying each download, s
 finds them all and downloads nothing. macOS bundling downloads nothing; there it does nothing.
 
 The tool list below is copied from the tauri-bundler of TAURI_CLI_VERSION
-(crates/tauri-bundler/src/bundle/{windows/msi,windows/nsis,linux/appimage}). When
+(crates/tauri-bundler/src/bundle/{windows/msi,windows/nsis,linux/appimage}, and the tools folder
+in windows/util.rs and linux/mod.rs). When
 frontend/pnpm-lock.yaml locks another CLI version, the script prints a warning and downloads
 nothing, so the bundler fetches its own tools (without retries) until the list is updated:
 compare those files at the new `tauri-cli-v<version>` tag, then update the list, the hashes and
@@ -57,7 +58,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOCKFILE = REPO_ROOT / "frontend" / "pnpm-lock.yaml"
 
 # The @tauri-apps/cli version whose bundler the tool list below was copied from.
-TAURI_CLI_VERSION = "2.12.4"
+TAURI_CLI_VERSION = "2.13.1"
 
 ATTEMPTS = 4
 # Seconds to wait before the 2nd, 3rd and 4th attempt.
@@ -82,15 +83,13 @@ class Tool:
     optional: bool = False
     # Files under `dest` the bundler checks for; the tool counts as present when they all exist.
     required: tuple[str, ...] = ()
-    # Saved into `dest` afterwards (the NSIS plugin): (relative path, url, sha1).
-    extras: tuple[tuple[str, str, str], ...] = ()
 
 
 WINDOWS_TOOLS = (
     Tool(
         name="WiX 3.14",
         url="https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip",
-        dest="WixTools314",
+        dest="WixTools-3.14.1",
         digest=("sha256", "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"),
         kind="zip",
         required=(
@@ -109,30 +108,22 @@ WINDOWS_TOOLS = (
     Tool(
         name="NSIS 3.13",
         url="https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip",
-        dest="NSIS",
+        dest="NSIS-3.13",
         digest=("sha1", "db14f8af2ea346b786c6ae19343f61aaf5e09b8e"),
         kind="nsis-zip",
+        # The bundler checks NSIS.exe only, against a hash.
+        required=("NSIS.exe", "makensis.exe"),
+    ),
+    Tool(
+        name="NSIS plugin nsis_tauri_utils 0.6.1",
+        url="https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip",
+        dest="NSIS-plugins/nsis_tauri_utils-0.6.1",
+        digest=("sha256", "83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96"),
+        kind="zip",
         required=(
-            "makensis.exe",
-            "Bin/makensis.exe",
-            "Stubs/lzma-x86-unicode",
-            "Stubs/lzma_solid-x86-unicode",
-            "Plugins/x86-unicode/additional/nsis_tauri_utils.dll",
-            "Include/MUI2.nsh",
-            "Include/FileFunc.nsh",
-            "Include/x64.nsh",
-            "Include/nsDialogs.nsh",
-            "Include/WinMessages.nsh",
-            "Include/Win/COM.nsh",
-            "Include/Win/Propkey.nsh",
-            "Include/Win/RestartManager.nsh",
-        ),
-        extras=(
-            (
-                "Plugins/x86-unicode/additional/nsis_tauri_utils.dll",
-                "https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll",
-                "75197fee3c6a814fe035788d1c34ead39349b860",
-            ),
+            "Plugins/x86-unicode/nsis_tauri_utils.dll",
+            "Plugins/x86-ansi/nsis_tauri_utils.dll",
+            "Plugins/amd64-unicode/nsis_tauri_utils.dll",
         ),
     ),
 )
@@ -149,7 +140,7 @@ LINUX_TOOLS = (
     Tool(
         name="linuxdeploy",
         url="https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage",
-        dest="linuxdeploy-07333c6-x86_64.AppImage",
+        dest="linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage",
         digest=("sha256", "36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62"),
     ),
     # A rolling `continuous` release, so no hash; the bundler falls back to linuxdeploy's
@@ -157,7 +148,7 @@ LINUX_TOOLS = (
     Tool(
         name="linuxdeploy AppImage plugin",
         url="https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage",
-        dest="linuxdeploy-plugin-appimage.AppImage",
+        dest="linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage",
         digest=None,
         optional=True,
     ),
@@ -276,7 +267,6 @@ def install(tool: Tool, root: pathlib.Path, get: Callable[[str], bytes], sleep: 
     if tool.kind == "file":
         write_executable(dest, data)
         return
-    extras = [(path, download(url, ("sha1", sha1), get, sleep)) for path, url, sha1 in tool.extras]
     # Extract next to the final folder and move it into place, so an interrupted run never
     # leaves a half-filled folder that the bundler would take as complete.
     root.mkdir(parents=True, exist_ok=True)
@@ -285,10 +275,7 @@ def install(tool: Tool, root: pathlib.Path, get: Callable[[str], bytes], sleep: 
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             archive.extractall(staging)
         built = staging if tool.kind == "zip" else staging / "nsis-3.13"
-        for path, extra in extras:
-            target = built / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(extra)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():
             shutil.rmtree(dest)
         if tool.kind == "zip":
