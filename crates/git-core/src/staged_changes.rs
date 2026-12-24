@@ -173,3 +173,139 @@ fn takes_the_place(target: &Tree<'_>, path: &[u8]) -> bool {
                 .is_ok_and(|entry| up == 0 || entry.kind() != Some(git2::ObjectType::Tree))
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: u32 = 0o100644;
+
+    fn repo() -> (tempfile::TempDir, Repository) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        (dir, repo)
+    }
+
+    fn entry(repo: &Repository, path: &str, content: &str, stage: u16) -> git2::IndexEntry {
+        git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: FILE,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: repo.blob(content.as_bytes()).unwrap(),
+            flags: stage << 12,
+            flags_extended: 0,
+            path: path.as_bytes().to_vec(),
+        }
+    }
+
+    fn tree<'r>(repo: &'r Repository, files: &[(&str, &str)]) -> Tree<'r> {
+        let mut index = git2::Index::new().unwrap();
+        for (path, content) in files {
+            index.add(&entry(repo, path, content, 0)).unwrap();
+        }
+        repo.find_tree(index.write_tree_to(repo).unwrap()).unwrap()
+    }
+
+    /// HEAD at a commit of `files`, with an index of `entries`.
+    fn at(repo: &Repository, files: &[(&str, &str)], entries: &[git2::IndexEntry]) {
+        let signature = git2::Signature::now("t", "t@example.com").unwrap();
+        let tree = tree(repo, files);
+        repo.commit(Some("HEAD"), &signature, &signature, "base", &tree, &[])
+            .unwrap();
+        let mut index = repo.index().unwrap();
+        for entry in entries {
+            index.add(entry).unwrap();
+        }
+        index.write().unwrap();
+    }
+
+    #[test]
+    fn the_refusal_names_the_first_file_and_counts_the_others() {
+        let message = |paths: &[&str]| {
+            let staged = StagedChanges {
+                in_the_way: paths.iter().map(|path| path.as_bytes().to_vec()).collect(),
+                kept: Vec::new(),
+            };
+            let error = staged.refuse().unwrap_err();
+            assert_eq!(error.code(), git2::ErrorCode::Conflict);
+            assert_eq!(error.class(), git2::ErrorClass::Checkout);
+            error.message().to_string()
+        };
+        let end = "would be overwritten; commit or stash them first";
+        assert_eq!(message(&["a"]), format!("your staged changes to a {end}"));
+        assert_eq!(
+            message(&["a", "b"]),
+            format!("your staged changes to a and 1 other file {end}")
+        );
+        assert_eq!(
+            message(&["a", "b", "c"]),
+            format!("your staged changes to a and 2 other files {end}")
+        );
+        assert!(StagedChanges::default().refuse().is_ok());
+    }
+
+    /// The sides of a conflict are no staged version of the file: git refuses any switch then.
+    #[test]
+    fn a_conflicted_file_the_target_changes_is_in_the_way() {
+        let (_dir, repo) = repo();
+        let sides = [(1, "old\n"), (2, "ours\n"), (3, "theirs\n")];
+        let sides = sides.map(|(stage, content)| entry(&repo, "a.txt", content, stage));
+        at(&repo, &[("a.txt", "theirs\n")], &sides);
+
+        let staged = StagedChanges::over(&repo, &tree(&repo, &[("a.txt", "target\n")])).unwrap();
+
+        assert_eq!(staged.in_the_way, [b"a.txt".to_vec()]);
+    }
+
+    /// Old trees may hold the mode 100664, which an index entry never has.
+    #[test]
+    fn a_group_writable_file_in_an_old_tree_is_no_staged_change() {
+        assert_eq!(in_index(FileMode::BlobGroupWritable), FILE);
+        assert_eq!(in_index(FileMode::Blob), FILE);
+        assert_eq!(in_index(FileMode::BlobExecutable), 0o100755);
+        assert_eq!(in_index(FileMode::Commit), 0o160000);
+    }
+
+    #[test]
+    fn a_file_or_folder_of_the_target_takes_the_place_of_a_deleted_path() {
+        let (_dir, repo) = repo();
+        let target = tree(&repo, &[("file", ""), ("folder/f", ""), ("deep/er/f", "")]);
+        let takes = |path: &str| takes_the_place(&target, path.as_bytes());
+        assert!(takes("folder"));
+        assert!(takes("file/gone"));
+        assert!(takes("file/deep/gone"));
+        assert!(takes("deep/er/f/gone"));
+        assert!(!takes("gone"));
+        assert!(!takes("folder/gone"));
+        assert!(!takes("deep/er/gone"));
+        assert!(!takes("gone/f"));
+    }
+
+    /// Where names fold, the file still there belongs to the renamed entry.
+    #[test]
+    fn a_file_left_by_a_case_only_rename_is_not_untracked_where_case_folds() {
+        let (dir, repo) = repo();
+        std::fs::write(dir.path().join("README"), "r\n").unwrap();
+        std::fs::write(dir.path().join("other"), "o\n").unwrap();
+        let renamed = [entry(&repo, "readme", "r\n", 0)];
+        let left = |path: &str| leaves_untracked_file(&repo, path.as_bytes(), &renamed).unwrap();
+        let folds = |on| {
+            let mut config = repo.config().unwrap();
+            config.set_bool("core.ignorecase", on).unwrap();
+        };
+        folds(true);
+        assert!(!left("README"));
+        assert!(left("other"));
+        assert!(!left("gone"));
+        assert!(!left("gone/f"));
+        if cfg!(target_os = "linux") {
+            folds(false);
+            assert!(left("README"));
+        }
+    }
+}
