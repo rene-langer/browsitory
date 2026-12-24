@@ -790,7 +790,22 @@ fn stash_and_switch_keeps_a_change_only_staged() {
     assert_eq!(String::from_utf8_lossy(&staged.stdout), "staged only\n");
 }
 
-/// A staged change that also is in the file still comes along, unstaged when it can't be staged.
+/// A staged change that is in the file too is applied unstaged when it can't be staged.
+#[test]
+fn stash_and_switch_leaves_a_conflicting_staged_change_to_resolve() {
+    let f = fixture();
+    write_file(f.path(), "a.txt", "staged\n");
+    let mut index = f.repo.index().unwrap();
+    index.add_path(Path::new("a.txt")).unwrap();
+    index.write().unwrap();
+
+    let outcome = stash_and_switch(&mut f.reopened(), "topic", true).unwrap();
+
+    let files = vec!["a.txt".to_string()];
+    assert_eq!(outcome, StashSwitchOutcome::Conflicted { files });
+}
+
+/// A staged change that merges with the target's comes along.
 #[test]
 fn stash_and_switch_still_brings_a_staged_change_along() {
     if !test_support::require_tool("git") {
