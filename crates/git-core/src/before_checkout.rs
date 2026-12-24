@@ -9,9 +9,9 @@
 //! [`BeforeCheckout`] is for whatever is left: a lock taken during the checkout, a reflog that
 //! can't be written, a full disk. A forced checkout of HEAD would lose local changes, and a safe
 //! one back would lose those the first one went over: libgit2's safe checkout also writes over a
-//! file that holds what HEAD or the target has (so a change that is only staged, or an edit equal
-//! to the target's, goes), and over an ignored file. So the index file is kept whole, and each
-//! path the checkout may touch where it differs from HEAD is copied just before the first write.
+//! file that holds what the target has (an unstaged edit equal to the target's), and over an
+//! ignored file. So the index file is kept whole, and each path the checkout may touch where it
+//! differs from HEAD is copied just before the first write.
 //! Every other path was as the index had it, and is checked out from it.
 
 use std::cell::RefCell;
@@ -24,6 +24,7 @@ use git2::Repository;
 use thiserror::Error;
 
 use crate::partial_checkout::Written;
+use crate::staged_changes::StagedChanges;
 use crate::worktree_guard::{Content, Opened};
 
 /// Fails, as moving the ref `name` would, while another git process holds its lock.
@@ -189,14 +190,20 @@ pub(crate) struct BeforeCheckout {
     index: Option<Vec<u8>>,
     written: Written,
     copies: Rc<RefCell<Copies>>,
+    /// The tree [`Self::check_out`] checks out.
+    tree: git2::Oid,
 }
 
 impl BeforeCheckout {
-    /// Before a checkout of `tree` over HEAD's. Writes nothing.
+    /// Before a checkout of `tree` over HEAD's. Refuses staged changes it would lose with the
+    /// error of libgit2's own refusal ([`StagedChanges::refuse`]). Changes neither the index nor
+    /// a file.
     pub(crate) fn of(repo: &Repository, tree: &git2::Tree<'_>) -> Result<Self, git2::Error> {
         let workdir = repo
             .workdir()
             .ok_or_else(|| git2::Error::from_str("a bare repository has no work tree"))?;
+        let staged = StagedChanges::over(repo, tree)?;
+        staged.refuse()?;
         let index = match std::fs::read(repo.path().join("index")) {
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -227,7 +234,18 @@ impl BeforeCheckout {
             index,
             written,
             copies,
+            tree: staged.tree_to_check_out(repo, tree)?,
         })
+    }
+
+    /// The checkout, as `builder` configures it. What git keeps at a path the target changes too
+    /// (a staged change equal to the target's, an ignored file no longer tracked) stays.
+    pub(crate) fn check_out(
+        &self,
+        repo: &Repository,
+        builder: &mut git2::build::CheckoutBuilder<'_>,
+    ) -> Result<(), git2::Error> {
+        repo.checkout_tree(repo.find_tree(self.tree)?.as_object(), Some(builder))
     }
 
     /// Records the checkout `builder` configures; the caller checks the returned guard after it.
@@ -409,8 +427,7 @@ mod tests {
         let before = BeforeCheckout::of(repo, &tree).unwrap();
         let mut checkout = git2::build::CheckoutBuilder::new();
         let _guard = before.record(repo, &mut checkout);
-        repo.checkout_tree(tree.as_object(), Some(&mut checkout))
-            .unwrap();
+        before.check_out(repo, &mut checkout).unwrap();
         before
     }
 
@@ -467,7 +484,7 @@ mod tests {
         let mut checkout = git2::build::CheckoutBuilder::new();
         let _guard = before.record(&repo, &mut checkout);
 
-        let refused = repo.checkout_tree(tree.as_object(), Some(&mut checkout));
+        let refused = before.check_out(&repo, &mut checkout);
 
         assert_eq!(refused.unwrap_err().code(), git2::ErrorCode::Conflict);
         assert_eq!(scratch_folders(&repo), 0);

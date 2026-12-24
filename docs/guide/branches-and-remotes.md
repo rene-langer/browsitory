@@ -168,8 +168,8 @@ true`, so **Pull** rebases it.
 
 ## Switching with local changes
 
-When your changes to a file (or an untracked file) would be overwritten by switching branches,
-the switch doesn't happen, and a dialog names the files in the way. **Stash and switch** stashes
+When your changes to a file, staged or not, or an untracked file would be overwritten by
+switching branches, the switch doesn't happen, and a dialog names the files in the way. **Stash and switch** stashes
 all your local changes, untracked files included, switches, and with **Re-apply the changes on
 ⟨branch⟩** (on by default) applies them there and drops the stash.
 
@@ -179,6 +179,13 @@ all your local changes, untracked files included, switches, and with **Re-apply 
     on with the changes in your working tree; a stash entry the switch left stays in the list
     (the undo history doesn't cover stashes), and a re-apply with conflicts isn't on the undo
     history.
+
+    A staged change that is exactly what the new branch has doesn't stop the switch, and a file
+    you stopped tracking and ignore stays in your folder, as with `git switch`.
+
+    A change that is only staged (the file itself is back to what it was) can come back only as
+    a staged change. When the new branch has another version of the file, your changes stay in
+    the stash list, and a notice says so.
 
     A changed file under a filter or working-tree-encoding Browsitory can't run (see
     [Troubleshooting](troubleshooting.md#git-lfs-git-crypt-and-other-filter-drivers)) stays out

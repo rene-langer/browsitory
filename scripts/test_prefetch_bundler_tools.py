@@ -2,6 +2,7 @@
 """Tests for prefetch-bundler-tools.py. Temp folders only, the downloads are faked."""
 
 import contextlib
+import dataclasses
 import hashlib
 import importlib.util
 import io
@@ -178,7 +179,7 @@ class PrefetchTests(unittest.TestCase):
         tool = prefetch.Tool(
             "WiX",
             "u/wix",
-            "WixTools314",
+            "WixTools-3.14.1",
             ("sha256", hashlib.sha256(archive).hexdigest()),
             kind="zip",
             required=prefetch.WINDOWS_TOOLS[0].required,
@@ -186,28 +187,27 @@ class PrefetchTests(unittest.TestCase):
         server = FakeServer({"u/wix": archive})
         self.assertEqual(quietly(prefetch.prefetch, self.root, (tool,), server.get, no_sleep), 0)
         self.assertTrue(prefetch.is_present(tool, self.root))
-        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["WixTools314"])
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["WixTools-3.14.1"])
 
-    def test_nsis_is_renamed_and_gets_its_plugin(self):
+    def test_nsis_is_renamed(self):
         nsis = prefetch.WINDOWS_TOOLS[1]
-        plugin_path = nsis.extras[0][0]
-        files = {f"nsis-3.13/{name}": b"x" for name in nsis.required if name != plugin_path}
-        archive = zip_bytes(files)
-        plugin = b"plugin"
-        tool = prefetch.Tool(
-            "NSIS",
-            "u/nsis",
-            "NSIS",
-            ("sha1", hashlib.sha1(archive).hexdigest()),
-            kind="nsis-zip",
-            required=nsis.required,
-            extras=((plugin_path, "u/plugin", hashlib.sha1(plugin).hexdigest()),),
-        )
-        server = FakeServer({"u/nsis": archive, "u/plugin": plugin})
+        archive = zip_bytes({f"nsis-3.13/{name}": b"x" for name in nsis.required})
+        tool = dataclasses.replace(nsis, url="u/nsis", digest=("sha1", hashlib.sha1(archive).hexdigest()))
+        server = FakeServer({"u/nsis": archive})
         self.assertEqual(quietly(prefetch.prefetch, self.root, (tool,), server.get, no_sleep), 0)
         self.assertTrue(prefetch.is_present(tool, self.root))
-        self.assertEqual((self.root / "NSIS" / plugin_path).read_bytes(), plugin)
-        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["NSIS"])
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["NSIS-3.13"])
+
+    def test_the_nsis_plugin_gets_its_folder_below_the_plugins(self):
+        plugin = prefetch.WINDOWS_TOOLS[2]
+        archive = zip_bytes({name: b"dll" for name in plugin.required})
+        tool = dataclasses.replace(plugin, url="u/plugin", digest=("sha256", hashlib.sha256(archive).hexdigest()))
+        server = FakeServer({"u/plugin": archive})
+        self.assertEqual(quietly(prefetch.prefetch, self.root, (tool,), server.get, no_sleep), 0)
+        self.assertTrue(prefetch.is_present(tool, self.root))
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["NSIS-plugins"])
+        dll = self.root / "NSIS-plugins/nsis_tauri_utils-0.6.1/Plugins/x86-unicode/nsis_tauri_utils.dll"
+        self.assertEqual(dll.read_bytes(), b"dll")
 
 
 if __name__ == "__main__":

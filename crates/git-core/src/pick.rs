@@ -1964,7 +1964,7 @@ fn rewind_to(repo: &Repository, original: &Commit<'_>, reflog: &str) -> Result<(
         crate::outside_cone::around(repo, outcome, || {
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = before.record(repo, &mut checkout);
-            repo.checkout_tree(original.as_object(), Some(&mut checkout))?;
+            before.check_out(repo, &mut checkout)?;
             Ok::<_, PickError>(filters.check()?)
         })?;
     } else {

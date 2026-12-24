@@ -3395,6 +3395,26 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     message: "… Some files were already put back. …" (`HeldDuring::RebaseAbort`) once the
     checkout wrote something, the plain one before.
   - When a rollback itself fails, libgit2's error is reported unchanged.
+- **Staged changes at paths a checkout changes** (#1548; `git_core::staged_changes`). libgit2's
+  safe checkout compares only the work-tree file, with HEAD's and the target's blob: a change
+  that is only staged, or a staged deletion, was gone without a word. `StagedChanges::over`
+  judges the index entry of each path where HEAD and the target differ by git's rules
+  (`twoway_merge`): HEAD's version leaves the file to libgit2, the target's version is kept with
+  its file whatever that holds, anything else refuses. A staged deletion of a file the target
+  deletes too refuses while the file is there untracked, and keeps an ignored one ("Stop
+  tracking"). `BeforeCheckout::of` asks it first, so the switch, detached checkout (bisect),
+  fast-forward merge and pull, the unborn branch and a sequence abort's rewind all refuse before
+  anything is written, with the error they give for an edited file (`LocalChanges`,
+  `DirtyWorktree`, else libgit2's `Checkout`/`Conflict` with the file named); a submodule update
+  asks it too. For the kept paths `BeforeCheckout::check_out` checks out the target's tree with
+  HEAD's entries at those paths, which libgit2 then sees no change at. Names compare exactly, not
+  as an index that ignores case looks them up, so a staged case-only rename keeps its file. A
+  rebase, merge, cherry-pick, revert and stash apply already refuse staged changes. Where a file
+  and a folder want one name, libgit2 decides, except that a staged file the target has other
+  content for refuses; git drops it when its folder replaced a file. Stash and switch leaves the
+  stash in the list when a change is only in its staged part and doesn't fit the new branch
+  (`stash::has_change_only_staged`): applying it unstaged would drop it.
+  `tests/staged_change_checkout.rs` compares every state of a path with the git CLI.
 - **A checkout whose ref update then fails** (#1544; `git_core::before_checkout`). A switch,
   a detached checkout (bisect uses both), the fast-forward of a merge or pull (into an unborn
   branch too) and the rewind of an aborted cherry-pick/revert sequence check the target out
@@ -3407,9 +3427,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   - `BeforeCheckout` covers the rest (a lock taken during the checkout, a reflog that can't be
     written). It keeps the index file's bytes and finds, with a status limited to the paths
     that differ between HEAD and the target, those with a local change. The checkout is safe,
-    but still goes over a file that holds HEAD's or the target's content whatever the index has
-    (a change only staged, an edit equal to the target's) and over an ignored file, so these are
-    copied to a scratch folder in `<gitdir>/browsitory/` once the checkout is planned and sure
+    but still goes over a file that holds the target's content (an unstaged edit equal to it)
+    and over an ignored file, so these are copied to a scratch folder in `<gitdir>/browsitory/` once the checkout is planned and sure
     to run (`Written::before_first_write`): a refused one copies nothing. `put_back` writes the
     index file back, then `roll_back` checks the clean written paths out from it and removes the
     created ones, then the copies return. In a sparse checkout the marked paths the target

@@ -85,6 +85,7 @@ pub mod ssh_keys;
 pub mod ssh_known_hosts;
 pub mod ssh_program;
 pub mod stage;
+mod staged_changes;
 pub mod stash;
 pub mod status;
 pub mod submodule;

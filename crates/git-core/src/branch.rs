@@ -287,33 +287,41 @@ pub fn switch_branch(repo: &Repository, name: &str) -> Result<(), BranchError> {
         recursion.refuse_local_changes(repo)?;
     }
     crate::before_checkout::check_unlocked(repo, "HEAD")?;
-    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
-    // A file with other hard links gets a name of its own before it is written (#420).
-    let mut checkout = git2::build::CheckoutBuilder::new();
-    let filters = before.record(repo, &mut checkout);
-    // A file another program holds open: say so, not libgit2's raw error (#303). Local changes
-    // in the way are their own error, so the app can offer to stash them (#653). A sparse
-    // checkout's files outside the cone stay out (#1191).
-    crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&tree), || {
-        repo.checkout_tree(target.as_object(), Some(&mut checkout))
-            .map_err(|error| {
-                if error.code() == git2::ErrorCode::Conflict {
-                    BranchError::LocalChanges(name.to_string())
-                } else {
-                    crate::worktree_guard::held_open::<BranchError>(
-                        repo.workdir(),
-                        crate::HeldDuring::Switch,
-                    )(error)
-                }
-            })?;
-        Ok::<_, BranchError>(filters.check()?)
-    })?;
+    let before = check_out(repo, &tree, name)?;
     repo.set_head(&branch_ref)
         .map_err(|error| before.put_back::<BranchError>(repo, error))?;
     if let Some(recursion) = recursion {
         recursion.check_out(repo)?;
     }
     Ok(())
+}
+
+/// The checkout of `tree`, `target`'s, of a switch or a detached checkout, before HEAD moves.
+/// Changes nothing when it is refused.
+fn check_out(
+    repo: &Repository,
+    tree: &git2::Tree<'_>,
+    target: &str,
+) -> Result<crate::before_checkout::BeforeCheckout, BranchError> {
+    // Local changes in the way are their own error, so the app can offer to stash them (#653).
+    // A file another program holds open: say so, not libgit2's raw error (#303).
+    let refused = |error: git2::Error| match error.code() {
+        git2::ErrorCode::Conflict => BranchError::LocalChanges(target.to_string()),
+        _ => crate::worktree_guard::held_open::<BranchError>(
+            repo.workdir(),
+            crate::HeldDuring::Switch,
+        )(error),
+    };
+    let before = crate::before_checkout::BeforeCheckout::of(repo, tree).map_err(refused)?;
+    // A file with other hard links gets a name of its own before it is written (#420).
+    let mut checkout = git2::build::CheckoutBuilder::new();
+    let filters = before.record(repo, &mut checkout);
+    // A sparse checkout's files outside the cone stay out (#1191).
+    crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(tree), || {
+        before.check_out(repo, &mut checkout).map_err(refused)?;
+        Ok::<_, BranchError>(filters.check()?)
+    })?;
+    Ok(before)
 }
 
 /// The files whose local changes (or untracked files) keep a switch to `name` from running: every
@@ -329,8 +337,11 @@ pub fn switch_conflicts(repo: &Repository, name: &str) -> Result<Vec<String>, Br
 
 /// Every changed, staged or untracked path that a checkout of `target` from HEAD would change
 /// too (HEAD's tree and `target` differ there), sorted: what a safe checkout refuses to
-/// overwrite. A sparse checkout's missing file (marked skip-worktree) isn't a change: the
-/// checkout leaves it out (#1191). Reads only.
+/// overwrite. What the checkout leaves alone ([`StagedChanges::keeps`]) isn't in the way, nor is
+/// a sparse checkout's missing file (marked skip-worktree), which it leaves out (#1191). Reads
+/// only.
+///
+/// [`StagedChanges::keeps`]: crate::staged_changes::StagedChanges::keeps
 pub(crate) fn changes_in_the_way(
     repo: &Repository,
     target: &git2::Tree<'_>,
@@ -346,6 +357,7 @@ pub(crate) fn changes_in_the_way(
             switched.insert(path.to_string_lossy().replace('\\', "/"));
         }
     }
+    let staged = crate::staged_changes::StagedChanges::over(repo, target)?;
     let mut index = repo.index()?;
     index.read(false)?;
     let skip_worktree: std::collections::HashSet<Vec<u8>> =
@@ -361,7 +373,8 @@ pub(crate) fn changes_in_the_way(
     for entry in repo.statuses(Some(&mut options))?.iter() {
         let missing_outside = entry.status() == git2::Status::WT_DELETED
             && skip_worktree.contains(entry.path_bytes());
-        let in_the_way = |path: &str| switched.contains(path) && !missing_outside;
+        let left_alone = missing_outside || staged.keeps(entry.path_bytes());
+        let in_the_way = |path: &str| switched.contains(path) && !left_alone;
         match entry.path() {
             Ok(path) => {
                 if in_the_way(path) {
@@ -501,8 +514,15 @@ fn reapply_after_switch(
         return Ok(StashSwitchOutcome::Stashed);
     }
     let popped = match crate::stash::pop_stash(repo, 0, stash_id.as_deref(), true) {
-        // The staged part doesn't fit the new branch's index: apply it all unstaged instead.
         Err(crate::stash::StashError::IndexConflict) => {
+            if crate::stash::has_change_only_staged(repo, stash_id.as_deref())? {
+                return Ok(StashSwitchOutcome::NotReapplied {
+                    reason: "A change is only staged, not in the file, and this branch has \
+                             another version of that file."
+                        .to_string(),
+                });
+            }
+            // The staged part doesn't fit the new branch's index: apply it all unstaged instead.
             crate::stash::pop_stash(repo, 0, stash_id.as_deref(), false)
         }
         other => other,
@@ -536,20 +556,7 @@ pub fn checkout_commit(repo: &Repository, commit_id: &str) -> Result<(), BranchE
         recursion.refuse_local_changes(repo)?;
     }
     crate::before_checkout::check_unlocked(repo, "HEAD")?;
-    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
-    // A file with other hard links gets a name of its own before it is written (#420).
-    let mut checkout = git2::build::CheckoutBuilder::new();
-    let filters = before.record(repo, &mut checkout);
-    // A file another program holds open: say so, not libgit2's raw error (#303). A sparse
-    // checkout's files outside the cone stay out (#1191).
-    crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&tree), || {
-        repo.checkout_tree(target.as_object(), Some(&mut checkout))
-            .map_err(crate::worktree_guard::held_open::<BranchError>(
-                repo.workdir(),
-                crate::HeldDuring::Switch,
-            ))?;
-        Ok::<_, BranchError>(filters.check()?)
-    })?;
+    let before = check_out(repo, &tree, &target.id().to_string()[..7])?;
     repo.set_head_detached(target.id())
         .map_err(|error| before.put_back::<BranchError>(repo, error))?;
     if let Some(recursion) = recursion {

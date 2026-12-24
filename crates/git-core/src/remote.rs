@@ -3116,8 +3116,7 @@ fn pull_into_unborn(
         None,
     )?;
     crate::before_checkout::check_unlocked(repo, branch_ref)?;
-    let before = crate::before_checkout::BeforeCheckout::of(repo, &upstream_tree)?;
-    check_out_pulled_tree(repo, upstream_commit, &upstream_tree, &before)?;
+    let before = check_out_pulled_tree(repo, &upstream_tree)?;
     repo.reference(branch_ref, upstream_commit.id(), false, "initial pull")
         .map_err(|error| before.put_back::<RemoteError>(repo, error))?;
     Ok(PullOutcome::FastForwarded { upstream_ref })
@@ -3149,8 +3148,7 @@ fn fast_forward_pull(
     )?;
     let local_ref = format!("refs/heads/{local_branch}");
     crate::before_checkout::check_unlocked(repo, &local_ref)?;
-    let before = crate::before_checkout::BeforeCheckout::of(repo, &upstream_tree)?;
-    check_out_pulled_tree(repo, upstream_commit, &upstream_tree, &before)?;
+    let before = check_out_pulled_tree(repo, &upstream_tree)?;
     repo.reference(&local_ref, upstream_oid, true, "pull: Fast-forward")
         .map_err(|error| before.put_back::<RemoteError>(repo, error))?;
 
@@ -3159,39 +3157,12 @@ fn fast_forward_pull(
 
 /// The checkout of a pull's fast-forward: the safe checkout refuses what it would overwrite, as
 /// `git pull` does, and keeps every other local change (#1152). A sparse checkout's files
-/// outside the cone stay out (#1191).
+/// outside the cone stay out (#1191). Returns what puts the files back.
 fn check_out_pulled_tree(
     repo: &Repository,
-    upstream_commit: &git2::Commit<'_>,
     upstream_tree: &git2::Tree<'_>,
-    before: &crate::before_checkout::BeforeCheckout,
-) -> Result<(), RemoteError> {
-    let checked_out = crate::outside_cone::around(
-        repo,
-        crate::outside_cone::Outcome::Tree(upstream_tree),
-        || {
-            let mut checkout = CheckoutBuilder::new();
-            checkout.safe();
-            // A checkout that stops part-way (a file another program holds open, a read-only
-            // file) is rolled back, so the pull can be tried again (#321).
-            let filters = before.record(repo, &mut checkout);
-            repo.checkout_tree(upstream_commit.as_object(), Some(&mut checkout))
-                .map_err(|error| {
-                    let restored = crate::partial_checkout::roll_back(repo, before.written());
-                    if error.code() == ErrorCode::Conflict {
-                        RemoteError::CheckoutConflict
-                    } else {
-                        crate::partial_checkout::report(
-                            repo,
-                            restored,
-                            crate::HeldDuring::RolledBack,
-                            error,
-                        )
-                    }
-                })?;
-            Ok(filters.check()?)
-        },
-    );
+) -> Result<crate::before_checkout::BeforeCheckout, RemoteError> {
+    let checked_out = check_out_over_local_changes(repo, upstream_tree);
     if let Err(RemoteError::CheckoutConflict) = checked_out {
         // Named once the checkout is undone; an ignored file in the way names nothing.
         let paths = crate::branch::changes_in_the_way(repo, upstream_tree)?;
@@ -3200,6 +3171,45 @@ fn check_out_pulled_tree(
         }
     }
     checked_out
+}
+
+/// [`check_out_pulled_tree`], whose refusal is `CheckoutConflict` whatever is in the way.
+fn check_out_over_local_changes(
+    repo: &Repository,
+    upstream_tree: &git2::Tree<'_>,
+) -> Result<crate::before_checkout::BeforeCheckout, RemoteError> {
+    let before = crate::before_checkout::BeforeCheckout::of(repo, upstream_tree).map_err(
+        |error| match error.code() {
+            ErrorCode::Conflict => RemoteError::CheckoutConflict,
+            _ => error.into(),
+        },
+    )?;
+    crate::outside_cone::around(
+        repo,
+        crate::outside_cone::Outcome::Tree(upstream_tree),
+        || {
+            let mut checkout = CheckoutBuilder::new();
+            checkout.safe();
+            // A checkout that stops part-way (a file another program holds open, a read-only
+            // file) is rolled back, so the pull can be tried again (#321).
+            let filters = before.record(repo, &mut checkout);
+            before.check_out(repo, &mut checkout).map_err(|error| {
+                let restored = crate::partial_checkout::roll_back(repo, before.written());
+                if error.code() == ErrorCode::Conflict {
+                    RemoteError::CheckoutConflict
+                } else {
+                    crate::partial_checkout::report(
+                        repo,
+                        restored,
+                        crate::HeldDuring::RolledBack,
+                        error,
+                    )
+                }
+            })?;
+            Ok::<_, RemoteError>(filters.check()?)
+        },
+    )?;
+    Ok(before)
 }
 
 /// Whether `git pull` would make a merge commit on `branch` where it could fast-forward
