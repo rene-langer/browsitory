@@ -260,28 +260,33 @@ fn a_staged_change_the_target_would_overwrite_is_refused_as_git_refuses_it() {
     }
 }
 
-/// A staged file in place of a folder the target deletes. git takes the folder's file, which is
-/// behind that file now, for an untracked one; git for Windows takes it for missing and goes on.
+/// A staged file in place of a folder the target deletes. git takes that file for an untracked one
+/// in place of the folder's, unless `core.ignorecase` makes it look the name up in the index.
 #[test]
 fn a_staged_file_in_place_of_a_folder_the_target_deletes_is_refused() {
     if !test_support::require_tool("git") {
         return;
     }
-    for operation in OPERATIONS {
-        let f = fixture();
-        git_ok(f.path(), &["rm", "-q", "dir/f.txt"]);
-        write_file(f.path(), "dir", "mine\n");
-        git_ok(f.path(), &["add", "dir"]);
-        let before = state(&f.repo);
-        let (theirs, _twin) = twin(f.path());
-        let git = test_support::git(theirs.path(), operation.git);
-        assert_eq!(git.status.success(), cfg!(windows), "{}", operation.name);
+    for ignore_case in [false, true] {
+        for operation in OPERATIONS {
+            let label = format!("{}, ignorecase {ignore_case}", operation.name);
+            let f = fixture();
+            let mut config = f.repo.config().unwrap();
+            config.set_bool("core.ignorecase", ignore_case).unwrap();
+            git_ok(f.path(), &["rm", "-q", "dir/f.txt"]);
+            write_file(f.path(), "dir", "mine\n");
+            git_ok(f.path(), &["add", "dir"]);
+            let before = state(&f.repo);
+            let (theirs, _twin) = twin(f.path());
+            let git = test_support::git(theirs.path(), operation.git);
+            assert_eq!(git.status.success(), ignore_case, "{label}");
 
-        let ours = (operation.run)(&f, &f.reopened());
+            let ours = (operation.run)(&f, &f.reopened());
 
-        let refused = matches!(ours, Outcome::LocalChanges(_));
-        assert!(refused, "{}: {ours:?}", operation.name);
-        assert_eq!(state(&f.repo), before, "{}", operation.name);
+            let refused = matches!(ours, Outcome::LocalChanges(_));
+            assert!(refused, "{label}: {ours:?}");
+            assert_eq!(state(&f.repo), before, "{label}");
+        }
     }
 }
 
