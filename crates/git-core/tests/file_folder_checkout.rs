@@ -212,6 +212,10 @@ impl Case<'_> {
             }
         }
         match git {
+            // git leaves an ignored file with HEAD's content that is no longer tracked.
+            Some(git) if !self.ignored.is_empty() => {
+                (git_keeps_all && after.index != git.index).then_some("not git's index")
+            }
             Some(git) if git_keeps_all && files_only(after) != files_only(git) => {
                 Some("not as with git")
             }
