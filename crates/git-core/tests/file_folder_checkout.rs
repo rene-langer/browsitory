@@ -477,7 +477,8 @@ const KINDS: [Kinds; 21] = [
         name: "a file for a deeper folder losing a file",
         base: |dir| {
             deep_folder(dir);
-            write_file(dir, "p/deep/er/gone", "gone\n");
+            // After `z`, at which libgit2 has passed the file by then.
+            write_file(dir, "p/deep/er/zz", "gone\n");
         },
         target: deep_folder,
         local: |dir| {
