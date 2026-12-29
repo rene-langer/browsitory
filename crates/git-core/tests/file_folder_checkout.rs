@@ -462,7 +462,17 @@ fn untracked_instead(dir: &Path) {
     write_file(dir, "p/mine", "mine\n");
 }
 
-const KINDS: [Kinds; 20] = [
+const KINDS: [Kinds; 21] = [
+    Kinds {
+        name: "a submodule the target doesn't have",
+        base: submodule,
+        target: nothing,
+        local: |dir| {
+            gone(dir);
+            submodule(dir);
+        },
+        ends: Replaced,
+    },
     Kinds {
         name: "a file for a deeper folder losing a file",
         base: |dir| {

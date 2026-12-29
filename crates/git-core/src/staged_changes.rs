@@ -411,8 +411,9 @@ impl<'a> Swaps<'a> {
                     }
                     false => in_the_way.extend(inside.files),
                 }
-            } else if is_file(old) && new.is_none() && !inside.files.is_empty() {
-                // libgit2 leaves the folder alone, but the index entry too.
+            } else if is_file(old) && !inside.files.is_empty() {
+                // The target has nothing there. libgit2 leaves the folder alone, but the index
+                // entry too.
                 if self.entries.contains_key(&self.name(path)) {
                     in_the_way.insert(path.clone());
                 }
