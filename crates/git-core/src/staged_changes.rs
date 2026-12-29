@@ -9,20 +9,43 @@
 //! - Anything else refuses the checkout, a staged deletion included.
 //! - A staged deletion of a file the target deletes too: the file, if left on disk, refuses the
 //!   checkout as an untracked one, and stays as an ignored one.
+//!
+//! Where a file and a folder want one name (#1551), the files on disk count too: libgit2 removes
+//! a folder in place of HEAD's file with everything in it, stops half-way at a folder that has
+//! more than HEAD's files, and lets the index have a file and a folder of one name.
+//! [`Swaps`] refuses what would be lost, more than git, which drops staged files there.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io;
+use std::ops::Bound;
+use std::path::{Path, PathBuf};
 
 use git2::{FileMode, Oid, Repository, Tree};
 
 type Version = Option<(Oid, FileMode)>;
 
-/// The staged changes at the paths a checkout changes, sorted by path.
+/// The paths a checkout changes, each with HEAD's and the target's version.
+type Changed = BTreeMap<Vec<u8>, (Version, Version)>;
+
+/// The staged changes at the paths a checkout changes, and the other local changes at a name
+/// that is a file on one side and a folder on the other. Sorted by path.
 #[derive(Default)]
 pub(crate) struct StagedChanges {
     /// The checkout would lose these.
     in_the_way: Vec<Vec<u8>>,
+    /// Whether one of `in_the_way` isn't staged.
+    unstaged: bool,
+    /// Those of `in_the_way` that are an ignored file where the target has a folder.
+    ignored: Vec<Vec<u8>>,
     /// The checkout leaves these alone, index entry and file; with HEAD's version.
     kept: Vec<(Vec<u8>, Version)>,
+    /// Ignored files in a folder that is `kept` whole in place of HEAD's file.
+    beside_kept: Vec<Vec<u8>>,
+    /// Names with nothing on disk that the checkout makes a file of a folder, or the reverse:
+    /// see [`Self::make_room`].
+    bare: Vec<Vec<u8>>,
+    /// Folders without a file where the checkout writes one, each after the one it is in.
+    empty: Vec<Vec<u8>>,
 }
 
 impl StagedChanges {
@@ -31,7 +54,7 @@ impl StagedChanges {
         let head = repo.head().and_then(|head| head.peel_to_tree()).ok();
         let diff = repo.diff_tree_to_tree(head.as_ref(), Some(target), None)?;
         // A file that becomes a link is in the diff twice, as deleted and as added.
-        let mut changed: BTreeMap<Vec<u8>, (Version, Version)> = BTreeMap::new();
+        let mut changed = Changed::new();
         for delta in diff.deltas() {
             let (old, new) = (delta.old_file(), delta.new_file());
             if let Some(path) = old.path_bytes().filter(|_| !old.id().is_zero()) {
@@ -56,9 +79,10 @@ impl StagedChanges {
             .filter(|entry| (entry.flags >> 12) & 0x3 == 0)
             .map(|entry| (entry.path.as_slice(), (entry.id, entry.mode)))
             .collect();
-        for (path, (old, new)) in changed {
+        for (path, &(old, new)) in &changed {
             let entry = indexed.get(path.as_slice()).copied();
             let holds = |version: Version| entry == version.map(|(id, mode)| (id, in_index(mode)));
+            let path = path.clone();
             if holds(old) {
                 continue;
             }
@@ -71,9 +95,55 @@ impl StagedChanges {
             } else if !takes_the_place(target, &path) {
                 staged.kept.push((path, old));
             }
-            // Else libgit2 decides: a file and a folder want the same name.
+            // Else a file and a folder want the same name.
         }
+        Swaps::new(repo, target, &changed, &entries).judge(&mut staged)?;
         Ok(staged)
+    }
+
+    /// The local changes the checkout would lose, to name them. An ignored file in place of a
+    /// folder is left out: stashing doesn't take it away.
+    pub(crate) fn named(&self) -> impl Iterator<Item = &Vec<u8>> {
+        let ignored = |path: &&Vec<u8>| self.ignored.contains(path);
+        self.in_the_way.iter().filter(move |path| !ignored(path))
+    }
+
+    /// [`Self::refuse`] for a checkout of the target itself instead of
+    /// [`Self::tree_to_check_out`]: libgit2 then replaces a kept folder, ignored files included.
+    pub(crate) fn refuse_replacing(&self) -> Result<(), git2::Error> {
+        self.refuse()?;
+        Self {
+            in_the_way: self.beside_kept.clone(),
+            unstaged: true,
+            ..Self::default()
+        }
+        .refuse()
+    }
+
+    /// Before the checkout: an empty folder at each bare name, and no folder left in an empty one.
+    /// libgit2 leaves the target's file out where HEAD's folder is gone from disk (a staged
+    /// deletion then, #1551), fails on a missing file where the target has a folder, and on
+    /// empty folders where it writes a file; over an empty folder it does all three as git. The
+    /// folders are put back unless [`Room::keep`] is called.
+    pub(crate) fn make_room(&self, repo: &Repository) -> Result<Room, git2::Error> {
+        let mut room = Room::default();
+        let Some(workdir) = repo.workdir() else {
+            return Ok(room);
+        };
+        let full = |path: &[u8]| workdir.join(crate::worktree_guard::path_from_bytes(path));
+        for path in &self.bare {
+            for folder in ancestors(path).chain([path.as_slice()]).map(full) {
+                if folder.symlink_metadata().is_err() {
+                    std::fs::create_dir(&folder).map_err(os)?;
+                    room.0.made.push(folder);
+                }
+            }
+        }
+        for folder in self.empty.iter().rev().map(|path| full(path)) {
+            std::fs::remove_dir(&folder).map_err(os)?;
+            room.0.removed.push(folder);
+        }
+        Ok(room)
     }
 
     /// The refusal of libgit2's safe checkout for a file in its way (class `Checkout`, code
@@ -88,13 +158,15 @@ impl StagedChanges {
             1 => " and 1 other file".to_string(),
             n => format!(" and {n} other files"),
         };
+        let (changes, way_out) = match self.unstaged {
+            false => ("staged", "commit or stash them first"),
+            // An ignored file goes neither into a commit nor into a stash.
+            true => ("local", "commit, stash or move them first"),
+        };
         Err(git2::Error::new(
             git2::ErrorCode::Conflict,
             git2::ErrorClass::Checkout,
-            format!(
-                "your staged changes to {first}{others} would be overwritten; commit or stash \
-                 them first"
-            ),
+            format!("your {changes} changes to {first}{others} would be overwritten; {way_out}"),
         ))
     }
 
@@ -122,6 +194,459 @@ impl StagedChanges {
         }
         builder.create_updated(repo, target)
     }
+}
+
+/// The folders [`StagedChanges::make_room`] changed.
+#[derive(Default)]
+pub(crate) struct Folders {
+    /// Each after the one it is in.
+    made: Vec<PathBuf>,
+    /// Each before the one it is in.
+    removed: Vec<PathBuf>,
+}
+
+impl Folders {
+    /// As they were, except where there is a file (again).
+    pub(crate) fn put_back(&self) {
+        for folder in self.made.iter().rev() {
+            let _ = std::fs::remove_dir(folder);
+        }
+        for folder in self.removed.iter().rev() {
+            let _ = std::fs::create_dir(folder);
+        }
+    }
+}
+
+/// Puts [`Folders`] back when it is dropped.
+#[derive(Default)]
+pub(crate) struct Room(Folders);
+
+impl Room {
+    /// After the checkout: whatever is there now stays. Returns the folders, for a checkout that
+    /// is undone later.
+    pub(crate) fn keep(mut self) -> Folders {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        self.0.put_back();
+    }
+}
+
+/// An I/O error as a libgit2 one of the OS class.
+fn os(error: io::Error) -> git2::Error {
+    git2::Error::new(
+        git2::ErrorCode::GenericError,
+        git2::ErrorClass::Os,
+        error.to_string(),
+    )
+}
+
+/// What git sees at a path of the work tree.
+#[derive(Clone, Copy, PartialEq)]
+enum OnDisk {
+    Nothing,
+    Folder,
+    /// A file, a link, or something git doesn't track.
+    File,
+}
+
+/// Names that are a file on one side (HEAD, the target, the index, the work tree) and a folder
+/// on another, at the paths a checkout changes.
+struct Swaps<'a> {
+    repo: &'a Repository,
+    target: &'a Tree<'a>,
+    changed: &'a Changed,
+    /// Every index entry by its name, folded where names ignore case.
+    entries: BTreeMap<Vec<u8>, &'a git2::IndexEntry>,
+    folds: bool,
+}
+
+impl<'a> Swaps<'a> {
+    fn new(
+        repo: &'a Repository,
+        target: &'a Tree<'a>,
+        changed: &'a Changed,
+        entries: &'a [git2::IndexEntry],
+    ) -> Self {
+        let folds = crate::worktree_guard::try_folds_case(repo).unwrap_or(false);
+        let mut swaps = Self {
+            repo,
+            target,
+            changed,
+            entries: BTreeMap::new(),
+            folds,
+        };
+        swaps.entries = entries
+            .iter()
+            .map(|entry| (swaps.name(&entry.path), entry))
+            .collect();
+        swaps
+    }
+
+    fn name(&self, path: &[u8]) -> Vec<u8> {
+        match self.folds {
+            true => path.to_ascii_lowercase(),
+            false => path.to_vec(),
+        }
+    }
+
+    /// The changed paths in the folder `path`.
+    fn changed_below(
+        &self,
+        path: &[u8],
+    ) -> impl Iterator<Item = (&'a Vec<u8>, &'a (Version, Version))> {
+        below(self.changed, path)
+    }
+
+    fn judge(&self, staged: &mut StagedChanges) -> Result<(), git2::Error> {
+        let kept: BTreeSet<Vec<u8>> = staged.kept.iter().map(|(path, _)| path.clone()).collect();
+        let mut in_the_way: BTreeSet<Vec<u8>> = staged.in_the_way.drain(..).collect();
+        for (path, (_, new)) in self.changed {
+            if new.is_none() {
+                continue;
+            }
+            // The index can't have the target's file beside other files in a folder of its
+            // name, nor the target's folder beside a file.
+            let folder = below(&self.entries, &self.name(path)).map(|(_, entry)| *entry);
+            let above =
+                ancestors(path).filter_map(|above| self.entries.get(&self.name(above)).copied());
+            let staged_there = folder.chain(above).filter(|entry| !self.is_heads(entry));
+            in_the_way.extend(staged_there.map(|entry| entry.path.clone()));
+        }
+        let Some(workdir) = self.repo.workdir() else {
+            staged.in_the_way = in_the_way.into_iter().collect();
+            return Ok(());
+        };
+
+        let staged_only = in_the_way.len();
+        let mut replaced = Vec::new();
+        for (path, (old, new)) in self.changed {
+            if kept.contains(path) {
+                continue;
+            }
+            if let Some(file) = self.file_above(workdir, path) {
+                if self.is_ignored(file)? {
+                    staged.ignored.push(file.to_vec());
+                }
+                in_the_way.insert(file.to_vec());
+                continue;
+            }
+            let is_file =
+                |version: &Version| version.is_some_and(|(_, mode)| mode != FileMode::Commit);
+            let heads_folder = self.changed_below(path).any(|(_, (old, _))| old.is_some());
+            let targets_folder = self.changed_below(path).any(|(_, (_, new))| new.is_some());
+            match on_disk(workdir, path) {
+                OnDisk::File => continue,
+                OnDisk::Nothing => {
+                    let all_kept = self
+                        .changed_below(path)
+                        .all(|(path, _)| kept.contains(path));
+                    match old.zip(*new) {
+                        // A link that becomes a file, or the reverse: a deleted one is a local
+                        // change, as any deleted file the target changes.
+                        Some((old, new)) if is_link(old) != is_link(new) && is_blob(old, new) => {
+                            if !self.is_outside_sparse(path) {
+                                in_the_way.insert(path.clone());
+                            }
+                        }
+                        Some((old, new)) if is_blob(old, new) => {}
+                        Some(_) => staged.bare.push(path.clone()),
+                        None if new.is_some() && heads_folder || targets_folder && !all_kept => {
+                            staged.bare.push(path.clone());
+                        }
+                        None => {}
+                    }
+                    continue;
+                }
+                OnDisk::Folder => {}
+            }
+            let inside = Contents::of(workdir, path)?;
+            if is_file(new) {
+                staged.empty.extend(inside.empty);
+            }
+            if new.is_some() && heads_folder {
+                // libgit2 deletes HEAD's files, and can't write the target's while others are
+                // there.
+                let heads: BTreeSet<Vec<u8>> = self
+                    .changed_below(path)
+                    .filter(|(_, (old, _))| old.is_some())
+                    .map(|(path, _)| self.name(path))
+                    .collect();
+                let others = inside.files.into_iter();
+                in_the_way.extend(others.filter(|file| !heads.contains(&self.name(file))));
+            } else if is_file(new) || new.is_some() && is_file(old) {
+                for file in inside.files {
+                    // An ignored one may go for a file the target adds, as in git.
+                    if old.is_some() || !self.is_ignored(&file)? {
+                        in_the_way.insert(file);
+                    }
+                }
+            } else if targets_folder && is_file(old) {
+                let folder = self.folder_in_place(workdir, path, inside.files, &kept)?;
+                in_the_way.extend(folder.in_the_way);
+                staged.beside_kept.extend(folder.beside);
+                if !folder.kept {
+                    replaced.push(path.clone());
+                }
+            } else if targets_folder {
+                // A submodule: libgit2 removes it, its own repository too if it is in there.
+                let has_repository = inside.files.len() == 1 && inside.files[0].ends_with(b"/");
+                match has_repository {
+                    true if self.is_clean_submodule(workdir, path) => {}
+                    true => {
+                        in_the_way.insert(path.clone());
+                    }
+                    false => in_the_way.extend(inside.files),
+                }
+            } else if is_file(old) && new.is_none() && !inside.files.is_empty() {
+                // libgit2 leaves the folder alone, but the index entry too.
+                let entry = self.entries.get(&self.name(path));
+                if entry.is_some_and(|entry| holds(entry, *old)) {
+                    in_the_way.insert(path.clone());
+                }
+            }
+        }
+        staged.unstaged = in_the_way.len() > staged_only;
+        staged.in_the_way = in_the_way.into_iter().collect();
+        staged
+            .kept
+            .retain(|(path, _)| !replaced.iter().any(|folder| is_below(path, folder)));
+        Ok(())
+    }
+
+    fn is_heads(&self, entry: &git2::IndexEntry) -> bool {
+        match self.changed.get(&entry.path) {
+            Some((head, _)) => holds(entry, *head),
+            // The target has HEAD's: names that only fold to the same one, in both.
+            None => {
+                let path = crate::worktree_guard::path_from_bytes(&entry.path);
+                let both = self.target.get_path(&path).ok();
+                both.is_some_and(|both| {
+                    (both.id(), both.filemode() as u32) == (entry.id, entry.mode)
+                })
+            }
+        }
+    }
+
+    /// Whether the submodule at `path` has its repository elsewhere, and no file that isn't in
+    /// the commit it is at. libgit2 checks that commit.
+    fn is_clean_submodule(&self, workdir: &Path, path: &[u8]) -> bool {
+        let folder = workdir.join(crate::worktree_guard::path_from_bytes(path));
+        let mut options = git2::StatusOptions::new();
+        options.include_untracked(true).include_ignored(true);
+        folder.join(".git").is_file()
+            && Repository::open(&folder).is_ok_and(|submodule| {
+                let statuses = submodule.statuses(Some(&mut options));
+                statuses.is_ok_and(|statuses| statuses.is_empty())
+            })
+    }
+
+    /// Whether the file is missing because a sparse checkout leaves it out.
+    fn is_outside_sparse(&self, path: &[u8]) -> bool {
+        let entry = self.entries.get(&self.name(path));
+        entry.is_some_and(|entry| entry.flags_extended & crate::index_marks::SKIP_WORKTREE != 0)
+    }
+
+    fn is_ignored(&self, path: &[u8]) -> Result<bool, git2::Error> {
+        self.repo
+            .is_path_ignored(crate::worktree_guard::path_from_bytes(path))
+    }
+
+    /// A file that is neither HEAD's nor the target's nor in the index, where `path` needs a
+    /// folder: libgit2 writes over it, or deletes it, once it has passed it at another path of
+    /// that folder.
+    fn file_above<'p>(&self, workdir: &Path, path: &'p [u8]) -> Option<&'p [u8]> {
+        for above in ancestors(path) {
+            match on_disk(workdir, above) {
+                OnDisk::Folder => {}
+                OnDisk::File
+                    if !self.changed.contains_key(above)
+                        && !self.entries.contains_key(&self.name(above)) =>
+                {
+                    return Some(above);
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// A folder on disk at `path`, where HEAD has a file and the target a folder. libgit2 removes
+    /// it with all that is in it and writes the target's files.
+    fn folder_in_place(
+        &self,
+        workdir: &Path,
+        path: &[u8],
+        files: Vec<Vec<u8>>,
+        kept: &BTreeSet<Vec<u8>>,
+    ) -> Result<FolderInPlace, git2::Error> {
+        let mut folder = FolderInPlace::default();
+        let staged = below(&self.entries, &self.name(path));
+        for (_, entry) in staged {
+            let version = self.changed.get(&entry.path);
+            if !version.is_some_and(|(_, new)| holds(entry, *new)) {
+                folder.in_the_way.push(entry.path.clone());
+            }
+        }
+        let config = crate::undo::worktree_config(self.repo)
+            .map_err(|error| git2::Error::from_str(&error.to_string()))?;
+        let mut ignored = Vec::new();
+        let mut present = 0;
+        for file in files {
+            let target = self.changed.get(&file).and_then(|(_, new)| *new);
+            if let Some((id, mode)) = target {
+                let mode = in_index(mode);
+                let name = String::from_utf8_lossy(&file);
+                let previous = Some(mode);
+                let there = crate::stash::worktree_blob::<Failure>(
+                    self.repo, workdir, &name, &config, previous,
+                )
+                .map_err(|failure| failure.0)?;
+                if there == Some((id, mode)) {
+                    present += 1;
+                    continue;
+                }
+            } else if self.is_ignored(&file)? {
+                ignored.push(file);
+                continue;
+            }
+            folder.in_the_way.push(file);
+        }
+        folder.kept = self
+            .changed_below(path)
+            .all(|(path, _)| kept.contains(path))
+            && present == self.changed_below(path).count();
+        match folder.kept {
+            true => folder.beside = ignored,
+            false => folder.in_the_way.extend(ignored),
+        }
+        Ok(folder)
+    }
+}
+
+/// See [`Swaps::folder_in_place`].
+#[derive(Default)]
+struct FolderInPlace {
+    /// Every target file is staged and there: nothing to do.
+    kept: bool,
+    in_the_way: Vec<Vec<u8>>,
+    /// Ignored files in a folder that is kept.
+    beside: Vec<Vec<u8>>,
+}
+
+/// `worktree_blob`'s error type.
+struct Failure(git2::Error);
+
+impl From<git2::Error> for Failure {
+    fn from(error: git2::Error) -> Self {
+        Self(error)
+    }
+}
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self(os(error))
+    }
+}
+
+fn holds(entry: &git2::IndexEntry, version: Version) -> bool {
+    let stage = (entry.flags >> 12) & 0x3;
+    stage == 0 && Some((entry.id, entry.mode)) == version.map(|(id, mode)| (id, in_index(mode)))
+}
+
+/// The folders `path` is in, from the outermost.
+fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let slashes = path.iter().enumerate().filter(|(_, byte)| **byte == b'/');
+    slashes.map(|(at, _)| &path[..at])
+}
+
+fn is_below(path: &[u8], folder: &[u8]) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.first() == Some(&b'/'))
+}
+
+/// The entries of `map` whose path is in `folder`.
+fn below<'m, T>(
+    map: &'m BTreeMap<Vec<u8>, T>,
+    folder: &[u8],
+) -> impl Iterator<Item = (&'m Vec<u8>, &'m T)> {
+    let prefix = [folder, b"/"].concat();
+    let from = (Bound::Excluded(prefix.clone()), Bound::Unbounded);
+    map.range::<Vec<u8>, _>(from)
+        .take_while(move |(path, _)| path.starts_with(&prefix))
+}
+
+fn on_disk(workdir: &Path, path: &[u8]) -> OnDisk {
+    let full = workdir.join(crate::worktree_guard::path_from_bytes(path));
+    match full.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => OnDisk::Folder,
+        Ok(_) => OnDisk::File,
+        Err(_) => OnDisk::Nothing,
+    }
+}
+
+/// What a folder of the work tree holds, by its path there.
+struct Contents {
+    /// A nested repository is one entry, with a `/` at the end as in a status.
+    files: Vec<Vec<u8>>,
+    /// The folders in it without a file, each after the one it is in.
+    empty: Vec<Vec<u8>>,
+}
+
+impl Contents {
+    fn of(workdir: &Path, folder: &[u8]) -> Result<Self, git2::Error> {
+        let mut files = Vec::new();
+        let mut folders = BTreeSet::new();
+        let mut to_read = vec![folder.to_vec()];
+        while let Some(folder) = to_read.pop() {
+            let full = workdir.join(crate::worktree_guard::path_from_bytes(&folder));
+            if full.join(".git").symlink_metadata().is_ok() {
+                files.push([&folder[..], b"/"].concat());
+                continue;
+            }
+            for entry in std::fs::read_dir(full).map_err(os)? {
+                let entry = entry.map_err(os)?;
+                let path = [&folder[..], b"/", &name_bytes(&entry.file_name())].concat();
+                match entry.file_type().map_err(os)?.is_dir() {
+                    true => {
+                        folders.insert(path.clone());
+                        to_read.push(path);
+                    }
+                    false => files.push(path),
+                }
+            }
+        }
+        for file in &files {
+            for above in ancestors(file) {
+                folders.remove(above);
+            }
+        }
+        let empty = folders.into_iter().collect();
+        Ok(Self { files, empty })
+    }
+}
+
+fn is_link((_, mode): (Oid, FileMode)) -> bool {
+    mode == FileMode::Link
+}
+
+/// Whether neither is a submodule.
+fn is_blob((_, old): (Oid, FileMode), (_, new): (Oid, FileMode)) -> bool {
+    old != FileMode::Commit && new != FileMode::Commit
+}
+
+#[cfg(unix)]
+fn name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    name.as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    name.to_string_lossy().into_owned().into_bytes()
 }
 
 /// The mode an index entry has for a tree's `mode`: old trees may hold 100664.
@@ -229,7 +754,7 @@ mod tests {
         let message = |paths: &[&str]| {
             let staged = StagedChanges {
                 in_the_way: paths.iter().map(|path| path.as_bytes().to_vec()).collect(),
-                kept: Vec::new(),
+                ..StagedChanges::default()
             };
             let error = staged.refuse().unwrap_err();
             assert_eq!(error.code(), git2::ErrorCode::Conflict);

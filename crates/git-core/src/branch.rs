@@ -395,6 +395,10 @@ pub(crate) fn changes_in_the_way(
             }
         }
     }
+    // Also what the target has nothing at: other files in a folder that becomes a file.
+    for path in staged.named() {
+        paths.push(crate::raw_path::display(path).0);
+    }
     paths.sort();
     paths.dedup();
     Ok(paths)

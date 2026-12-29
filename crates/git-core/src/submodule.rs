@@ -990,8 +990,9 @@ fn guarded_update(
         check_submodule_tree(&sub, &tree, head.as_ref(), policy)?;
         // The checkouts below would drop them (#1548). An empty work tree has nothing staged:
         // its index lists what was never checked out.
+        let staged = crate::staged_changes::StagedChanges::over(&sub, &tree)?;
         if !empty {
-            crate::staged_changes::StagedChanges::over(&sub, &tree)?.refuse()?;
+            staged.refuse_replacing()?;
         }
         // Each checkout below comes before HEAD (or the branch) moves (#1544).
         let branch = match sub.head() {
@@ -999,6 +1000,7 @@ fn guarded_update(
             _ => None,
         };
         crate::before_checkout::check_unlocked(&sub, branch.as_deref().unwrap_or("HEAD"))?;
+        let room = staged.make_room(&sub)?;
         if step == Some(Step::FastForward) {
             // libgit2's default (safe) checkout, then the branch moves, as git's fast-forward.
             let mut checkout = git2::build::CheckoutBuilder::new();
@@ -1045,6 +1047,7 @@ fn guarded_update(
                 .map_err(held())?;
             filters.check()?;
         }
+        room.keep();
         return Ok(());
     }
     // The clone's repository has only the user's and the system's config yet (#1189).

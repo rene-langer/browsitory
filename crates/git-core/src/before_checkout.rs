@@ -190,6 +190,9 @@ pub(crate) struct BeforeCheckout {
     index: Option<Vec<u8>>,
     written: Written,
     copies: Rc<RefCell<Copies>>,
+    staged: StagedChanges,
+    /// The folders made and removed for the checkout.
+    folders: RefCell<crate::staged_changes::Folders>,
     /// The tree [`Self::check_out`] checks out.
     tree: git2::Oid,
 }
@@ -235,6 +238,8 @@ impl BeforeCheckout {
             written,
             copies,
             tree: staged.tree_to_check_out(repo, tree)?,
+            staged,
+            folders: RefCell::default(),
         })
     }
 
@@ -245,7 +250,10 @@ impl BeforeCheckout {
         repo: &Repository,
         builder: &mut git2::build::CheckoutBuilder<'_>,
     ) -> Result<(), git2::Error> {
-        repo.checkout_tree(repo.find_tree(self.tree)?.as_object(), Some(builder))
+        let room = self.staged.make_room(repo)?;
+        repo.checkout_tree(repo.find_tree(self.tree)?.as_object(), Some(builder))?;
+        self.folders.replace(room.keep());
+        Ok(())
     }
 
     /// Records the checkout `builder` configures; the caller checks the returned guard after it.
@@ -312,6 +320,7 @@ impl BeforeCheckout {
                 lost = true;
             }
         }
+        self.folders.borrow().put_back();
         let Some(reason) = reason else {
             return Ok(());
         };

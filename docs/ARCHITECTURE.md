@@ -3409,12 +3409,39 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   asks it too. For the kept paths `BeforeCheckout::check_out` checks out the target's tree with
   HEAD's entries at those paths, which libgit2 then sees no change at. Names compare exactly, not
   as an index that ignores case looks them up, so a staged case-only rename keeps its file. A
-  rebase, merge, cherry-pick, revert and stash apply already refuse staged changes. Where a file
-  and a folder want one name, libgit2 decides, except that a staged file the target has other
-  content for refuses; git drops it when its folder replaced a file. Stash and switch leaves the
-  stash in the list when a change is only in its staged part and doesn't fit the new branch
-  (`stash::has_change_only_staged`): applying it unstaged would drop it.
+  rebase, merge, cherry-pick, revert and stash apply already refuse staged changes. Stash and
+  switch leaves the stash in the list when a change is only in its staged part and doesn't fit
+  the new branch (`stash::has_change_only_staged`): applying it unstaged would drop it.
   `tests/staged_change_checkout.rs` compares every state of a path with the git CLI.
+- **A file and a folder of one name in a checkout** (#1551; `Swaps` in
+  `git_core::staged_changes`, part of `StagedChanges::over`, so with the same callers). HEAD, the
+  target, the index and the work tree can each have a file `p` or files in `p/`, and libgit2's
+  safe checkout goes wrong at several of these. The rules, all judged before anything is written:
+  - Index: an entry that isn't HEAD's in a folder the target has a file for, or that is a file
+    where the target has files in a folder, refuses. An index can't have both, and git drops the
+    entry or leaves both. A staged folder in place of a file the target only deletes comes along
+    (git drops it).
+  - A folder on disk in place of HEAD's file, with a folder in the target: libgit2 removes it
+    with everything in it, untracked files too, and writes the target's files. Allowed only when
+    each file in it has the target's content; when all of the target's are there and staged,
+    they are kept and nothing is written.
+  - A folder on disk where the target has a file: any file in it that isn't HEAD's refuses,
+    ignored ones too. libgit2 deletes HEAD's files and then stops with an error.
+  - A file on disk in place of a folder the target changes something in refuses, and so does a
+    folder with files in place of a file the target deletes (its index entry would stay).
+  - Nothing on disk at `p` (the user deleted it, staged or not): libgit2 leaves the target's file
+    out and its deletion staged when HEAD has a folder there, and fails when the target has one.
+    `StagedChanges::make_room` makes an empty folder there first, over which it does as git; it
+    also removes empty folders where a file is written. `Room` puts both back when the checkout
+    fails, `BeforeCheckout` when the ref update does.
+  - A submodule the target has a folder for: libgit2 removes its work tree. Allowed while it has
+    no changed, untracked or ignored file and its repository isn't in it.
+
+  A submodule update lets libgit2 check out the target's own tree, so it also refuses ignored
+  files beside a kept folder (`refuse_replacing`). `partial_checkout::roll_back` removes a file
+  written in place of a folder before that folder's files come back.
+  `tests/file_folder_checkout.rs` runs every combination of `p`, `p/x` and `p/y` in HEAD, target,
+  index and work tree, with and without `core.ignorecase` and ignored files, next to the git CLI.
 - **A checkout whose ref update then fails** (#1544; `git_core::before_checkout`). A switch,
   a detached checkout (bisect uses both), the fast-forward of a merge or pull (into an unborn
   branch too) and the rewind of an aborted cherry-pick/revert sequence check the target out
