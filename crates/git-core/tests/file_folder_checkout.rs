@@ -362,11 +362,7 @@ fn no_combination_loses_a_change_or_mixes_a_file_and_a_folder() {
     });
     let (mut wrong, ran) = results.into_inner().unwrap();
     wrong.sort();
-    let expected = if cfg!(target_os = "linux") {
-        1700
-    } else {
-        180
-    };
+    let expected = if cfg!(target_os = "linux") { 1700 } else { 180 };
     assert!(ran > expected, "only {ran} cases");
     assert!(
         wrong.is_empty(),
@@ -466,7 +462,30 @@ fn untracked_instead(dir: &Path) {
     write_file(dir, "p/mine", "mine\n");
 }
 
-const KINDS: [Kinds; 18] = [
+const KINDS: [Kinds; 20] = [
+    Kinds {
+        name: "a file for a deeper folder losing a file",
+        base: |dir| {
+            deep_folder(dir);
+            write_file(dir, "p/deep/er/gone", "gone\n");
+        },
+        target: deep_folder,
+        local: |dir| {
+            std::fs::remove_dir_all(dir.join("p/deep/er")).unwrap();
+            write_file(dir, "p/deep/er", "mine\n");
+        },
+        ends: Refused,
+    },
+    Kinds {
+        name: "a file no longer tracked, now ignored",
+        base: file,
+        target: folder,
+        local: |dir| {
+            git_ok(dir, &["rm", "-q", "--cached", "p"]);
+            write_file(dir, ".git/info/exclude", "p\n");
+        },
+        ends: AsWithGit,
+    },
     Kinds {
         name: "empty folders in the folder",
         base: folder,
@@ -647,9 +666,11 @@ fn ends(base: Make, target: Make, local: Make, expected: Ends) -> Result<(), Str
     let after = state(&repo);
     let right = match expected {
         Refused => {
+            let mine = dir.path().join("p/mine").exists();
             matches!(ours, Err(BranchError::LocalChanges(_)))
                 && after == before
                 && !conflicts.is_empty()
+                && (!mine || conflicts.iter().any(|path| path == "p/mine"))
         }
         AsWithGit | Replaced => {
             let (dir, repo) = branches(base, target);
@@ -685,13 +706,15 @@ fn a_name_that_changes_its_kind_ends_as_with_git_or_is_refused() {
 }
 
 #[cfg(unix)]
+fn link(dir: &Path) {
+    std::os::unix::fs::symlink("keep", dir.join("p")).unwrap();
+}
+
+#[cfg(unix)]
 #[test]
 fn a_link_that_becomes_a_folder_or_a_file_ends_as_with_git_or_is_refused() {
     if !test_support::require_tool("git") {
         return;
-    }
-    fn link(dir: &Path) {
-        std::os::unix::fs::symlink("keep", dir.join("p")).unwrap();
     }
     let cases: [(&str, Make, Make, Make, Ends); 7] = [
         ("link to folder", link, folder, nothing, AsWithGit),
@@ -736,8 +759,16 @@ fn a_swap_outside_a_sparse_checkout_ends_as_with_git() {
         git_ok(dir, &["sparse-checkout", "set", "--no-cone", "/keep"]);
         assert!(!dir.join("p").exists());
     }
-    let swaps: [(Make, Make); 3] = [(file, folder), (folder, file), (deep_folder, file)];
+    let swaps: &[(Make, Make)] = &[
+        (file, folder),
+        (folder, file),
+        (deep_folder, file),
+        #[cfg(unix)]
+        (link, file),
+        #[cfg(unix)]
+        (link, folder),
+    ];
     for (base, target) in swaps {
-        assert_eq!(ends(base, target, leave_out, AsWithGit), Ok(()));
+        assert_eq!(ends(*base, *target, leave_out, AsWithGit), Ok(()));
     }
 }

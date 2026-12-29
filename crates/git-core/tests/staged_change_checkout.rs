@@ -1361,3 +1361,68 @@ fn a_bisect_over_a_swap_loses_nothing() {
     assert_eq!(common::read(dir.path(), "p/x"), "3\n");
     assert_eq!(state(&repo).status, []);
 }
+
+/// A refusal of libgit2's own comes after the folders it needs are made or removed.
+#[test]
+fn a_refused_swap_leaves_the_folders_as_they_were() {
+    for operation in OPERATIONS {
+        let f = swapping();
+        remove_folder(f.path(), "folder");
+        remove(f.path(), "up/folder/x");
+        std::fs::create_dir_all(f.path().join("up/folder/empty/deep")).unwrap();
+        write_file(f.path(), "gone", "edited\n");
+        let before = state(&f.repo);
+
+        let outcome = (operation.run)(&f, &f.reopened());
+
+        let refused = matches!(outcome, Outcome::LocalChanges(_));
+        assert!(refused, "{}: {outcome:?}", operation.name);
+        assert_eq!(state(&f.repo), before, "{}", operation.name);
+    }
+}
+
+#[test]
+fn the_refusal_of_a_swap_says_whether_all_changes_are_staged() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for (staged, expected) in [
+        (
+            true,
+            "your staged changes to file/z would be overwritten; commit or stash them first",
+        ),
+        (
+            false,
+            "your local changes to file/z would be overwritten; commit, stash or move them first",
+        ),
+    ] {
+        let f = swapping();
+        remove(f.path(), "file");
+        write_file(f.path(), "file/z", "mine\n");
+        if staged {
+            git_ok(f.path(), &["add", "-A", "file"]);
+        }
+
+        let outcome = (OPERATIONS[2].run)(&f, &f.reopened());
+
+        assert_eq!(outcome, Outcome::LocalChanges(vec![expected.to_string()]));
+    }
+}
+
+/// Nothing to do for the target's whole folder, already staged: no empty folder is left either.
+#[test]
+fn a_staged_folder_whose_files_are_gone_leaves_no_folder() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = swapping();
+    remove(f.path(), "file");
+    write_file(f.path(), "file/x", "x, topic\n");
+    write_file(f.path(), "file/y", "y, topic\n");
+    git_ok(f.path(), &["add", "-A", "file"]);
+    remove_folder(f.path(), "file");
+
+    switch_branch(&f.reopened(), "topic").unwrap();
+
+    assert!(!f.path().join("file").exists());
+}
