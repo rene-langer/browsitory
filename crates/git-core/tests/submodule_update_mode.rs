@@ -532,3 +532,120 @@ fn a_locked_submodule_keeps_its_files() {
         assert_eq!(state(&clone).1, f.c2, "{mode}");
     }
 }
+
+/// A file `a` in one commit and a folder `a` in the next one (#1551), with local changes at
+/// those names in the submodule: git runs a checkout or a fast-forward there.
+#[test]
+fn an_update_between_a_file_and_a_folder_loses_nothing_in_the_submodule() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = fixture(None);
+    let lib = f.dir.path().join("lib");
+    let commit = |message: &str| {
+        git_ok(&lib, &["add", "-A"]);
+        git_ok(&lib, &["commit", "-q", "-m", message]);
+        git_ok(&lib, &["rev-parse", "HEAD"])
+    };
+    std::fs::remove_file(lib.join("a")).unwrap();
+    std::fs::create_dir(lib.join("a")).unwrap();
+    std::fs::write(lib.join("a/x"), "x\n").unwrap();
+    std::fs::write(lib.join("a/y"), "y\n").unwrap();
+    let folder = commit("a folder");
+    std::fs::remove_dir_all(lib.join("a")).unwrap();
+    std::fs::write(lib.join("a"), "3\n").unwrap();
+    let file = commit("a file again");
+    type Prepare = fn(&Path);
+    // The commit to be at, the one to update to, the local change, and whether git refuses.
+    let cases: [(&str, &str, &str, Prepare, bool); 5] = [
+        (
+            "deleted-folder",
+            &folder,
+            &file,
+            |lib| {
+                std::fs::remove_dir_all(lib.join("a")).unwrap();
+            },
+            false,
+        ),
+        (
+            "untracked-in-folder",
+            &folder,
+            &file,
+            |lib| {
+                std::fs::write(lib.join("a/z"), "mine\n").unwrap();
+            },
+            true,
+        ),
+        (
+            "untracked-folder",
+            &f.c2,
+            &folder,
+            |lib| {
+                std::fs::remove_file(lib.join("a")).unwrap();
+                std::fs::create_dir(lib.join("a")).unwrap();
+                std::fs::write(lib.join("a/z"), "mine\n").unwrap();
+            },
+            true,
+        ),
+        (
+            "deleted-file",
+            &f.c2,
+            &folder,
+            |lib| {
+                git_ok(lib, &["rm", "-q", "a"]);
+            },
+            false,
+        ),
+        (
+            "same-folder",
+            &f.c2,
+            &folder,
+            |lib| {
+                std::fs::remove_file(lib.join("a")).unwrap();
+                std::fs::create_dir(lib.join("a")).unwrap();
+                std::fs::write(lib.join("a/x"), "x\n").unwrap();
+                git_ok(lib, &["add", "-A"]);
+            },
+            false,
+        ),
+    ];
+    let files = |lib: &Path| {
+        let read = |name: &str| std::fs::read_to_string(lib.join(name)).ok();
+        let contents = ["a", "a/x", "a/y", "a/z"].map(read);
+        (
+            contents,
+            git_ok(lib, &["rev-parse", "HEAD"]),
+            git_ok(lib, &["status", "--short"]),
+        )
+    };
+    for mode in ["checkout", "merge"] {
+        for (name, from, to, prepare, refused) in cases {
+            let label = format!("{mode}, {name}");
+            let clones = ["ours", "theirs"].map(|side| {
+                let clone = f.clone(&format!("{mode}-{name}-{side}"), true);
+                set_mode(&clone, mode);
+                let lib = clone.join("lib");
+                git_ok(&lib, &["fetch", "-q", "origin", "main"]);
+                work_branch(&clone, from, false);
+                git_ok(
+                    &clone,
+                    &["update-index", "--cacheinfo", &format!("160000,{to},lib")],
+                );
+                prepare(&lib);
+                clone
+            });
+            let before = files(&clones[0].join("lib"));
+            let git = test_support::git(&clones[1], &["submodule", "update", "-q"]);
+            assert_eq!(git.status.success(), !refused, "{label}: {git:?}");
+
+            let ours = update_submodule(&open(&clones[0]), "lib", false);
+
+            assert_eq!(ours.is_ok(), !refused, "{label}: {ours:?}");
+            let after = files(&clones[0].join("lib"));
+            assert_eq!(after, files(&clones[1].join("lib")), "{label}");
+            if refused {
+                assert_eq!(after, before, "{label}");
+            }
+        }
+    }
+}

@@ -1,0 +1,367 @@
+//! A switch where a file `p` and a folder `p` want one name (#1551), for every combination of
+//! `p`, `p/x` and `p/y` in HEAD, the target, the index and the work tree, compared with the git
+//! CLI. Single cases, with every operation, are in `staged_change_checkout.rs`.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use common::{init_repo, state, write_file, State};
+use git2::{Oid, Repository};
+use git_core::branch::{switch_branch, switch_conflicts, BranchError};
+
+const FILE: u32 = 0o100644;
+const PATHS: [&str; 3] = ["p", "p/x", "p/y"];
+
+/// Whose version of a path: HEAD's, the target's, a staged one, an edit in the file only.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Version {
+    Head,
+    Target,
+    Staged,
+    Edited,
+}
+use Version::{Edited, Head, Staged, Target};
+
+/// The files at `PATHS`: either `p`, or the others.
+type Files = BTreeMap<&'static str, Version>;
+
+fn content(path: &str, version: Version) -> String {
+    format!("{path} {version:?}\n")
+}
+
+fn blob(path: &str, version: Version) -> Oid {
+    Oid::hash_object(git2::ObjectType::Blob, content(path, version).as_bytes()).unwrap()
+}
+
+/// Every set of files whose versions are among `versions`.
+fn every(versions: &[Version]) -> Vec<Files> {
+    let or_none = || std::iter::once(None).chain(versions.iter().copied().map(Some));
+    let mut all: Vec<Files> = versions.iter().map(|p| Files::from([("p", *p)])).collect();
+    for x in or_none() {
+        for y in or_none() {
+            let files = [("p/x", x), ("p/y", y)];
+            all.push(
+                files
+                    .into_iter()
+                    .filter_map(|(path, version)| Some((path, version?)))
+                    .collect(),
+            );
+        }
+    }
+    all
+}
+
+/// Each version `files` has is one that exists: HEAD's or the target's file is there.
+fn makes_sense(files: &Files, head: &Files, target: &Files, index: &Files) -> bool {
+    files.iter().all(|(path, version)| match version {
+        Head => head.contains_key(path),
+        // The same as HEAD's where the target doesn't change it.
+        Target => target.get(path) == Some(&Target),
+        Staged => index.get(path) == Some(&Staged),
+        Edited => true,
+    })
+}
+
+fn swaps(all: [&Files; 4]) -> bool {
+    all.iter().any(|files| files.contains_key("p"))
+        && all
+            .iter()
+            .any(|files| files.keys().any(|path| *path != "p"))
+}
+
+struct Case<'a> {
+    head: &'a Files,
+    target: &'a Files,
+    index: &'a Files,
+    /// `None` for an empty folder `p`.
+    files: Option<&'a Files>,
+    /// The content of `.git/info/exclude`.
+    ignored: &'a str,
+    ignore_case: bool,
+}
+
+impl Case<'_> {
+    fn on_disk(&self, path: &str) -> Option<Version> {
+        self.files.and_then(|files| files.get(path).copied())
+    }
+
+    fn set_up(&self, repo: &Repository) {
+        let dir = repo.workdir().unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let _ = std::fs::remove_file(dir.join("p"));
+        let _ = std::fs::remove_dir_all(dir.join("p"));
+        let _ = std::fs::remove_file(repo.path().join("index"));
+        write_file(dir, ".git/info/exclude", self.ignored);
+        let mut index = git2::Index::open(&repo.path().join("index")).unwrap();
+        let mut add = |path: &str, content: &str| {
+            let entry = git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: FILE,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: repo.blob(content.as_bytes()).unwrap(),
+                flags: 0,
+                flags_extended: 0,
+                path: path.as_bytes().to_vec(),
+            };
+            index.add(&entry).unwrap();
+        };
+        add("keep", "keep\n");
+        for (path, version) in self.index {
+            add(path, &content(path, *version));
+        }
+        index.write().unwrap();
+        match self.files {
+            None => std::fs::create_dir(dir.join("p")).unwrap(),
+            Some(files) => {
+                for (path, version) in files {
+                    write_file(dir, path, &content(path, *version));
+                }
+            }
+        }
+    }
+
+    /// What is staged or in a file, and neither in HEAD nor in the target, but not in `after`.
+    fn lost(&self, after: &State) -> Vec<String> {
+        let mut lost = Vec::new();
+        for (path, version) in self.index {
+            if *version == Staged && staged(after, path) != Some(blob(path, Staged)) {
+                lost.push(format!("staged {path}"));
+            }
+        }
+        for path in PATHS {
+            let Some(version @ (Staged | Edited)) = self.on_disk(path) else {
+                continue;
+            };
+            if on_disk(after, path) != Some(blob(path, version)) {
+                lost.push(path.to_string());
+            }
+        }
+        lost
+    }
+
+    /// A state git gets through without a loss and Browsitory refuses, by decision.
+    fn is_refused_only_here(&self) -> bool {
+        // An unstaged deletion of a file the target changes (docs/guide/limitations.md).
+        let deleted = self.head.iter().any(|(path, version)| {
+            self.index.get(path) == Some(version)
+                && self.target.get(path) != Some(version)
+                && self.on_disk(path).is_none()
+                && (*path == "p" || self.target.contains_key(path))
+        });
+        // A staged file in place of a folder: only with core.ignorecase git knows the file.
+        let in_place = self.ignore_case
+            && self.index.contains_key("p")
+            && self.on_disk("p").is_some()
+            && !self.head.contains_key("p");
+        // An ignored file in a folder that a file replaces, or that replaces a file.
+        deleted || in_place || !self.ignored.is_empty()
+    }
+
+    /// What is wrong about how the switch ended.
+    fn wrong(
+        &self,
+        before: &State,
+        ours: &Result<(), BranchError>,
+        after: &State,
+        git: Option<&State>,
+        conflicts: &[String],
+    ) -> Option<&'static str> {
+        let git_keeps_all = git.is_some_and(|git| self.lost(git).is_empty());
+        if let Err(error) = ours {
+            return if !matches!(error, BranchError::LocalChanges(name) if name == "topic") {
+                Some("another error")
+            } else if after != before {
+                Some("refused, but written")
+            } else if git_keeps_all && !self.is_refused_only_here() {
+                Some("refused")
+            } else if conflicts.is_empty() && self.ignored.is_empty() {
+                Some("refused without a reason")
+            } else {
+                None
+            };
+        }
+        let lost = self.lost(after);
+        // git writes over an ignored file with the target's too.
+        let as_git = !self.ignored.is_empty() && git.is_some_and(|git| self.lost(git) == lost);
+        if !lost.is_empty() && !as_git {
+            return Some("lost");
+        }
+        if staged(after, "p").is_some() && PATHS[1..].iter().any(|p| staged(after, p).is_some()) {
+            return Some("a file and a folder in the index");
+        }
+        for path in PATHS {
+            let id = |files: &Files| files.get(path).map(|version| blob(path, *version));
+            let (head, target, index) = (id(self.head), id(self.target), id(self.index));
+            if head != target && index == head {
+                if staged(after, path) != target {
+                    return Some("the index hasn't the target's version");
+                }
+                if on_disk(after, path) != target {
+                    return Some("the file isn't the target's");
+                }
+            } else if index != head && staged(after, path) != index {
+                return Some("a staged change isn't carried over");
+            }
+        }
+        match git {
+            Some(git) if git_keeps_all && files_only(after) != files_only(git) => {
+                Some("not as with git")
+            }
+            _ => None,
+        }
+    }
+}
+
+fn staged(state: &State, path: &str) -> Option<Oid> {
+    let entry = state.index.iter().find(|entry| entry.0 == path)?;
+    Some(entry.1)
+}
+
+fn on_disk(state: &State, path: &str) -> Option<Oid> {
+    let content = state.files.get(path)?.as_ref()?;
+    Some(Oid::hash_object(git2::ObjectType::Blob, content).unwrap())
+}
+
+/// Without the empty folders, which git doesn't record.
+fn files_only(state: &State) -> impl PartialEq + '_ {
+    let files: BTreeMap<_, _> = state.files.iter().filter(|(_, c)| c.is_some()).collect();
+    (&state.head, &state.index, &state.status, files)
+}
+
+/// Runs every case with `head` and `target`; returns those that end wrong, and how many ran.
+fn run(head: &Files, target: &Files, ignored: &[&str], ignore_case: bool) -> (Vec<String>, usize) {
+    let (dir, repo) = init_repo();
+    repo.set_head("refs/heads/main").unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_bool("core.ignorecase", ignore_case).unwrap();
+    let commit = |name: &str, files: &Files, parents: &[Oid]| {
+        let contents: Vec<_> = files.iter().map(|(p, v)| (*p, content(p, *v))).collect();
+        let mut all = vec![("keep", "keep\n", FILE)];
+        all.extend(contents.iter().map(|(path, text)| (*path, &text[..], FILE)));
+        let id = common::commit_tree(&repo, &all, parents, name);
+        let name = format!("refs/heads/{name}");
+        repo.reference(&name, id, true, "test").unwrap();
+        id
+    };
+    let base = commit("main", head, &[]);
+    commit("topic", target, &[base]);
+    write_file(dir.path(), "keep", "keep\n");
+
+    let mut wrong = Vec::new();
+    let mut ran = 0;
+    let none = Files::new();
+    for index in every(&[Head, Target, Staged]) {
+        if !makes_sense(&index, head, target, &none) {
+            continue;
+        }
+        let on_disk = every(&[Head, Target, Staged, Edited]);
+        for files in std::iter::once(None).chain(on_disk.iter().map(Some)) {
+            let listed = files.unwrap_or(&none);
+            if !makes_sense(listed, head, target, &index) || !swaps([head, target, &index, listed])
+            {
+                continue;
+            }
+            for ignored in ignored {
+                let case = Case {
+                    head,
+                    target,
+                    index: &index,
+                    files,
+                    ignored,
+                    ignore_case,
+                };
+                case.set_up(&repo);
+                let before = state(&repo);
+                let reopened = Repository::open(dir.path()).unwrap();
+                let conflicts = switch_conflicts(&reopened, "topic").unwrap();
+                let ours = switch_branch(&reopened, "topic");
+                let after = state(&repo);
+
+                case.set_up(&repo);
+                let done = test_support::git(dir.path(), &["switch", "topic"])
+                    .status
+                    .success();
+                let git = done.then(|| state(&repo));
+
+                ran += 1;
+                if let Some(what) = case.wrong(&before, &ours, &after, git.as_ref(), &conflicts) {
+                    wrong.push(format!(
+                        "{what}: head {head:?}, target {target:?}, index {index:?}, work tree \
+                         {files:?}, ignored {ignored:?}, ignorecase {ignore_case}, git {done}"
+                    ));
+                }
+            }
+        }
+    }
+    (wrong, ran)
+}
+
+#[test]
+fn no_combination_loses_a_change_or_mixes_a_file_and_a_folder() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    // One setting where names always fold case, the rarer HEAD left out: git starts slowly there.
+    let (ignore_case, two_files): (&[bool], bool) = match cfg!(target_os = "linux") {
+        true => (&[false, true], true),
+        false => (&[true], false),
+    };
+    let mut heads = vec![
+        Files::new(),
+        Files::from([("p", Head)]),
+        Files::from([("p/x", Head)]),
+    ];
+    if two_files {
+        heads.push(Files::from([("p/x", Head), ("p/y", Head)]));
+    }
+    let mut jobs = Vec::new();
+    for ignore_case in ignore_case {
+        for head in &heads {
+            for target in every(&[Head, Target]) {
+                let unchanged = |(path, version): (&&str, &Version)| {
+                    *version != Head || head.contains_key(path)
+                };
+                if &target != head && target.iter().all(unchanged) {
+                    jobs.push((head, target, *ignore_case));
+                }
+            }
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new((Vec::new(), 0));
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some((head, target, ignore_case)) =
+                    jobs.get(next.fetch_add(1, Ordering::SeqCst))
+                {
+                    let ignored: &[&str] = match cfg!(target_os = "linux") {
+                        true => &["", "p/y\n", "p\n"],
+                        false => &[""],
+                    };
+                    let (wrong, ran) = run(head, target, ignored, *ignore_case);
+                    let mut results = results.lock().unwrap();
+                    results.0.extend(wrong);
+                    results.1 += ran;
+                }
+            });
+        }
+    });
+    let (mut wrong, ran) = results.into_inner().unwrap();
+    wrong.sort();
+    assert!(ran > 700, "only {ran} cases");
+    assert!(
+        wrong.is_empty(),
+        "{} of {ran} end wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
