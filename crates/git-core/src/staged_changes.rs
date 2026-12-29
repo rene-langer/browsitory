@@ -321,7 +321,7 @@ impl<'a> Swaps<'a> {
             return Ok(());
         };
 
-        let staged_only = in_the_way.len();
+        let mut are_staged = in_the_way.clone();
         let mut replaced = Vec::new();
         for (path, (old, new)) in self.changed {
             if kept.contains(path) {
@@ -334,8 +334,7 @@ impl<'a> Swaps<'a> {
                 in_the_way.insert(file.to_vec());
                 continue;
             }
-            let is_file =
-                |version: &Version| version.is_some_and(|(_, mode)| mode != FileMode::Commit);
+            let is_file = |version: &Version| version.is_some_and(is_blob);
             let heads_folder = self.changed_below(path).any(|(_, (old, _))| old.is_some());
             let targets_folder = self.changed_below(path).any(|(_, (_, new))| new.is_some());
             match on_disk(workdir, path) {
@@ -346,17 +345,16 @@ impl<'a> Swaps<'a> {
                         .all(|(path, _)| kept.contains(path));
                     match old.zip(*new) {
                         // A link that becomes a file, or the reverse: a deleted one is a local
-                        // change, as any deleted file the target changes.
-                        Some((old, new)) if is_link(old) != is_link(new) && is_blob(old, new) => {
-                            if !self.is_outside_sparse(path) {
+                        // change, as any deleted file the target changes. libgit2 refuses those.
+                        Some((old, new)) if is_blob(old) && is_blob(new) => {
+                            if is_link(old) != is_link(new) && !self.is_outside_sparse(path) {
                                 in_the_way.insert(path.clone());
                             }
                         }
-                        Some((old, new)) if is_blob(old, new) => {}
+                        // A submodule and a file.
                         Some(_) => staged.bare.push(path.clone()),
-                        None if new.is_some() && heads_folder || targets_folder && !all_kept => {
-                            staged.bare.push(path.clone());
-                        }
+                        // A folder and a file.
+                        None if !all_kept => staged.bare.push(path.clone()),
                         None => {}
                     }
                     continue;
@@ -386,6 +384,8 @@ impl<'a> Swaps<'a> {
                 }
             } else if targets_folder && is_file(old) {
                 let folder = self.folder_in_place(workdir, path, inside.files, &kept)?;
+                are_staged.extend(folder.staged.iter().cloned());
+                in_the_way.extend(folder.staged);
                 in_the_way.extend(folder.in_the_way);
                 staged.beside_kept.extend(folder.beside);
                 if !folder.kept {
@@ -393,8 +393,7 @@ impl<'a> Swaps<'a> {
                 }
             } else if targets_folder {
                 // A submodule: libgit2 removes it, its own repository too if it is in there.
-                let has_repository = inside.files.len() == 1 && inside.files[0].ends_with(b"/");
-                match has_repository {
+                match inside.files == [[path.as_slice(), b"/"].concat()] {
                     true if self.is_clean_submodule(workdir, path) => {}
                     true => {
                         in_the_way.insert(path.clone());
@@ -409,7 +408,7 @@ impl<'a> Swaps<'a> {
                 }
             }
         }
-        staged.unstaged = in_the_way.len() > staged_only;
+        staged.unstaged = in_the_way != are_staged;
         staged.in_the_way = in_the_way.into_iter().collect();
         staged
             .kept
@@ -488,7 +487,7 @@ impl<'a> Swaps<'a> {
         for (_, entry) in staged {
             let version = self.changed.get(&entry.path);
             if !version.is_some_and(|(_, new)| holds(entry, *new)) {
-                folder.in_the_way.push(entry.path.clone());
+                folder.staged.push(entry.path.clone());
             }
         }
         let config = crate::undo::worktree_config(self.repo)
@@ -532,6 +531,9 @@ impl<'a> Swaps<'a> {
 struct FolderInPlace {
     /// Every target file is staged and there: nothing to do.
     kept: bool,
+    /// Staged, and not the target's.
+    staged: Vec<Vec<u8>>,
+    /// The other files the target has not, or another version of.
     in_the_way: Vec<Vec<u8>>,
     /// Ignored files in a folder that is kept.
     beside: Vec<Vec<u8>>,
@@ -633,9 +635,9 @@ fn is_link((_, mode): (Oid, FileMode)) -> bool {
     mode == FileMode::Link
 }
 
-/// Whether neither is a submodule.
-fn is_blob((_, old): (Oid, FileMode), (_, new): (Oid, FileMode)) -> bool {
-    old != FileMode::Commit && new != FileMode::Commit
+/// Whether it is a file or a link, not a submodule.
+fn is_blob((_, mode): (Oid, FileMode)) -> bool {
+    mode != FileMode::Commit
 }
 
 #[cfg(unix)]
