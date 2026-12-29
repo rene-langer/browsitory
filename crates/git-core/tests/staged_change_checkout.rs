@@ -1011,7 +1011,18 @@ fn without_empty_folders(mut state: State) -> State {
 }
 
 /// Where a file and a folder want one name (#1551), and nothing is lost.
-const SWAPPED: [Change; 9] = [
+const SWAPPED: [Change; 10] = [
+    (
+        "a part of the folder and a new file staged",
+        "file",
+        |dir| {
+            remove(dir, "file");
+            write_file(dir, "file/x", "x, topic\n");
+            write_file(dir, "new", "new\n");
+            git_ok(dir, &["add", "-A", "file", "new"]);
+            write_file(dir, "new", "edited again\n");
+        },
+    ),
     ("the folder deleted", "folder", |dir| {
         remove_folder(dir, "folder");
     }),

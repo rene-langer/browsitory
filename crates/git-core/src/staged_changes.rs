@@ -79,7 +79,16 @@ impl StagedChanges {
             .filter(|entry| (entry.flags >> 12) & 0x3 == 0)
             .map(|entry| (entry.path.as_slice(), (entry.id, entry.mode)))
             .collect();
+        let conflicted: BTreeSet<&[u8]> = entries
+            .iter()
+            .filter(|entry| (entry.flags >> 12) & 0x3 != 0)
+            .map(|entry| entry.path.as_slice())
+            .collect();
         for (path, &(old, new)) in &changed {
+            if conflicted.contains(path.as_slice()) {
+                staged.in_the_way.push(path.clone());
+                continue;
+            }
             let entry = indexed.get(path.as_slice()).copied();
             let holds = |version: Version| entry == version.map(|(id, mode)| (id, in_index(mode)));
             let path = path.clone();
@@ -313,7 +322,9 @@ impl<'a> Swaps<'a> {
             let folder = below(&self.entries, &self.name(path)).map(|(_, entry)| *entry);
             let above =
                 ancestors(path).filter_map(|above| self.entries.get(&self.name(above)).copied());
-            let staged_there = folder.chain(above).filter(|entry| !self.is_heads(entry));
+            let staged_there = folder
+                .chain(above)
+                .filter(|entry| self.is_staged_beside(entry));
             in_the_way.extend(staged_there.map(|entry| entry.path.clone()));
         }
         let Some(workdir) = self.repo.workdir() else {
@@ -402,8 +413,7 @@ impl<'a> Swaps<'a> {
                 }
             } else if is_file(old) && new.is_none() && !inside.files.is_empty() {
                 // libgit2 leaves the folder alone, but the index entry too.
-                let entry = self.entries.get(&self.name(path));
-                if entry.is_some_and(|entry| holds(entry, *old)) {
+                if self.entries.contains_key(&self.name(path)) {
                     in_the_way.insert(path.clone());
                 }
             }
@@ -416,18 +426,16 @@ impl<'a> Swaps<'a> {
         Ok(())
     }
 
-    fn is_heads(&self, entry: &git2::IndexEntry) -> bool {
-        match self.changed.get(&entry.path) {
-            Some((head, _)) => holds(entry, *head),
-            // The target has HEAD's: names that only fold to the same one, in both.
-            None => {
-                let path = crate::worktree_guard::path_from_bytes(&entry.path);
-                let both = self.target.get_path(&path).ok();
-                both.is_some_and(|both| {
-                    (both.id(), both.filemode() as u32) == (entry.id, entry.mode)
-                })
-            }
+    /// Whether `entry` is a staged new file. Not at a changed path: [`StagedChanges::over`] has
+    /// judged that one.
+    fn is_staged_beside(&self, entry: &git2::IndexEntry) -> bool {
+        if self.changed.contains_key(&entry.path) {
+            return false;
         }
+        // HEAD and the target may both have it, where names only fold to the same one.
+        let path = crate::worktree_guard::path_from_bytes(&entry.path);
+        let both = self.target.get_path(&path).ok();
+        !both.is_some_and(|both| (both.id(), both.filemode() as u32) == (entry.id, entry.mode))
     }
 
     /// Whether the submodule at `path` has its repository elsewhere, and no file that isn't in
@@ -485,8 +493,7 @@ impl<'a> Swaps<'a> {
         let mut folder = FolderInPlace::default();
         let staged = below(&self.entries, &self.name(path));
         for (_, entry) in staged {
-            let version = self.changed.get(&entry.path);
-            if !version.is_some_and(|(_, new)| holds(entry, *new)) {
+            if self.is_staged_beside(entry) {
                 folder.staged.push(entry.path.clone());
             }
         }
@@ -552,11 +559,6 @@ impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self(os(error))
     }
-}
-
-fn holds(entry: &git2::IndexEntry, version: Version) -> bool {
-    let stage = (entry.flags >> 12) & 0x3;
-    stage == 0 && Some((entry.id, entry.mode)) == version.map(|(id, mode)| (id, in_index(mode)))
 }
 
 /// The folders `path` is in, from the outermost.
@@ -785,6 +787,19 @@ mod tests {
         at(&repo, &[("a.txt", "theirs\n")], &sides);
 
         let staged = StagedChanges::over(&repo, &tree(&repo, &[("a.txt", "target\n")])).unwrap();
+
+        assert_eq!(staged.in_the_way, [b"a.txt".to_vec()]);
+    }
+
+    /// HEAD deleted the file, theirs changed it: HEAD has no version, as the index's stage 0.
+    #[test]
+    fn a_conflicted_file_only_the_target_has_is_in_the_way() {
+        let (_dir, repo) = repo();
+        let sides = [(1, "old\n"), (3, "theirs\n")];
+        let sides = sides.map(|(stage, content)| entry(&repo, "a.txt", content, stage));
+        at(&repo, &[], &sides);
+
+        let staged = StagedChanges::over(&repo, &tree(&repo, &[("a.txt", "theirs\n")])).unwrap();
 
         assert_eq!(staged.in_the_way, [b"a.txt".to_vec()]);
     }
