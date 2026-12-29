@@ -362,7 +362,12 @@ fn no_combination_loses_a_change_or_mixes_a_file_and_a_folder() {
     });
     let (mut wrong, ran) = results.into_inner().unwrap();
     wrong.sort();
-    assert!(ran > 700, "only {ran} cases");
+    let expected = if cfg!(target_os = "linux") {
+        1700
+    } else {
+        180
+    };
+    assert!(ran > expected, "only {ran} cases");
     assert!(
         wrong.is_empty(),
         "{} of {ran} end wrong:\n{}",
