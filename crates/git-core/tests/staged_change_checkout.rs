@@ -1211,3 +1211,153 @@ fn a_file_and_a_folder_of_one_name_refuse_before_anything_is_lost() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Create branch, and the way on that a refusal offers: Stash and switch.
+#[test]
+fn a_new_branch_and_stash_and_switch_lose_nothing_in_a_swap() {
+    let untracked_folder = |f: &Fixture| {
+        remove(f.path(), "file");
+        write_file(f.path(), "file/z", "mine\n");
+    };
+    let f = swapping();
+    untracked_folder(&f);
+    let before = state(&f.repo);
+    let error = create_branch(&f.reopened(), "fresh-branch", "topic").unwrap_err();
+    assert!(matches!(error, BranchError::LocalChanges(name) if name == "fresh-branch"));
+    let mut after = state(&f.repo);
+    after.refs.remove("refs/heads/fresh-branch");
+    assert_eq!(after, before);
+
+    let outcome = stash_and_switch(&mut f.reopened(), "topic", false).unwrap();
+    assert_eq!(outcome, StashSwitchOutcome::Stashed);
+    let switched = state(&f.repo);
+    assert_eq!(switched.head, "refs/heads/topic");
+    assert_eq!(switched.status, []);
+    switch_branch(&f.reopened(), "main").unwrap();
+    git_core::stash::pop_stash(&mut f.reopened(), 0, None, true).unwrap();
+    let back = state(&f.repo);
+    assert_eq!((back.files, back.status), (before.files, before.status));
+
+    let f = swapping();
+    remove_folder(f.path(), "folder");
+    create_branch(&f.reopened(), "fresh-branch", "topic").unwrap();
+    assert_eq!(common::read(f.path(), "folder"), "a file\n");
+    assert_eq!(state(&f.repo).status, []);
+}
+
+/// A branch without commits: every file staged is new.
+#[test]
+fn a_merge_or_pull_into_a_branch_without_commits_never_mixes_a_file_and_a_folder() {
+    for pull in [false, true] {
+        for (path, staged) in [("new/x", true), ("fresh", true), ("file", false)] {
+            let label = format!("pull {pull}, {path}");
+            let f = swapping();
+            f.repo.set_head("refs/heads/unborn").unwrap();
+            let mut index = f.repo.index().unwrap();
+            index.clear().unwrap();
+            for name in ["file", "gone"] {
+                remove(f.path(), name);
+            }
+            for name in ["folder", "pair", "up"] {
+                remove_folder(f.path(), name);
+            }
+            remove(f.path(), ".gitignore");
+            write_file(f.path(), path, "mine\n");
+            if staged {
+                index.add_path(Path::new(path)).unwrap();
+                remove(f.path(), path);
+            }
+            index.write().unwrap();
+            let before = state(&f.repo);
+            let repo = f.reopened();
+
+            let done = match pull {
+                true => pull_after_fetch(&repo, "origin", "main").is_ok(),
+                false => start_merge(&repo, "topic", MergeOptions::default()).is_ok(),
+            };
+
+            assert!(!done, "{label}");
+            assert_eq!(state(&f.repo), before, "{label}");
+        }
+    }
+}
+
+/// Abort of a stopped sequence rewinds the branch over a step that made a file of a folder.
+#[test]
+fn an_aborted_sequence_swaps_back_and_loses_nothing() {
+    use git_core::pick::{abort_sequence, cherry_pick_many};
+    for untracked in [false, true] {
+        let (dir, repo) = init_repo();
+        repo.set_head("refs/heads/main").unwrap();
+        let tree = |files: &[(&str, &str)], parents: &[Oid]| {
+            let files: Vec<_> = files.iter().map(|(p, c)| (*p, *c, FILE)).collect();
+            common::commit_tree(&repo, &files, parents, "step")
+        };
+        let base = tree(&[("s", "base\n"), ("p/x", "x\n")], &[]);
+        let one = tree(&[("s", "base\n"), ("p", "a file\n")], &[base]);
+        let two = tree(&[("s", "two\n"), ("p", "a file\n")], &[one]);
+        let ours = tree(&[("s", "ours\n"), ("p/x", "x\n")], &[base]);
+        repo.reference("refs/heads/main", ours, true, "test")
+            .unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let picked = [one.to_string(), two.to_string()];
+        let run = cherry_pick_many(&repo, &picked, git_core::hooks::HookOptions::default());
+        let sequence = run.state.expect("stopped at the conflict");
+        assert_eq!(common::read(dir.path(), "p"), "a file\n");
+        remove(dir.path(), "p");
+        if untracked {
+            write_file(dir.path(), "p/mine", "mine\n");
+        }
+
+        let aborted = abort_sequence(&Repository::open(dir.path()).unwrap(), &sequence);
+
+        if untracked {
+            aborted.unwrap_err();
+            assert_eq!(common::read(dir.path(), "p/mine"), "mine\n");
+            assert!(!dir.path().join("p/x").exists());
+        } else {
+            assert!(aborted.unwrap().rewound);
+            assert_eq!(common::read(dir.path(), "p/x"), "x\n");
+            assert_eq!(state(&repo).status, []);
+        }
+    }
+}
+
+/// Bisect checks out commits; its Reset goes back.
+#[test]
+fn a_bisect_over_a_swap_loses_nothing() {
+    use git_core::bisect::{reset, start, BisectError};
+    let (dir, repo) = init_repo();
+    repo.set_head("refs/heads/main").unwrap();
+    let mut commits: Vec<Oid> = Vec::new();
+    for files in [
+        [("p/x", "1\n", FILE)],
+        [("p", "2\n", FILE)],
+        [("p/x", "3\n", FILE)],
+    ] {
+        let parents: Vec<Oid> = commits.last().copied().into_iter().collect();
+        commits.push(common::commit_tree(&repo, &files, &parents, "step"));
+    }
+    repo.reference("refs/heads/main", commits[2], true, "test")
+        .unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    let (bad, good) = (commits[2].to_string(), commits[0].to_string());
+    write_file(dir.path(), "p/mine", "mine\n");
+    let before = state(&repo);
+
+    let error = start(&repo, &bad, Some(&good)).unwrap_err();
+
+    assert!(matches!(error, BisectError::LocalChanges(_)), "{error}");
+    let after = state(&repo);
+    assert_eq!((after.files, after.index), (before.files, before.index));
+
+    remove(dir.path(), "p/mine");
+    start(&repo, &bad, Some(&good)).unwrap();
+    assert_eq!(common::read(dir.path(), "p"), "2\n");
+    remove(dir.path(), "p");
+    reset(&repo).unwrap();
+    assert_eq!(common::read(dir.path(), "p/x"), "3\n");
+    assert_eq!(state(&repo).status, []);
+}

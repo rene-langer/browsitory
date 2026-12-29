@@ -5,10 +5,11 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use common::{init_repo, state, write_file, State};
+use common::{git_ok, init_repo, state, write_file, State};
 use git2::{Oid, Repository};
 use git_core::branch::{switch_branch, switch_conflicts, BranchError};
 
@@ -368,4 +369,370 @@ fn no_combination_loses_a_change_or_mixes_a_file_and_a_folder() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+type Make = fn(&Path);
+
+/// A name `p` that changes its kind: HEAD's and the target's, and the local change.
+struct Kinds {
+    name: &'static str,
+    base: Make,
+    target: Make,
+    local: Make,
+    ends: Ends,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ends {
+    AsWithGit,
+    Refused,
+    /// Only the target's files are there; git leaves the submodule's too, untracked.
+    Replaced,
+}
+use Ends::{AsWithGit, Refused, Replaced};
+
+fn file(dir: &Path) {
+    write_file(dir, "p", "a file\n");
+}
+
+fn folder(dir: &Path) {
+    write_file(dir, "p/x", "x\n");
+}
+
+fn deep_folder(dir: &Path) {
+    write_file(dir, "p/x", "x\n");
+    write_file(dir, "p/deep/er/z", "z\n");
+}
+
+/// A repository in `p`, whose own repository is a folder there.
+fn repository(dir: &Path) {
+    let nested = dir.join("p");
+    std::fs::create_dir_all(&nested).unwrap();
+    git_ok(&nested, &["init", "-q"]);
+    write_file(&nested, "inner", "inner\n");
+    git_ok(&nested, &["add", "."]);
+    // Dated, so it is the same commit each time.
+    let commit = test_support::git_command(&nested)
+        .env("GIT_AUTHOR_DATE", "1112911993 +0000")
+        .env("GIT_COMMITTER_DATE", "1112911993 +0000")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["commit", "-q", "-m", "inner"])
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{commit:?}");
+}
+
+/// The same with its repository elsewhere, as `git submodule add` leaves it.
+fn submodule(dir: &Path) {
+    repository(dir);
+    let elsewhere = dir.join(".git/modules/p");
+    if elsewhere.exists() {
+        std::fs::remove_dir_all(dir.join("p/.git")).unwrap();
+    } else {
+        std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+        std::fs::rename(dir.join("p/.git"), &elsewhere).unwrap();
+    }
+    write_file(dir, "p/.git", "gitdir: ../.git/modules/p\n");
+}
+
+fn nothing(_: &Path) {}
+
+/// `p` deleted, not staged.
+fn gone(dir: &Path) {
+    if dir.join("p").is_dir() {
+        std::fs::remove_dir_all(dir.join("p")).unwrap();
+    } else {
+        std::fs::remove_file(dir.join("p")).unwrap();
+    }
+}
+
+fn staged_gone(dir: &Path) {
+    gone(dir);
+    git_ok(dir, &["rm", "-q", "-r", "--cached", "p"]);
+}
+
+fn empty_folders(dir: &Path) {
+    std::fs::create_dir_all(dir.join("p/empty/deep")).unwrap();
+}
+
+/// The untracked files of a folder in place of what HEAD has at `p`.
+fn untracked_instead(dir: &Path) {
+    gone(dir);
+    write_file(dir, "p/mine", "mine\n");
+}
+
+const KINDS: [Kinds; 18] = [
+    Kinds {
+        name: "empty folders in the folder",
+        base: folder,
+        target: file,
+        local: empty_folders,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "only empty folders left",
+        base: folder,
+        target: file,
+        local: |dir| {
+            gone(dir);
+            empty_folders(dir)
+        },
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "empty folders for a new file",
+        base: nothing,
+        target: file,
+        local: empty_folders,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "a deep folder",
+        base: deep_folder,
+        target: file,
+        local: nothing,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "a part of a deep folder deleted",
+        base: deep_folder,
+        target: file,
+        local: |dir| std::fs::remove_dir_all(dir.join("p/deep")).unwrap(),
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "a repository in the folder",
+        base: folder,
+        target: file,
+        local: |dir| {
+            write_file(dir, "p/repo/f", "f\n");
+            git_ok(&dir.join("p/repo"), &["init", "-q"]);
+        },
+        ends: Refused,
+    },
+    Kinds {
+        name: "submodule to folder, clean",
+        base: submodule,
+        target: folder,
+        local: |dir| {
+            gone(dir);
+            submodule(dir);
+        },
+        ends: Replaced,
+    },
+    Kinds {
+        name: "submodule to folder, not checked out",
+        base: submodule,
+        target: folder,
+        local: nothing,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "submodule to folder, its folder deleted",
+        base: submodule,
+        target: folder,
+        local: gone,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "submodule to folder, deletion staged",
+        base: submodule,
+        target: folder,
+        local: staged_gone,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "submodule to folder, other files there",
+        base: submodule,
+        target: folder,
+        local: untracked_instead,
+        ends: Refused,
+    },
+    Kinds {
+        name: "submodule to folder, its repository in it",
+        base: repository,
+        target: folder,
+        local: |dir| {
+            gone(dir);
+            repository(dir)
+        },
+        ends: Refused,
+    },
+    Kinds {
+        name: "submodule to folder, an ignored file in it",
+        base: submodule,
+        target: folder,
+        local: |dir| {
+            gone(dir);
+            submodule(dir);
+            write_file(dir, ".git/modules/p/info/exclude", "*.log\n");
+            write_file(dir, "p/mine.log", "mine\n");
+        },
+        ends: Refused,
+    },
+    Kinds {
+        name: "submodule to file, its folder deleted",
+        base: submodule,
+        target: file,
+        local: gone,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "file to submodule, deleted",
+        base: file,
+        target: submodule,
+        local: gone,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "file to submodule, a folder there",
+        base: file,
+        target: submodule,
+        local: untracked_instead,
+        ends: Refused,
+    },
+    Kinds {
+        name: "folder to submodule, deleted",
+        base: folder,
+        target: submodule,
+        local: gone,
+        ends: AsWithGit,
+    },
+    Kinds {
+        name: "folder to submodule, a file in it",
+        base: folder,
+        target: submodule,
+        local: |dir| write_file(dir, "p/mine", "mine\n"),
+        ends: Refused,
+    },
+];
+
+/// `main` with `base`'s `p`, checked out, and `topic` with `target`'s.
+fn branches(base: Make, target: Make) -> (tempfile::TempDir, Repository) {
+    let (dir, repo) = init_repo();
+    let path = dir.path();
+    write_file(path, "keep", "keep\n");
+    for (branch, make) in [("main", base), ("topic", target)] {
+        git_ok(
+            path,
+            &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
+        );
+        write_file(path, "changed", branch);
+        make(path);
+        git_ok(path, &["add", "-A"]);
+        git_ok(path, &["commit", "-q", "-m", branch]);
+        git_ok(path, &["rm", "-q", "-r", "--cached", "."]);
+        if path.join("p").symlink_metadata().is_ok() {
+            gone(path);
+        }
+    }
+    git_ok(path, &["checkout", "-q", "-f", "main"]);
+    (dir, repo)
+}
+
+/// Compares a switch from `base` to `target` with git's, for the local change `local`; the error
+/// says how it differs.
+fn ends(base: Make, target: Make, local: Make, expected: Ends) -> Result<(), String> {
+    let (dir, repo) = branches(base, target);
+    local(dir.path());
+    let before = state(&repo);
+    let reopened = Repository::open(dir.path()).unwrap();
+    let conflicts = switch_conflicts(&reopened, "topic").unwrap();
+    let ours = switch_branch(&reopened, "topic");
+    let after = state(&repo);
+    let right = match expected {
+        Refused => {
+            matches!(ours, Err(BranchError::LocalChanges(_)))
+                && after == before
+                && !conflicts.is_empty()
+        }
+        AsWithGit | Replaced => {
+            let (dir, repo) = branches(base, target);
+            local(dir.path());
+            git_ok(dir.path(), &["switch", "topic"]);
+            let theirs = state(&repo);
+            ours.is_ok()
+                && after.index == theirs.index
+                && match expected {
+                    Replaced => after.status.is_empty(),
+                    _ => files_only(&after) == files_only(&theirs),
+                }
+        }
+    };
+    match right {
+        true => Ok(()),
+        false => Err(format!("{ours:?}, {:?}, {:?}", after.files, after.status)),
+    }
+}
+
+#[test]
+fn a_name_that_changes_its_kind_ends_as_with_git_or_is_refused() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for kinds in KINDS {
+        if let Err(how) = ends(kinds.base, kinds.target, kinds.local, kinds.ends) {
+            wrong.push(format!("{}: {how}", kinds.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_becomes_a_folder_or_a_file_ends_as_with_git_or_is_refused() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    fn link(dir: &Path) {
+        std::os::unix::fs::symlink("keep", dir.join("p")).unwrap();
+    }
+    let cases: [(&str, Make, Make, Make, Ends); 7] = [
+        ("link to folder", link, folder, nothing, AsWithGit),
+        ("link to folder, deleted", link, folder, gone, AsWithGit),
+        ("folder to link, deleted", folder, link, gone, AsWithGit),
+        (
+            "folder to link, a file in it",
+            folder,
+            link,
+            |dir| {
+                write_file(dir, "p/mine", "mine\n");
+            },
+            Refused,
+        ),
+        // As for any unstaged deletion of a file the target changes; git restores it.
+        ("link to file, deleted", link, file, gone, Refused),
+        ("file to link, deleted", file, link, gone, Refused),
+        (
+            "link to file, a folder there",
+            link,
+            file,
+            untracked_instead,
+            Refused,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, base, target, local, expected) in cases {
+        if let Err(how) = ends(base, target, local, expected) {
+            wrong.push(format!("{name}: {how}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Outside a sparse checkout the files are missing without being deleted.
+#[test]
+fn a_swap_outside_a_sparse_checkout_ends_as_with_git() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    fn leave_out(dir: &Path) {
+        git_ok(dir, &["sparse-checkout", "set", "--no-cone", "/keep"]);
+        assert!(!dir.join("p").exists());
+    }
+    let swaps: [(Make, Make); 3] = [(file, folder), (folder, file), (deep_folder, file)];
+    for (base, target) in swaps {
+        assert_eq!(ends(base, target, leave_out, AsWithGit), Ok(()));
+    }
 }
