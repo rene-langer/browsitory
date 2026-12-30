@@ -165,7 +165,7 @@ fn inside(dir: &Path) -> Vec<String> {
 
 /// Without the ids of commits, which hold the time they were made.
 type Ends = (
-    Vec<(String, git2::Oid, u32, u16)>,
+    Vec<(String, git2::Oid, u32)>,
     Vec<(String, git2::Status)>,
     std::collections::BTreeMap<String, Option<Vec<u8>>>,
     Vec<String>,
@@ -175,10 +175,20 @@ fn ends(dir: &Path) -> Ends {
     let State {
         index,
         status,
-        files,
+        mut files,
         ..
     } = state(&Repository::open(dir).unwrap());
-    (index, status, files, inside(dir))
+    // libgit2 names a picked commit in another way than git after a conflict's last marker.
+    for content in files.values_mut().flatten() {
+        if let Some(at) = content.windows(8).position(|part| part == b">>>>>>> ") {
+            content.truncate(at);
+        }
+    }
+    let index = index.into_iter().map(|entry| (entry.0, entry.1, entry.2));
+    let mut inside = inside(dir);
+    // The skip-worktree marks as git reads them: it drops one whose folder is there.
+    inside.push(git(dir, &["ls-files", "-t"]));
+    (index.collect(), status, files, inside)
 }
 
 fn difference(ours: &Ends, theirs: &Ends) -> String {
@@ -619,6 +629,33 @@ fn only_unstaged(dir: &Path) {
     git_ok(dir, &["rm", "-q", "--cached", "s/sub"]);
 }
 
+/// The submodule's removal in a stash, whose folder stayed.
+fn stash_the_removal(dir: &Path) {
+    git_ok(dir, &["rm", "-q", "--cached", "s/sub", ".gitmodules"]);
+    std::fs::remove_file(dir.join(".gitmodules")).unwrap();
+    let tree = git(dir, &["write-tree"]);
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let index = git(dir, &["commit-tree", "-p", &head, "-m", "index", &tree]);
+    let args = [
+        "commit-tree",
+        "-p",
+        &head,
+        "-p",
+        &index,
+        "-m",
+        "stash",
+        &tree,
+    ];
+    let stash = git(dir, &args);
+    git_ok(dir, &["stash", "store", "-m", "stash", &stash]);
+    git_ok(dir, &["reset", "-q", "--hard"]);
+}
+
+/// A sparse checkout without the folder `s`.
+fn leave_out(dir: &Path) {
+    git_ok(dir, &["sparse-checkout", "set", "--cone", "x"]);
+}
+
 fn picks(repo: &Repository, onto: &str) -> Vec<git_core::rebase::RebasePlanEntry> {
     git_core::rebase::commits_since(repo, onto)
         .unwrap()
@@ -656,7 +693,7 @@ const UPDATE: Step = Step {
     git: &[&["submodule", "update", "s/sub"]],
 };
 
-const SCENARIOS: [Scenario; 23] = [
+const SCENARIOS: [Scenario; 27] = [
     Scenario {
         name: "a merge stopped at a conflict",
         prepare: clashing,
@@ -884,26 +921,7 @@ const SCENARIOS: [Scenario; 23] = [
     },
     Scenario {
         name: "the submodule's removal stashed",
-        prepare: |dir| {
-            git_ok(dir, &["rm", "-q", "--cached", "s/sub", ".gitmodules"]);
-            std::fs::remove_file(dir.join(".gitmodules")).unwrap();
-            let tree = git(dir, &["write-tree"]);
-            let head = git(dir, &["rev-parse", "HEAD"]);
-            let index = git(dir, &["commit-tree", "-p", &head, "-m", "index", &tree]);
-            let args = [
-                "commit-tree",
-                "-p",
-                &head,
-                "-p",
-                &index,
-                "-m",
-                "stash",
-                &tree,
-            ];
-            let stash = git(dir, &args);
-            git_ok(dir, &["stash", "store", "-m", "stash", &stash]);
-            git_ok(dir, &["reset", "-q", "--hard"]);
-        },
+        prepare: stash_the_removal,
         steps: &[Step {
             name: "stash apply",
             ours: |repo| {
@@ -914,11 +932,75 @@ const SCENARIOS: [Scenario; 23] = [
         }],
     },
     Scenario {
+        name: "the submodule's removal stashed, applied without the index",
+        prepare: stash_the_removal,
+        steps: &[Step {
+            name: "stash apply",
+            ours: |repo| {
+                git_core::stash::apply_stash(repo, 0, None, false)?;
+                Ok(())
+            },
+            git: &[&["stash", "apply"]],
+        }],
+    },
+    Scenario {
+        name: "the submodule outside a sparse checkout",
+        prepare: leave_out,
+        steps: &[
+            Step {
+                name: "switch",
+                ours: |repo| Ok(git_core::branch::switch_branch(repo, "without")?),
+                git: &[&["switch", "without"]],
+            },
+            SWITCH_BACK,
+            Step {
+                name: "hard reset",
+                ours: |repo| hard_reset(repo, "HEAD"),
+                git: &[&["reset", "--hard"]],
+            },
+        ],
+    },
+    Scenario {
+        name: "the submodule outside a sparse checkout, not there",
+        prepare: |dir| {
+            std::fs::remove_dir_all(dir.join("s/sub")).unwrap();
+            leave_out(dir);
+        },
+        steps: &[
+            Step {
+                name: "hard reset",
+                ours: |repo| hard_reset(repo, "HEAD"),
+                git: &[&["reset", "--hard"]],
+            },
+            Step {
+                name: "switch",
+                ours: |repo| Ok(git_core::branch::switch_branch(repo, "without")?),
+                git: &[&["switch", "without"]],
+            },
+        ],
+    },
+    Scenario {
+        name: "an aborted merge beside a deleted submodule",
+        prepare: |dir| {
+            clashing(dir);
+            // `clash` with the submodule, so the merge doesn't touch it.
+            git_ok(dir, &["switch", "-q", "-c", "beside", "main~1"]);
+            write_file(dir, "b", "theirs\n");
+            git_ok(dir, &["commit", "-q", "-a", "-m", "theirs"]);
+            git_ok(dir, &["branch", "-f", "clash"]);
+            git_ok(dir, &["switch", "-q", "main"]);
+            std::fs::remove_dir_all(dir.join("s/sub")).unwrap();
+        },
+        steps: &[MERGE_CLASH, ABORT_MERGE],
+    },
+    Scenario {
         name: "an update of the submodule that takes its own submodule away",
         prepare: |dir| {
             let sub = dir.join("s/sub");
             let first = git(&sub, &["rev-parse", "HEAD"]);
             git_ok(&sub, &["rm", "-q", "--cached", "nested"]);
+            write_file(&sub, "f", "changed too\n");
+            git_ok(&sub, &["add", "f"]);
             git_ok(&sub, &["commit", "-q", "-m", "without nested"]);
             git_ok(dir, &["commit", "-q", "-a", "-m", "second"]);
             git_ok(&sub, &["checkout", "-q", "--detach", &first]);
@@ -930,6 +1012,8 @@ const SCENARIOS: [Scenario; 23] = [
         prepare: |dir| {
             let sub = dir.join("s/sub");
             git_ok(&sub, &["rm", "-q", "--cached", "nested"]);
+            write_file(&sub, "f", "changed too\n");
+            git_ok(&sub, &["add", "f"]);
             git_ok(&sub, &["commit", "-q", "-m", "without nested"]);
         },
         steps: &[UPDATE],
@@ -1070,6 +1154,68 @@ fn a_submodule_replaced_by_a_file_or_folder_loses_nothing() {
     );
 }
 
+/// A folder in place of a submodule: a clean one whose repository, and its submodules', are in
+/// `.git/modules` goes, as nothing is lost; any other one refuses.
+#[test]
+fn a_folder_takes_the_place_of_a_submodule_only_when_nothing_is_lost() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (dir, repo) = fixture(Modules);
+    let path = dir.path();
+    let sub = path.join("s/sub");
+    let main = repo.revparse_single("main").unwrap().id();
+    let files = [("a", "new\n"), ("b", "base\n"), ("s/sub/x", "new\n")];
+    let target = |parent| {
+        let files = files.map(|(path, content)| (path, content, 0o100644));
+        let id = common::commit_tree(&repo, &files, &[parent], "target");
+        repo.reference("refs/heads/target", id, true, "test")
+            .unwrap();
+    };
+    target(main);
+    // The repository of the submodule's own submodule is in its folder.
+    let before = everything(path);
+    for (name, run) in TO_TARGET {
+        if name != "rebase" {
+            assert!(run(&mut Repository::open(path).unwrap()).is_err(), "{name}");
+            assert_eq!(everything(path), before, "{name}");
+        }
+    }
+
+    git_ok(&sub, &["rm", "-q", "-f", "--cached", "nested"]);
+    std::fs::remove_dir_all(sub.join("nested")).unwrap();
+    git_ok(&sub, &["commit", "-q", "-m", "without nested"]);
+    git_ok(path, &["commit", "-q", "-a", "-m", "second"]);
+    target(repo.revparse_single("main").unwrap().id());
+    for (name, run) in TO_TARGET {
+        let (ours, _) = twin(path);
+        if name == "rebase" {
+            add_a_commit(ours.path());
+        }
+
+        run(&mut Repository::open(ours.path()).unwrap()).unwrap();
+
+        let after = everything(ours.path()).0;
+        let in_sub = |files: &mut dyn Iterator<Item = &String>| -> Vec<String> {
+            files.filter(|f| f.starts_with("s/sub/")).cloned().collect()
+        };
+        let index: Vec<String> = after.index.iter().map(|entry| entry.0.clone()).collect();
+        assert_eq!(in_sub(&mut index.iter()), ["s/sub/x"], "{name}");
+        assert_eq!(in_sub(&mut after.files.keys()), ["s/sub/x"], "{name}");
+    }
+
+    // At another commit than the recorded one.
+    write_file(&sub, "f", "2\n");
+    commit(&sub, "two");
+    let before = everything(path);
+    for (name, run) in TO_TARGET {
+        if name != "rebase" {
+            assert!(run(&mut Repository::open(path).unwrap()).is_err(), "{name}");
+            assert_eq!(everything(path), before, "{name}");
+        }
+    }
+}
+
 /// HEAD or the branch can't be moved after the checkout: the submodule and its index entry are
 /// as they were, also a folder that went because it was empty.
 #[test]
@@ -1139,10 +1285,11 @@ fn a_checkout_that_stops_part_way_leaves_the_submodule_as_it_was() {
         for (name, run) in operations.clone() {
             let (dir, mut repo) = fixture(Inside);
             let path = dir.path();
-            // Tracked on both sides, so its folder stays.
-            for branch in [to, from] {
+            // A folder on both sides, in which the target adds a file.
+            for (branch, file) in [(to, "locked/new"), (from, "locked/f")] {
                 git_ok(path, &["switch", "-q", branch]);
-                write_file(path, "locked/f", branch);
+                write_file(path, "locked/f", "f\n");
+                write_file(path, file, "f\n");
                 git_ok(path, &["add", "locked"]);
                 git_ok(path, &["commit", "-q", "-m", "locked"]);
             }
@@ -1180,20 +1327,20 @@ fn undo_and_redo_leave_the_submodules_folder() {
     if !test_support::require_tool("git") {
         return;
     }
-    let operations: [fn(&Repository) -> Result<(), Error>; 2] = [
+    let operations: [Run; 2] = [
         |repo| merge(repo, "without", MergeOptions::default()),
         |repo| Ok(git_core::branch::switch_branch(repo, "aside")?),
     ];
     for place in [Inside, Modules] {
         for (change, make) in CHANGES {
             for run in operations {
-                let (dir, repo) = fixture(place);
+                let (dir, mut repo) = fixture(place);
                 let path = dir.path();
                 make(&path.join("s/sub"));
                 let name = format!("{place:?}, {change}");
                 let before = everything(path);
                 let undo = capture(&repo, SnapshotScope::Full).unwrap();
-                run(&repo).unwrap();
+                run(&mut repo).unwrap();
                 let after = everything(path);
                 let redo = capture(&repo, SnapshotScope::Full).unwrap();
 
