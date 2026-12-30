@@ -1000,11 +1000,15 @@ fn guarded_update(
             _ => None,
         };
         crate::before_checkout::check_unlocked(&sub, branch.as_deref().unwrap_or("HEAD"))?;
-        let room = staged.make_room(&sub)?;
+        let mut room = staged.make_room(&sub)?;
+        let submodules = staged.submodules();
+        let mut in_tree = git2::Index::new()?;
+        in_tree.read_tree(&tree)?;
         if step == Some(Step::FastForward) {
             // libgit2's default (safe) checkout, then the branch moves, as git's fast-forward.
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
+            submodules.limit(&sub, &in_tree, &mut checkout)?;
             sub.checkout_tree(commit.as_object(), Some(&mut checkout))
                 .map_err(held())?;
             filters.check()?;
@@ -1015,6 +1019,7 @@ fn guarded_update(
             let mut checkout = git2::build::CheckoutBuilder::new();
             checkout.safe().recreate_missing(true);
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
+            submodules.limit(&sub, &in_tree, &mut checkout)?;
             sub.checkout_tree(commit.as_object(), Some(&mut checkout))
                 .map_err(held())?;
             filters.check()?;
@@ -1024,6 +1029,7 @@ fn guarded_update(
             // of its own before it is written (#420).
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
+            submodules.limit(&sub, &in_tree, &mut checkout)?;
             let mut options = git2::SubmoduleUpdateOptions::new();
             options.checkout(checkout);
             let mut origin_url = String::new();
@@ -1047,6 +1053,9 @@ fn guarded_update(
                 .map_err(held())?;
             filters.check()?;
         }
+        // libgit2 wrote the index through a handle of its own.
+        sub.index()?.read(true)?;
+        submodules.finish(&sub, &mut room)?;
         room.keep();
         return Ok(());
     }

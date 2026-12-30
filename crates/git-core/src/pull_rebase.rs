@@ -483,20 +483,19 @@ fn check_out(repo: &Repository, tip: &git2::Commit<'_>) -> Result<(), RebaseErro
         repo,
         &[crate::worktree_guard::Incoming::Checkout(&tree)],
     )?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &tree)?;
     crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&tree), || {
-        let written = crate::partial_checkout::Written::default();
         let mut checkout = git2::build::CheckoutBuilder::new();
-        let filters = written.record(repo, &mut checkout);
-        repo.checkout_tree(tip.as_object(), Some(&mut checkout))
-            .map_err(|error| {
-                let restored = crate::partial_checkout::roll_back(repo, &written);
-                crate::partial_checkout::report::<RebaseError>(
-                    repo,
-                    restored,
-                    crate::HeldDuring::RolledBack,
-                    error,
-                )
-            })?;
+        let filters = before.record(repo, &mut checkout);
+        before.check_out(repo, &mut checkout).map_err(|error| {
+            let restored = crate::partial_checkout::roll_back(repo, before.written());
+            crate::partial_checkout::report::<RebaseError>(
+                repo,
+                restored,
+                crate::HeldDuring::RolledBack,
+                error,
+            )
+        })?;
         Ok::<_, RebaseError>(filters.check()?)
     })
 }

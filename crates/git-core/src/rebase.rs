@@ -605,25 +605,24 @@ fn start_clean_rebase(
         repo,
         &[crate::worktree_guard::Incoming::Checkout(&onto_tree)],
     )?;
+    let before = crate::before_checkout::BeforeCheckout::of(repo, &onto_tree)?;
     // The branch tip, as `git rebase` writes it when it starts (#1355).
     crate::orig_head::record(repo)?;
     // A checkout that stops part-way (a file another program holds open, a read-only file) is
     // rolled back, so the rebase can be started again (#321).
     // A sparse checkout's files outside the cone stay out (#1185).
     crate::outside_cone::around(repo, crate::outside_cone::Outcome::Tree(&onto_tree), || {
-        let written = crate::partial_checkout::Written::default();
         let mut checkout = git2::build::CheckoutBuilder::new();
-        let filters = written.record(repo, &mut checkout);
-        repo.checkout_tree(onto_commit.as_object(), Some(&mut checkout))
-            .map_err(|error| {
-                let restored = crate::partial_checkout::roll_back(repo, &written);
-                crate::partial_checkout::report::<RebaseError>(
-                    repo,
-                    restored,
-                    crate::HeldDuring::RolledBack,
-                    error,
-                )
-            })?;
+        let filters = before.record(repo, &mut checkout);
+        before.check_out(repo, &mut checkout).map_err(|error| {
+            let restored = crate::partial_checkout::roll_back(repo, before.written());
+            crate::partial_checkout::report::<RebaseError>(
+                repo,
+                restored,
+                crate::HeldDuring::RolledBack,
+                error,
+            )
+        })?;
         Ok::<_, RebaseError>(filters.check()?)
     })?;
     // git's message, not libgit2's `checkout: moving from …`, which `@{-1}` reads (#1330).
@@ -1462,8 +1461,9 @@ fn advance(
         }
         // A sparse checkout's files outside the cone stay out; a conflicted one is written,
         // unmarked (#1185).
+        let around = crate::kept_submodules::MergeCheckout::of(repo, &merged)?;
         crate::outside_cone::around(repo, crate::outside_cone::Outcome::Index(&merged), || {
-            pick_step(repo, &commit, &merged)
+            pick_step(repo, &commit, &merged, &around)
         })?;
         // The pause's `MERGE_MSG` as git writes it, for a commit made from it (`git commit` in a
         // terminal): the message in UTF-8 (#1149), then git's list of the conflicts (#1384).
@@ -1500,15 +1500,17 @@ fn pick_step(
     repo: &Repository,
     commit: &git2::Commit<'_>,
     merged: &git2::Index,
+    around: &crate::kept_submodules::MergeCheckout,
 ) -> Result<(), RebaseError> {
     let written = crate::partial_checkout::Written::default();
     let mut checkout = git2::build::CheckoutBuilder::new();
     checkout.safe().allow_conflicts(true);
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, merged);
+    around.limit(repo, merged, &mut checkout)?;
     let mut options = git2::CherrypickOptions::new();
     options.checkout_builder(checkout);
-    let picked = repo.cherrypick(commit, Some(&mut options));
+    let picked = around.run(repo, || repo.cherrypick(commit, Some(&mut options)));
     if let Err(refusal) = filters.check() {
         // Checked before the step (`refuse_merged`); libgit2 wrote its state files only.
         let _ = crate::commit::clear_operation_files(repo);
@@ -2154,16 +2156,18 @@ fn check_out_known_tree(
         )?;
         (marks, left.paths)
     };
-    if pairs.is_empty() && left.is_empty() {
+    let submodules = crate::kept_submodules::around_forced(repo, tree)?;
+    if pairs.is_empty() && left.is_empty() && submodules.is_empty() {
         check_out_original(repo, tree, original_tree, None)?;
     } else {
         let others = crate::index_marks::paths_except(repo, tree, |path| {
-            pairs.contains(path) || left.contains(path)
+            pairs.contains(path) || left.contains(path) || submodules.contains(path)
         })?;
         // No paths would mean the whole tree.
         if !others.is_empty() {
             check_out_original(repo, tree, original_tree, Some(&others))?;
         }
+        submodules.finish_folders(repo, &marks.skip_worktree)?;
         crate::worktree_guard::restore_case_pairs::<RebaseError>(repo, tree, &pairs)?;
         crate::index_marks::remove_left_out_files(repo, &mut marks);
         // The limited checkout updated only the other paths' entries; the pair's, the ones left

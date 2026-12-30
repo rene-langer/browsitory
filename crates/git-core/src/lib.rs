@@ -36,6 +36,7 @@ pub mod identity;
 pub mod index_actions;
 mod index_marks;
 mod index_refresh;
+mod kept_submodules;
 pub mod launch;
 pub mod lfs;
 pub mod line_history;
