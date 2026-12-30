@@ -186,7 +186,10 @@ all your local changes, untracked files included, switches, and with **Re-apply 
     Where the new branch has a file and you have a folder of that name, or the reverse, the
     switch goes ahead only if nothing of yours is lost: new files in such a folder, staged,
     untracked or ignored, stop it. **Stash and switch** doesn't take ignored files along, so move
-    or delete those first.
+    or delete those first. A merge, cherry-pick and rebase go by the same rule.
+
+    Changes in a submodule the new branch doesn't have don't stop the switch: its folder stays as
+    it is (see [Worktrees and submodules](worktrees-and-submodules.md)).
 
     A change that is only staged (the file itself is back to what it was) can come back only as
     a staged change. When the new branch has another version of the file, your changes stay in

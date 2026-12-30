@@ -66,6 +66,7 @@ repository.
 |---|---|---|
 | Runs an update command (`update = !⟨command⟩`) from the repository's config | Never runs it. | [Worktrees and submodules](worktrees-and-submodules.md) |
 | `update = rebase` or `merge` rebases or merges the submodule's own commits | Moves the submodule's branch forward only; refuses when it has commits of its own. | [Worktrees and submodules](worktrees-and-submodules.md) |
+| With `submodule.recurse`, switching to a branch without a submodule removes its files, and switching back restores them | Leaves its folder as it is, untracked, as git does without the setting. | [Worktrees and submodules](worktrees-and-submodules.md) |
 
 ## Other tools and operations
 
@@ -78,8 +79,8 @@ repository.
 | `git rebase --continue` goes on from wherever HEAD is | Refuses when something else moved HEAD while its own rebase was paused; you can only abort, which leaves HEAD there. | [Rebase](rebase.md) |
 | A switch, fast-forward or reset stopped by a locked branch or HEAD leaves the target's files | Leaves your files and staged changes as they were. | [Troubleshooting](troubleshooting.md#another-git-program-is-using-the-repository) |
 | Where a file and a folder want one name, a switch drops your staged files in the way without asking, or leaves them staged beside the target's file | Refuses, as for any staged change the target would overwrite. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
-| A switch that makes a file of a folder deletes the ignored files in it | Refuses while there are any: move or delete them first. The same goes for ignored files in a folder you put in place of a file, when the target has a folder there too. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
-| A switch leaves a checked-out submodule's files where the target has an ordinary folder | Removes them when the submodule has no changes and its repository is in `.git/modules`; else refuses. | [Submodules](worktrees-and-submodules.md) |
+| A switch, merge, cherry-pick or rebase that makes a file of a folder deletes the ignored files in it | Refuses while there are any: move or delete them first. The same goes for ignored files in a folder you put in place of a file, when the target has a folder there too. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
+| A switch or merge leaves a checked-out submodule's files where the target has an ordinary folder | Removes them when the submodule has no changes and its repository (and those of its own submodules) is in `.git/modules`; else refuses. | [Submodules](worktrees-and-submodules.md) |
 | A switch restores a file you deleted without staging it, when the target changes that file | Refuses: restore the file, or stash the deletion. | [Switching with local changes](branches-and-remotes.md#switching-with-local-changes) |
 | A rebase started in a terminal is continued with `git rebase --continue` | Shows it, but you continue or abort it in the terminal. | [Rebase](rebase.md) |
 
