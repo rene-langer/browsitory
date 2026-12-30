@@ -1184,6 +1184,73 @@ fn a_submodule_replaced_by_a_file_or_folder_loses_nothing() {
     );
 }
 
+/// The reverse: a submodule in place of an ordinary folder. HEAD's files go; one git doesn't track
+/// refuses, before anything is written.
+#[test]
+fn a_submodule_takes_the_place_of_a_folder_only_when_nothing_is_lost() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (template, repo) = fixture(Modules);
+    let path = template.path();
+    git_ok(path, &["switch", "-q", "aside"]);
+    std::fs::remove_dir_all(path.join("s")).unwrap();
+    write_file(path, "s/sub/x", "x\n");
+    git_ok(path, &["add", "s"]);
+    git_ok(path, &["commit", "-q", "-m", "folder"]);
+    // One commit over HEAD, with `main`'s files.
+    let args = ["commit-tree", "-p", "HEAD", "-m", "target", "main^{tree}"];
+    let target = git(path, &args);
+    git_ok(path, &["branch", "target", &target]);
+    let tree = repo.revparse_single("main").unwrap().peel_to_tree();
+    let recorded = tree.unwrap().get_path(Path::new("s/sub")).unwrap().id();
+    let mut wrong = Vec::new();
+    for mine in [false, true] {
+        for (name, run) in TO_TARGET {
+            let (ours, _) = twin(path);
+            let dir = ours.path();
+            if name == "rebase" {
+                add_a_commit(dir);
+            }
+            if mine {
+                write_file(dir, "s/sub/mine", "mine\n");
+            }
+            let before = everything(dir);
+
+            let result = run(&mut Repository::open(dir).unwrap());
+
+            let after = everything(dir);
+            let right = match mine {
+                true => result.is_err() && after == before,
+                false => {
+                    let staged = after
+                        .0
+                        .index
+                        .iter()
+                        .filter(|entry| entry.0.starts_with('s'));
+                    let staged: Vec<_> = staged.map(|entry| (entry.0.as_str(), entry.1)).collect();
+                    result.is_ok()
+                        && staged == [("s/sub", recorded)]
+                        && !dir.join("s/sub/x").exists()
+                }
+            };
+            if !right {
+                wrong.push(format!(
+                    "{mine}, {name}: {result:?}, {:?}, {:?}",
+                    after.0.status,
+                    after.0.files.keys().collect::<Vec<_>>()
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 /// A submodule that isn't checked out holds nothing: a file or a folder takes its place.
 #[test]
 fn a_file_or_folder_takes_the_place_of_an_empty_submodule() {
