@@ -6,7 +6,8 @@
 //! without a reason (`every_report_has_a_reason`). Events from before the test's changes (macOS
 //! may deliver the setup's late) and lost events don't count against it (#1233). Lost events
 //! may include the very ones the test waits for: such a run shows nothing, and the test runs
-//! again with a fresh repository (`without_lost_events`).
+//! again with a fresh repository (`without_lost_events`), after a pause that grows, as macOS may
+//! drop events for longer than ten runs in a row take.
 
 use std::path::Path;
 use std::sync::mpsc;
@@ -23,7 +24,11 @@ use super::{
 /// Far longer than an event ever takes, so a busy runner doesn't fail the test.
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// How many runs of a test may lose events before it fails.
-const ATTEMPTS: usize = 10;
+const ATTEMPTS: u32 = 10;
+/// The pause after the first run that lost events; each one after it is twice as long, up to
+/// `LONGEST_PAUSE`. Together about 90 seconds.
+const FIRST_PAUSE: Duration = Duration::from_millis(250);
+const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 
 fn repo_with_commit() -> (TempDir, Repository) {
     let dir = TempDir::new().unwrap();
@@ -101,9 +106,16 @@ impl Log {
 
 /// Runs `attempt`, each time with its own repository and watcher, until one isn't cut short by
 /// lost events (`None`). FSEvents drops events when the system writes many files at once, as
-/// the workspace's tests do (#1233).
+/// the workspace's tests do (#1233), so there is a growing pause between the runs.
 fn without_lost_events(attempt: impl Fn() -> Option<()>) {
-    for _ in 0..ATTEMPTS {
+    without_lost_events_pausing(attempt, std::thread::sleep);
+}
+
+fn without_lost_events_pausing(attempt: impl Fn() -> Option<()>, pause: impl Fn(Duration)) {
+    for run in 0..ATTEMPTS {
+        if run > 0 {
+            pause((FIRST_PAUSE * 2u32.pow(run - 1)).min(LONGEST_PAUSE));
+        }
         if attempt().is_some() {
             return;
         }
@@ -155,6 +167,36 @@ fn every_report_has_a_reason(log: &[Seen]) -> bool {
         }
     }
     true
+}
+
+/// A test whose events were lost in every run fails; none passes without one full run.
+#[test]
+fn runs_that_lose_events_pause_longer_each_time_and_never_pass() {
+    use std::cell::{Cell, RefCell};
+    let pauses = RefCell::new(Vec::new());
+    let runs = Cell::new(0);
+    let until = |full_run: u32| {
+        runs.set(0);
+        pauses.borrow_mut().clear();
+        without_lost_events_pausing(
+            || {
+                runs.set(runs.get() + 1);
+                (runs.get() == full_run).then_some(())
+            },
+            |pause| pauses.borrow_mut().push(pause.as_millis()),
+        );
+    };
+
+    until(1);
+    assert_eq!((runs.get(), pauses.borrow().len()), (1, 0));
+    until(4);
+    assert_eq!(runs.get(), 4);
+    assert_eq!(*pauses.borrow(), [250, 500, 1000]);
+    until(ATTEMPTS);
+    assert_eq!(pauses.borrow()[6..], [16_000, 30_000, 30_000]);
+    let never = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| until(ATTEMPTS + 1)));
+    assert!(never.is_err());
+    assert_eq!(runs.get(), ATTEMPTS);
 }
 
 #[test]
