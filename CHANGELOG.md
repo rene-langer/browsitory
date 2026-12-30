@@ -6,6 +6,83 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-29
+
+0.29.0 is about not losing work: a switch, checkout or pull no longer drops staged changes, and an
+operation that another Git program's lock interrupts leaves your files as they were or stays paused
+with Continue and Abort.
+
+### Staged changes and switching
+
+- Fixed: a switch, a checkout of a commit, a fast-forward merge or pull, a bisect and a submodule
+  update silently dropped a change that was only staged (or a staged deletion) when the target
+  changed that file too. They now refuse before anything is written, as git does, and a switch
+  offers Stash and switch (#1548).
+- Fixed: Stash and switch dropped such a change when it didn't fit the new branch; the stash now
+  stays in the list, and a notice says so (#1548).
+- Fixed: a switch refused a staged change that is exactly what the target has when the file was
+  edited again or is new, and deleted a file you had stopped tracking and ignore when the target
+  has it deleted too. Both now go as with git (#1548).
+- Changed: a checkout of a commit that your local changes stop says so in the same words as a
+  switch (#1548).
+- Internal: the bundler tool list matches the Tauri CLI 2.13.1 the lockfile has, so releases
+  download those tools with retries again (#1550).
+
+### Nothing lost when a branch or HEAD can't be moved
+
+- Fixed: when another Git program held the lock of HEAD or of the branch, a switch, a checkout of
+  a commit, a fast-forward merge or pull, a reset, an undo, a submodule update and the abort of a
+  cherry-pick or revert of several commits left the target's files checked out, with the whole
+  difference shown as staged changes. They now leave the files and the index as they were,
+  staged, unstaged, untracked and ignored changes included; if that isn't possible, the message
+  says so and names where copies are (#1544).
+- Fixed: Stash and switch that failed to switch and then to bring the stash back only gave the
+  second reason; it now gives both and says that the stash is still in the list (#1544).
+- Fixed: aborting Fold staged changes a second time, after a lock had stopped the first, left the
+  `fixup!` commit on the branch; it now stages the changes again (#1545).
+- Fixed: a rebase whose step failed went back to the branch even when a hook or a terminal had
+  made a commit on top meanwhile, which was then only in the reflog; the rebase now stays paused
+  and the commit stays on HEAD (#1546).
+
+### A rebase that can't be rolled back stays paused
+
+- Fixed: when a rebase, a one-click history edit, Fold staged changes or a pull with rebase
+  failed and going back to the branch failed too (for example because another Git program held
+  `.git/HEAD.lock`), HEAD stayed detached with nothing to continue or abort. The rebase now stays
+  paused before the step that failed, with Continue and Abort, and the message gives both reasons
+  (#1542).
+- Fixed: Continue after an Abort that couldn't move HEAD committed the branch's old files as the
+  paused step, or left them as changes after the rebase finished; it now applies the step again
+  (#1542).
+- Fixed: a Reword whose last write failed kept the old message after Continue (#1542).
+- Fixed: a rebase that couldn't start because HEAD was locked, and a pull with
+  `pull.rebase=merges` that couldn't move the branch, left the other side's files checked out
+  (#1542).
+- Changed: Continue refuses to apply a failed step again while tracked files have uncommitted
+  changes, naming them, instead of committing staged ones with the step (#1542).
+
+### A rebase that fails as it finishes stays paused
+
+- Fixed: when a rebase, a one-click history edit, Fold staged changes or a pull with rebase
+  failed in its last step, after the branch had already moved (for example because another Git
+  program held `.git/HEAD.lock` at that moment), Browsitory reported the edit as failed and
+  rolled back over the moved branch: the "failed" edit had in fact taken effect, and a commit
+  made meanwhile on the detached HEAD could drop out of the branch. As with `git rebase`, the
+  rebase now stays paused instead: Continue finishes it once the other program is done, and
+  Abort puts the branch back where the rebase found it (#1539).
+
+### Security: D-Bus library update
+
+- Fixed: updated `zbus` to 5.19.1 (RUSTSEC-2026-0724). On Linux, a D-Bus message with an unknown
+  header field could cut Browsitory off from D-Bus, which it uses to reach the system's password
+  store.
+
+### Internal: history edit E2E flake
+
+- Fixed: the Tauri E2E specs `history-rewrite.spec.ts` and `rebase.spec.ts` ran `git` while the
+  app's rebase was still finishing. They now also wait until the app is idle, because the
+  history reads as expected as soon as the rebase's last step lands on the detached HEAD (#1518).
+
 ## [0.28.0] - 2026-12-21
 
 ### Changes in behaviour: settings a repository can't set for you
