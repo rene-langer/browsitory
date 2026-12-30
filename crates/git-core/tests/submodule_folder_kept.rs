@@ -693,7 +693,36 @@ const UPDATE: Step = Step {
     git: &[&["submodule", "update", "s/sub"]],
 };
 
-const SCENARIOS: [Scenario; 27] = [
+const PICK_WITHOUT: Step = Step {
+    name: "cherry-pick",
+    ours: |repo| {
+        let id = id(repo, "without");
+        git_core::pick::cherry_pick(repo, &id, None, hooks())?;
+        Ok(())
+    },
+    git: &[&["!", "cherry-pick", "without"]],
+};
+
+const ABORT_PICK: Step = Step {
+    name: "abort",
+    ours: |repo| Ok(git_core::merge::abort_merge(repo)?),
+    git: &[&["cherry-pick", "--abort"]],
+};
+
+const SCENARIOS: [Scenario; 29] = [
+    Scenario {
+        name: "a submodule moved here, deleted by a cherry-pick",
+        prepare: record_second,
+        steps: &[PICK_WITHOUT, ABORT_PICK],
+    },
+    Scenario {
+        name: "a submodule moved here, with a change, deleted by a cherry-pick",
+        prepare: |dir| {
+            record_second(dir);
+            write_file(dir, "s/sub/f", "mine\n");
+        },
+        steps: &[PICK_WITHOUT, ABORT_PICK],
+    },
     Scenario {
         name: "a merge stopped at a conflict",
         prepare: clashing,
@@ -977,6 +1006,7 @@ const SCENARIOS: [Scenario; 27] = [
                 ours: |repo| Ok(git_core::branch::switch_branch(repo, "without")?),
                 git: &[&["switch", "without"]],
             },
+            SWITCH_BACK,
         ],
     },
     Scenario {
@@ -1154,6 +1184,51 @@ fn a_submodule_replaced_by_a_file_or_folder_loses_nothing() {
     );
 }
 
+/// A submodule that isn't checked out holds nothing: a file or a folder takes its place.
+#[test]
+fn a_file_or_folder_takes_the_place_of_an_empty_submodule() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let (template, repo) = fixture(Modules);
+    let mut wrong = Vec::new();
+    for path in ["s/sub", "s/sub/x", "s"] {
+        let main = repo.revparse_single("main").unwrap().id();
+        let files = [("a", "new\n"), ("b", "base\n"), (path, "new\n")];
+        let files = files.map(|(path, content)| (path, content, 0o100644));
+        let target = common::commit_tree(&repo, &files, &[main], "target");
+        repo.reference("refs/heads/target", target, true, "test")
+            .unwrap();
+        for (change, make) in &CHANGES[7..] {
+            for (name, run) in TO_TARGET {
+                let (ours, _) = twin(template.path());
+                let dir = ours.path();
+                if name == "rebase" {
+                    add_a_commit(dir);
+                }
+                make(&dir.join("s/sub"));
+
+                let result = run(&mut Repository::open(dir).unwrap());
+
+                let after = everything(dir).0;
+                let index: Vec<&str> = after.index.iter().map(|entry| entry.0.as_str()).collect();
+                let index: Vec<_> = index.iter().filter(|path| path.starts_with('s')).collect();
+                let written =
+                    std::fs::read(dir.join(path)).is_ok_and(|content| content == b"new\n");
+                if result.is_err() || index != [&path] || !written {
+                    wrong.push(format!("{path}, {change}, {name}: {result:?}, {index:?}"));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 /// A folder in place of a submodule: a clean one whose repository, and its submodules', are in
 /// `.git/modules` goes, as nothing is lost; any other one refuses.
 #[test]
@@ -1182,11 +1257,9 @@ fn a_folder_takes_the_place_of_a_submodule_only_when_nothing_is_lost() {
         }
     }
 
-    git_ok(&sub, &["rm", "-q", "-f", "--cached", "nested"]);
+    // Not checked out, it holds nothing.
     std::fs::remove_dir_all(sub.join("nested")).unwrap();
-    git_ok(&sub, &["commit", "-q", "-m", "without nested"]);
-    git_ok(path, &["commit", "-q", "-a", "-m", "second"]);
-    target(repo.revparse_single("main").unwrap().id());
+    std::fs::create_dir(sub.join("nested")).unwrap();
     for (name, run) in TO_TARGET {
         let (ours, _) = twin(path);
         if name == "rebase" {
