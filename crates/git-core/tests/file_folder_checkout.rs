@@ -471,7 +471,7 @@ const KINDS: [Kinds; 21] = [
             gone(dir);
             submodule(dir);
         },
-        ends: Replaced,
+        ends: AsWithGit,
     },
     Kinds {
         name: "a file for a deeper folder losing a file",
