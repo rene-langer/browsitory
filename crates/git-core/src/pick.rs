@@ -710,9 +710,10 @@ fn apply_step(
     mainline: Option<u32>,
     merged: &git2::Index,
 ) -> Result<(), PickError> {
+    let around = crate::kept_submodules::MergeCheckout::of(repo, merged)?;
     let outcome = crate::outside_cone::Outcome::Index(merged);
     crate::outside_cone::around(repo, outcome, || {
-        apply_step_here(repo, target, kind, mainline, merged)
+        apply_step_here(repo, target, kind, mainline, merged, &around)
     })
 }
 
@@ -723,6 +724,7 @@ fn apply_step_here(
     kind: Kind,
     mainline: Option<u32>,
     merged: &git2::Index,
+    around: &crate::kept_submodules::MergeCheckout,
 ) -> Result<(), PickError> {
     // libgit2's own default strategy for a pick is safe with conflicts allowed; a builder of our
     // own must say so.
@@ -731,7 +733,8 @@ fn apply_step_here(
     checkout.safe().allow_conflicts(true);
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, merged);
-    let applied = match kind {
+    around.limit(repo, &[merged], &mut checkout)?;
+    let applied = around.run(repo, || match kind {
         Kind::CherryPick { .. } => {
             let mut options = git2::CherrypickOptions::new();
             if let Some(mainline) = mainline {
@@ -748,7 +751,7 @@ fn apply_step_here(
             options.checkout_builder(checkout);
             repo.revert(target, Some(&mut options))
         }
-    };
+    });
     if let Err(refusal) = filters.check() {
         // Checked before the step (`refuse_merged`); libgit2 wrote its state files only.
         let _ = crate::commit::clear_commit_state(repo);
@@ -1052,7 +1055,8 @@ pub fn apply_without_commit(
         &crate::worktree_guard::GuardSource::Index(&result),
         Some(&head_tree),
     )?;
-    refuse_overwriting_local_changes(repo, &head_tree, &result)?;
+    let around = crate::kept_submodules::MergeCheckout::of(repo, &result)?;
+    refuse_overwriting_local_changes(repo, &head_tree, &result, &around)?;
     let label = crate::file_folder::commit_label(target)?;
     let (message, their_label) = match kind {
         Kind::CherryPick { record_origin } => (pick_message(target, record_origin), label),
@@ -1061,7 +1065,7 @@ pub fn apply_without_commit(
             format!("parent of {label}"),
         ),
     };
-    check_out_staged(repo, &result, &mut outcome()?, &their_label)?;
+    check_out_staged(repo, &result, &mut outcome()?, &their_label, &around)?;
     if stopped_at.is_none() {
         write_merge_msg(repo, &message)?;
         return Ok(StagedOutcome::Staged);
@@ -1089,6 +1093,7 @@ fn refuse_overwriting_local_changes(
     repo: &Repository,
     head_tree: &git2::Tree<'_>,
     result: &git2::Index,
+    around: &crate::kept_submodules::MergeCheckout,
 ) -> Result<(), PickError> {
     let changed = repo.diff_tree_to_index(Some(head_tree), Some(result), None)?;
     let mut options = git2::DiffOptions::new();
@@ -1110,7 +1115,14 @@ fn refuse_overwriting_local_changes(
         return Ok(());
     }
     let local = repo.diff_index_to_workdir(None, Some(&mut options))?;
-    let count = local.deltas().len();
+    let left_out = |file: git2::DiffFile<'_>| {
+        let path = file.path_bytes();
+        path.is_some_and(|path| around.leaves_out(path))
+    };
+    let count = local
+        .deltas()
+        .filter(|delta| !left_out(delta.old_file()))
+        .count();
     if count == 0 {
         return Ok(());
     }
@@ -1159,6 +1171,7 @@ fn check_out_staged(
     planned: &git2::Index,
     result: &mut git2::Index,
     their_label: &str,
+    around: &crate::kept_submodules::MergeCheckout,
 ) -> Result<(), PickError> {
     let outcome = crate::outside_cone::Outcome::Index(planned);
     crate::outside_cone::around(repo, outcome, || {
@@ -1171,7 +1184,10 @@ fn check_out_staged(
             .their_label(their_label);
         let filters = written.record(repo, &mut checkout);
         written.expect_conflicts(repo, result);
-        let applied = repo.checkout_index(Some(result), Some(&mut checkout));
+        around.limit(repo, &[planned], &mut checkout)?;
+        let applied = around.run(repo, || {
+            repo.checkout_index(Some(result), Some(&mut checkout))
+        });
         filters.check()?;
         if let Err(error) = applied {
             let restored = crate::partial_checkout::roll_back(repo, &written);

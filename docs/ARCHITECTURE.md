@@ -3435,13 +3435,45 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     also removes empty folders where a file is written. `Room` puts both back when the checkout
     fails, `BeforeCheckout` when the ref update does.
   - A submodule the target has a folder for: libgit2 removes its work tree. Allowed while it has
-    no changed, untracked or ignored file and its repository isn't in it.
+    no changed, untracked or ignored file and neither its repository nor one of its own
+    submodules' is in it.
 
   A submodule update lets libgit2 check out the target's own tree, so it also refuses ignored
   files beside a kept folder (`refuse_replacing`). `partial_checkout::roll_back` removes a file
   written in place of a folder before that folder's files come back.
   `tests/file_folder_checkout.rs` runs every combination of `p`, `p/x` and `p/y` in HEAD, target,
   index and work tree, with and without `core.ignorecase` and ignored files, next to the git CLI.
+- **A submodule only one side of a checkout has** (#1557; `git_core::kept_submodules`). git
+  takes a submodule the target lacks out of the index and removes its folder only when it is
+  empty; one the target adds takes over whatever folder is there. libgit2 deletes the folder with
+  the repository and ignored files in it when the submodule is clean, refuses otherwise, and
+  refuses to add one over a folder. A forced checkout deletes the folder whatever it holds, and
+  replaces it when it adds one; the checkouts that let conflicts pass (cherry-pick, revert,
+  rebase step) keep a changed submodule in the index, and so in the commit. `Submodules` holds
+  the paths libgit2 is kept from, and `finish` sets their index entries and removes empty folders
+  (or makes one, where the target has a submodule and nothing is there):
+  - `BeforeCheckout` (switch, detached checkout, bisect, fast-forward, unborn branch, sequence
+    abort, and the first checkout of a rebase and of `pull --rebase`) checks out the target's
+    tree with HEAD's state at these paths. When HEAD can't be moved, the index file goes back and
+    an empty folder that went is made again.
+  - `MergeCheckout`, for a merge, squash, cherry-pick, revert and rebase step, limits libgit2's
+    checkout to every other path (literal pathspecs), as it can't be given another tree. A folder
+    that isn't there is made before it, as libgit2 takes that for a local deletion.
+  - `around_forced`, for the hard reset and the aborts of a rebase and a merge, leaves out every
+    submodule of HEAD, the index and the target, changed or not.
+  - A submodule update does the same for the submodule's own submodules.
+
+  Where the result of a merge has a file or a folder in a submodule's place, `MergeCheckout::of`
+  refuses unless the folder is empty, or a folder comes and nothing is lost, as above.
+  `submodule.recurse` makes no difference: git then removes the submodule's files and puts them
+  back later; here the folder stays. `tests/submodule_folder_kept.rs` runs every operation there
+  and back over nine states of the submodule, its repository in the folder and in
+  `.git/modules`, next to the git CLI.
+- **Merges where a folder becomes a file** (#1556). libgit2 deletes HEAD's files in the folder and
+  then can't write the file while anything else is in there ("Is a directory"); a merge was left
+  half-written. `MergeCheckout::of` refuses, naming the files, while the folder holds a file HEAD
+  doesn't have (ignored ones too, as for a switch), and removes empty folders before the
+  checkout, as git does. `tests/empty_folder_merge.rs`.
 - **A checkout whose ref update then fails** (#1544; `git_core::before_checkout`). A switch,
   a detached checkout (bisect uses both), the fast-forward of a merge or pull (into an unborn
   branch too) and the rewind of an aborted cherry-pick/revert sequence check the target out
@@ -3584,7 +3616,7 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
   merges or `merge.ff = false` would take more) through the same guards and a safe checkout,
   then moves the branch (or a detached HEAD); more is `UpdateNeedsBranchWork`. A fresh clone is
   checked out for `rebase`/`merge`, as git's `just_cloned`.
-- **`submodule.recurse` (#1403).** libgit2's checkout never touches a submodule's work tree, so
+- **`submodule.recurse` (#1403).** libgit2's checkout never moves a submodule's work tree, so
   `submodule_recurse` does what git 2.56 does with the setting. `switch_branch`,
   `checkout_commit` and `reset_to(Hard)` take a `Recursion::plan` before they write (the
   gitlinks a tree diff from HEAD to the target changes, of initialized, checked-out

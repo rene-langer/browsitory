@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 
 use git2::{FileMode, Oid, Repository, Tree};
 
+use crate::kept_submodules::Submodules;
+
 type Version = Option<(Oid, FileMode)>;
 
 /// The paths a checkout changes, each with HEAD's and the target's version.
@@ -46,9 +48,20 @@ pub(crate) struct StagedChanges {
     bare: Vec<Vec<u8>>,
     /// Folders without a file where the checkout writes one, each after the one it is in.
     empty: Vec<Vec<u8>>,
+    /// Submodules only one side has, whose folder stays as it is.
+    submodules: Submodules,
 }
 
 impl StagedChanges {
+    /// Changes in the way, not all of them staged.
+    pub(crate) fn in_the_way(paths: BTreeSet<Vec<u8>>) -> Self {
+        Self {
+            in_the_way: paths.into_iter().collect(),
+            unstaged: true,
+            ..Self::default()
+        }
+    }
+
     /// For a checkout of `target` over HEAD's tree. Reads only.
     pub(crate) fn over(repo: &Repository, target: &Tree<'_>) -> Result<Self, git2::Error> {
         let head = repo.head().and_then(|head| head.peel_to_tree()).ok();
@@ -91,10 +104,18 @@ impl StagedChanges {
             }
             let entry = indexed.get(path.as_slice()).copied();
             let holds = |version: Version| entry == version.map(|(id, mode)| (id, in_index(mode)));
-            let path = path.clone();
             if holds(old) {
+                match old {
+                    Some((commit, FileMode::Commit))
+                        if new.is_none() && !takes_the_place(target, path) =>
+                    {
+                        staged.submodules.add_gone(path, commit);
+                    }
+                    _ => {}
+                }
                 continue;
             }
+            let path = path.clone();
             if !holds(new) {
                 staged.in_the_way.push(path);
             } else if new.is_some() {
@@ -121,12 +142,7 @@ impl StagedChanges {
     /// [`Self::tree_to_check_out`]: libgit2 then replaces a kept folder, ignored files included.
     pub(crate) fn refuse_replacing(&self) -> Result<(), git2::Error> {
         self.refuse()?;
-        Self {
-            in_the_way: self.beside_kept.clone(),
-            unstaged: true,
-            ..Self::default()
-        }
-        .refuse()
+        Self::in_the_way(self.beside_kept.iter().cloned().collect()).refuse()
     }
 
     /// Before the checkout: an empty folder at each bare name, and no folder left in an empty one.
@@ -139,20 +155,16 @@ impl StagedChanges {
         let Some(workdir) = repo.workdir() else {
             return Ok(room);
         };
-        let full = |path: &[u8]| workdir.join(crate::worktree_guard::path_from_bytes(path));
         for path in &self.bare {
-            for folder in ancestors(path).chain([path.as_slice()]).map(full) {
-                if folder.symlink_metadata().is_err() {
-                    std::fs::create_dir(&folder).map_err(os)?;
-                    room.0.made.push(folder);
-                }
-            }
+            room.make_folder(workdir, path)?;
         }
-        for folder in self.empty.iter().rev().map(|path| full(path)) {
-            std::fs::remove_dir(&folder).map_err(os)?;
-            room.0.removed.push(folder);
-        }
+        room.remove_all(workdir, &self.empty)?;
         Ok(room)
+    }
+
+    /// The submodules the checkout leaves to [`Submodules::finish`].
+    pub(crate) fn submodules(&self) -> &Submodules {
+        &self.submodules
     }
 
     /// The refusal of libgit2's safe checkout for a file in its way (class `Checkout`, code
@@ -181,17 +193,17 @@ impl StagedChanges {
 
     /// Whether the checkout leaves `path` alone although the target changes it.
     pub(crate) fn keeps(&self, path: &[u8]) -> bool {
-        self.kept.iter().any(|(kept, _)| kept == path)
+        self.submodules.contains(path) || self.kept.iter().any(|(kept, _)| kept == path)
     }
 
     /// `target` with HEAD's version at each kept path, so libgit2's checkout sees no change
-    /// there and touches neither the index entry nor the file.
+    /// there and touches neither the index entry nor the file. The same for the submodules.
     pub(crate) fn tree_to_check_out(
         &self,
         repo: &Repository,
         target: &Tree<'_>,
     ) -> Result<Oid, git2::Error> {
-        if self.kept.is_empty() {
+        if self.kept.is_empty() && self.submodules.is_empty() {
             return Ok(target.id());
         }
         let mut builder = git2::build::TreeUpdateBuilder::new();
@@ -201,6 +213,7 @@ impl StagedChanges {
                 None => builder.remove(path.as_slice()),
             };
         }
+        self.submodules.leave_out(&mut builder);
         builder.create_updated(repo, target)
     }
 }
@@ -231,6 +244,37 @@ impl Folders {
 pub(crate) struct Room(Folders);
 
 impl Room {
+    /// Makes the folder `path` and those above it, where nothing is.
+    pub(crate) fn make_folder(&mut self, workdir: &Path, path: &[u8]) -> Result<(), git2::Error> {
+        for folder in ancestors(path).chain([path]) {
+            let folder = workdir.join(crate::worktree_guard::path_from_bytes(folder));
+            if folder.symlink_metadata().is_err() {
+                std::fs::create_dir(&folder).map_err(os)?;
+                self.0.made.push(folder);
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the empty folders `empty`, each after the one it is in.
+    pub(crate) fn remove_all(
+        &mut self,
+        workdir: &Path,
+        empty: &[Vec<u8>],
+    ) -> Result<(), git2::Error> {
+        for path in empty.iter().rev() {
+            let folder = workdir.join(crate::worktree_guard::path_from_bytes(path));
+            std::fs::remove_dir(&folder).map_err(os)?;
+            self.0.removed.push(folder);
+        }
+        Ok(())
+    }
+
+    /// The caller has removed the empty `folder`, and none it is in yet.
+    pub(crate) fn removed(&mut self, folder: PathBuf) {
+        self.0.removed.push(folder);
+    }
+
     /// After the checkout: whatever is there now stays. Returns the folders, for a checkout that
     /// is undone later.
     pub(crate) fn keep(mut self) -> Folders {
@@ -245,7 +289,7 @@ impl Drop for Room {
 }
 
 /// An I/O error as a libgit2 one of the OS class.
-fn os(error: io::Error) -> git2::Error {
+pub(crate) fn os(error: io::Error) -> git2::Error {
     git2::Error::new(
         git2::ErrorCode::GenericError,
         git2::ErrorClass::Os,
@@ -255,7 +299,7 @@ fn os(error: io::Error) -> git2::Error {
 
 /// What git sees at a path of the work tree.
 #[derive(Clone, Copy, PartialEq)]
-enum OnDisk {
+pub(crate) enum OnDisk {
     Nothing,
     Folder,
     /// A file, a link, or something git doesn't track.
@@ -405,12 +449,16 @@ impl<'a> Swaps<'a> {
             } else if targets_folder {
                 // A submodule: libgit2 removes it, its own repository too if it is in there.
                 match inside.files == [[path.as_slice(), b"/"].concat()] {
-                    true if self.is_clean_submodule(workdir, path) => {}
+                    true if is_clean_submodule(workdir, path, None) => {}
                     true => {
                         in_the_way.insert(path.clone());
                     }
                     false => in_the_way.extend(inside.files),
                 }
+            } else if let (None, Some((commit, FileMode::Commit)), false) =
+                (old, *new, heads_folder)
+            {
+                staged.submodules.add_target(path, commit);
             } else if is_file(old) && !inside.files.is_empty() {
                 // The target has nothing there. libgit2 leaves the folder alone, but the index
                 // entry too.
@@ -437,19 +485,6 @@ impl<'a> Swaps<'a> {
         let path = crate::worktree_guard::path_from_bytes(&entry.path);
         let both = self.target.get_path(&path).ok();
         !both.is_some_and(|both| (both.id(), both.filemode() as u32) == (entry.id, entry.mode))
-    }
-
-    /// Whether the submodule at `path` has its repository elsewhere, and no file that isn't in
-    /// the commit it is at. libgit2 checks that commit.
-    fn is_clean_submodule(&self, workdir: &Path, path: &[u8]) -> bool {
-        let folder = workdir.join(crate::worktree_guard::path_from_bytes(path));
-        let mut options = git2::StatusOptions::new();
-        options.include_untracked(true).include_ignored(true);
-        folder.join(".git").is_file()
-            && Repository::open(&folder).is_ok_and(|submodule| {
-                let statuses = submodule.statuses(Some(&mut options));
-                statuses.is_ok_and(|statuses| statuses.is_empty())
-            })
     }
 
     /// Whether the file is missing because a sparse checkout leaves it out.
@@ -534,6 +569,30 @@ impl<'a> Swaps<'a> {
     }
 }
 
+/// Whether the submodule at `path` can be deleted without a loss: its repository is elsewhere,
+/// and so are those of its own submodules, and no file isn't in the commit it is at. That is
+/// `recorded`, if given; libgit2 checks it otherwise.
+pub(crate) fn is_clean_submodule(workdir: &Path, path: &[u8], recorded: Option<Oid>) -> bool {
+    let folder = workdir.join(crate::worktree_guard::path_from_bytes(path));
+    let mut options = git2::StatusOptions::new();
+    options.include_untracked(true).include_ignored(true);
+    folder.join(".git").is_file()
+        && Repository::open(&folder).is_ok_and(|submodule| {
+            let head = submodule.head().ok().and_then(|head| head.target());
+            let nested = submodule.index().map(|index| {
+                index.iter().any(|entry| {
+                    entry.mode == crate::kept_submodules::GITLINK
+                        && Contents::of(&folder, &entry.path)
+                            .is_ok_and(|inside| !inside.files.is_empty())
+                })
+            });
+            let statuses = submodule.statuses(Some(&mut options));
+            (recorded.is_none() || recorded == head)
+                && nested.is_ok_and(|nested| !nested)
+                && statuses.is_ok_and(|statuses| statuses.is_empty())
+        })
+}
+
 /// See [`Swaps::folder_in_place`].
 #[derive(Default)]
 struct FolderInPlace {
@@ -563,7 +622,7 @@ impl From<io::Error> for Failure {
 }
 
 /// The folders `path` is in, from the outermost.
-fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {
     let slashes = path.iter().enumerate().filter(|(_, byte)| **byte == b'/');
     slashes.map(|(at, _)| &path[..at])
 }
@@ -574,7 +633,7 @@ fn is_below(path: &[u8], folder: &[u8]) -> bool {
 }
 
 /// The entries of `map` whose path is in `folder`.
-fn below<'m, T>(
+pub(crate) fn below<'m, T>(
     map: &'m BTreeMap<Vec<u8>, T>,
     folder: &[u8],
 ) -> impl Iterator<Item = (&'m Vec<u8>, &'m T)> {
@@ -584,7 +643,7 @@ fn below<'m, T>(
         .take_while(move |(path, _)| path.starts_with(&prefix))
 }
 
-fn on_disk(workdir: &Path, path: &[u8]) -> OnDisk {
+pub(crate) fn on_disk(workdir: &Path, path: &[u8]) -> OnDisk {
     let full = workdir.join(crate::worktree_guard::path_from_bytes(path));
     match full.symlink_metadata() {
         Ok(meta) if meta.is_dir() => OnDisk::Folder,
@@ -594,15 +653,15 @@ fn on_disk(workdir: &Path, path: &[u8]) -> OnDisk {
 }
 
 /// What a folder of the work tree holds, by its path there.
-struct Contents {
+pub(crate) struct Contents {
     /// A nested repository is one entry, with a `/` at the end as in a status.
-    files: Vec<Vec<u8>>,
+    pub(crate) files: Vec<Vec<u8>>,
     /// The folders in it without a file, each after the one it is in.
-    empty: Vec<Vec<u8>>,
+    pub(crate) empty: Vec<Vec<u8>>,
 }
 
 impl Contents {
-    fn of(workdir: &Path, folder: &[u8]) -> Result<Self, git2::Error> {
+    pub(crate) fn of(workdir: &Path, folder: &[u8]) -> Result<Self, git2::Error> {
         let mut files = Vec::new();
         let mut folders = BTreeSet::new();
         let mut to_read = vec![folder.to_vec()];

@@ -219,9 +219,13 @@ impl OutsideCone {
             if *version != Some((entry.id, entry.mode)) {
                 continue;
             }
+            // A submodule's folder stays, unless it is empty (#1557).
+            let submodule = entry.mode == crate::kept_submodules::GITLINK
+                && std::fs::read_dir(workdir.join(&rel))
+                    .is_ok_and(|mut inside| inside.next().is_some());
             // The operation wrote the file from that blob: a file already there with other
             // content made it refuse (the path was unmarked, or new to the index).
-            if workdir.join(&rel).symlink_metadata().is_ok() {
+            if !submodule && workdir.join(&rel).symlink_metadata().is_ok() {
                 remove.push(rel);
             }
             mark.push(path.clone());

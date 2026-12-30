@@ -562,11 +562,15 @@ fn merge_outside_cone(
     merged: &git2::Index,
     their_annotated: &git2::AnnotatedCommit<'_>,
 ) -> Result<(), MergeError> {
+    let around = crate::kept_submodules::MergeCheckout::of(repo, merged)?;
     let outcome = crate::outside_cone::Outcome::Index(merged);
     crate::outside_cone::around(repo, outcome, || {
         let mut checkout = git2::build::CheckoutBuilder::new();
         let filters = crate::hardlink::on_checkout(repo, &mut checkout);
-        repo.merge(&[their_annotated], None, Some(&mut checkout))?;
+        around.limit(repo, &[merged], &mut checkout)?;
+        around.run(repo, || {
+            repo.merge(&[their_annotated], None, Some(&mut checkout))
+        })?;
         Ok::<(), MergeError>(filters.check()?)
     })?;
     crate::merge_driver::keep_ours(repo);
@@ -1891,8 +1895,11 @@ pub(crate) fn plan_operation_reset(repo: &Repository) -> Result<OperationReset, 
         .flatten()
         .map(|entry| entry.path)
         .collect();
+    // A submodule's folder is left alone, whatever it holds.
+    let submodules = crate::kept_submodules::around_forced(repo, &head_tree)?;
     let checked: Vec<&Vec<u8>> = touched
         .iter()
+        .filter(|path| !submodules.contains(path))
         .filter(|path| !conflicted.contains(*path))
         .filter(|path| !pairs.covers(path))
         .collect();
@@ -1954,10 +1961,15 @@ fn apply_operation_reset(repo: &Repository, reset: OperationReset) -> Result<(),
                     .is_err()
         })
         .collect();
+    let mut submodules = crate::kept_submodules::around_forced(repo, &head_tree)?;
+    submodules.retain(|path| touched.iter().any(|touched| touched == path));
     let touched: Vec<Vec<u8>> = touched
         .into_iter()
         .filter(|path| {
-            !pairs.covers(path) && !marks.added.contains(path) && !outside.contains(path)
+            !pairs.covers(path)
+                && !marks.added.contains(path)
+                && !outside.contains(path)
+                && !submodules.contains(path)
         })
         .collect();
     // HEAD's files are written back unfiltered (#1063): refused before anything is removed.
@@ -2041,6 +2053,7 @@ fn apply_operation_reset(repo: &Repository, reset: OperationReset) -> Result<(),
             }
         });
     }
+    submodules.finish_folders(repo, &marks.skip_worktree)?;
     let mut index = repo.index()?;
     index.read(true)?;
     crate::index_marks::reset_index_to_tree(&mut index, &head_tree, &marks.skip_worktree)?;

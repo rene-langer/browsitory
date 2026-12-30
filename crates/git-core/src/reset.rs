@@ -88,17 +88,19 @@ pub fn reset_to(repo: &Repository, commit_id: &str, mode: ResetMode) -> Result<(
             crate::index_marks::apply_sparse_patterns::<ResetError>(
                 repo, &index, &tree, &mut marks, &mut left,
             )?;
-            let paths = if left.paths.is_empty() {
+            let submodules = crate::kept_submodules::around_forced(repo, &tree)?;
+            let paths = if left.paths.is_empty() && submodules.is_empty() {
                 None
             } else {
                 Some(crate::index_marks::paths_except(repo, &tree, |path| {
-                    left.paths.contains(path)
+                    left.paths.contains(path) || submodules.contains(path)
                 })?)
             };
             // No paths would mean the whole tree.
             if paths.as_ref().is_none_or(|paths| !paths.is_empty()) {
                 check_out(repo, &tree, paths.as_deref())?;
             }
+            submodules.finish_folders(repo, &marks.skip_worktree)?;
             crate::index_marks::remove_left_out_files(repo, &mut marks);
         }
         // git's order: the index first, the ref last (#796). Moving HEAD first left a window in

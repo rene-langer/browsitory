@@ -327,11 +327,24 @@ pub(crate) fn paths_except(
     tree: &git2::Tree<'_>,
     except: impl Fn(&[u8]) -> bool,
 ) -> Result<Vec<Vec<u8>>, git2::Error> {
-    let head_tree = repo.head().and_then(|head| head.peel_to_tree()).ok();
+    let mut flat = git2::Index::new()?;
+    flat.read_tree(tree)?;
+    paths_in_except(repo, &[&flat], except)
+}
+
+/// [`paths_except`] for what `targets` hold together.
+pub(crate) fn paths_in_except(
+    repo: &git2::Repository,
+    targets: &[&git2::Index],
+    except: impl Fn(&[u8]) -> bool,
+) -> Result<Vec<Vec<u8>>, git2::Error> {
     let mut paths = std::collections::BTreeSet::new();
-    for tree in std::iter::once(tree).chain(head_tree.as_ref()) {
+    for target in targets {
+        paths.extend(target.iter().map(|entry| entry.path));
+    }
+    if let Ok(tree) = repo.head().and_then(|head| head.peel_to_tree()) {
         let mut flat = git2::Index::new()?;
-        flat.read_tree(tree)?;
+        flat.read_tree(&tree)?;
         paths.extend(flat.iter().map(|entry| entry.path));
     }
     let mut index = repo.index()?;

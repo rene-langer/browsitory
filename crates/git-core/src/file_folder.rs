@@ -163,6 +163,7 @@ where
 {
     let ours = repo.head()?.peel_to_commit()?.tree()?;
     record_as_conflicts(&mut merged, &ours, how.our_label, how.their_label)?;
+    let around = crate::kept_submodules::MergeCheckout::of(repo, &merged)?;
     let mut untracked_files = git2::Index::new()?;
     if let Some(tree) = how.untracked {
         untracked_files.read_tree(tree)?;
@@ -173,11 +174,15 @@ where
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, &merged);
     let mut index = repo.index()?;
+    around.limit(repo, &[&merged, &untracked_files], &mut checkout)?;
     index.clear()?;
     for entry in merged.iter().chain(untracked_files.iter()) {
         index.add(&entry)?;
     }
-    if let Err(error) = repo.checkout_index(Some(&mut index), Some(&mut checkout)) {
+    let checked_out = around.run(repo, || {
+        repo.checkout_index(Some(&mut index), Some(&mut checkout))
+    });
+    if let Err(error) = checked_out {
         let restored = crate::partial_checkout::roll_back(repo, &written);
         return Err(crate::partial_checkout::report::<E>(
             repo,

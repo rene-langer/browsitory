@@ -250,9 +250,15 @@ impl BeforeCheckout {
         repo: &Repository,
         builder: &mut git2::build::CheckoutBuilder<'_>,
     ) -> Result<(), git2::Error> {
-        let room = self.staged.make_room(repo)?;
+        let mut room = self.staged.make_room(repo)?;
         repo.checkout_tree(repo.find_tree(self.tree)?.as_object(), Some(builder))?;
+        let finished = self.staged.submodules().finish(repo, &mut room);
         self.folders.replace(room.keep());
+        if let Err(error) = finished {
+            // The checkout itself is done. A restore that fails leaves local changes.
+            let _ = self.restore(repo);
+            return Err(error);
+        }
         Ok(())
     }
 

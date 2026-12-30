@@ -94,6 +94,18 @@ recorded commit is left alone, on its branch.
     also keeps the Submodules section from listing any submodule, and every Update is refused,
     as `git submodule status` and `git submodule update` refuse then.
 
+When you go to a branch or commit without a submodule, its folder stays where it is with
+everything in it and shows as untracked, as with git; only an empty folder goes. The same holds
+for a merge, rebase, cherry-pick, revert, pull or reset that takes the submodule away. When you
+go back, the submodule takes the folder up again. If you don't need the folder, delete it
+yourself: it may hold the submodule's repository, with commits that are nowhere else.
+
+??? note "Details"
+    Where the branch has a file in the submodule's place, the operation stops and names the
+    submodule. Where it has an ordinary folder, the submodule's files make way for it only if
+    nothing is lost: no changed, untracked or ignored files, and the repository in
+    `.git/modules`, not in the folder.
+
 With `submodule.recurse` set to `true` (git config), Browsitory moves submodules along as git
 does: switching branches, checking out a commit and a hard reset check out each initialized
 submodule whose recorded commit changes at that commit (detached, whatever its `update`
