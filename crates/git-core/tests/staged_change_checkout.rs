@@ -968,3 +968,472 @@ fn merges_picks_and_rebases_refuse_a_change_only_staged() {
         assert_eq!(state(&f.repo), before, "{name}");
     }
 }
+
+/// `main` has the files `file` and `gone` and the folders `folder`, `up/folder` and `pair`; the
+/// target has the folders `file` and `fresh`, the files `folder`, `up/folder` and `new`, and
+/// neither `gone` nor `pair/y`.
+fn swapping() -> Fixture {
+    repo_with(
+        &[
+            (".gitignore", "*.log\n", FILE),
+            ("file", "file\n", FILE),
+            ("folder/x", "x\n", FILE),
+            ("gone", "gone\n", FILE),
+            ("pair/x", "x\n", FILE),
+            ("pair/y", "y\n", FILE),
+            ("up/folder/x", "x\n", FILE),
+        ],
+        &[
+            (".gitignore", "*.log\n", FILE),
+            ("file/x", "x, topic\n", FILE),
+            ("file/y", "y, topic\n", FILE),
+            ("folder", "a file\n", FILE),
+            ("fresh/x", "x\n", FILE),
+            ("new", "new\n", FILE),
+            ("pair/x", "x\n", FILE),
+            ("up/folder", "a file\n", FILE),
+        ],
+    )
+}
+
+fn remove_folder(dir: &Path, path: &str) {
+    std::fs::remove_dir_all(dir.join(path)).unwrap();
+}
+
+/// `state` without the empty folders, which git doesn't record.
+fn without_empty_folders(mut state: State) -> State {
+    let paths: Vec<String> = state.files.keys().cloned().collect();
+    state.files.retain(|path, content| {
+        let below = format!("{path}/");
+        content.is_some() || paths.iter().any(|other| other.starts_with(&below))
+    });
+    state
+}
+
+/// Where a file and a folder want one name (#1551), and nothing is lost.
+const SWAPPED: [Change; 10] = [
+    (
+        "a part of the folder and a new file staged",
+        "file",
+        |dir| {
+            remove(dir, "file");
+            write_file(dir, "file/x", "x, topic\n");
+            write_file(dir, "new", "new\n");
+            git_ok(dir, &["add", "-A", "file", "new"]);
+            write_file(dir, "new", "edited again\n");
+        },
+    ),
+    ("the folder deleted", "folder", |dir| {
+        remove_folder(dir, "folder");
+    }),
+    ("the folder's file deleted", "folder", |dir| {
+        remove(dir, "folder/x");
+    }),
+    ("the folder's deletion staged", "folder", |dir| {
+        git_ok(dir, &["rm", "-q", "-r", "folder"]);
+    }),
+    (
+        "a folder and the one above it deleted",
+        "up/folder",
+        |dir| {
+            remove_folder(dir, "up");
+        },
+    ),
+    ("the file's deletion staged", "file", |dir| {
+        git_ok(dir, &["rm", "-q", "file"]);
+    }),
+    ("the target's folder staged", "file", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        write_file(dir, "file/y", "y, topic\n");
+        git_ok(dir, &["add", "-A", "file"]);
+        write_file(dir, "file/z.log", "ignored\n");
+    }),
+    ("a part of the target's folder staged", "file", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        git_ok(dir, &["add", "-A", "file"]);
+    }),
+    ("that part staged, its file gone", "file", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        git_ok(dir, &["add", "-A", "file"]);
+        remove_folder(dir, "file");
+    }),
+    ("the target's folder staged, a file gone", "file", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        write_file(dir, "file/y", "y, topic\n");
+        git_ok(dir, &["add", "-A", "file"]);
+        remove(dir, "file/y");
+    }),
+];
+
+#[test]
+fn a_file_and_a_folder_swap_as_with_git_after_a_deletion() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for (name, _, change) in SWAPPED {
+        for operation in OPERATIONS {
+            let label = format!("{}, {name}", operation.name);
+            let f = swapping();
+            change(f.path());
+            let (theirs, twin_repo) = twin(f.path());
+            git_ok(theirs.path(), operation.git);
+
+            let outcome = (operation.run)(&f, &f.reopened());
+
+            let ours = without_empty_folders(state(&f.repo));
+            let theirs = without_empty_folders(state(&twin_repo));
+            if outcome != Outcome::Done || ours != theirs {
+                wrong.push(format!("{label}: {outcome:?}, {:?}", ours.status));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Changes a checkout would lose, or leave an index with a file and a folder of one name for,
+/// and the path of the change. git refuses some, and goes over the file or leaves such an index
+/// for the others.
+const LOST_IN_A_SWAP: [Change; 17] = [
+    ("a staged folder for a new file, gone", "new/x", |dir| {
+        write_file(dir, "new/x", "mine\n");
+        git_ok(dir, &["add", "new/x"]);
+        remove_folder(dir, "new");
+    }),
+    ("the same, its folder kept", "new/x", |dir| {
+        write_file(dir, "new/x", "mine\n");
+        git_ok(dir, &["add", "new/x"]);
+        remove(dir, "new/x");
+    }),
+    ("a staged folder for a file", "file/z", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/z", "mine\n");
+        git_ok(dir, &["add", "-A", "file"]);
+    }),
+    ("the same, edited after staging", "file/z", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/z", "mine\n");
+        git_ok(dir, &["add", "-A", "file"]);
+        write_file(dir, "file/z", "edited again\n");
+    }),
+    ("the same, with a file of the target's", "file/z", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        write_file(dir, "file/z", "mine\n");
+        git_ok(dir, &["add", "-A", "file"]);
+    }),
+    ("a staged file for a new folder, gone", "fresh", |dir| {
+        write_file(dir, "fresh", "mine\n");
+        git_ok(dir, &["add", "fresh"]);
+        remove(dir, "fresh");
+    }),
+    ("an untracked folder for a file", "file/z", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/z", "mine\n");
+    }),
+    ("the same, with a name of the target's", "file/x", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "mine\n");
+    }),
+    ("the file's deletion staged", "file/z", |dir| {
+        git_ok(dir, &["rm", "-q", "file"]);
+        write_file(dir, "file/deep/z", "mine\n");
+        write_file(dir, "file/z", "mine\n");
+    }),
+    ("the target's file staged, then edited", "file/x", |dir| {
+        remove(dir, "file");
+        write_file(dir, "file/x", "x, topic\n");
+        git_ok(dir, &["add", "-A", "file"]);
+        write_file(dir, "file/x", "edited again\n");
+    }),
+    ("an ignored file for a file", "file/z.log", |dir| {
+        git_ok(dir, &["rm", "-q", "file"]);
+        write_file(dir, "file/z.log", "mine\n");
+    }),
+    ("an untracked file in the folder", "folder/z", |dir| {
+        write_file(dir, "folder/z", "mine\n");
+    }),
+    ("an ignored file in the folder", "folder/z.log", |dir| {
+        write_file(dir, "folder/z.log", "mine\n");
+    }),
+    ("a staged file in the folder", "folder/z", |dir| {
+        write_file(dir, "folder/z", "mine\n");
+        git_ok(dir, &["add", "folder/z"]);
+    }),
+    ("the same, all files gone", "folder/z", |dir| {
+        write_file(dir, "folder/z", "mine\n");
+        git_ok(dir, &["add", "folder/z"]);
+        remove_folder(dir, "folder");
+    }),
+    ("a file for a folder losing a file", "pair", |dir| {
+        remove_folder(dir, "pair");
+        write_file(dir, "pair", "mine\n");
+    }),
+    ("a folder for a file the target deletes", "gone", |dir| {
+        remove(dir, "gone");
+        write_file(dir, "gone/z", "mine\n");
+    }),
+];
+
+#[test]
+fn a_file_and_a_folder_of_one_name_refuse_before_anything_is_lost() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for ignore_case in [false, true] {
+        for (name, path, change) in LOST_IN_A_SWAP {
+            for operation in OPERATIONS {
+                let label = format!("{}, {name}, ignorecase {ignore_case}", operation.name);
+                let f = swapping();
+                let mut config = f.repo.config().unwrap();
+                config.set_bool("core.ignorecase", ignore_case).unwrap();
+                change(f.path());
+                let before = state(&f.repo);
+                let repo = f.reopened();
+
+                let outcome = (operation.run)(&f, &repo);
+
+                let named = match &outcome {
+                    Outcome::LocalChanges(named) => match operation.name {
+                        "fast-forward pull" => named.iter().any(|name| name == path),
+                        "fast-forward merge" => {
+                            named[0].contains(path) || named[0].contains(" other file")
+                        }
+                        _ => true,
+                    },
+                    _ => false,
+                };
+                let after = state(&f.repo);
+                if !named || after != before {
+                    wrong.push(format!("{label}: {outcome:?}, {:?}", after.files));
+                    continue;
+                }
+                let conflicts = switch_conflicts(&repo, "topic").unwrap();
+                if !conflicts.iter().any(|name| name == path) {
+                    wrong.push(format!("{label}: conflicts {conflicts:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Create branch, and the way on that a refusal offers: Stash and switch.
+#[test]
+fn a_new_branch_and_stash_and_switch_lose_nothing_in_a_swap() {
+    let untracked_folder = |f: &Fixture| {
+        remove(f.path(), "file");
+        write_file(f.path(), "file/z", "mine\n");
+    };
+    let f = swapping();
+    untracked_folder(&f);
+    let before = state(&f.repo);
+    let error = create_branch(&f.reopened(), "fresh-branch", "topic").unwrap_err();
+    assert!(matches!(error, BranchError::LocalChanges(name) if name == "fresh-branch"));
+    let mut after = state(&f.repo);
+    after.refs.remove("refs/heads/fresh-branch");
+    assert_eq!(after, before);
+
+    let outcome = stash_and_switch(&mut f.reopened(), "topic", false).unwrap();
+    assert_eq!(outcome, StashSwitchOutcome::Stashed);
+    let switched = state(&f.repo);
+    assert_eq!(switched.head, "refs/heads/topic");
+    assert_eq!(switched.status, []);
+    switch_branch(&f.reopened(), "main").unwrap();
+    git_core::stash::pop_stash(&mut f.reopened(), 0, None, true).unwrap();
+    let back = state(&f.repo);
+    assert_eq!((back.files, back.status), (before.files, before.status));
+
+    let f = swapping();
+    remove_folder(f.path(), "folder");
+    create_branch(&f.reopened(), "fresh-branch", "topic").unwrap();
+    assert_eq!(common::read(f.path(), "folder"), "a file\n");
+    assert_eq!(state(&f.repo).status, []);
+}
+
+/// A branch without commits: every file staged is new.
+#[test]
+fn a_merge_or_pull_into_a_branch_without_commits_never_mixes_a_file_and_a_folder() {
+    for pull in [false, true] {
+        for (path, staged) in [("new/x", true), ("fresh", true), ("file", false)] {
+            let label = format!("pull {pull}, {path}");
+            let f = swapping();
+            f.repo.set_head("refs/heads/unborn").unwrap();
+            let mut index = f.repo.index().unwrap();
+            index.clear().unwrap();
+            for name in ["file", "gone"] {
+                remove(f.path(), name);
+            }
+            for name in ["folder", "pair", "up"] {
+                remove_folder(f.path(), name);
+            }
+            remove(f.path(), ".gitignore");
+            write_file(f.path(), path, "mine\n");
+            if staged {
+                index.add_path(Path::new(path)).unwrap();
+                remove(f.path(), path);
+            }
+            index.write().unwrap();
+            let before = state(&f.repo);
+            let repo = f.reopened();
+
+            let done = match pull {
+                true => pull_after_fetch(&repo, "origin", "main").is_ok(),
+                false => start_merge(&repo, "topic", MergeOptions::default()).is_ok(),
+            };
+
+            assert!(!done, "{label}");
+            assert_eq!(state(&f.repo), before, "{label}");
+        }
+    }
+}
+
+/// Abort of a stopped sequence rewinds the branch over a step that made a file of a folder.
+#[test]
+fn an_aborted_sequence_swaps_back_and_loses_nothing() {
+    use git_core::pick::{abort_sequence, cherry_pick_many};
+    for untracked in [false, true] {
+        let (dir, repo) = init_repo();
+        repo.set_head("refs/heads/main").unwrap();
+        let tree = |files: &[(&str, &str)], parents: &[Oid]| {
+            let files: Vec<_> = files.iter().map(|(p, c)| (*p, *c, FILE)).collect();
+            common::commit_tree(&repo, &files, parents, "step")
+        };
+        let base = tree(&[("s", "base\n"), ("p/x", "x\n")], &[]);
+        let one = tree(&[("s", "base\n"), ("p", "a file\n")], &[base]);
+        let two = tree(&[("s", "two\n"), ("p", "a file\n")], &[one]);
+        let ours = tree(&[("s", "ours\n"), ("p/x", "x\n")], &[base]);
+        repo.reference("refs/heads/main", ours, true, "test")
+            .unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let picked = [one.to_string(), two.to_string()];
+        let run = cherry_pick_many(&repo, &picked, git_core::hooks::HookOptions::default());
+        let sequence = run.state.expect("stopped at the conflict");
+        assert_eq!(common::read(dir.path(), "p"), "a file\n");
+        remove(dir.path(), "p");
+        if untracked {
+            write_file(dir.path(), "p/mine", "mine\n");
+        }
+
+        let aborted = abort_sequence(&Repository::open(dir.path()).unwrap(), &sequence);
+
+        if untracked {
+            aborted.unwrap_err();
+            assert_eq!(common::read(dir.path(), "p/mine"), "mine\n");
+            assert!(!dir.path().join("p/x").exists());
+        } else {
+            assert!(aborted.unwrap().rewound);
+            assert_eq!(common::read(dir.path(), "p/x"), "x\n");
+            assert_eq!(state(&repo).status, []);
+        }
+    }
+}
+
+/// Bisect checks out commits; its Reset goes back.
+#[test]
+fn a_bisect_over_a_swap_loses_nothing() {
+    use git_core::bisect::{reset, start, BisectError};
+    let (dir, repo) = init_repo();
+    repo.set_head("refs/heads/main").unwrap();
+    let mut commits: Vec<Oid> = Vec::new();
+    for files in [
+        [("p/x", "1\n", FILE)],
+        [("p", "2\n", FILE)],
+        [("p/x", "3\n", FILE)],
+    ] {
+        let parents: Vec<Oid> = commits.last().copied().into_iter().collect();
+        commits.push(common::commit_tree(&repo, &files, &parents, "step"));
+    }
+    repo.reference("refs/heads/main", commits[2], true, "test")
+        .unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    let (bad, good) = (commits[2].to_string(), commits[0].to_string());
+    write_file(dir.path(), "p/mine", "mine\n");
+    let before = state(&repo);
+
+    let error = start(&repo, &bad, Some(&good)).unwrap_err();
+
+    assert!(matches!(error, BisectError::LocalChanges(_)), "{error}");
+    let after = state(&repo);
+    assert_eq!((after.files, after.index), (before.files, before.index));
+
+    remove(dir.path(), "p/mine");
+    start(&repo, &bad, Some(&good)).unwrap();
+    assert_eq!(common::read(dir.path(), "p"), "2\n");
+    remove(dir.path(), "p");
+    reset(&repo).unwrap();
+    assert_eq!(common::read(dir.path(), "p/x"), "3\n");
+    assert_eq!(state(&repo).status, []);
+}
+
+/// A refusal of libgit2's own comes after the folders it needs are made or removed.
+#[test]
+fn a_refused_swap_leaves_the_folders_as_they_were() {
+    for operation in OPERATIONS {
+        let f = swapping();
+        remove_folder(f.path(), "folder");
+        remove(f.path(), "up/folder/x");
+        std::fs::create_dir_all(f.path().join("up/folder/empty/deep")).unwrap();
+        write_file(f.path(), "gone", "edited\n");
+        let before = state(&f.repo);
+
+        let outcome = (operation.run)(&f, &f.reopened());
+
+        let refused = matches!(outcome, Outcome::LocalChanges(_));
+        assert!(refused, "{}: {outcome:?}", operation.name);
+        assert_eq!(state(&f.repo), before, "{}", operation.name);
+    }
+}
+
+#[test]
+fn the_refusal_of_a_swap_says_whether_all_changes_are_staged() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    for (staged, expected) in [
+        (
+            true,
+            "your staged changes to file/z would be overwritten; commit or stash them first",
+        ),
+        (
+            false,
+            "your local changes to file/z would be overwritten; commit, stash or move them first",
+        ),
+    ] {
+        let f = swapping();
+        remove(f.path(), "file");
+        write_file(f.path(), "file/z", "mine\n");
+        if staged {
+            git_ok(f.path(), &["add", "-A", "file"]);
+        }
+
+        let outcome = (OPERATIONS[2].run)(&f, &f.reopened());
+
+        assert_eq!(outcome, Outcome::LocalChanges(vec![expected.to_string()]));
+    }
+}
+
+/// Nothing to do for the target's whole folder, already staged: no empty folder is left either.
+#[test]
+fn a_staged_folder_whose_files_are_gone_leaves_no_folder() {
+    if !test_support::require_tool("git") {
+        return;
+    }
+    let f = swapping();
+    remove(f.path(), "file");
+    write_file(f.path(), "file/x", "x, topic\n");
+    write_file(f.path(), "file/y", "y, topic\n");
+    git_ok(f.path(), &["add", "-A", "file"]);
+    remove_folder(f.path(), "file");
+
+    switch_branch(&f.reopened(), "topic").unwrap();
+
+    assert!(!f.path().join("file").exists());
+}

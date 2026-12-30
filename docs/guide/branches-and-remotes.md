@@ -183,6 +183,11 @@ all your local changes, untracked files included, switches, and with **Re-apply 
     A staged change that is exactly what the new branch has doesn't stop the switch, and a file
     you stopped tracking and ignore stays in your folder, as with `git switch`.
 
+    Where the new branch has a file and you have a folder of that name, or the reverse, the
+    switch goes ahead only if nothing of yours is lost: new files in such a folder, staged,
+    untracked or ignored, stop it. **Stash and switch** doesn't take ignored files along, so move
+    or delete those first.
+
     A change that is only staged (the file itself is back to what it was) can come back only as
     a staged change. When the new branch has another version of the file, your changes stay in
     the stash list, and a notice says so.

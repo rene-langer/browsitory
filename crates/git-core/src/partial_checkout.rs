@@ -416,7 +416,9 @@ pub(crate) fn roll_back(repo: &Repository, written: &Written) -> Result<(), Unfi
     for path in created.iter().rev() {
         let mut below = path.clone();
         below.push(b'/');
-        if index.find_prefix(&below).is_ok() {
+        // A file in place of the folder those are in has to go first.
+        let is_folder = workdir.join(path_from_bytes(path)).is_dir();
+        if is_folder && index.find_prefix(&below).is_ok() {
             continue;
         }
         let keep = folders_before.get(path).copied().unwrap_or(0);

@@ -664,3 +664,71 @@ fn git_leaves_the_targets_files_when_head_is_locked() {
     assert_eq!(state(&f.repo).head, "refs/heads/main");
     assert_eq!(common::read(f.dir.path(), "a.txt"), "a, topic\n");
 }
+
+/// A file and a folder that swap names (#1551): what stood there comes back as it was.
+#[test]
+fn a_swapped_file_and_folder_come_back() {
+    let (dir, repo) = init_repo();
+    repo.set_head("refs/heads/main").unwrap();
+    let files = [
+        ("file", "file\n", FILE),
+        ("folder/x", "x\n", FILE),
+        ("up/folder/x", "x\n", FILE),
+    ];
+    let base = common::commit_tree(&repo, &files, &[], "base");
+    let files = [
+        ("file/x", "x\n", FILE),
+        ("file/y", "y\n", FILE),
+        ("folder", "a file\n", FILE),
+        ("up/folder", "a file\n", FILE),
+    ];
+    let topic = common::commit_tree(&repo, &files, &[base], "topic");
+    for (name, id) in [("refs/heads/main", base), ("refs/heads/topic", topic)] {
+        repo.reference(name, id, true, "test").unwrap();
+    }
+    block_reflog(&repo, "HEAD");
+    type Change = (&'static str, fn(&Path, &Repository));
+    let changes: [Change; 7] = [
+        ("nothing", |_, _| {}),
+        ("the folder deleted", |path, _| {
+            std::fs::remove_dir_all(path.join("folder")).unwrap();
+        }),
+        ("the folder emptied", |path, _| {
+            std::fs::remove_file(path.join("folder/x")).unwrap();
+        }),
+        ("the folder above deleted, staged", |path, repo| {
+            std::fs::remove_dir_all(path.join("up")).unwrap();
+            unstage(repo, "up/folder/x");
+        }),
+        ("the file deleted, staged", |path, repo| {
+            std::fs::remove_file(path.join("file")).unwrap();
+            unstage(repo, "file");
+        }),
+        ("a part of the target's folder, staged", |path, repo| {
+            std::fs::remove_file(path.join("file")).unwrap();
+            unstage(repo, "file");
+            write_file(path, "file/x", "x\n");
+            stage(repo, "file/x");
+        }),
+        ("the target's folder, not staged", |path, _| {
+            std::fs::remove_file(path.join("file")).unwrap();
+            write_file(path, "file/x", "x\n");
+        }),
+    ];
+    for (name, change) in changes {
+        repo.checkout_head(Some(
+            git2::build::CheckoutBuilder::new()
+                .force()
+                .remove_untracked(true),
+        ))
+        .unwrap();
+        change(dir.path(), &repo);
+        let before = state(&repo);
+
+        let error = switch_branch(&repo, "topic").unwrap_err().to_string();
+
+        assert!(error.contains("reflog"), "{name}: {error}");
+        assert!(!error.contains("failed too"), "{name}: {error}");
+        assert_eq!(state(&repo), before, "{name}");
+    }
+}
