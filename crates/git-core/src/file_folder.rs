@@ -174,10 +174,7 @@ where
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, &merged);
     let mut index = repo.index()?;
-    around.limit(repo, &merged, &mut checkout)?;
-    if let Some(tree) = how.untracked {
-        around.limit_also(tree, &mut checkout)?;
-    }
+    around.limit(repo, &[&merged, &untracked_files], &mut checkout)?;
     index.clear()?;
     for entry in merged.iter().chain(untracked_files.iter()) {
         index.add(&entry)?;

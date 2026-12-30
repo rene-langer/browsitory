@@ -23,9 +23,8 @@ pub(crate) const GITLINK: u32 = 0o160000;
 pub(crate) struct Submodules {
     /// Those the target doesn't have, with the commit HEAD or the index has.
     gone: BTreeMap<Vec<u8>, Oid>,
-    /// Those the target has, with the commit of each of its index entries by stage: one, or the
-    /// sides of a conflict.
-    set: BTreeMap<Vec<u8>, Vec<(u16, Oid)>>,
+    /// Those the target has, with the commit it has.
+    set: BTreeMap<Vec<u8>, Oid>,
 }
 
 impl Submodules {
@@ -35,12 +34,7 @@ impl Submodules {
 
     /// The target has the submodule at `commit`.
     pub(crate) fn add_target(&mut self, path: &[u8], commit: Oid) {
-        self.set.insert(path.to_vec(), vec![(0, commit)]);
-    }
-
-    fn add_sides(&mut self, path: &[u8], sides: &[(u16, git2::IndexEntry)]) {
-        let sides = sides.iter().map(|(stage, side)| (*stage, side.id));
-        self.set.insert(path.to_vec(), sides.collect());
+        self.set.insert(path.to_vec(), commit);
     }
 
     /// Only those at a path for which `keep` is true.
@@ -69,11 +63,11 @@ impl Submodules {
     }
 
     /// Limits the checkout `builder` configures to every other path of HEAD, the index and
-    /// `target`.
+    /// `targets`.
     pub(crate) fn limit(
         &self,
         repo: &Repository,
-        target: &git2::Index,
+        targets: &[&git2::Index],
         builder: &mut git2::build::CheckoutBuilder<'_>,
     ) -> Result<(), git2::Error> {
         if self.is_empty() {
@@ -82,7 +76,8 @@ impl Submodules {
         builder.disable_pathspec_match(true);
         // No path at all would mean every path.
         builder.path(".git");
-        for path in crate::index_marks::paths_in_except(repo, target, |path| self.contains(path))? {
+        for path in crate::index_marks::paths_in_except(repo, targets, |path| self.contains(path))?
+        {
             builder.path(path);
         }
         Ok(())
@@ -104,10 +99,8 @@ impl Submodules {
                 }
             }
         }
-        for (path, sides) in &self.set {
-            for (stage, commit) in sides {
-                index.add(&entry(path, *stage, *commit))?;
-            }
+        for (path, commit) in &self.set {
+            index.add(&entry(path, *commit))?;
         }
         if let Err(error) = index.write() {
             // The handle is the repository's: a later write elsewhere would save the change.
@@ -171,7 +164,7 @@ fn remove_empty(workdir: &Path, path: &[u8], room: &mut Room) {
     }
 }
 
-fn entry(path: &[u8], stage: u16, commit: Oid) -> git2::IndexEntry {
+fn entry(path: &[u8], commit: Oid) -> git2::IndexEntry {
     git2::IndexEntry {
         ctime: git2::IndexTime::new(0, 0),
         mtime: git2::IndexTime::new(0, 0),
@@ -182,7 +175,7 @@ fn entry(path: &[u8], stage: u16, commit: Oid) -> git2::IndexEntry {
         gid: 0,
         file_size: 0,
         id: commit,
-        flags: stage << 12,
+        flags: 0,
         flags_extended: 0,
         path: path.to_vec(),
     }
@@ -230,11 +223,11 @@ fn has_folder(index: &git2::Index, path: &[u8]) -> bool {
     index.find_prefix([path, b"/"].concat()).is_ok()
 }
 
-/// The entries of `index` at `path`, by stage: one, or the sides of a conflict.
-fn sides(index: &git2::Index, path: &[u8]) -> Vec<(u16, git2::IndexEntry)> {
+/// The entries of `index` at `path`: one, or the sides of a conflict.
+fn sides(index: &git2::Index, path: &[u8]) -> Vec<git2::IndexEntry> {
     let path = path_from_bytes(path);
     (0..=3)
-        .filter_map(|stage| Some((stage, index.get_path(&path, i32::from(stage))?)))
+        .filter_map(|stage| index.get_path(&path, stage))
         .collect()
 }
 
@@ -246,6 +239,9 @@ pub(crate) struct MergeCheckout {
     submodules: Submodules,
     /// Folders without a file where the checkout writes one, each after the one it is in.
     empty: Vec<Vec<u8>>,
+    /// HEAD's submodules that go and whose folder isn't there: libgit2 takes that for a local
+    /// deletion, and refuses.
+    missing: Vec<Vec<u8>>,
 }
 
 impl MergeCheckout {
@@ -281,16 +277,19 @@ impl MergeCheckout {
                 .filter(|old| old.kind() == Some(ObjectType::Commit))
                 .map(|old| old.id());
             let on_disk = on_disk(workdir, &path);
+            if old_submodule.is_some()
+                && on_disk == OnDisk::Nothing
+                && new.iter().all(|new| new.mode != GITLINK)
+            {
+                checkout.missing.push(path.clone());
+            }
             match old_submodule {
                 Some(commit) if !has_anything_at(merged, &path) => {
                     checkout.submodules.add_gone(&path, commit);
                     continue;
                 }
-                Some(_) if !new.is_empty() && new.iter().all(|(_, new)| new.mode == GITLINK) => {
-                    // Without a conflict it moved: libgit2 changes only the index, as git.
-                    if new.len() > 1 {
-                        checkout.submodules.add_sides(&path, &new);
-                    }
+                // Moved, or a conflict: libgit2 changes only the index, as git.
+                Some(_) if !new.is_empty() && new.iter().all(|new| new.mode == GITLINK) => {
                     continue;
                 }
                 Some(commit) if on_disk == OnDisk::Folder => {
@@ -306,9 +305,10 @@ impl MergeCheckout {
             if on_disk != OnDisk::Folder || new.is_empty() || has_folder(merged, &path) {
                 continue;
             }
-            if new.iter().any(|(_, new)| new.mode == GITLINK) {
-                if old.is_none() {
-                    checkout.submodules.add_sides(&path, &new);
+            if new.iter().any(|new| new.mode == GITLINK) {
+                match new.as_slice() {
+                    [new] if old.is_none() => checkout.submodules.add_target(&path, new.id),
+                    _ => {}
                 }
                 continue;
             }
@@ -331,35 +331,19 @@ impl MergeCheckout {
         Ok(checkout)
     }
 
-    /// Whether `path` is a submodule whose folder stays as it is.
+    /// Whether `path` is a submodule whose folder stays as it is, or isn't there.
     pub(crate) fn leaves_out(&self, path: &[u8]) -> bool {
-        self.submodules.contains(path)
+        self.submodules.contains(path) || self.missing.iter().any(|missing| missing == path)
     }
 
-    /// Makes libgit2's checkout of `merged`, which `builder` configures, leave the submodules out.
+    /// Makes libgit2's checkout of `targets`, which `builder` configures, leave the submodules out.
     pub(crate) fn limit(
         &self,
         repo: &Repository,
-        merged: &git2::Index,
+        targets: &[&git2::Index],
         builder: &mut git2::build::CheckoutBuilder<'_>,
     ) -> Result<(), git2::Error> {
-        self.submodules.limit(repo, merged, builder)
-    }
-
-    /// After [`Self::limit`], for a checkout that also writes `tree`'s files.
-    pub(crate) fn limit_also(
-        &self,
-        tree: &Tree<'_>,
-        builder: &mut git2::build::CheckoutBuilder<'_>,
-    ) -> Result<(), git2::Error> {
-        if !self.submodules.is_empty() {
-            let mut files = git2::Index::new()?;
-            files.read_tree(tree)?;
-            for entry in files.iter() {
-                builder.path(entry.path);
-            }
-        }
-        Ok(())
+        self.submodules.limit(repo, targets, builder)
     }
 
     /// Runs `checkout`: the empty folders removed before it, the submodules finished after it.
@@ -371,11 +355,8 @@ impl MergeCheckout {
     ) -> Result<(), git2::Error> {
         let mut room = Room::default();
         if let Some(workdir) = repo.workdir() {
-            // libgit2 takes a missing folder for a local deletion, and refuses.
-            for path in self.submodules.gone.keys() {
-                if on_disk(workdir, path) == OnDisk::Nothing {
-                    room.make_folder(workdir, path)?;
-                }
+            for path in &self.missing {
+                room.make_folder(workdir, path)?;
             }
             room.remove_all(workdir, &self.empty)?;
         }

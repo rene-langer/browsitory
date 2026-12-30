@@ -1008,7 +1008,7 @@ fn guarded_update(
             // libgit2's default (safe) checkout, then the branch moves, as git's fast-forward.
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
-            submodules.limit(&sub, &in_tree, &mut checkout)?;
+            submodules.limit(&sub, &[&in_tree], &mut checkout)?;
             sub.checkout_tree(commit.as_object(), Some(&mut checkout))
                 .map_err(held())?;
             filters.check()?;
@@ -1019,7 +1019,7 @@ fn guarded_update(
             let mut checkout = git2::build::CheckoutBuilder::new();
             checkout.safe().recreate_missing(true);
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
-            submodules.limit(&sub, &in_tree, &mut checkout)?;
+            submodules.limit(&sub, &[&in_tree], &mut checkout)?;
             sub.checkout_tree(commit.as_object(), Some(&mut checkout))
                 .map_err(held())?;
             filters.check()?;
@@ -1029,7 +1029,7 @@ fn guarded_update(
             // of its own before it is written (#420).
             let mut checkout = git2::build::CheckoutBuilder::new();
             let filters = crate::hardlink::on_checkout(&sub, &mut checkout);
-            submodules.limit(&sub, &in_tree, &mut checkout)?;
+            submodules.limit(&sub, &[&in_tree], &mut checkout)?;
             let mut options = git2::SubmoduleUpdateOptions::new();
             options.checkout(checkout);
             let mut origin_url = String::new();

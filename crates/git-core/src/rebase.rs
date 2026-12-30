@@ -1507,7 +1507,7 @@ fn pick_step(
     checkout.safe().allow_conflicts(true);
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, merged);
-    around.limit(repo, merged, &mut checkout)?;
+    around.limit(repo, &[merged], &mut checkout)?;
     let mut options = git2::CherrypickOptions::new();
     options.checkout_builder(checkout);
     let picked = around.run(repo, || repo.cherrypick(commit, Some(&mut options)));

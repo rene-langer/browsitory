@@ -3457,8 +3457,8 @@ repository (#114). `git-core::worktree_guard` owns every rule about this:
     tree with HEAD's state at these paths. When HEAD can't be moved, the index file goes back and
     an empty folder that went is made again.
   - `MergeCheckout`, for a merge, squash, cherry-pick, revert and rebase step, limits libgit2's
-    checkout to every other path (literal pathspecs), as it can't be given another tree. The
-    sides of a conflict on the submodule itself are set the same way.
+    checkout to every other path (literal pathspecs), as it can't be given another tree. A folder
+    that isn't there is made before it, as libgit2 takes that for a local deletion.
   - `around_forced`, for the hard reset and the aborts of a rebase and a merge, leaves out every
     submodule of HEAD, the index and the target, changed or not.
   - A submodule update does the same for the submodule's own submodules.

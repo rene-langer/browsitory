@@ -567,7 +567,7 @@ fn merge_outside_cone(
     crate::outside_cone::around(repo, outcome, || {
         let mut checkout = git2::build::CheckoutBuilder::new();
         let filters = crate::hardlink::on_checkout(repo, &mut checkout);
-        around.limit(repo, merged, &mut checkout)?;
+        around.limit(repo, &[merged], &mut checkout)?;
         around.run(repo, || {
             repo.merge(&[their_annotated], None, Some(&mut checkout))
         })?;

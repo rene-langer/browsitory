@@ -733,7 +733,7 @@ fn apply_step_here(
     checkout.safe().allow_conflicts(true);
     let filters = written.record(repo, &mut checkout);
     written.expect_conflicts(repo, merged);
-    around.limit(repo, merged, &mut checkout)?;
+    around.limit(repo, &[merged], &mut checkout)?;
     let applied = around.run(repo, || match kind {
         Kind::CherryPick { .. } => {
             let mut options = git2::CherrypickOptions::new();
@@ -1105,7 +1105,7 @@ fn refuse_overwriting_local_changes(
     let mut any = false;
     for delta in changed.deltas() {
         for file in [delta.old_file(), delta.new_file()] {
-            if let Some(path) = file.path_bytes().filter(|path| !around.leaves_out(path)) {
+            if let Some(path) = file.path_bytes() {
                 options.pathspec(path);
                 any = true;
             }
@@ -1115,7 +1115,14 @@ fn refuse_overwriting_local_changes(
         return Ok(());
     }
     let local = repo.diff_index_to_workdir(None, Some(&mut options))?;
-    let count = local.deltas().len();
+    let left_out = |file: git2::DiffFile<'_>| {
+        let path = file.path_bytes();
+        path.is_some_and(|path| around.leaves_out(path))
+    };
+    let count = local
+        .deltas()
+        .filter(|delta| !left_out(delta.old_file()))
+        .count();
     if count == 0 {
         return Ok(());
     }
@@ -1177,7 +1184,7 @@ fn check_out_staged(
             .their_label(their_label);
         let filters = written.record(repo, &mut checkout);
         written.expect_conflicts(repo, result);
-        around.limit(repo, planned, &mut checkout)?;
+        around.limit(repo, &[planned], &mut checkout)?;
         let applied = around.run(repo, || {
             repo.checkout_index(Some(result), Some(&mut checkout))
         });
