@@ -6,11 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.29.0] - 2026-12-29
+## [0.29.0] - 2026-12-30
 
-0.29.0 is about not losing work: a switch, checkout or pull no longer drops staged changes, and an
-operation that another Git program's lock interrupts leaves your files as they were or stays paused
-with Continue and Abort.
+0.29.0 is about not losing work: a switch, checkout, pull, merge or rebase no longer drops staged
+changes, untracked files or a submodule's repository, and an operation that another Git program's
+lock interrupts leaves your files as they were or stays paused with Continue and Abort. Where files
+would be lost, Browsitory now refuses and names them, also in some cases where git goes ahead; the
+user guide's Limitations page lists the differences.
 
 ### Staged changes and switching
 
@@ -27,6 +29,35 @@ with Continue and Abort.
   switch (#1548).
 - Internal: the bundler tool list matches the Tauri CLI 2.13.1 the lockfile has, so releases
   download those tools with retries again (#1550).
+
+### Submodule folders stay when a branch doesn't have them
+
+- Fixed: switching to a branch without a submodule deleted the submodule's folder, with ignored
+  files in it and, for a submodule whose repository is in its folder, all its commits, branches and
+  stashes. So did checking out a commit, a bisect, a pull, a merge, a rebase, a cherry-pick, a
+  revert and a submodule update; a hard reset and an aborted rebase even with uncommitted changes
+  in it. As with git, the folder now stays, untracked, and going back takes it up again (#1557).
+- Fixed: changes in a submodule the new branch doesn't have no longer stop a switch. A cherry-pick
+  or revert that removes such a submodule silently left it in the commit (#1557).
+- Fixed: a merge, cherry-pick or rebase that puts a file or a folder in a submodule's place deleted
+  the submodule. It now refuses, unless a folder comes and nothing is lost (#1557).
+- Fixed: a merge, squash, cherry-pick or rebase stopped with "Is a directory", a merge half-written,
+  when a folder that becomes a file held an empty folder or an ignored file. Empty folders now go,
+  as with git; files stop the operation before anything is written, and are named (#1556).
+
+### Switching where a file and a folder have one name
+
+- Fixed: a switch, a checkout of a commit, a fast-forward merge or pull, a bisect, an aborted
+  cherry-pick or revert sequence and a submodule update left the target's file out, staged as
+  deleted, when it takes the place of a folder you had deleted (#1551).
+- Fixed: the same operations deleted untracked and staged files in a folder you had put in place
+  of a file when the target has a folder there too, or a file you had put in place of a folder.
+  They now refuse before anything is written, and name the files (#1551).
+- Fixed: they could stop half-way with "Is a directory" when a folder that becomes a file held
+  untracked, ignored or empty entries, and could leave a file and a folder of one name staged
+  (#1551).
+- Fixed: when such a switch couldn't move HEAD afterwards (a lock, for example), a folder that
+  had become a file didn't come back (#1551).
 
 ### Nothing lost when a branch or HEAD can't be moved
 
@@ -73,12 +104,14 @@ with Continue and Abort.
 
 ### Security: D-Bus library update
 
-- Fixed: updated `zbus` to 5.19.1 (RUSTSEC-2026-0724). On Linux, a D-Bus message with an unknown
-  header field could cut Browsitory off from D-Bus, which it uses to reach the system's password
-  store.
+- Fixed: updated `zbus` to 5.19.2 and `zvariant` to 5.15.2 (RUSTSEC-2026-0724, RUSTSEC-2026-0740,
+  RUSTSEC-2026-0741). On Linux, a single D-Bus message could cut Browsitory off from D-Bus, which it
+  uses to reach the system's password store, or make it use up memory.
 
-### Internal: history edit E2E flake
+### Internal
 
+- Changed: the file watcher's tests wait longer after each run in which macOS dropped events, up to
+  about 90 seconds in all, before they fail (#1233).
 - Fixed: the Tauri E2E specs `history-rewrite.spec.ts` and `rebase.spec.ts` ran `git` while the
   app's rebase was still finishing. They now also wait until the app is idle, because the
   history reads as expected as soon as the rebase's last step lands on the detached HEAD (#1518).
