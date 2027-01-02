@@ -9,17 +9,17 @@ The desktop app and the VSCode extension's native helper program, `bin/vscode-si
 built from Browsitory's Rust crates. Both link the native C libraries listed below, statically
 unless noted:
 
-- **libgit2** 1.9.7 (through the `libgit2-sys` crate 0.18.8+1.9.7): GPL-2.0 with the libgit2
+- **libgit2** 1.9.8 (through the `libgit2-sys` crate 0.18.9+1.9.8): GPL-2.0 with the libgit2
   linking exception. The linking exception lets Browsitory link libgit2 and distribute the
   result under its own licence. libgit2's licence file also covers the code libgit2 bundles.
-  Source: <https://github.com/libgit2/libgit2/tree/v1.9.7>.
+  Source: <https://github.com/libgit2/libgit2/tree/v1.9.8>.
 - **libssh2** (through the `libssh2-sys` crate 0.3.4): BSD-3-Clause. Source:
   <https://github.com/libssh2/libssh2>.
 - **OpenSSL** 3.6.3 (through the `openssl-src` crate 300.6.1+3.6.3): Apache-2.0. Source:
   <https://github.com/openssl/openssl>.
 - **zlib** (through the `libz-sys` crate 1.1.33): Zlib. Where the build machine has a system
   zlib, the program may use that library instead of this copy. Source: <https://zlib.net>.
-- **AWS-LC** (through the `aws-lc-sys` crate 0.47.0), the cryptography behind the TLS
+- **AWS-LC** (through the `aws-lc-sys` crate 0.48.0), the cryptography behind the TLS
   connections to the forge APIs and the update check: ISC, Apache-2.0, MIT and
   BSD-3-Clause, as its licence file below lists per part. Source: <https://github.com/aws/aws-lc>.
 
